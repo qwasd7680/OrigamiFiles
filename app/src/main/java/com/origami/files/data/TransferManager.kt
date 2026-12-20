@@ -165,6 +165,38 @@ class TransferManager(
         }
     }
 
+    fun downloadRemoteFolder(
+        title: String,
+        destDir: File,
+        runner: suspend (
+            destDir: File,
+            onTotalBytes: (Long) -> Unit,
+            onBytes: (Long) -> Unit,
+            isCancelled: () -> Boolean,
+        ) -> Int,
+    ) {
+        val task = TransferTask(
+            id = UUID.randomUUID().toString(),
+            title = title,
+            type = TransferType.DOWNLOAD,
+            category = FileCategory.FOLDER,
+            totalBytes = 0L,
+        )
+        launchTracked(task, { setOfNotNull(destDir.parent) }) { _, progress ->
+            val onTotal: (Long) -> Unit = { total ->
+                _tasks.update { list ->
+                    list.map { if (it.id == task.id) it.copy(totalBytes = maxOf(it.totalBytes, total)) else it }
+                }
+            }
+            val count = runner(destDir, onTotal, progress) { !isActiveJob(task.id) }
+            if (count == 0) {
+                "已下载空文件夹到 Download/Origami Files/${destDir.name}"
+            } else {
+                "已下载文件夹 $title（$count 个文件）到 Download/Origami Files/${destDir.name}"
+            }
+        }
+    }
+
     fun cancelTask(id: String) {
         jobs[id]?.cancel()
         markCancelled(id)

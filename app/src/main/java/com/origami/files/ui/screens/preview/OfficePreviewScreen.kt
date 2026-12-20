@@ -133,12 +133,14 @@ import kotlin.math.roundToInt
 @Composable
 fun OfficePreviewScreen(
     item: FileItem,
+    remoteLoader: (suspend () -> Result<FileItem>)? = null,
     onClose: () -> Unit,
     onOpenExternal: ((FileItem) -> Unit)? = null,
 ) {
     val scheme = AppTheme.colorScheme
     val pageBg = currentSurfaceColor(SurfaceLevel.PAGE)
 
+    var resolvedItem by remember(item.path) { mutableStateOf(item) }
     var loading by remember(item.path) { mutableStateOf(true) }
     var parsed by remember(item.path) { mutableStateOf<ParsedDocument?>(null) }
     var errorMessage by remember(item.path) { mutableStateOf<String?>(null) }
@@ -153,8 +155,20 @@ fun OfficePreviewScreen(
         loading = true
         errorMessage = null
         parsed = null
+        val targetItem = if (remoteLoader != null) {
+            val loaded = remoteLoader()
+            if (loaded.isFailure) {
+                errorMessage = loaded.exceptionOrNull()?.message ?: "无法加载远程文档，请检查网络或服务器连接"
+                loading = false
+                return@LaunchedEffect
+            }
+            loaded.getOrThrow()
+        } else {
+            item
+        }
+        resolvedItem = targetItem
         val result = withContext(Dispatchers.IO) {
-            OfficeDocumentParser.parse(File(item.path), item.extension)
+            OfficeDocumentParser.parse(File(targetItem.path), targetItem.extension)
         }
         result.onSuccess { doc ->
             parsed = doc
@@ -270,11 +284,11 @@ fun OfficePreviewScreen(
                     null -> Unit
                 }
 
-                if (onOpenExternal != null) {
+                if (onOpenExternal != null && !resolvedItem.isRemoteSmb) {
                     GlassCircleButton(
                         icon = Icons.AutoMirrored.Rounded.OpenInNew,
                         contentDescription = "外部应用打开",
-                        onClick = { onOpenExternal(item) },
+                        onClick = { onOpenExternal(resolvedItem) },
                         useLiveBlur = false,
                     )
                 }
@@ -321,7 +335,7 @@ fun OfficePreviewScreen(
                         ) {
                             LoadingIndicator()
                             Text(
-                                text = "正在解析 $badgeLabel 文档…",
+                                text = if (remoteLoader != null) "正在加载远程 $badgeLabel 文档…" else "正在解析 $badgeLabel 文档…",
                                 style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                                 color = scheme.onSurfaceVariant,
                             )
@@ -340,9 +354,9 @@ fun OfficePreviewScreen(
                                 title = "无法内置预览此文档",
                                 description = errorMessage.orEmpty(),
                             )
-                            if (onOpenExternal != null) {
+                            if (onOpenExternal != null && !resolvedItem.isRemoteSmb) {
                                 Button(
-                                    onClick = { onOpenExternal(item) },
+                                    onClick = { onOpenExternal(resolvedItem) },
                                     shape = AppShapes.Full,
                                 ) {
                                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(18.dp))

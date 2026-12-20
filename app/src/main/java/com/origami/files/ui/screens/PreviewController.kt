@@ -28,8 +28,8 @@ sealed interface PreviewRequest {
     data class Image(val items: List<FileItem>, val initialIndex: Int) : PreviewRequest
     data class Media(val item: FileItem, val library: AudioLibrary) : PreviewRequest
     data class Video(val item: FileItem, val library: VideoLibrary) : PreviewRequest
-    data class Pdf(val item: FileItem) : PreviewRequest
-    data class Office(val item: FileItem) : PreviewRequest
+    data class Pdf(val item: FileItem, val remoteLoader: (suspend () -> Result<FileItem>)? = null) : PreviewRequest
+    data class Office(val item: FileItem, val remoteLoader: (suspend () -> Result<FileItem>)? = null) : PreviewRequest
     data class TextCode(val item: FileItem) : PreviewRequest
     data class Apk(val item: FileItem, val metadata: ApkMetadata?) : PreviewRequest
 }
@@ -143,6 +143,46 @@ internal class PreviewController(
         }
     }
 
+    /**
+     * Opens remote Office/PDF documents directly inside the built-in viewer using silent
+     * private cache loading (no TransferManager task, no download pill, no Download/ file).
+     */
+    private fun openRemoteDocumentForPreview(
+        item: FileItem,
+        cfgOverride: SmbConnectionConfig? = null,
+    ) {
+        val cfg = cfgOverride
+            ?: browser.value.activeSmbConfig
+            ?: item.smbConnectionId?.let { id -> remoteFiles.config(id) }
+        val relPath = item.smbRelativePath
+        if (cfg == null || relPath == null) {
+            showBanner("远程连接已失效，请重新打开服务器", BannerTone.ERROR)
+            return
+        }
+        val cache = storageRepository.previewCache
+        val cacheFile = cache.target(cfg.cacheSource, relPath, item.name, item.sizeBytes, item.lastModifiedMs)
+        val loader: suspend () -> Result<FileItem> = {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val file = cache.find(cacheFile, item.sizeBytes) ?: cache.load(cacheFile, item.sizeBytes) { temp ->
+                        remoteFiles[cfg.protocol].downloadToLocal(cfg, relPath, temp).getOrThrow()
+                    }
+                    item.copy(
+                        path = file.absolutePath,
+                        isRemoteSmb = false,
+                        remoteProtocol = null,
+                    )
+                }
+            }
+        }
+        closeInsight()
+        _activePreview.value = if (item.category == FileCategory.PDF) {
+            PreviewRequest.Pdf(item, remoteLoader = loader)
+        } else {
+            PreviewRequest.Office(item, remoteLoader = loader)
+        }
+    }
+
     fun openFileItem(item: FileItem, siblings: List<FileItem> = browser.value.items) {
         invalidatePending()
         if (item.isRemoteSmb) {
@@ -168,8 +208,18 @@ internal class PreviewController(
                     closeInsight()
                     _activePreview.value = PreviewRequest.TextCode(item)
                 }
+                FileCategory.PDF -> openRemoteDocumentForPreview(item, smbCfg)
+                FileCategory.SPREADSHEET, FileCategory.PRESENTATION -> {
+                    if (OfficeFormats.isPreviewable(item.extension)) {
+                        openRemoteDocumentForPreview(item, smbCfg)
+                    } else {
+                        openRemoteViaTempCache(item, smbCfg)
+                    }
+                }
                 FileCategory.DOCUMENT -> {
-                    if (OfficeFormats.isPreviewable(item.extension) || item.extension == "pages") {
+                    if (OfficeFormats.isPreviewable(item.extension)) {
+                        openRemoteDocumentForPreview(item, smbCfg)
+                    } else if (item.extension == "pages") {
                         openRemoteViaTempCache(item, smbCfg)
                     } else {
                         closeInsight()

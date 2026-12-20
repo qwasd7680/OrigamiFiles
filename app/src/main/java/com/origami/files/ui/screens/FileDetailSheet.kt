@@ -19,7 +19,6 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Unarchive
@@ -27,7 +26,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -65,8 +63,6 @@ import com.origami.files.ui.theme.currentSurfaceColor
 fun FileDetailSheet(
     item: FileItem,
     isFavorite: Boolean,
-    md5Hash: String?,
-    md5Loading: Boolean,
     exif: ExifMetadata?,
     mediaMeta: List<Pair<String, String>>,
     onOpen: () -> Unit,
@@ -76,7 +72,6 @@ fun FileDetailSheet(
     onRename: (String) -> Unit,
     onDelete: () -> Unit,
     onExtractZip: () -> Unit,
-    onComputeMd5: () -> Unit,
     onCopyPath: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -150,10 +145,10 @@ fun FileDetailSheet(
                             onClick = onShare,
                             modifier = Modifier.weight(1f),
                         )
-                    } else if (item.isRemoteSmb && !item.isDirectory && onDownloadSmb != null) {
+                    } else if (item.isRemoteSmb && onDownloadSmb != null) {
                         DetailActionButton(
                             icon = Icons.Rounded.Download,
-                            label = "下载",
+                            label = if (item.isDirectory) "下载文件夹" else "下载",
                             onClick = {
                                 onDownloadSmb()
                                 onDismiss()
@@ -217,18 +212,6 @@ fun FileDetailSheet(
                         trailing = { Icon(Icons.Rounded.ContentCopy, "复制路径", modifier = Modifier.size(AppSpace.space18), tint = scheme.primary) },
                         onClick = onCopyPath,
                     )
-                    if (!item.isDirectory && !item.isVirtualZipEntry) {
-                        ListRowDivider()
-                        PrismListRow(
-                            title = "MD5 校验值",
-                            subtitle = md5Hash ?: "点击计算",
-                            leadingIcon = Icons.Rounded.Fingerprint,
-                            trailing = if (md5Loading) {
-                                { LoadingIndicator(modifier = Modifier.size(AppSpace.space22)) }
-                            } else null,
-                            onClick = onComputeMd5,
-                        )
-                    }
                 }
 
                 if (exif != null && exif.entries.isNotEmpty()) {

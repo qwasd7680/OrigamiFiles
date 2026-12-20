@@ -5,11 +5,16 @@ import com.origami.files.data.FileItem
 import com.origami.files.data.PreferencesRepository
 import com.origami.files.data.RemoteFiles
 import com.origami.files.data.SmbConnectionConfig
+import com.origami.files.data.SmbPathUtils
+import com.origami.files.data.SortField
+import com.origami.files.data.StagedOutput
 import com.origami.files.data.TransferManager
 import com.origami.files.data.validLeaf
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -57,20 +62,101 @@ internal class ConnectionController(
         }
     }
 
-    fun downloadSmbFile(item: FileItem) {
+    fun downloadSmbItems(paths: List<String>) {
+        if (paths.isEmpty()) return
+        val itemsByPath = browser.value.items.associateBy { it.path }
+        val targets = paths.mapNotNull { itemsByPath[it] }.filter { it.isRemoteSmb }
+        for (item in targets) {
+            downloadSmbFile(item, announce = targets.size == 1)
+        }
+        if (targets.size > 1) {
+            showBanner("已加入 ${targets.size} 项下载队列", BannerTone.INFO)
+        }
+    }
+
+    fun downloadSmbFile(item: FileItem, announce: Boolean = true) {
         val smbCfg = browser.value.activeSmbConfig
             ?: item.smbConnectionId?.let { id -> remoteFiles.config(id) }
             ?: return
         val relPath = item.smbRelativePath ?: return
-        if (item.isDirectory) {
-            showBanner("暂不支持直接下载整个远程文件夹", BannerTone.WARNING)
-            return
-        }
+        if (!validLeaf(item.name)) return
+
         val dlDir = File(
             android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
             "Origami Files",
         )
-        if (!validLeaf(item.name)) return
+
+        if (item.isDirectory) {
+            val destRoot = File(dlDir, item.name)
+            transferManager.downloadRemoteFolder(
+                title = item.name,
+                destDir = destRoot,
+            ) { rootDir, onTotalBytes, onBytes, isCancelled ->
+                val repo = remoteFiles[smbCfg.protocol]
+                val visited = mutableSetOf<String>()
+                val queue = ArrayDeque<Triple<String, File, Int>>() // (remoteRel, localDir, depth)
+                val filesToDownload = mutableListOf<Triple<String, File, Long>>() // (remoteRel, localFile, size)
+                val emptyDirs = mutableListOf<File>()
+                var discoveredBytes = 0L
+
+                queue.addLast(Triple(SmbPathUtils.normalize(relPath), rootDir, 0))
+                while (queue.isNotEmpty()) {
+                    currentCoroutineContext().ensureActive()
+                    if (isCancelled()) throw kotlinx.coroutines.CancellationException("下载已取消")
+                    val (curRemote, curLocal, depth) = queue.removeFirst()
+                    if (depth > 16) continue
+                    if (!visited.add(curRemote)) continue
+                    emptyDirs.add(curLocal)
+                    val children = repo.listDirectory(
+                        config = smbCfg,
+                        remotePath = curRemote,
+                        showHidden = true,
+                        sortField = SortField.NAME,
+                        sortAscending = true,
+                        smartNumericSort = false,
+                    ).getOrThrow()
+                    for (child in children) {
+                        val childRel = child.smbRelativePath ?: continue
+                        if (!validLeaf(child.name)) continue
+                        val localChild = File(curLocal, child.name)
+                        if (child.isDirectory) {
+                            queue.addLast(Triple(SmbPathUtils.normalize(childRel), localChild, depth + 1))
+                        } else {
+                            filesToDownload.add(Triple(childRel, localChild, child.sizeBytes.coerceAtLeast(0L)))
+                            discoveredBytes += child.sizeBytes.coerceAtLeast(0L)
+                        }
+                    }
+                }
+
+                onTotalBytes(discoveredBytes)
+                for (dir in emptyDirs) {
+                    dir.mkdirs()
+                }
+                var downloaded = 0
+                for ((childRemote, localTarget, expectedSize) in filesToDownload) {
+                    currentCoroutineContext().ensureActive()
+                    if (isCancelled()) throw kotlinx.coroutines.CancellationException("下载已取消")
+                    localTarget.parentFile?.mkdirs()
+                    StagedOutput(localTarget).use { stage ->
+                        repo.downloadToLocal(
+                            config = smbCfg,
+                            remotePath = childRemote,
+                            destFile = stage.file,
+                            onBytes = onBytes,
+                            isCancelled = isCancelled,
+                        ).getOrThrow()
+                        currentCoroutineContext().ensureActive()
+                        check(expectedSize <= 0L || stage.file.length() == expectedSize) { "文件长度不符：${localTarget.name}" }
+                        stage.publish()
+                    }
+                    downloaded++
+                }
+                downloaded
+            }
+            if (announce) showBanner("已加入文件夹下载队列：${item.name}", BannerTone.INFO)
+            return
+        }
+
         val target = File(dlDir, item.name)
         transferManager.downloadRemote(
             title = item.name,
@@ -80,7 +166,7 @@ internal class ConnectionController(
         ) { temp, onBytes, isCancelled ->
             remoteFiles[smbCfg.protocol].downloadToLocal(smbCfg, relPath, temp, onBytes = onBytes, isCancelled = isCancelled)
         }
-        showBanner("已加入下载队列：${item.name}", BannerTone.INFO)
+        if (announce) showBanner("已加入下载队列：${item.name}", BannerTone.INFO)
     }
 
     fun deleteSmbConnection(id: String) {

@@ -181,4 +181,44 @@ class TransferManagerTest {
             dir.deleteRecursively()
         }
     }
+
+    @Test
+    fun downloadRemoteFolderReportsTotalBytesAndCompletes() = runBlocking {
+        val tempDir = Files.createTempDirectory("origami_folder_dl_test").toFile()
+        val targetFolder = File(tempDir, "Photos")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val completed = CompletableDeferred<Unit>()
+            var lastBanner: String? = null
+            val manager = TransferManager(
+                scope = scope,
+                onBanner = { msg, _ -> lastBanner = msg },
+                onCompleted = { completed.complete(Unit) },
+            )
+            manager.downloadRemoteFolder(
+                title = "Photos",
+                destDir = targetFolder,
+            ) { root, onTotalBytes, onBytes, _ ->
+                root.mkdirs()
+                onTotalBytes(3072L)
+                File(root, "a.jpg").writeBytes(ByteArray(1024))
+                onBytes(1024L)
+                File(root, "b.jpg").writeBytes(ByteArray(2048))
+                onBytes(2048L)
+                2
+            }
+
+            withTimeout(3_000L) { completed.await() }
+            val task = manager.tasks.first { it.firstOrNull()?.status == TransferStatus.COMPLETED }.first()
+            assertEquals(FileCategory.FOLDER, task.category)
+            assertEquals(TransferType.DOWNLOAD, task.type)
+            assertEquals(3072L, task.totalBytes)
+            assertEquals(3072L, task.bytesProcessed)
+            assertEquals(100, task.progressPercent)
+            assertTrue(lastBanner?.contains("2 个文件") == true)
+        } finally {
+            scope.cancel()
+            tempDir.deleteRecursively()
+        }
+    }
 }

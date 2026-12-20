@@ -161,6 +161,7 @@ fun BrowserScreen(
     onCreateTextFile: (String) -> Unit,
     onRenameItem: (FileItem, String) -> Unit,
     onDownloadSmbItem: (FileItem) -> Unit,
+    onDownloadSelectedSmb: (List<String>) -> Unit = {},
     onCopySelected: (List<String>) -> Unit,
     onMoveSelected: (List<String>) -> Unit,
     onShareSelected: (List<String>) -> Unit,
@@ -698,10 +699,17 @@ fun BrowserScreen(
                 ) {
                     val selected = state.selectedPaths.toList()
                     val local = !state.inSmbMode && !state.inZipMode
-                    ToolbarAction(Icons.Rounded.ContentCopy, "复制", enabled = local) { onCopySelected(selected) }
-                    ToolbarAction(Icons.AutoMirrored.Rounded.DriveFileMove, "移动", enabled = local) { onMoveSelected(selected) }
-                    ToolbarAction(Icons.Rounded.Share, "分享", enabled = local) { onShareSelected(selected) }
-                    ToolbarAction(Icons.Rounded.FolderZip, "压缩", enabled = local) { showCompressDialog = true }
+                    if (state.inSmbMode) {
+                        ToolbarAction(Icons.Rounded.Download, "下载", tint = scheme.primary) {
+                            onDownloadSelectedSmb(selected)
+                            onClearSelection()
+                        }
+                    } else {
+                        ToolbarAction(Icons.Rounded.ContentCopy, "复制", enabled = local) { onCopySelected(selected) }
+                        ToolbarAction(Icons.AutoMirrored.Rounded.DriveFileMove, "移动", enabled = local) { onMoveSelected(selected) }
+                        ToolbarAction(Icons.Rounded.Share, "分享", enabled = local) { onShareSelected(selected) }
+                        ToolbarAction(Icons.Rounded.FolderZip, "压缩", enabled = local) { showCompressDialog = true }
+                    }
                     ToolbarAction(Icons.Rounded.Delete, "删除", tint = AppTheme.status.destructive, enabled = !state.inZipMode) {
                         showDeleteConfirm = true
                     }
@@ -929,10 +937,10 @@ private fun QuickFileActionSheet(
                         onClick = onSelect,
                     )
                     if (!item.isVirtualZipEntry) {
-                        if (item.isRemoteSmb && !item.isDirectory) {
+                        if (item.isRemoteSmb) {
                             ListRowDivider()
                             PrismListRow(
-                                title = "下载到本地（Download）",
+                                title = if (item.isDirectory) "下载文件夹到本地" else "下载到本地（Download）",
                                 leadingIcon = Icons.Rounded.Download,
                                 onClick = onDownloadSmb,
                             )

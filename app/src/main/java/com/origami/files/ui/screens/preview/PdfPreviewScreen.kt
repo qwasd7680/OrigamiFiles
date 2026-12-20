@@ -73,9 +73,11 @@ import java.io.File
 @Composable
 fun PdfPreviewScreen(
     item: FileItem,
+    remoteLoader: (suspend () -> Result<FileItem>)? = null,
     onClose: () -> Unit,
     onOpenExternal: ((FileItem) -> Unit)? = null,
 ) {
+    var resolvedItem by remember(item.path) { mutableStateOf(item) }
     var pageCount by remember(item.path) { mutableIntStateOf(0) }
     var pageIndex by remember(item.path) { mutableIntStateOf(0) }
     var pageBitmap by remember(item.path) { mutableStateOf<Bitmap?>(null) }
@@ -92,8 +94,19 @@ fun PdfPreviewScreen(
     // A single worker owns the renderer and closes pages before rendering the next request.
     LaunchedEffect(item.path) {
         try {
+            val targetItem = if (remoteLoader != null) {
+                val loaded = remoteLoader()
+                if (loaded.isFailure) {
+                    error = loaded.exceptionOrNull()?.message ?: "无法加载远程 PDF"
+                    return@LaunchedEffect
+                }
+                loaded.getOrThrow()
+            } else {
+                item
+            }
+            resolvedItem = targetItem
             withContext(Dispatchers.IO) {
-                val fd = ParcelFileDescriptor.open(File(item.path), ParcelFileDescriptor.MODE_READ_ONLY)
+                val fd = ParcelFileDescriptor.open(File(targetItem.path), ParcelFileDescriptor.MODE_READ_ONLY)
                 val renderer = try {
                     PdfRenderer(fd)
                 } catch (e: Exception) {
@@ -155,9 +168,9 @@ fun PdfPreviewScreen(
                         title = "无法预览 PDF",
                         description = error!!,
                     )
-                    if (onOpenExternal != null) {
+                    if (onOpenExternal != null && !resolvedItem.isRemoteSmb) {
                         Button(
-                            onClick = { onOpenExternal(item) },
+                            onClick = { onOpenExternal(resolvedItem) },
                             shape = AppShapes.Full,
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(18.dp))
@@ -241,11 +254,11 @@ fun PdfPreviewScreen(
                     )
                 }
             }
-            if (onOpenExternal != null) {
+            if (onOpenExternal != null && !resolvedItem.isRemoteSmb) {
                 GlassCircleButton(
                     icon = Icons.AutoMirrored.Rounded.OpenInNew,
                     contentDescription = "外部应用打开",
-                    onClick = { onOpenExternal(item) },
+                    onClick = { onOpenExternal(resolvedItem) },
                     useLiveBlur = false,
                 )
             }

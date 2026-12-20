@@ -102,8 +102,6 @@ fun OrigamiApp(
     val categoryLoading by viewModel.categories.categoryLoading.collectAsStateWithLifecycle()
     val clipboard by viewModel.clipboard.collectAsStateWithLifecycle()
     val detailItem by viewModel.details.detailItem.collectAsStateWithLifecycle()
-    val detailMd5 by viewModel.details.detailMd5.collectAsStateWithLifecycle()
-    val detailMd5Loading by viewModel.details.detailMd5Loading.collectAsStateWithLifecycle()
     val detailExif by viewModel.details.detailExif.collectAsStateWithLifecycle()
     val detailMediaMeta by viewModel.details.detailMediaMeta.collectAsStateWithLifecycle()
     val showTransfers by viewModel.showTransferSheet.collectAsStateWithLifecycle()
@@ -276,6 +274,7 @@ fun OrigamiApp(
                                     onCreateTextFile = viewModel::createTextFile,
                                     onRenameItem = viewModel::renameItem,
                                     onDownloadSmbItem = viewModel.connections::downloadSmbFile,
+                                    onDownloadSelectedSmb = viewModel.connections::downloadSmbItems,
                                     onCopySelected = { viewModel.copyToClipboard(it, ClipboardMode.COPY) },
                                     onMoveSelected = { viewModel.copyToClipboard(it, ClipboardMode.MOVE) },
                                     onShareSelected = viewModel::sharePaths,
@@ -410,6 +409,7 @@ fun OrigamiApp(
                                 )
                                 is PreviewRequest.Pdf -> PdfPreviewScreen(
                                     item = preview.item,
+                                    remoteLoader = preview.remoteLoader,
                                     onClose = viewModel.previews::closePreview,
                                     onOpenExternal = { pdf ->
                                         if (!viewModel.storageRepository.openWithExternalApp(pdf.path)) {
@@ -419,6 +419,7 @@ fun OrigamiApp(
                                 )
                                 is PreviewRequest.Office -> OfficePreviewScreen(
                                     item = preview.item,
+                                    remoteLoader = preview.remoteLoader,
                                     onClose = viewModel.previews::closePreview,
                                     onOpenExternal = { doc ->
                                         if (!viewModel.storageRepository.openWithExternalApp(doc.path)) {
@@ -456,20 +457,17 @@ fun OrigamiApp(
                     FileDetailSheet(
                         item = item,
                         isFavorite = item.path in prefs.favorites,
-                        md5Hash = detailMd5,
-                        md5Loading = detailMd5Loading,
                         exif = detailExif,
                         mediaMeta = detailMediaMeta,
                         onOpen = { viewModel.previews.openFileItem(item) },
                         onShare = { viewModel.sharePaths(listOf(item.path)) },
-                        onDownloadSmb = if (item.isRemoteSmb && !item.isDirectory) {
+                        onDownloadSmb = if (item.isRemoteSmb) {
                             { viewModel.connections.downloadSmbFile(item) }
                         } else null,
                         onToggleFavorite = { viewModel.settings.toggleFavorite(item.path) },
                         onRename = { viewModel.renameItem(item, it) },
                         onDelete = { viewModel.deletePaths(listOf(item.path)) },
                         onExtractZip = { viewModel.extractZipItem(item) },
-                        onComputeMd5 = viewModel.details::computeDetailMd5,
                         onCopyPath = { viewModel.copyTextToSystemClipboard("路径", item.path) },
                         onDismiss = viewModel.details::dismissDetails,
                     )

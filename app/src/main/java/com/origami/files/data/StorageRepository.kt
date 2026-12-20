@@ -18,7 +18,6 @@ import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
-import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
@@ -608,22 +607,6 @@ class StorageRepository(private val context: Context) {
                 null,
                 null,
             )
-        }
-    }
-
-    suspend fun computeMd5(path: String): Result<String> = withContext(Dispatchers.IO) {
-        runCatching {
-            val md = MessageDigest.getInstance("MD5")
-            val buf = ByteArray(64 * 1024)
-            FileInputStream(File(path)).use { input ->
-                while (true) {
-                    currentCoroutineContext().ensureActive()
-                    val read = input.read(buf)
-                    if (read <= 0) break
-                    md.update(buf, 0, read)
-                }
-            }
-            md.digest().joinToString("") { "%02x".format(it) }
         }
     }
 
