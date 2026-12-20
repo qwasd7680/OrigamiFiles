@@ -27,6 +27,76 @@ import java.util.zip.ZipOutputStream
 
 class StorageRepository(private val context: Context) {
 
+    companion object {
+        private val CANONICAL_MIME_MAP: Map<String, String> = mapOf(
+            // Office & documents
+            "xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            "xlsm" to "application/vnd.ms-excel.sheet.macroEnabled.12",
+            "xlsb" to "application/vnd.ms-excel.sheet.binary.macroEnabled.12",
+            "xltx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.template",
+            "xls" to "application/vnd.ms-excel",
+            "csv" to "text/csv",
+            "docx" to "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "doc" to "application/msword",
+            "pptx" to "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            "ppt" to "application/vnd.ms-powerpoint",
+            "odt" to "application/vnd.oasis.opendocument.text",
+            "ods" to "application/vnd.oasis.opendocument.spreadsheet",
+            "odp" to "application/vnd.oasis.opendocument.presentation",
+            "rtf" to "application/rtf",
+            "pdf" to "application/pdf",
+            "epub" to "application/epub+zip",
+            // Video
+            "mov" to "video/quicktime",
+            "mp4" to "video/mp4",
+            "m4v" to "video/mp4",
+            "mkv" to "video/x-matroska",
+            "avi" to "video/x-msvideo",
+            "webm" to "video/webm",
+            "flv" to "video/x-flv",
+            "wmv" to "video/x-ms-wmv",
+            "ts" to "video/mp2t",
+            "m2ts" to "video/mp2t",
+            "3gp" to "video/3gpp",
+            "rmvb" to "video/vnd.rn-realvideo",
+            // Audio
+            "mp3" to "audio/mpeg",
+            "flac" to "audio/flac",
+            "m4a" to "audio/mp4",
+            "wav" to "audio/wav",
+            "ogg" to "audio/ogg",
+            "opus" to "audio/opus",
+            "aac" to "audio/aac",
+            "wma" to "audio/x-ms-wma",
+            // Archives & APK
+            "zip" to "application/zip",
+            "rar" to "application/vnd.rar",
+            "7z" to "application/x-7z-compressed",
+            "tar" to "application/x-tar",
+            "gz" to "application/gzip",
+            "apk" to "application/vnd.android.package-archive",
+            // Text & code
+            "md" to "text/markdown",
+            "markdown" to "text/markdown",
+            "txt" to "text/plain",
+            "kt" to "text/plain",
+            "kts" to "text/plain",
+            "java" to "text/plain",
+            "py" to "text/plain",
+            "json" to "application/json",
+            "xml" to "application/xml",
+            "yaml" to "text/plain",
+            "yml" to "text/plain",
+            "toml" to "text/plain",
+            "log" to "text/plain",
+        )
+
+        fun guessCanonicalMimeType(name: String): String? {
+            val ext = name.substringAfterLast('.', "").lowercase()
+            return CANONICAL_MIME_MAP[ext]
+        }
+    }
+
     fun hasAllFilesAccess(): Boolean {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Environment.isExternalStorageManager()
@@ -787,14 +857,45 @@ class StorageRepository(private val context: Context) {
         true
     }.getOrDefault(false)
 
+    fun remotePreviewCacheFile(
+        connectionId: String,
+        remotePath: String,
+        fileName: String,
+        sizeBytes: Long,
+        lastModifiedMs: Long,
+    ): File {
+        val rawKey = "$connectionId|$remotePath|$sizeBytes|$lastModifiedMs"
+        val hash = MessageDigest.getInstance("MD5")
+            .digest(rawKey.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+            .take(16)
+        val safeName = fileName.replace('/', '_').replace('\\', '_').ifBlank { "file" }
+        val dir = File(File(context.cacheDir, "remote_preview"), hash).apply { mkdirs() }
+        return File(dir, safeName)
+    }
+
+    fun trimRemotePreviewCache(maxTotalBytes: Long = 200L * 1024L * 1024L) {
+        val root = File(context.cacheDir, "remote_preview")
+        if (!root.exists()) return
+        val files = root.walkTopDown().filter { it.isFile }.toList()
+        var total = files.sumOf { it.length() }
+        if (total <= maxTotalBytes) return
+        files.sortedBy { it.lastModified() }.forEach { f ->
+            if (total <= maxTotalBytes) return
+            val len = f.length()
+            if (runCatching { f.delete() }.getOrDefault(false)) {
+                total -= len
+                val parent = f.parentFile
+                if (parent != null && parent != root && parent.list().isNullOrEmpty()) {
+                    parent.delete()
+                }
+            }
+        }
+    }
+
     fun guessMimeType(name: String): String {
         val ext = name.substringAfterLast('.', "").lowercase()
-        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: when (ext) {
-            "md", "markdown" -> "text/markdown"
-            "kt", "kts", "java", "py", "json", "xml", "yaml", "yml", "toml", "log" -> "text/plain"
-            "apk" -> "application/vnd.android.package-archive"
-            "epub" -> "application/epub+zip"
-            else -> "*/*"
-        }
+        guessCanonicalMimeType(name)?.let { return it }
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
     }
 }

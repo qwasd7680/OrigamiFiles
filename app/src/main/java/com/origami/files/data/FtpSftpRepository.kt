@@ -9,6 +9,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -526,6 +527,65 @@ class FtpSftpRepository {
                     RemoteProtocol.SMB -> error("请使用 SMB 仓储")
                 }
             }
+        }
+    }
+
+    class RemoteInputStreamHandle(
+        val inputStream: java.io.InputStream,
+        val totalLength: Long,
+        private val onClose: () -> Unit,
+    ) : java.io.Closeable {
+        override fun close() {
+            runCatching { inputStream.close() }
+            runCatching { onClose() }
+        }
+    }
+
+    /**
+     * Opens a blocking stream starting at [offset] for Media3 DataSource (called on ExoPlayer loader thread).
+     */
+    fun openBlockingStreamAt(
+        connectionId: String,
+        remotePath: String,
+        offset: Long,
+    ): RemoteInputStreamHandle {
+        val config = configRegistry[connectionId] ?: error("远程连接配置不存在")
+        val absPath = resolveRemotePath(config, remotePath)
+        return when (config.protocol) {
+            RemoteProtocol.SFTP -> {
+                val session = runBlocking { getOrOpenSftpSession(config) }
+                val channel = session.openChannel("sftp") as ChannelSftp
+                try {
+                    channel.connect(10_000)
+                    val totalLength = runCatching { channel.stat(absPath).size }.getOrDefault(-1L)
+                    val input = channel.get(absPath, null, offset.coerceAtLeast(0L))
+                    RemoteInputStreamHandle(input, totalLength) {
+                        runCatching { channel.disconnect() }
+                    }
+                } catch (t: Throwable) {
+                    runCatching { channel.disconnect() }
+                    throw t
+                }
+            }
+            RemoteProtocol.FTP -> {
+                // Dedicated FTP connection so streaming playback never blocks directory browsing
+                val client = openFtpClient(config)
+                try {
+                    val totalLength = runCatching { client.getSize(absPath)?.toLongOrNull() ?: -1L }.getOrDefault(-1L)
+                    if (offset > 0L) {
+                        client.restartOffset = offset
+                    }
+                    val stream = client.retrieveFileStream(absPath)
+                        ?: error("无法打开 FTP 媒体流（${client.replyCode}）")
+                    RemoteInputStreamHandle(stream, totalLength) {
+                        disconnectFtpQuietly(client)
+                    }
+                } catch (t: Throwable) {
+                    disconnectFtpQuietly(client)
+                    throw t
+                }
+            }
+            RemoteProtocol.SMB -> error("请使用 SMB 仓储")
         }
     }
 

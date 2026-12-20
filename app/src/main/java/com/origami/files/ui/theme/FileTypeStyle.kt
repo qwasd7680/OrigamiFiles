@@ -152,7 +152,7 @@ enum class FileCategory(
             // Videos
             "mp4" to VIDEO, "mkv" to VIDEO, "mov" to VIDEO, "avi" to VIDEO,
             "webm" to VIDEO, "flv" to VIDEO, "m4v" to VIDEO, "3gp" to VIDEO,
-            "ts" to VIDEO, "wmv" to VIDEO,
+            "ts" to VIDEO, "m2ts" to VIDEO, "wmv" to VIDEO, "rmvb" to VIDEO,
             // Audio
             "mp3" to AUDIO, "flac" to AUDIO, "wav" to AUDIO, "aac" to AUDIO,
             "ogg" to AUDIO, "m4a" to AUDIO, "opus" to AUDIO, "wma" to AUDIO,
@@ -163,7 +163,8 @@ enum class FileCategory(
             "doc" to DOCUMENT, "docx" to DOCUMENT, "odt" to DOCUMENT,
             "rtf" to DOCUMENT, "md" to DOCUMENT, "markdown" to DOCUMENT,
             // Spreadsheets
-            "xls" to SPREADSHEET, "xlsx" to SPREADSHEET, "csv" to SPREADSHEET,
+            "xls" to SPREADSHEET, "xlsx" to SPREADSHEET, "xlsm" to SPREADSHEET,
+            "xlsb" to SPREADSHEET, "xltx" to SPREADSHEET, "csv" to SPREADSHEET,
             "ods" to SPREADSHEET, "tsv" to SPREADSHEET,
             // Presentations
             "ppt" to PRESENTATION, "pptx" to PRESENTATION, "key" to PRESENTATION,

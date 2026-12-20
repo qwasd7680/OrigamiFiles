@@ -377,7 +377,17 @@ fun OrigamiApp(
                         )
                         is PreviewRequest.Media -> MediaPreviewScreen(
                             item = preview.item,
+                            smbRepository = viewModel.smbRepository,
+                            ftpSftpRepository = viewModel.ftpSftpRepository,
                             onClose = viewModel::closePreview,
+                            onOpenExternal = {
+                                if (preview.item.isRemoteSmb) {
+                                    viewModel.closePreview()
+                                    viewModel.openRemoteViaTempCache(preview.item, forceExternal = true)
+                                } else {
+                                    viewModel.storageRepository.openWithExternalApp(preview.item.path)
+                                }
+                            },
                         )
                         is PreviewRequest.Pdf -> PdfPreviewScreen(
                             item = preview.item,

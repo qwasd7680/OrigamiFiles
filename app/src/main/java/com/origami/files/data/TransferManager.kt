@@ -223,6 +223,8 @@ class TransferManager(
         category: FileCategory,
         totalBytes: Long,
         destFile: File,
+        silentBanner: Boolean = false,
+        onSuccessFile: ((File) -> Unit)? = null,
         runner: suspend (onBytes: (Long) -> Unit, isCancelled: () -> Boolean) -> Result<File>,
     ) {
         val id = UUID.randomUUID().toString()
@@ -257,8 +259,15 @@ class TransferManager(
             }
             result.onSuccess { file ->
                 finishTask(id, TransferStatus.COMPLETED, maxOf(processed, file.length()))
-                onBanner("已下载到 Download/Origami Files/${file.name}", BannerTone.SUCCESS)
+                if (!silentBanner) {
+                    onBanner("已下载到 Download/Origami Files/${file.name}", BannerTone.SUCCESS)
+                }
                 onCompleted()
+                if (onSuccessFile != null) {
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        onSuccessFile(file)
+                    }
+                }
             }.onFailure { err ->
                 runCatching { if (destFile.exists()) destFile.delete() }
                 finishTask(id, TransferStatus.FAILED, processed, err.message)

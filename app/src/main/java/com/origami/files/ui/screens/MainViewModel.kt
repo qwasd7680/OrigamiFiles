@@ -1038,9 +1038,110 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { preferencesRepository.toggleFavorite(path) }
     }
 
+    private fun openRootViaTempCache(item: FileItem) {
+        viewModelScope.launch {
+            val cacheFile = storageRepository.remotePreviewCacheFile(
+                connectionId = "root",
+                remotePath = item.path,
+                fileName = item.name,
+                sizeBytes = item.sizeBytes,
+                lastModifiedMs = item.lastModifiedMs,
+            )
+            val readyFile = if (cacheFile.exists() && (item.sizeBytes <= 0L || cacheFile.length() == item.sizeBytes)) {
+                Result.success(cacheFile)
+            } else {
+                showBanner("正在准备打开：${item.name}", BannerTone.INFO)
+                rootRepository.readFileBytes(item.path, maxBytes = 64 * 1024 * 1024).map { bytes ->
+                    withContext(Dispatchers.IO) {
+                        cacheFile.writeBytes(bytes)
+                        cacheFile
+                    }
+                }
+            }
+            readyFile.onSuccess { file ->
+                val localItem = item.copy(path = file.absolutePath, isRootProtected = false)
+                if (localItem.isArchive) {
+                    openZipArchive(file.absolutePath)
+                } else {
+                    launchPreviewForRealFile(localItem, listOf(localItem))
+                }
+            }.onFailure { err ->
+                showBanner("无法读取受保护文件：${err.message ?: "未知错误"}", BannerTone.ERROR)
+            }
+        }
+    }
+
+    fun openRemoteViaTempCache(
+        item: FileItem,
+        cfgOverride: SmbConnectionConfig? = null,
+        forceExternal: Boolean = false,
+    ) {
+        val cfg = cfgOverride
+            ?: _browser.value.activeSmbConfig
+            ?: item.smbConnectionId?.let { id -> smbRepository.getConfig(id) ?: ftpSftpRepository.getConfig(id) }
+        val relPath = item.smbRelativePath
+        if (cfg == null || relPath == null) {
+            showBanner("远程连接已失效，请重新打开服务器", BannerTone.ERROR)
+            return
+        }
+
+        val cacheFile = storageRepository.remotePreviewCacheFile(
+            connectionId = cfg.id,
+            remotePath = relPath,
+            fileName = item.name,
+            sizeBytes = item.sizeBytes,
+            lastModifiedMs = item.lastModifiedMs,
+        )
+
+        fun openCachedFile(file: File) {
+            if (forceExternal) {
+                if (!storageRepository.openWithExternalApp(file.absolutePath)) {
+                    showBanner("未找到可打开此文件的应用", BannerTone.WARNING)
+                }
+                return
+            }
+            val localItem = item.copy(
+                path = file.absolutePath,
+                isRemoteSmb = false,
+                remoteProtocol = null,
+            )
+            if (localItem.isArchive) {
+                openZipArchive(file.absolutePath)
+            } else {
+                launchPreviewForRealFile(localItem, listOf(localItem))
+            }
+        }
+
+        if (cacheFile.exists() && (item.sizeBytes <= 0L || cacheFile.length() == item.sizeBytes)) {
+            openCachedFile(cacheFile)
+            return
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            storageRepository.trimRemotePreviewCache()
+        }
+        showBanner("正在准备打开：${item.name}", BannerTone.INFO)
+        transferManager.downloadRemote(
+            title = item.name,
+            category = item.category,
+            totalBytes = item.sizeBytes,
+            destFile = cacheFile,
+            silentBanner = true,
+            onSuccessFile = { file -> openCachedFile(file) },
+        ) { onBytes, isCancelled ->
+            if (cfg.protocol == RemoteProtocol.SMB) {
+                smbRepository.downloadToLocal(cfg, relPath, cacheFile, onBytes = onBytes, isCancelled = isCancelled)
+            } else {
+                ftpSftpRepository.downloadToLocal(cfg, relPath, cacheFile, onBytes = onBytes, isCancelled = isCancelled)
+            }
+        }
+    }
+
     fun openFileItem(item: FileItem, siblings: List<FileItem> = _browser.value.items) {
+        val binaryDocExts = setOf("doc", "docx", "odt", "rtf", "pages")
         if (item.isRemoteSmb) {
-            val smbCfg = _browser.value.activeSmbConfig ?: item.smbConnectionId?.let(smbRepository::getConfig)
+            val smbCfg = _browser.value.activeSmbConfig
+                ?: item.smbConnectionId?.let { id -> smbRepository.getConfig(id) ?: ftpSftpRepository.getConfig(id) }
             if (item.isDirectory) {
                 if (smbCfg != null && item.smbRelativePath != null) {
                     openSmbConnection(smbCfg, item.smbRelativePath, preserveEntryOrigin = true)
@@ -1054,10 +1155,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val idx = list.indexOfFirst { it.path == item.path }.coerceAtLeast(0)
                     _activePreview.value = PreviewRequest.Image(list, idx)
                 }
-                FileCategory.CODE, FileCategory.DOCUMENT -> {
+                FileCategory.VIDEO, FileCategory.AUDIO -> {
+                    _activePreview.value = PreviewRequest.Media(item)
+                }
+                FileCategory.CODE -> {
                     _activePreview.value = PreviewRequest.TextCode(item)
                 }
-                else -> showDetails(item)
+                FileCategory.DOCUMENT -> {
+                    if (item.extension in binaryDocExts) {
+                        openRemoteViaTempCache(item, smbCfg)
+                    } else {
+                        _activePreview.value = PreviewRequest.TextCode(item)
+                    }
+                }
+                else -> {
+                    openRemoteViaTempCache(item, smbCfg)
+                }
             }
             return
         }
@@ -1074,10 +1187,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val idx = list.indexOfFirst { it.path == item.path }.coerceAtLeast(0)
                     _activePreview.value = PreviewRequest.Image(list, idx)
                 }
-                FileCategory.CODE, FileCategory.DOCUMENT -> {
+                FileCategory.CODE -> {
                     _activePreview.value = PreviewRequest.TextCode(item)
                 }
-                else -> showDetails(item)
+                FileCategory.DOCUMENT -> {
+                    if (item.extension !in binaryDocExts) {
+                        _activePreview.value = PreviewRequest.TextCode(item)
+                    } else {
+                        openRootViaTempCache(item)
+                    }
+                }
+                else -> {
+                    openRootViaTempCache(item)
+                }
             }
             return
         }

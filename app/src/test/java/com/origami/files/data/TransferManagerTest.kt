@@ -2,6 +2,7 @@ package com.origami.files.data
 
 import android.content.ContextWrapper
 import com.origami.files.ui.theme.FileCategory
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -24,12 +25,16 @@ class TransferManagerTest {
         val destFile = File(tempDir, "sample.bin")
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
+            val completed = CompletableDeferred<Unit>()
             var completedCalls = 0
             val manager = TransferManager(
                 storageRepository = StorageRepository(ContextWrapper(null)),
                 scope = scope,
                 onBanner = { _, _ -> },
-                onCompleted = { completedCalls++ },
+                onCompleted = {
+                    completedCalls++
+                    completed.complete(Unit)
+                },
             )
             manager.downloadRemote(
                 title = "sample.bin",
@@ -44,11 +49,10 @@ class TransferManagerTest {
                 Result.success(destFile)
             }
 
-            val finished = withTimeout(3_000L) {
-                manager.tasks.first { list ->
-                    list.firstOrNull()?.status == TransferStatus.COMPLETED
-                }.first()
-            }
+            withTimeout(3_000L) { completed.await() }
+            val finished = manager.tasks.first { list ->
+                list.firstOrNull()?.status == TransferStatus.COMPLETED
+            }.first()
             assertEquals(TransferType.DOWNLOAD, finished.type)
             assertEquals(2048L, finished.bytesProcessed)
             assertEquals(2048L, finished.totalBytes)
@@ -68,12 +72,16 @@ class TransferManagerTest {
         val srcFile = File(srcDir, "payload.bin").apply { writeBytes(ByteArray(4096) { it.toByte() }) }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         try {
+            val completed = CompletableDeferred<Unit>()
             var completedCalls = 0
             val manager = TransferManager(
                 storageRepository = StorageRepository(ContextWrapper(null)),
                 scope = scope,
                 onBanner = { _, _ -> },
-                onCompleted = { completedCalls++ },
+                onCompleted = {
+                    completedCalls++
+                    completed.complete(Unit)
+                },
             )
             manager.copyOrMove(
                 paths = listOf(srcFile.absolutePath),
@@ -81,11 +89,10 @@ class TransferManagerTest {
                 isMove = false,
             )
 
-            val finished = withTimeout(3_000L) {
-                manager.tasks.first { list ->
-                    list.firstOrNull()?.status == TransferStatus.COMPLETED
-                }.first()
-            }
+            withTimeout(3_000L) { completed.await() }
+            val finished = manager.tasks.first { list ->
+                list.firstOrNull()?.status == TransferStatus.COMPLETED
+            }.first()
             assertEquals(TransferType.COPY, finished.type)
             assertEquals(4096L, finished.bytesProcessed)
             assertEquals(100, finished.progressPercent)

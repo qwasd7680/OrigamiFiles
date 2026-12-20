@@ -21,6 +21,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -505,6 +506,34 @@ class SmbRepository {
                 }
             }
         }
+    }
+
+    class SmbStreamHandle(
+        val file: com.hierynomus.smbj.share.File,
+        val length: Long,
+    ) : java.io.Closeable {
+        override fun close() {
+            runCatching { file.close() }
+        }
+    }
+
+    /**
+     * Opens a blocking random-access handle for Media3 DataSource (called on ExoPlayer loader thread).
+     */
+    fun openBlockingStreamHandle(connectionId: String, remotePath: String): SmbStreamHandle {
+        val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
+        val share = runBlocking { getOrOpenPreviewShare(config) }
+        val smbPath = SmbPathUtils.toSmbPath(remotePath)
+        val remoteFile = share.openFile(
+            smbPath,
+            EnumSet.of(AccessMask.GENERIC_READ),
+            null,
+            SMB2ShareAccess.ALL,
+            SMB2CreateDisposition.FILE_OPEN,
+            null,
+        )
+        val length = runCatching { remoteFile.length }.getOrDefault(-1L)
+        return SmbStreamHandle(remoteFile, length)
     }
 
     suspend fun readTextInMemory(
