@@ -1,0 +1,859 @@
+package com.origami.files.ui.screens
+
+import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.origami.files.OrigamiApplication
+import com.origami.files.data.ApkMetadata
+import com.origami.files.data.AppBannerMessage
+import com.origami.files.data.AppPreferences
+import com.origami.files.data.BannerTone
+import com.origami.files.data.CategorySummary
+import com.origami.files.data.ClipboardMode
+import com.origami.files.data.ClipboardState
+import com.origami.files.data.ExifMetadata
+import com.origami.files.data.FileItem
+import com.origami.files.data.PreferencesRepository
+import com.origami.files.data.RootRepository
+import com.origami.files.data.SmbConnectionConfig
+import com.origami.files.data.SmbPathUtils
+import com.origami.files.data.SmbRepository
+import com.origami.files.data.SortField
+import com.origami.files.data.StorageRepository
+import com.origami.files.data.StorageScanResult
+import com.origami.files.data.StorageVolumeInfo
+import com.origami.files.data.TransferManager
+import com.origami.files.data.TransferTask
+import com.origami.files.ui.components.AppDestination
+import com.origami.files.ui.theme.DashboardCardId
+import com.origami.files.ui.theme.FileCategory
+import com.origami.files.ui.theme.ThemeSettings
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.concurrent.atomic.AtomicLong
+
+sealed interface PreviewRequest {
+    data class Image(val items: List<FileItem>, val initialIndex: Int) : PreviewRequest
+    data class Media(val item: FileItem) : PreviewRequest
+    data class Pdf(val item: FileItem) : PreviewRequest
+    data class TextCode(val item: FileItem) : PreviewRequest
+    data class Apk(val item: FileItem, val metadata: ApkMetadata?) : PreviewRequest
+}
+
+data class BrowserState(
+    val currentPath: String = "",
+    val activeZipPath: String? = null,
+    val zipInnerPrefix: String = "",
+    val activeSmbConfig: SmbConnectionConfig? = null,
+    val smbPath: String = "",
+    val isRootBrowsing: Boolean = false,
+    val items: List<FileItem> = emptyList(),
+    val isLoading: Boolean = false,
+    val error: String? = null,
+    val searchQuery: String = "",
+    val searchActive: Boolean = false,
+    val selectedPaths: Set<String> = emptySet(),
+) {
+    val inSelectionMode: Boolean get() = selectedPaths.isNotEmpty()
+    val inZipMode: Boolean get() = activeZipPath != null
+    val inSmbMode: Boolean get() = activeSmbConfig != null
+    val displayTitle: String
+        get() = when {
+            activeSmbConfig != null && smbPath.isEmpty() -> activeSmbConfig.displayLabel
+            activeSmbConfig != null -> SmbPathUtils.normalize(smbPath).substringAfterLast('/')
+            activeZipPath != null && zipInnerPrefix.isEmpty() -> File(activeZipPath).name
+            activeZipPath != null -> zipInnerPrefix.trimEnd('/').substringAfterLast('/')
+            currentPath == "/" -> "根目录 /"
+            currentPath.isNotEmpty() -> File(currentPath).name.ifBlank { "内部存储" }
+            else -> "文件"
+        }
+}
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val origamiApp = application as OrigamiApplication
+    val preferencesRepository = PreferencesRepository(application)
+    val storageRepository = StorageRepository(application)
+    val smbRepository: SmbRepository = origamiApp.smbRepository
+    val rootRepository: RootRepository = origamiApp.rootRepository
+
+    private val bannerIdGen = AtomicLong(1L)
+    private val _banners = MutableStateFlow<List<AppBannerMessage>>(emptyList())
+    val banners: StateFlow<List<AppBannerMessage>> = _banners.asStateFlow()
+
+    val preferences: StateFlow<AppPreferences> = preferencesRepository.preferencesFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppPreferences())
+
+    val transferManager = TransferManager(
+        storageRepository = storageRepository,
+        scope = viewModelScope,
+        onBanner = { msg, tone -> showBanner(msg, tone) },
+        onCompleted = { refreshAll() },
+    )
+    val transferTasks: StateFlow<List<TransferTask>> = transferManager.tasks
+
+    private val _currentDestination = MutableStateFlow(AppDestination.HOME)
+    val currentDestination: StateFlow<AppDestination> = _currentDestination.asStateFlow()
+
+    private val _volumes = MutableStateFlow<List<StorageVolumeInfo>>(emptyList())
+    val volumes: StateFlow<List<StorageVolumeInfo>> = _volumes.asStateFlow()
+
+    private val _hasAllFilesAccess = MutableStateFlow(storageRepository.hasAllFilesAccess())
+    val hasAllFilesAccess: StateFlow<Boolean> = _hasAllFilesAccess.asStateFlow()
+
+    private val _categorySummaries = MutableStateFlow<List<CategorySummary>>(emptyList())
+    val categorySummaries: StateFlow<List<CategorySummary>> = _categorySummaries.asStateFlow()
+
+    private val _recentFiles = MutableStateFlow<List<FileItem>>(emptyList())
+    val recentFiles: StateFlow<List<FileItem>> = _recentFiles.asStateFlow()
+
+    private val _isScanning = MutableStateFlow(false)
+    val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
+
+    private val _scanResult = MutableStateFlow<StorageScanResult?>(null)
+    val scanResult: StateFlow<StorageScanResult?> = _scanResult.asStateFlow()
+
+    private val _homeEditMode = MutableStateFlow(false)
+    val homeEditMode: StateFlow<Boolean> = _homeEditMode.asStateFlow()
+
+    private val _browser = MutableStateFlow(BrowserState())
+    val browser: StateFlow<BrowserState> = _browser.asStateFlow()
+
+    private val _selectedCategory = MutableStateFlow<FileCategory?>(null)
+    val selectedCategory: StateFlow<FileCategory?> = _selectedCategory.asStateFlow()
+
+    private val _categorySearchQuery = MutableStateFlow("")
+    val categorySearchQuery: StateFlow<String> = _categorySearchQuery.asStateFlow()
+
+    private val _categoryFiles = MutableStateFlow<List<FileItem>>(emptyList())
+    val categoryFiles: StateFlow<List<FileItem>> = _categoryFiles.asStateFlow()
+
+    private val _categoryLoading = MutableStateFlow(false)
+    val categoryLoading: StateFlow<Boolean> = _categoryLoading.asStateFlow()
+
+    private val _clipboard = MutableStateFlow<ClipboardState?>(null)
+    val clipboard: StateFlow<ClipboardState?> = _clipboard.asStateFlow()
+
+    private val _detailItem = MutableStateFlow<FileItem?>(null)
+    val detailItem: StateFlow<FileItem?> = _detailItem.asStateFlow()
+
+    private val _detailMd5 = MutableStateFlow<String?>(null)
+    val detailMd5: StateFlow<String?> = _detailMd5.asStateFlow()
+
+    private val _detailMd5Loading = MutableStateFlow(false)
+    val detailMd5Loading: StateFlow<Boolean> = _detailMd5Loading.asStateFlow()
+
+    private val _detailExif = MutableStateFlow<ExifMetadata?>(null)
+    val detailExif: StateFlow<ExifMetadata?> = _detailExif.asStateFlow()
+
+    private val _detailMediaMeta = MutableStateFlow<List<Pair<String, String>>>(emptyList())
+    val detailMediaMeta: StateFlow<List<Pair<String, String>>> = _detailMediaMeta.asStateFlow()
+
+    private val _showTransferSheet = MutableStateFlow(false)
+    val showTransferSheet: StateFlow<Boolean> = _showTransferSheet.asStateFlow()
+
+    private val _showAppearanceScreen = MutableStateFlow(false)
+    val showAppearanceScreen: StateFlow<Boolean> = _showAppearanceScreen.asStateFlow()
+
+    private val _editingSmbSheet = MutableStateFlow<Pair<Boolean, SmbConnectionConfig?>>(false to null)
+    val editingSmbSheet: StateFlow<Pair<Boolean, SmbConnectionConfig?>> = _editingSmbSheet.asStateFlow()
+
+    private val _activePreview = MutableStateFlow<PreviewRequest?>(null)
+    val activePreview: StateFlow<PreviewRequest?> = _activePreview.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            preferencesRepository.preferencesFlow.collect { prefs ->
+                smbRepository.registerConfigs(prefs.smbConnections)
+            }
+        }
+        viewModelScope.launch {
+            storageRepository.ensureDemoWorkspaceIfSandboxed()
+            val root = storageRepository.primaryRootPath()
+            _browser.update { it.copy(currentPath = root) }
+            refreshAll()
+        }
+    }
+
+    fun onResumeCheckPermission() {
+        val granted = storageRepository.hasAllFilesAccess()
+        if (granted != _hasAllFilesAccess.value) {
+            _hasAllFilesAccess.value = granted
+            val root = storageRepository.primaryRootPath()
+            _browser.update {
+                it.copy(currentPath = root, activeZipPath = null, zipInnerPrefix = "", activeSmbConfig = null, smbPath = "")
+            }
+            refreshAll()
+        }
+    }
+
+    fun navigateTo(dest: AppDestination) {
+        _currentDestination.value = dest
+        if (dest != AppDestination.SETTINGS) {
+            _showAppearanceScreen.value = false
+        }
+        if (dest == AppDestination.CATEGORIES && _categoryFiles.value.isEmpty()) {
+            loadCategoryFiles()
+        }
+    }
+
+    fun openAppearanceScreen() { _showAppearanceScreen.value = true }
+    fun closeAppearanceScreen() { _showAppearanceScreen.value = false }
+    fun openTransferSheet() { _showTransferSheet.value = true }
+    fun closeTransferSheet() { _showTransferSheet.value = false }
+    fun toggleHomeEditMode() { _homeEditMode.update { !it } }
+
+    fun openAddSmbSheet() { _editingSmbSheet.value = true to null }
+    fun openEditSmbSheet(config: SmbConnectionConfig) { _editingSmbSheet.value = true to config }
+    fun closeSmbSheet() { _editingSmbSheet.value = false to null }
+
+    fun saveSmbConnection(config: SmbConnectionConfig) {
+        viewModelScope.launch {
+            val list = preferences.value.smbConnections.toMutableList()
+            val idx = list.indexOfFirst { it.id == config.id }
+            if (idx >= 0) list[idx] = config else list.add(config)
+            preferencesRepository.setSmbConnections(list)
+            smbRepository.registerConfigs(list)
+            showBanner("已保存 SMB 连接：${config.displayLabel}", BannerTone.SUCCESS)
+        }
+    }
+
+    fun deleteSmbConnection(id: String) {
+        viewModelScope.launch {
+            val list = preferences.value.smbConnections.filterNot { it.id == id }
+            preferencesRepository.setSmbConnections(list)
+            smbRepository.closeConnection(id)
+            smbRepository.registerConfigs(list)
+            if (_browser.value.activeSmbConfig?.id == id) {
+                openDirectory(storageRepository.primaryRootPath())
+            }
+            showBanner("已删除 SMB 连接", BannerTone.INFO)
+        }
+    }
+
+    suspend fun testSmbConnection(config: SmbConnectionConfig): Result<Int> =
+        smbRepository.testConnection(config)
+
+    fun openSmbConnection(config: SmbConnectionConfig, remotePath: String = "") {
+        val normalized = SmbPathUtils.normalize(remotePath)
+        _browser.update {
+            it.copy(
+                activeSmbConfig = config,
+                smbPath = normalized,
+                activeZipPath = null,
+                zipInnerPrefix = "",
+                isRootBrowsing = false,
+                selectedPaths = emptySet(),
+                searchQuery = "",
+                searchActive = false,
+            )
+        }
+        _currentDestination.value = AppDestination.FILES
+        refreshBrowser()
+    }
+
+    fun setRootModeEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            if (!enabled) {
+                preferencesRepository.setRootModeEnabled(false)
+                showBanner("已关闭 ROOT 完整访问", BannerTone.INFO)
+                if (_browser.value.isRootBrowsing) {
+                    openDirectory(storageRepository.primaryRootPath())
+                }
+                return@launch
+            }
+            val granted = rootRepository.checkRootAccess()
+            if (granted) {
+                preferencesRepository.setRootModeEnabled(true)
+                showBanner("ROOT 权限已授予，可访问系统根目录 /", BannerTone.SUCCESS)
+                refreshBrowser()
+            } else {
+                preferencesRepository.setRootModeEnabled(false)
+                showBanner("未检测到 ROOT 权限或授权被拒绝", BannerTone.WARNING)
+            }
+        }
+    }
+
+    fun moveDashboardCard(id: DashboardCardId, delta: Int) {
+        viewModelScope.launch {
+            val current = preferences.value.dashboardOrder.toMutableList()
+            val idx = current.indexOf(id)
+            val target = (idx + delta).coerceIn(0, current.lastIndex)
+            if (idx >= 0 && idx != target) {
+                current.removeAt(idx)
+                current.add(target, id)
+                preferencesRepository.setDashboardOrder(current)
+            }
+        }
+    }
+
+    fun toggleCardVisibility(id: DashboardCardId) {
+        viewModelScope.launch { preferencesRepository.toggleCardVisibility(id) }
+    }
+
+    fun updateTheme(transform: (ThemeSettings) -> ThemeSettings) {
+        viewModelScope.launch { preferencesRepository.updateTheme(transform) }
+    }
+
+    fun setShowHiddenFiles(show: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setShowHiddenFiles(show)
+            refreshBrowser()
+        }
+    }
+
+    fun setFtpQuickToggle(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setFtpQuickToggle(enabled)
+            showBanner(
+                if (enabled) "局域网共享已模拟开启（端口 2121）" else "局域网共享已关闭",
+                BannerTone.INFO,
+            )
+        }
+    }
+
+    fun toggleGridView() {
+        viewModelScope.launch {
+            preferencesRepository.setGridViewEnabled(!preferences.value.gridViewEnabled)
+        }
+    }
+
+    fun setSort(field: SortField, ascending: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setSort(field, ascending)
+            refreshBrowser()
+        }
+    }
+
+    fun refreshAll() {
+        _hasAllFilesAccess.value = storageRepository.hasAllFilesAccess()
+        _volumes.value = storageRepository.getStorageVolumes()
+        viewModelScope.launch {
+            _categorySummaries.value = storageRepository.loadCategorySummaries()
+            _recentFiles.value = storageRepository.loadRecentFiles(10)
+            refreshBrowser()
+            if (_currentDestination.value == AppDestination.CATEGORIES) {
+                loadCategoryFiles()
+            }
+        }
+    }
+
+    fun triggerStorageScan() {
+        if (_isScanning.value) return
+        viewModelScope.launch {
+            _isScanning.value = true
+            val started = System.currentTimeMillis()
+            val result = storageRepository.runQuickScan()
+            val elapsed = System.currentTimeMillis() - started
+            if (elapsed < 900L) delay(900L - elapsed)
+            _scanResult.value = result
+            _isScanning.value = false
+            showBanner(
+                "扫描完成：发现 ${result.largeFilesCount} 个大文件，${result.tempFilesCount} 个临时文件",
+                BannerTone.SUCCESS,
+            )
+        }
+    }
+
+    fun openDirectory(path: String) {
+        _browser.update {
+            it.copy(
+                currentPath = path,
+                activeZipPath = null,
+                zipInnerPrefix = "",
+                activeSmbConfig = null,
+                smbPath = "",
+                selectedPaths = emptySet(),
+                searchQuery = "",
+                searchActive = false,
+            )
+        }
+        _currentDestination.value = AppDestination.FILES
+        refreshBrowser()
+    }
+
+    fun openZipArchive(zipPath: String, innerPrefix: String = "") {
+        _browser.update {
+            it.copy(
+                activeZipPath = zipPath,
+                zipInnerPrefix = innerPrefix,
+                activeSmbConfig = null,
+                smbPath = "",
+                selectedPaths = emptySet(),
+            )
+        }
+        _currentDestination.value = AppDestination.FILES
+        refreshBrowser()
+    }
+
+    fun navigateUp(): Boolean {
+        val state = _browser.value
+        if (state.inSelectionMode) {
+            clearSelection()
+            return true
+        }
+        if (state.activeSmbConfig != null) {
+            if (state.smbPath.isNotEmpty()) {
+                openSmbConnection(state.activeSmbConfig, SmbPathUtils.parentPath(state.smbPath))
+            } else {
+                openDirectory(storageRepository.primaryRootPath())
+            }
+            return true
+        }
+        if (state.activeZipPath != null) {
+            if (state.zipInnerPrefix.isNotEmpty()) {
+                val trimmed = state.zipInnerPrefix.trimEnd('/')
+                val parent = if (trimmed.contains('/')) trimmed.substringBeforeLast('/') + "/" else ""
+                openZipArchive(state.activeZipPath, parent)
+            } else {
+                _browser.update { it.copy(activeZipPath = null, zipInnerPrefix = "") }
+                refreshBrowser()
+            }
+            return true
+        }
+        val rootEnabled = preferences.value.rootModeEnabled
+        val primaryRoot = storageRepository.primaryRootPath()
+        if (state.currentPath.isNotEmpty() && state.currentPath != if (rootEnabled) "/" else primaryRoot) {
+            val parent = File(state.currentPath).parentFile?.absolutePath ?: if (rootEnabled) "/" else primaryRoot
+            if (rootEnabled || parent.startsWith(primaryRoot) || storageRepository.hasAllFilesAccess()) {
+                openDirectory(parent)
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun shouldUseRoot(path: String, rootEnabled: Boolean): Boolean {
+        if (!rootEnabled) return false
+        val primaryRoot = storageRepository.primaryRootPath()
+        return path == "/" ||
+            !path.startsWith(primaryRoot) ||
+            path.contains("/Android/data") ||
+            path.contains("/Android/obb") ||
+            !File(path).canRead()
+    }
+
+    fun refreshBrowser() {
+        viewModelScope.launch {
+            val state = _browser.value
+            val prefs = preferences.first()
+            _browser.update { it.copy(isLoading = true, error = null) }
+
+            val smbCfg = state.activeSmbConfig
+            if (smbCfg != null) {
+                smbRepository.listDirectory(
+                    config = smbCfg,
+                    remotePath = state.smbPath,
+                    showHidden = prefs.showHiddenFiles,
+                    sortField = prefs.sortField,
+                    sortAscending = prefs.sortAscending,
+                ).onSuccess { items ->
+                    _browser.update { it.copy(items = items, isLoading = false, isRootBrowsing = false, error = null) }
+                }.onFailure { err ->
+                    _browser.update { it.copy(items = emptyList(), isLoading = false, isRootBrowsing = false, error = err.message ?: "无法连接 SMB 共享") }
+                }
+                return@launch
+            }
+
+            if (state.activeZipPath != null) {
+                storageRepository.listZipArchive(
+                    zipPath = state.activeZipPath,
+                    innerPrefix = state.zipInnerPrefix,
+                    sortField = prefs.sortField,
+                    sortAscending = prefs.sortAscending,
+                ).onSuccess { items ->
+                    _browser.update { it.copy(items = items, isLoading = false, isRootBrowsing = false, error = null) }
+                }.onFailure { err ->
+                    _browser.update { it.copy(isLoading = false, error = err.message ?: "无法读取压缩包") }
+                }
+                return@launch
+            }
+
+            val path = state.currentPath.ifBlank { storageRepository.primaryRootPath() }
+            if (shouldUseRoot(path, prefs.rootModeEnabled)) {
+                rootRepository.listDirectory(
+                    path = path,
+                    showHidden = prefs.showHiddenFiles,
+                    sortField = prefs.sortField,
+                    sortAscending = prefs.sortAscending,
+                ).onSuccess { items ->
+                    _browser.update { it.copy(items = items, isLoading = false, isRootBrowsing = true, error = null) }
+                }.onFailure { err ->
+                    _browser.update { it.copy(isLoading = false, isRootBrowsing = true, error = err.message ?: "ROOT 读取目录失败") }
+                }
+                return@launch
+            }
+
+            storageRepository.listDirectory(
+                path = path,
+                showHidden = prefs.showHiddenFiles,
+                sortField = prefs.sortField,
+                sortAscending = prefs.sortAscending,
+            ).onSuccess { items ->
+                if (items.isEmpty() && prefs.rootModeEnabled) {
+                    val rootResult = rootRepository.listDirectory(path, prefs.showHiddenFiles, prefs.sortField, prefs.sortAscending)
+                    val rootItems = rootResult.getOrNull()
+                    if (!rootItems.isNullOrEmpty()) {
+                        _browser.update { it.copy(items = rootItems, isLoading = false, isRootBrowsing = true, error = null) }
+                        return@onSuccess
+                    }
+                }
+                _browser.update { it.copy(items = items, isLoading = false, isRootBrowsing = false, error = null) }
+            }.onFailure { err ->
+                _browser.update { it.copy(isLoading = false, isRootBrowsing = false, error = err.message ?: "无法读取目录") }
+            }
+        }
+    }
+
+    fun setBrowserSearchActive(active: Boolean) {
+        _browser.update { it.copy(searchActive = active, searchQuery = if (active) it.searchQuery else "") }
+    }
+
+    fun setBrowserSearchQuery(query: String) {
+        _browser.update { it.copy(searchQuery = query) }
+    }
+
+    fun openCategory(category: FileCategory?) {
+        _selectedCategory.value = category
+        _currentDestination.value = AppDestination.CATEGORIES
+        loadCategoryFiles()
+    }
+
+    fun setCategorySearchQuery(query: String) {
+        _categorySearchQuery.value = query
+        loadCategoryFiles()
+    }
+
+    fun loadCategoryFiles() {
+        viewModelScope.launch {
+            _categoryLoading.value = true
+            _categoryFiles.value = storageRepository.loadFilesByCategory(
+                category = _selectedCategory.value,
+                query = _categorySearchQuery.value,
+            )
+            _categoryLoading.value = false
+        }
+    }
+
+    fun toggleSelection(path: String) {
+        _browser.update { state ->
+            val next = if (path in state.selectedPaths) state.selectedPaths - path else state.selectedPaths + path
+            state.copy(selectedPaths = next)
+        }
+    }
+
+    fun selectAll() {
+        _browser.update { state -> state.copy(selectedPaths = state.items.map { it.path }.toSet()) }
+    }
+
+    fun clearSelection() {
+        _browser.update { it.copy(selectedPaths = emptySet()) }
+    }
+
+    fun copyToClipboard(paths: List<String>, mode: ClipboardMode) {
+        if (paths.isEmpty()) return
+        _clipboard.value = ClipboardState(mode = mode, paths = paths)
+        clearSelection()
+        showBanner(
+            "已准备${if (mode == ClipboardMode.COPY) "复制" else "移动"} ${paths.size} 项，前往目标目录粘贴",
+            BannerTone.INFO,
+        )
+    }
+
+    fun pasteClipboardHere() {
+        val cb = _clipboard.value ?: return
+        val state = _browser.value
+        if (state.inZipMode || state.inSmbMode) {
+            showBanner("暂不支持直接粘贴到压缩包或 SMB 共享", BannerTone.WARNING)
+            return
+        }
+        val dest = state.currentPath
+        _clipboard.value = null
+        if (state.isRootBrowsing) {
+            viewModelScope.launch {
+                rootRepository.copyOrMove(cb.paths, dest, isMove = cb.mode == ClipboardMode.MOVE)
+                    .onSuccess {
+                        showBanner("ROOT 操作完成", BannerTone.SUCCESS)
+                        refreshBrowser()
+                    }
+                    .onFailure { showBanner("ROOT 操作失败：${it.message}", BannerTone.ERROR) }
+            }
+        } else {
+            transferManager.copyOrMove(cb.paths, dest, isMove = cb.mode == ClipboardMode.MOVE)
+        }
+    }
+
+    fun clearClipboard() { _clipboard.value = null }
+
+    fun createFolder(name: String) {
+        val state = _browser.value
+        viewModelScope.launch {
+            val res = when {
+                state.activeSmbConfig != null -> smbRepository.createFolder(state.activeSmbConfig, state.smbPath, name)
+                state.isRootBrowsing -> rootRepository.createFolder(state.currentPath, name)
+                else -> storageRepository.createFolder(state.currentPath, name).map { }
+            }
+            res.onSuccess {
+                showBanner("已创建文件夹：$name", BannerTone.SUCCESS)
+                refreshBrowser()
+            }.onFailure { showBanner(it.message ?: "创建失败", BannerTone.ERROR) }
+        }
+    }
+
+    fun createTextFile(name: String) {
+        val state = _browser.value
+        viewModelScope.launch {
+            val res = when {
+                state.activeSmbConfig != null -> smbRepository.createTextFile(state.activeSmbConfig, state.smbPath, name)
+                state.isRootBrowsing -> rootRepository.createTextFile(state.currentPath, name)
+                else -> storageRepository.createTextFile(state.currentPath, name).map { }
+            }
+            res.onSuccess {
+                showBanner("已创建文件：$name", BannerTone.SUCCESS)
+                refreshBrowser()
+            }.onFailure { showBanner(it.message ?: "创建失败", BannerTone.ERROR) }
+        }
+    }
+
+    fun renameItem(item: FileItem, newName: String) {
+        val smbCfg = _browser.value.activeSmbConfig
+        viewModelScope.launch {
+            val res = when {
+                item.isRemoteSmb && smbCfg != null && item.smbRelativePath != null ->
+                    smbRepository.rename(smbCfg, item.smbRelativePath, newName, item.isDirectory)
+                item.isRootProtected -> rootRepository.rename(item.path, newName)
+                else -> storageRepository.rename(item.path, newName).map { }
+            }
+            res.onSuccess {
+                showBanner("已重命名为 $newName", BannerTone.SUCCESS)
+                refreshAll()
+            }.onFailure { showBanner(it.message ?: "重命名失败", BannerTone.ERROR) }
+        }
+    }
+
+    fun deletePaths(paths: List<String>) {
+        if (paths.isEmpty()) return
+        val state = _browser.value
+        viewModelScope.launch {
+            val res = when {
+                state.activeSmbConfig != null -> runCatching {
+                    var count = 0
+                    for (p in paths) {
+                        val item = state.items.firstOrNull { it.path == p } ?: continue
+                        val rel = item.smbRelativePath ?: continue
+                        smbRepository.delete(state.activeSmbConfig, rel, item.isDirectory).getOrThrow()
+                        count++
+                    }
+                    count
+                }
+                state.isRootBrowsing -> rootRepository.deletePaths(paths)
+                else -> storageRepository.deletePaths(paths)
+            }
+            res.onSuccess { count ->
+                clearSelection()
+                showBanner("已删除 $count 项", BannerTone.SUCCESS)
+                refreshAll()
+            }.onFailure { showBanner(it.message ?: "删除失败", BannerTone.ERROR) }
+        }
+    }
+
+    fun compressPaths(paths: List<String>, archiveName: String) {
+        val clean = archiveName.trim().let { if (it.endsWith(".zip", ignoreCase = true)) it else "$it.zip" }
+        val outputPath = File(_browser.value.currentPath, clean).absolutePath
+        clearSelection()
+        transferManager.compress(paths, outputPath)
+    }
+
+    fun extractActiveZipHere() {
+        val zipPath = _browser.value.activeZipPath ?: return
+        val zipFile = File(zipPath)
+        val destDir = File(zipFile.parentFile, zipFile.nameWithoutExtension)
+        transferManager.extract(zipPath, destDir.absolutePath)
+    }
+
+    fun extractZipItem(item: FileItem) {
+        val zipFile = File(item.path)
+        val destDir = File(zipFile.parentFile, zipFile.nameWithoutExtension)
+        transferManager.extract(item.path, destDir.absolutePath)
+    }
+
+    fun toggleFavorite(path: String) {
+        viewModelScope.launch { preferencesRepository.toggleFavorite(path) }
+    }
+
+    fun openFileItem(item: FileItem, siblings: List<FileItem> = _browser.value.items) {
+        if (item.isRemoteSmb) {
+            val smbCfg = _browser.value.activeSmbConfig ?: item.smbConnectionId?.let(smbRepository::getConfig)
+            if (item.isDirectory) {
+                if (smbCfg != null && item.smbRelativePath != null) {
+                    openSmbConnection(smbCfg, item.smbRelativePath)
+                }
+                return
+            }
+            when (item.category) {
+                FileCategory.IMAGE -> {
+                    val images = siblings.filter { it.category == FileCategory.IMAGE && it.isRemoteSmb }
+                    val list = images.ifEmpty { listOf(item) }
+                    val idx = list.indexOfFirst { it.path == item.path }.coerceAtLeast(0)
+                    _activePreview.value = PreviewRequest.Image(list, idx)
+                }
+                FileCategory.CODE, FileCategory.DOCUMENT -> {
+                    _activePreview.value = PreviewRequest.TextCode(item)
+                }
+                else -> showDetails(item)
+            }
+            return
+        }
+
+        if (item.isRootProtected) {
+            if (item.isDirectory) {
+                openDirectory(item.path)
+                return
+            }
+            when (item.category) {
+                FileCategory.IMAGE -> {
+                    val images = siblings.filter { it.category == FileCategory.IMAGE && it.isRootProtected }
+                    val list = images.ifEmpty { listOf(item) }
+                    val idx = list.indexOfFirst { it.path == item.path }.coerceAtLeast(0)
+                    _activePreview.value = PreviewRequest.Image(list, idx)
+                }
+                FileCategory.CODE, FileCategory.DOCUMENT -> {
+                    _activePreview.value = PreviewRequest.TextCode(item)
+                }
+                else -> showDetails(item)
+            }
+            return
+        }
+
+        if (item.isDirectory) {
+            if (item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null) {
+                openZipArchive(item.zipContainerPath, item.zipEntryPath)
+            } else {
+                openDirectory(item.path)
+            }
+            return
+        }
+        if (item.isArchive && !item.isVirtualZipEntry) {
+            openZipArchive(item.path)
+            return
+        }
+        if (item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null) {
+            viewModelScope.launch {
+                storageRepository.extractZipEntryToTemp(item.zipContainerPath, item.zipEntryPath)
+                    .onSuccess { extracted ->
+                        val tempItem = item.copy(path = extracted.absolutePath, isVirtualZipEntry = false)
+                        launchPreviewForRealFile(tempItem, listOf(tempItem))
+                    }
+                    .onFailure { showBanner("无法预览压缩包条目：${it.message}", BannerTone.ERROR) }
+            }
+            return
+        }
+        launchPreviewForRealFile(item, siblings)
+    }
+
+    private fun launchPreviewForRealFile(item: FileItem, siblings: List<FileItem>) {
+        when (item.category) {
+            FileCategory.IMAGE -> {
+                val images = siblings.filter { it.category == FileCategory.IMAGE && !it.isVirtualZipEntry && !it.isRemoteSmb && !it.isRootProtected }
+                val list = images.ifEmpty { listOf(item) }
+                val idx = list.indexOfFirst { it.path == item.path }.coerceAtLeast(0)
+                _activePreview.value = PreviewRequest.Image(list, idx)
+            }
+            FileCategory.VIDEO, FileCategory.AUDIO -> _activePreview.value = PreviewRequest.Media(item)
+            FileCategory.PDF -> _activePreview.value = PreviewRequest.Pdf(item)
+            FileCategory.CODE, FileCategory.DOCUMENT -> {
+                if (item.extension in setOf("doc", "docx", "odt", "rtf")) {
+                    val opened = storageRepository.openWithExternalApp(item.path)
+                    if (!opened) showBanner("未找到可打开此文档的应用", BannerTone.WARNING)
+                } else {
+                    _activePreview.value = PreviewRequest.TextCode(item)
+                }
+            }
+            FileCategory.APK -> {
+                viewModelScope.launch {
+                    val meta = storageRepository.readApkInfo(item.path)
+                    _activePreview.value = PreviewRequest.Apk(item, meta)
+                }
+            }
+            else -> {
+                val opened = storageRepository.openWithExternalApp(item.path)
+                if (!opened) showBanner("未找到支持此格式的应用", BannerTone.WARNING)
+            }
+        }
+    }
+
+    fun closePreview() { _activePreview.value = null }
+
+    fun showDetails(item: FileItem) {
+        _detailItem.value = item
+        _detailMd5.value = null
+        _detailMd5Loading.value = false
+        _detailExif.value = null
+        _detailMediaMeta.value = emptyList()
+        if (!item.isDirectory && !item.isVirtualZipEntry && !item.isRemoteSmb && !item.isRootProtected) {
+            viewModelScope.launch {
+                when (item.category) {
+                    FileCategory.IMAGE -> _detailExif.value = storageRepository.readExif(item.path)
+                    FileCategory.VIDEO, FileCategory.AUDIO -> _detailMediaMeta.value = storageRepository.readMediaMetadata(item.path)
+                    else -> {}
+                }
+            }
+        }
+    }
+
+    fun dismissDetails() { _detailItem.value = null }
+
+    fun computeDetailMd5() {
+        val item = _detailItem.value ?: return
+        if (item.isDirectory || item.isVirtualZipEntry || item.isRemoteSmb || item.isRootProtected || _detailMd5Loading.value) return
+        viewModelScope.launch {
+            _detailMd5Loading.value = true
+            storageRepository.computeMd5(item.path)
+                .onSuccess { _detailMd5.value = it }
+                .onFailure { _detailMd5.value = "计算失败" }
+            _detailMd5Loading.value = false
+        }
+    }
+
+    fun copyTextToSystemClipboard(label: String, text: String) {
+        val cm = getApplication<Application>().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        showBanner("已复制：$label", BannerTone.SUCCESS)
+    }
+
+    fun sharePaths(paths: List<String>) {
+        if (!storageRepository.shareFiles(paths)) {
+            showBanner("没有可分享的本地文件", BannerTone.WARNING)
+        }
+    }
+
+    fun showBanner(
+        message: String,
+        tone: BannerTone = BannerTone.INFO,
+        actionLabel: String? = null,
+        onAction: (() -> Unit)? = null,
+    ) {
+        val banner = AppBannerMessage(
+            id = bannerIdGen.getAndIncrement(),
+            message = message,
+            tone = tone,
+            actionLabel = actionLabel,
+            onAction = onAction,
+        )
+        _banners.update { listOf(banner) + it }
+    }
+
+    fun dismissBanner(id: Long) {
+        _banners.update { list -> list.filterNot { it.id == id } }
+    }
+}

@@ -1,0 +1,242 @@
+package com.origami.files.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.origami.files.ui.theme.AppShapes
+import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppTheme
+import com.origami.files.ui.theme.SurfaceLevel
+import com.origami.files.ui.theme.SurfaceLevelScope
+import com.origami.files.ui.theme.currentSurfaceColor
+
+@Composable
+fun ListSectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    topPadding: Dp = AppTheme.spacing.listSectionGap,
+    trailing: @Composable RowScope.() -> Unit = {},
+) {
+    val spacing = AppTheme.spacing
+    val scheme = AppTheme.colorScheme
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                start = spacing.listInsets.leading,
+                end = spacing.listInsets.trailing,
+                top = topPadding,
+                bottom = spacing.listHeaderGap,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = title,
+            style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            content = trailing,
+        )
+    }
+}
+
+@Composable
+fun InfoSectionHeader(
+    title: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = AppTheme.spacing
+    val scheme = AppTheme.colorScheme
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                start = spacing.listInsets.leading,
+                end = spacing.listInsets.trailing,
+                bottom = spacing.infoSectionContentGap,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = scheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = title,
+            style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * iOS-style inset grouped list section: 26dp continuous corner, card surface, NO shadow (DESIGN.md §4.1 & §12).
+ */
+@Composable
+fun GroupedListSection(
+    modifier: Modifier = Modifier,
+    horizontalMargin: Dp = AppTheme.spacing.listInsets.margin,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val cardColor = currentSurfaceColor(SurfaceLevel.CARD)
+    SurfaceLevelScope(SurfaceLevel.CARD) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalMargin)
+                .clip(AppShapes.ListGroup)
+                .background(cardColor),
+            content = content,
+        )
+    }
+}
+
+@Composable
+fun ListRowDivider(
+    startInset: Dp = AppTheme.spacing.listInsets.leading,
+) {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = startInset),
+        thickness = 0.5.dp,
+        color = AppTheme.colorScheme.outlineVariant,
+    )
+}
+
+@Composable
+fun PrismListRow(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    value: String? = null,
+    leadingIcon: ImageVector? = null,
+    leadingPlateColor: Color? = null,
+    showChevron: Boolean = false,
+    titleColor: Color = AppTheme.colorScheme.onSurface,
+    onClick: (() -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
+    val spacing = AppTheme.spacing
+    val scheme = AppTheme.colorScheme
+    val filled = AppTheme.settings.filledPrefixIcons && leadingPlateColor != null
+    val verticalPadding = if (subtitle == null) {
+        spacing.listRowSingleVerticalPadding
+    } else {
+        spacing.listRowTwoLineVerticalPadding
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = spacing.listRowMinHeight)
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = spacing.listInsets.leading, vertical = verticalPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leadingIcon != null) {
+            if (filled && leadingPlateColor != null) {
+                Box(
+                    modifier = Modifier
+                        .size(spacing.listBadgeSize)
+                        .background(leadingPlateColor, AppShapes.badge(spacing.listBadgeSize)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = leadingIcon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(spacing.listBadgeGlyphSize),
+                    )
+                }
+                Spacer(Modifier.width(spacing.listBadgeTitleGap))
+            } else {
+                Icon(
+                    imageVector = leadingIcon,
+                    contentDescription = null,
+                    tint = leadingPlateColor ?: scheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.width(spacing.listLeadingTitleGap))
+            }
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                style = AppText.BODY.style(fontFamily = AppTheme.fontFamily),
+                color = titleColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        if (!value.isNullOrBlank()) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = value,
+                style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (trailing != null) {
+            Spacer(Modifier.width(8.dp))
+            trailing()
+        }
+        if (showChevron) {
+            Spacer(Modifier.width(4.dp))
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}

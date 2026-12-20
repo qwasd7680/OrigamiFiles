@@ -1,0 +1,333 @@
+package com.origami.files.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import coil3.compose.SubcomposeAsyncImage
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import com.origami.files.data.FileFormatters
+import com.origami.files.data.FileItem
+import com.origami.files.data.MultiFormatThumbRequest
+import com.origami.files.data.RootImageRequest
+import com.origami.files.data.SmbImageRequest
+import com.origami.files.ui.theme.AppShapes
+import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppTheme
+import com.origami.files.ui.theme.FileCategory
+import com.origami.files.ui.theme.FileTypeStyle
+
+@Composable
+fun FileTypeBadge(
+    category: FileCategory,
+    size: Dp = 40.dp,
+    modifier: Modifier = Modifier,
+    forceFilled: Boolean? = null,
+) {
+    val filled = forceFilled ?: AppTheme.settings.filledPrefixIcons
+    val colors = FileTypeStyle.badgeColorsFor(
+        category = category,
+        colorScheme = AppTheme.colorScheme,
+        isDark = AppTheme.isDark,
+        style = AppTheme.colors.colorStyle,
+    )
+    val icon = FileTypeStyle.iconFor(category)
+    val shape = AppShapes.badge(size)
+
+    if (filled) {
+        Box(
+            modifier = modifier
+                .size(size)
+                .background(colors.plate, shape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = category.displayName,
+                tint = colors.ink,
+                modifier = Modifier.size(size * 0.56f),
+            )
+        }
+    } else {
+        Box(
+            modifier = modifier.size(size),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = category.displayName,
+                tint = AppTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(size * 0.62f),
+            )
+        }
+    }
+}
+
+@Composable
+fun FileThumbnail(
+    item: FileItem,
+    size: Dp? = 40.dp,
+    shape: androidx.compose.ui.graphics.Shape = AppShapes.Sm,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val outlineColor = AppTheme.colorScheme.outlineVariant
+    val isSmbImage = item.isRemoteSmb && !item.isDirectory && item.category == FileCategory.IMAGE &&
+        item.smbConnectionId != null && item.smbRelativePath != null
+    val isRootImage = item.isRootProtected && !item.isDirectory && item.category == FileCategory.IMAGE
+    val canLoadLocalThumb = !item.isDirectory && !item.isVirtualZipEntry && !item.isRemoteSmb && !item.isRootProtected &&
+        item.category in setOf(
+            FileCategory.IMAGE,
+            FileCategory.VIDEO,
+            FileCategory.AUDIO,
+            FileCategory.PDF,
+            FileCategory.APK,
+        )
+    val canLoadThumb = isSmbImage || isRootImage || canLoadLocalThumb
+    val sizeModifier = if (size != null) modifier.size(size) else modifier
+    val badgeSize = size ?: 48.dp
+
+    if (!canLoadThumb) {
+        Box(modifier = sizeModifier, contentAlignment = Alignment.Center) {
+            FileTypeBadge(category = item.category, size = badgeSize)
+        }
+        return
+    }
+
+    val model: Any = when {
+        isSmbImage -> ImageRequest.Builder(context)
+            .data(SmbImageRequest(item.smbConnectionId!!, item.smbRelativePath!!, maxDimensionPx = 360))
+            .diskCachePolicy(CachePolicy.DISABLED)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .build()
+        isRootImage -> ImageRequest.Builder(context)
+            .data(RootImageRequest(item.path, maxDimensionPx = 360))
+            .diskCachePolicy(CachePolicy.DISABLED)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .build()
+        item.category == FileCategory.IMAGE -> item.path
+        else -> MultiFormatThumbRequest(item.path, item.category)
+    }
+
+    Box(
+        modifier = sizeModifier
+            .clip(shape)
+            .then(
+                if (item.category == FileCategory.PDF) {
+                    Modifier.border(0.5.dp, outlineColor, shape)
+                } else Modifier,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        SubcomposeAsyncImage(
+            model = model,
+            contentDescription = item.name,
+            contentScale = if (item.category == FileCategory.APK) ContentScale.Fit else ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+            loading = {
+                SkeletonBox(modifier = Modifier.fillMaxSize(), shape = shape)
+            },
+            error = {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    FileTypeBadge(category = item.category, size = badgeSize * 0.85f)
+                }
+            },
+        )
+        if (item.category == FileCategory.VIDEO && item.durationMs != null && item.durationMs > 0L) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(4.dp)
+                    .background(Color.Black.copy(alpha = 0.55f), AppShapes.Full)
+                    .padding(horizontal = 5.dp, vertical = 1.dp),
+            ) {
+                Text(
+                    text = FileFormatters.formatDuration(item.durationMs),
+                    style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
+                    color = Color.White,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun FileRow(
+    item: FileItem,
+    selectionMode: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onMoreClick: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = AppTheme.spacing
+    val scheme = AppTheme.colorScheme
+    val bgColor = if (selected) scheme.primary.copy(alpha = 0.08f) else Color.Transparent
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(bgColor)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
+            .padding(
+                horizontal = spacing.listInsets.leading,
+                vertical = spacing.listRowTwoLineVerticalPadding,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (selectionMode) {
+            Icon(
+                imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                contentDescription = if (selected) "已选中" else "未选中",
+                tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                modifier = Modifier.size(24.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+        }
+        FileThumbnail(
+            item = item,
+            size = spacing.fileRowThumbSize,
+            shape = AppShapes.Sm,
+        )
+        Spacer(Modifier.width(spacing.listBadgeTitleGap))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = item.name,
+                style = AppText.BODY.style(fontFamily = AppTheme.fontFamily),
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.MiddleEllipsis,
+            )
+            val meta = if (item.isDirectory) {
+                val countPart = item.childCount?.let { "$it 项" } ?: "文件夹"
+                if (item.lastModifiedMs > 0L) "$countPart · ${FileFormatters.formatRelativeDate(item.lastModifiedMs)}" else countPart
+            } else {
+                "${FileFormatters.formatBytes(item.sizeBytes)} · ${FileFormatters.formatRelativeDate(item.lastModifiedMs)}"
+            }
+            Text(
+                text = meta,
+                style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (item.isDirectory && !selectionMode) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.size(18.dp),
+            )
+        } else if (onMoreClick != null && !selectionMode) {
+            Box(
+                modifier = Modifier
+                    .size(spacing.minTouchTarget)
+                    .clip(AppShapes.Full)
+                    .combinedClickable(onClick = onMoreClick),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "•••",
+                    style = AppText.CAPTION2.style(emphasized = true),
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun FileGridCell(
+    item: FileItem,
+    selectionMode: Boolean,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = AppTheme.colorScheme
+    val shape = AppShapes.Md
+    val bg = if (selected) scheme.primary.copy(alpha = 0.12f) else Color.Transparent
+
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(bg)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(shape)
+                .background(com.origami.files.ui.theme.currentSurfaceColor(com.origami.files.ui.theme.SurfaceLevel.BLOCK)),
+            contentAlignment = Alignment.Center,
+        ) {
+            FileThumbnail(
+                item = item,
+                size = null,
+                shape = shape,
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (selectionMode) {
+                Icon(
+                    imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                    contentDescription = if (selected) "已选中" else "未选中",
+                    tint = if (selected) scheme.primary else Color.White,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .size(22.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = FileFormatters.middleEllipsis(item.name, maxChars = 20),
+            style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
+            color = scheme.onSurface,
+            maxLines = 2,
+            textAlign = TextAlign.Center,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

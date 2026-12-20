@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized origami folded folder mark -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M28,36 C28,31.6 31.6,28 36,28 L49,28 L55,35 L72,35 C76.4,35 80,38.6 80,43 L80,72 C80,76.4 76.4,80 72,80 L36,80 C31.6,80 28,76.4 28,72 Z" />
+    <path
+        android:fillColor="#FFFCE4E4"
+        android:pathData="M55,35 L80,35 L80,52 L55,52 Z" />
+    <path
+        android:fillColor="#FFF44847"
+        android:fillAlpha="0.22"
+        android:pathData="M28,52 L55,35 L55,80 L36,80 C31.6,80 28,76.4 28,72 Z" />
+    <path
+        android:fillColor="#FFF44847"
+        android:fillAlpha="0.12"
+        android:pathData="M55,52 L80,52 L55,80 Z" />
+</vector>

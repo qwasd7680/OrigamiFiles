@@ -1,0 +1,215 @@
+package com.origami.files.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.ViewList
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.origami.files.data.FileItem
+import com.origami.files.ui.components.EmptyStateView
+import com.origami.files.ui.components.FileGridCell
+import com.origami.files.ui.components.FileRow
+import com.origami.files.ui.components.GlassCircleButton
+import com.origami.files.ui.components.GroupedListSection
+import com.origami.files.ui.components.ListRowDivider
+import com.origami.files.ui.theme.AppShapes
+import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppTheme
+import com.origami.files.ui.theme.FileCategory
+import com.origami.files.ui.theme.SurfaceLevel
+import com.origami.files.ui.theme.currentSurfaceColor
+
+@Composable
+fun CategoriesScreen(
+    selectedCategory: FileCategory?,
+    searchQuery: String,
+    files: List<FileItem>,
+    isLoading: Boolean,
+    gridView: Boolean,
+    onSelectCategory: (FileCategory?) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onToggleGridView: () -> Unit,
+    onOpenItem: (FileItem, List<FileItem>) -> Unit,
+    onShowDetails: (FileItem) -> Unit,
+    bottomPadding: PaddingValues,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = AppTheme.spacing
+    val scheme = AppTheme.colorScheme
+    val insetColor = currentSurfaceColor(SurfaceLevel.INSET)
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(currentSurfaceColor(SurfaceLevel.PAGE))
+            .statusBarsPadding(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.listInsets.margin, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = selectedCategory?.displayName ?: "分类",
+                style = AppText.LARGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                color = scheme.onSurface,
+            )
+            GlassCircleButton(
+                icon = if (gridView) Icons.Rounded.ViewList else Icons.Rounded.GridView,
+                contentDescription = "切换视图",
+                onClick = onToggleGridView,
+            )
+        }
+
+        // Search field
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchQueryChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = spacing.listInsets.margin),
+            placeholder = { Text("搜索文件名…") },
+            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchQueryChange("") }) {
+                        Icon(Icons.Rounded.Close, contentDescription = "清除")
+                    }
+                }
+            },
+            singleLine = true,
+            shape = AppShapes.Md,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = insetColor,
+                unfocusedContainerColor = insetColor,
+                focusedBorderColor = scheme.primary,
+                unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+            ),
+        )
+
+        Spacer(Modifier.height(10.dp))
+
+        // Category Filter Chips
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = spacing.listInsets.margin),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item {
+                FilterChip(
+                    selected = selectedCategory == null,
+                    onClick = { onSelectCategory(null) },
+                    label = { Text("全部") },
+                    shape = AppShapes.Full,
+                )
+            }
+            items(FileCategory.browseCategories) { cat ->
+                FilterChip(
+                    selected = selectedCategory == cat,
+                    onClick = { onSelectCategory(cat) },
+                    label = { Text(cat.displayName) },
+                    shape = AppShapes.Full,
+                )
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        when {
+            isLoading -> {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    LoadingIndicator()
+                }
+            }
+            files.isEmpty() -> {
+                EmptyStateView(
+                    icon = selectedCategory?.icon ?: Icons.Rounded.FolderOpen,
+                    title = "暂无匹配文件",
+                    description = if (searchQuery.isNotBlank()) "换个关键词试试看" else "当前分类下还没有文件",
+                )
+            }
+            gridView -> {
+                val cols = (spacing.screenWidth / spacing.gridMinCellWidth).toInt().coerceAtLeast(3)
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(cols),
+                    contentPadding = PaddingValues(
+                        start = spacing.listInsets.margin,
+                        end = spacing.listInsets.margin,
+                        top = 4.dp,
+                        bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(files, key = { it.path }) { item ->
+                        FileGridCell(
+                            item = item,
+                            selectionMode = false,
+                            selected = false,
+                            onClick = { onOpenItem(item, files) },
+                            onLongClick = { onShowDetails(item) },
+                        )
+                    }
+                }
+            }
+            else -> {
+                LazyColumn(
+                    contentPadding = PaddingValues(
+                        top = 4.dp,
+                        bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance,
+                    ),
+                ) {
+                    item {
+                        GroupedListSection {
+                            files.forEachIndexed { idx, item ->
+                                FileRow(
+                                    item = item,
+                                    selectionMode = false,
+                                    selected = false,
+                                    onClick = { onOpenItem(item, files) },
+                                    onLongClick = { onShowDetails(item) },
+                                    onMoreClick = { onShowDetails(item) },
+                                )
+                                if (idx < files.lastIndex) {
+                                    ListRowDivider(startInset = spacing.listInsets.leading + spacing.fileRowThumbSize + spacing.listBadgeTitleGap)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

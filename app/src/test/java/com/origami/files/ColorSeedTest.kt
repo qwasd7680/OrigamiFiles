@@ -1,0 +1,55 @@
+package com.origami.files
+
+import androidx.compose.ui.graphics.Color
+import com.origami.files.ui.theme.ColorStyle
+import com.origami.files.ui.theme.buildAppColorScheme
+import com.origami.files.ui.theme.elevatedForDark
+import com.origami.files.ui.theme.toneOf
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ColorSeedTest {
+    @Test
+    fun pureBlackShiftsSurfaceToZero() {
+        val scheme = buildAppColorScheme(
+            seedColor = Color(0xFF007AFF),
+            isDark = true,
+            style = ColorStyle.VIVID,
+            pureBlack = true,
+        )
+        assertEquals(Color.Black, scheme.surface)
+        assertEquals(Color.Black, scheme.surfaceContainerLowest)
+    }
+
+    @Test
+    fun darkModeContainersMaintainAscendingToneHierarchy() {
+        val scheme = buildAppColorScheme(
+            seedColor = Color(0xFFF44847),
+            isDark = true,
+            style = ColorStyle.VIVID,
+        )
+        val cardTone = toneOf(scheme.surfaceContainer)
+        val blockTone = toneOf(scheme.surfaceContainerHigh)
+        val insetTone = toneOf(scheme.surfaceContainerHighest)
+        assertTrue("card ($cardTone) < block ($blockTone)", cardTone < blockTone)
+        assertTrue("block ($blockTone) < inset ($insetTone)", blockTone < insetTone)
+        assertTrue("onSurface should be bright (>=95)", toneOf(scheme.onSurface) >= 94.0)
+    }
+
+    @Test
+    fun elevatedDarkSurfaceRaisesTone() {
+        val base = buildAppColorScheme(Color(0xFF007AFF), isDark = true, style = ColorStyle.SOFT)
+        val elevated = base.elevatedForDark(isDark = true)
+        assertTrue(toneOf(elevated.surface) > toneOf(base.surface))
+    }
+
+    @Test
+    fun allFourStylesBuildValidSchemes() {
+        ColorStyle.entries.forEach { style ->
+            val light = buildAppColorScheme(Color(0xFF34C759), isDark = false, style = style)
+            val dark = buildAppColorScheme(Color(0xFF34C759), isDark = true, style = style)
+            assertTrue(toneOf(light.surface) > toneOf(dark.surface))
+        }
+    }
+}

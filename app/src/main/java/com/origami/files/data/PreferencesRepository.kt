@@ -1,0 +1,193 @@
+package com.origami.files.data
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.origami.files.ui.theme.AppFontFamily
+import com.origami.files.ui.theme.ColorStyle
+import com.origami.files.ui.theme.DashboardCardId
+import com.origami.files.ui.theme.DefaultDashboardCardOrder
+import com.origami.files.ui.theme.LiquidGlassMode
+import com.origami.files.ui.theme.NavBarStyle
+import com.origami.files.ui.theme.TabAnimation
+import com.origami.files.ui.theme.ThemeMode
+import com.origami.files.ui.theme.ThemeSettings
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "origami_prefs")
+
+data class AppPreferences(
+    val themeSettings: ThemeSettings = ThemeSettings(),
+    val showHiddenFiles: Boolean = false,
+    val gridViewEnabled: Boolean = false,
+    val sortField: SortField = SortField.NAME,
+    val sortAscending: Boolean = true,
+    val dashboardOrder: List<DashboardCardId> = DefaultDashboardCardOrder,
+    val hiddenCards: Set<DashboardCardId> = emptySet(),
+    val favorites: Set<String> = emptySet(),
+    val ftpQuickToggle: Boolean = false,
+    val rootModeEnabled: Boolean = false,
+    val smbConnections: List<SmbConnectionConfig> = emptyList(),
+)
+
+class PreferencesRepository(private val context: Context) {
+    private object Keys {
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val PURE_BLACK = booleanPreferencesKey("pure_black")
+        val SEED_COLOR = longPreferencesKey("seed_color_argb")
+        val USE_DYNAMIC_COLOR = booleanPreferencesKey("use_dynamic_color")
+        val COLOR_STYLE = stringPreferencesKey("color_style")
+        val NAV_BAR_STYLE = stringPreferencesKey("nav_bar_style")
+        val TAB_ANIMATION = stringPreferencesKey("tab_animation")
+        val LIQUID_GLASS = stringPreferencesKey("liquid_glass")
+        val FILLED_PREFIX_ICONS = booleanPreferencesKey("filled_prefix_icons")
+        val FONT_FAMILY = stringPreferencesKey("font_family")
+        val TEXT_SCALE = floatPreferencesKey("text_scale")
+
+        val SHOW_HIDDEN = booleanPreferencesKey("show_hidden")
+        val GRID_VIEW = booleanPreferencesKey("grid_view")
+        val SORT_FIELD = stringPreferencesKey("sort_field")
+        val SORT_ASC = booleanPreferencesKey("sort_asc")
+        val DASHBOARD_ORDER = stringPreferencesKey("dashboard_order")
+        val HIDDEN_CARDS = stringSetPreferencesKey("hidden_cards")
+        val FAVORITES = stringSetPreferencesKey("favorites")
+        val FTP_TOGGLE = booleanPreferencesKey("ftp_toggle")
+        val ROOT_MODE = booleanPreferencesKey("root_mode_enabled")
+        val SMB_CONNECTIONS = stringPreferencesKey("smb_connections_json")
+    }
+
+    val preferencesFlow: Flow<AppPreferences> = context.dataStore.data.map { prefs ->
+        val useDynamic = prefs[Keys.USE_DYNAMIC_COLOR] ?: true
+        val seedColor = if (useDynamic) null else prefs[Keys.SEED_COLOR]
+        val theme = ThemeSettings(
+            themeMode = prefs[Keys.THEME_MODE].toEnumOrDefault(ThemeMode.SYSTEM),
+            pureBlack = prefs[Keys.PURE_BLACK] ?: false,
+            seedColorArgb = seedColor,
+            colorStyle = prefs[Keys.COLOR_STYLE].toEnumOrDefault(ColorStyle.VIVID),
+            navBarStyle = prefs[Keys.NAV_BAR_STYLE].toEnumOrDefault(NavBarStyle.FLOATING),
+            tabAnimation = prefs[Keys.TAB_ANIMATION].toEnumOrDefault(TabAnimation.SLIDE),
+            liquidGlass = prefs[Keys.LIQUID_GLASS].toEnumOrDefault(LiquidGlassMode.STANDARD),
+            filledPrefixIcons = prefs[Keys.FILLED_PREFIX_ICONS] ?: true,
+            fontFamily = prefs[Keys.FONT_FAMILY].toEnumOrDefault(AppFontFamily.SYSTEM),
+            textScale = (prefs[Keys.TEXT_SCALE] ?: 1.0f).coerceIn(0.8f, 1.4f),
+        )
+        val rawOrder = prefs[Keys.DASHBOARD_ORDER]
+            ?.split(",")
+            ?.mapNotNull { name -> DashboardCardId.entries.firstOrNull { it.name == name } }
+            ?.takeIf { it.isNotEmpty() }
+            ?: DefaultDashboardCardOrder
+        val missing = DefaultDashboardCardOrder.filterNot { it in rawOrder }
+        val hiddenCards = prefs[Keys.HIDDEN_CARDS]
+            ?.mapNotNull { name -> DashboardCardId.entries.firstOrNull { it.name == name } }
+            ?.toSet()
+            ?: emptySet()
+
+        AppPreferences(
+            themeSettings = theme,
+            showHiddenFiles = prefs[Keys.SHOW_HIDDEN] ?: false,
+            gridViewEnabled = prefs[Keys.GRID_VIEW] ?: false,
+            sortField = prefs[Keys.SORT_FIELD].toEnumOrDefault(SortField.NAME),
+            sortAscending = prefs[Keys.SORT_ASC] ?: true,
+            dashboardOrder = rawOrder + missing,
+            hiddenCards = hiddenCards,
+            favorites = prefs[Keys.FAVORITES] ?: emptySet(),
+            ftpQuickToggle = prefs[Keys.FTP_TOGGLE] ?: false,
+            rootModeEnabled = prefs[Keys.ROOT_MODE] ?: false,
+            smbConnections = SmbConnectionConfig.decodeList(prefs[Keys.SMB_CONNECTIONS]),
+        )
+    }
+
+    suspend fun updateTheme(transform: (ThemeSettings) -> ThemeSettings) {
+        context.dataStore.edit { prefs ->
+            val currentDynamic = prefs[Keys.USE_DYNAMIC_COLOR] ?: true
+            val current = ThemeSettings(
+                themeMode = prefs[Keys.THEME_MODE].toEnumOrDefault(ThemeMode.SYSTEM),
+                pureBlack = prefs[Keys.PURE_BLACK] ?: false,
+                seedColorArgb = if (currentDynamic) null else prefs[Keys.SEED_COLOR],
+                colorStyle = prefs[Keys.COLOR_STYLE].toEnumOrDefault(ColorStyle.VIVID),
+                navBarStyle = prefs[Keys.NAV_BAR_STYLE].toEnumOrDefault(NavBarStyle.FLOATING),
+                tabAnimation = prefs[Keys.TAB_ANIMATION].toEnumOrDefault(TabAnimation.SLIDE),
+                liquidGlass = prefs[Keys.LIQUID_GLASS].toEnumOrDefault(LiquidGlassMode.STANDARD),
+                filledPrefixIcons = prefs[Keys.FILLED_PREFIX_ICONS] ?: true,
+                fontFamily = prefs[Keys.FONT_FAMILY].toEnumOrDefault(AppFontFamily.SYSTEM),
+                textScale = prefs[Keys.TEXT_SCALE] ?: 1.0f,
+            )
+            val next = transform(current)
+            prefs[Keys.THEME_MODE] = next.themeMode.name
+            prefs[Keys.PURE_BLACK] = next.pureBlack
+            if (next.seedColorArgb == null) {
+                prefs[Keys.USE_DYNAMIC_COLOR] = true
+            } else {
+                prefs[Keys.USE_DYNAMIC_COLOR] = false
+                prefs[Keys.SEED_COLOR] = next.seedColorArgb
+            }
+            prefs[Keys.COLOR_STYLE] = next.colorStyle.name
+            prefs[Keys.NAV_BAR_STYLE] = next.navBarStyle.name
+            prefs[Keys.TAB_ANIMATION] = next.tabAnimation.name
+            prefs[Keys.LIQUID_GLASS] = next.liquidGlass.name
+            prefs[Keys.FILLED_PREFIX_ICONS] = next.filledPrefixIcons
+            prefs[Keys.FONT_FAMILY] = next.fontFamily.name
+            prefs[Keys.TEXT_SCALE] = next.textScale.coerceIn(0.8f, 1.4f)
+        }
+    }
+
+    suspend fun setShowHiddenFiles(show: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_HIDDEN] = show }
+    }
+
+    suspend fun setGridViewEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.GRID_VIEW] = enabled }
+    }
+
+    suspend fun setSort(field: SortField, ascending: Boolean) {
+        context.dataStore.edit {
+            it[Keys.SORT_FIELD] = field.name
+            it[Keys.SORT_ASC] = ascending
+        }
+    }
+
+    suspend fun setDashboardOrder(order: List<DashboardCardId>) {
+        context.dataStore.edit { it[Keys.DASHBOARD_ORDER] = order.joinToString(",") { c -> c.name } }
+    }
+
+    suspend fun toggleCardVisibility(id: DashboardCardId) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.HIDDEN_CARDS]?.toMutableSet() ?: mutableSetOf()
+            if (id.name in current) current.remove(id.name) else current.add(id.name)
+            prefs[Keys.HIDDEN_CARDS] = current
+        }
+    }
+
+    suspend fun toggleFavorite(path: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.FAVORITES]?.toMutableSet() ?: mutableSetOf()
+            if (path in current) current.remove(path) else current.add(path)
+            prefs[Keys.FAVORITES] = current
+        }
+    }
+
+    suspend fun setFtpQuickToggle(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.FTP_TOGGLE] = enabled }
+    }
+
+    suspend fun setRootModeEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.ROOT_MODE] = enabled }
+    }
+
+    suspend fun setSmbConnections(connections: List<SmbConnectionConfig>) {
+        context.dataStore.edit { it[Keys.SMB_CONNECTIONS] = SmbConnectionConfig.encodeList(connections) }
+    }
+
+    private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T {
+        if (this == null) return default
+        return enumValues<T>().firstOrNull { it.name == this } ?: default
+    }
+}

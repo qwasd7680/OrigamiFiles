@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Origami Files</string>
+    <string name="nav_home">首页</string>
+    <string name="nav_files">文件</string>
+    <string name="nav_categories">分类</string>
+    <string name="nav_settings">设置</string>
+</resources>
