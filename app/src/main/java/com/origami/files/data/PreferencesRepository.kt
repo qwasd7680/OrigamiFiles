@@ -45,6 +45,7 @@ data class AppPreferences(
     val rootModeEnabled: Boolean = false,
     val playbackHistoryEnabled: Boolean = true,
     val playbackHistoryRetentionDays: Int = PlaybackHistoryRetention.DAYS_30.days,
+    val pinnedFolders: List<PinnedFolder> = emptyList(),
     val connectionStorageError: Boolean = false,
     val smbConnections: List<SmbConnectionConfig> = emptyList(),
 )
@@ -75,6 +76,7 @@ class PreferencesRepository(private val context: Context) {
         val ROOT_MODE = booleanPreferencesKey("root_mode_enabled")
         val PLAYBACK_HISTORY_ENABLED = booleanPreferencesKey("playback_history_enabled")
         val PLAYBACK_HISTORY_RETENTION_DAYS = intPreferencesKey("playback_history_retention_days")
+        val PINNED_FOLDERS = stringPreferencesKey("pinned_folders_tsv")
         val SMB_CONNECTIONS = stringPreferencesKey("smb_connections_json")
     }
 
@@ -118,6 +120,7 @@ class PreferencesRepository(private val context: Context) {
             rootModeEnabled = prefs[Keys.ROOT_MODE] ?: false,
             playbackHistoryEnabled = prefs[Keys.PLAYBACK_HISTORY_ENABLED] ?: true,
             playbackHistoryRetentionDays = prefs[Keys.PLAYBACK_HISTORY_RETENTION_DAYS] ?: PlaybackHistoryRetention.DAYS_30.days,
+            pinnedFolders = PinnedFolderStore.decode(prefs[Keys.PINNED_FOLDERS]),
         )
     }
 
@@ -210,6 +213,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setPlaybackHistoryRetentionDays(days: Int) {
         context.dataStore.edit { it[Keys.PLAYBACK_HISTORY_RETENTION_DAYS] = days }
+    }
+
+    suspend fun setPinnedFolders(folders: List<PinnedFolder>) {
+        context.dataStore.edit { it[Keys.PINNED_FOLDERS] = PinnedFolderStore.encode(folders) }
     }
 
     private val vault = ConnectionVault(context.noBackupFilesDir)

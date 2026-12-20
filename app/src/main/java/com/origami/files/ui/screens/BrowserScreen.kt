@@ -51,6 +51,8 @@ import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -60,14 +62,17 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -102,6 +107,8 @@ import com.origami.files.data.ClipboardMode
 import com.origami.files.data.ClipboardState
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
+import com.origami.files.data.PinnedFolder
+import com.origami.files.data.PinnedFolderStore
 import com.origami.files.data.matchingNames
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.SmbPathUtils
@@ -136,6 +143,11 @@ fun BrowserScreen(
     rootPath: String,
     rootModeEnabled: Boolean,
     smbConnections: List<SmbConnectionConfig>,
+    pinnedFolders: List<PinnedFolder> = emptyList(),
+    onAddPinnedFolder: (PinnedFolder) -> Unit = {},
+    onTogglePinnedFolder: (PinnedFolder) -> Unit = {},
+    onRemovePinnedFolder: (String) -> Unit = {},
+    onMovePinnedFolder: (Int, Int) -> Unit = { _, _ -> },
     gridView: Boolean,
     sortField: SortField,
     sortAscending: Boolean,
@@ -192,6 +204,7 @@ fun BrowserScreen(
     var quickActionItem by remember { mutableStateOf<FileItem?>(null) }
     var renameTarget by remember { mutableStateOf<FileItem?>(null) }
     var deleteSingleTarget by remember { mutableStateOf<FileItem?>(null) }
+    var showManagePinnedSheet by remember { mutableStateOf(false) }
 
     val subtitleText = buildString {
         when {
@@ -378,15 +391,25 @@ fun BrowserScreen(
                 )
             }
 
-            // Source Switcher Bar (Local / Root / SMB shares; long-press SMB chip to edit)
+            // Source Switcher Bar (Local / Root / Custom Pinned Folders / Remote shares)
             if (!state.inSelectionMode) {
                 SourceSwitcherBar(
                     state = state,
                     rootPath = rootPath,
                     rootModeEnabled = rootModeEnabled,
                     smbConnections = smbConnections,
+                    pinnedFolders = pinnedFolders,
                     onOpenLocal = { onSwitchSourceDirectory(rootPath) },
                     onOpenRoot = { onSwitchSourceDirectory("/") },
+                    onOpenPinned = { pinned ->
+                        if (pinned.isRemote) {
+                            val cfg = smbConnections.firstOrNull { it.id == pinned.connectionId }
+                            if (cfg != null) onOpenSmb(cfg, pinned.remotePath.orEmpty())
+                        } else {
+                            onSwitchSourceDirectory(pinned.path)
+                        }
+                    },
+                    onManagePinned = { showManagePinnedSheet = true },
                     onOpenSmb = { cfg -> onOpenSmb(cfg, "") },
                     onEditSmb = onEditSmb,
                     onAddSmb = onAddSmb,
@@ -720,8 +743,23 @@ fun BrowserScreen(
 
     // Quick Action Sheet (1-tap actions without needing multi-select)
     quickActionItem?.let { item ->
+        val pinnedCandidate = if (item.isDirectory && !item.isVirtualZipEntry) {
+            PinnedFolder(
+                path = item.path,
+                label = item.name,
+                connectionId = if (item.isRemoteSmb) (item.smbConnectionId ?: state.activeSmbConfig?.id) else null,
+                remotePath = if (item.isRemoteSmb) item.smbRelativePath else null,
+            )
+        } else null
         QuickFileActionSheet(
             item = item,
+            isPinnedToTopBar = pinnedCandidate?.let { PinnedFolderStore.isPinned(pinnedFolders, it.path) } ?: false,
+            onTogglePin = pinnedCandidate?.let { candidate ->
+                {
+                    quickActionItem = null
+                    onTogglePinnedFolder(candidate)
+                }
+            },
             onOpen = {
                 quickActionItem = null
                 onOpenItem(item, filteredItems)
@@ -869,11 +907,47 @@ fun BrowserScreen(
             },
         )
     }
+
+    if (showManagePinnedSheet) {
+        val currentFolderCandidate = when {
+            state.inZipMode -> null
+            state.activeSmbConfig != null -> {
+                val cfg = state.activeSmbConfig
+                val rel = state.smbPath.trim('/')
+                val label = rel.substringAfterLast('/').ifBlank { cfg.displayLabel }
+                val uri = "${cfg.protocol.uriScheme}://${cfg.id}/$rel".trimEnd('/')
+                PinnedFolder(path = uri, label = label, connectionId = cfg.id, remotePath = rel)
+            }
+            else -> {
+                val norm = StorageScanPruner.normalizePath(state.currentPath)
+                if (norm == StorageScanPruner.normalizePath(rootPath) || norm == "/") null
+                else PinnedFolder(
+                    path = norm,
+                    label = File(norm).name.ifBlank { norm },
+                )
+            }
+        }
+        ManagePinnedFoldersSheet(
+            rootPath = rootPath,
+            pinnedFolders = pinnedFolders,
+            currentCandidate = currentFolderCandidate,
+            onAdd = onAddPinnedFolder,
+            onRemove = onRemovePinnedFolder,
+            onMove = onMovePinnedFolder,
+            onAddSmb = {
+                showManagePinnedSheet = false
+                onAddSmb()
+            },
+            onDismiss = { showManagePinnedSheet = false },
+        )
+    }
 }
 
 @Composable
 private fun QuickFileActionSheet(
     item: FileItem,
+    isPinnedToTopBar: Boolean = false,
+    onTogglePin: (() -> Unit)? = null,
     onOpen: () -> Unit,
     onSelect: () -> Unit,
     onCopy: () -> Unit,
@@ -936,6 +1010,14 @@ private fun QuickFileActionSheet(
                         leadingIcon = Icons.Rounded.SelectAll,
                         onClick = onSelect,
                     )
+                    if (onTogglePin != null) {
+                        ListRowDivider()
+                        PrismListRow(
+                            title = if (isPinnedToTopBar) "从顶部栏取消固定" else "固定到顶部栏",
+                            leadingIcon = Icons.Rounded.PushPin,
+                            onClick = onTogglePin,
+                        )
+                    }
                     if (!item.isVirtualZipEntry) {
                         if (item.isRemoteSmb) {
                             ListRowDivider()
@@ -1029,15 +1111,27 @@ private fun SourceSwitcherBar(
     rootPath: String,
     rootModeEnabled: Boolean,
     smbConnections: List<SmbConnectionConfig>,
+    pinnedFolders: List<PinnedFolder>,
     onOpenLocal: () -> Unit,
     onOpenRoot: () -> Unit,
+    onOpenPinned: (PinnedFolder) -> Unit,
+    onManagePinned: () -> Unit,
     onOpenSmb: (SmbConnectionConfig) -> Unit,
     onEditSmb: (SmbConnectionConfig) -> Unit,
     onAddSmb: () -> Unit,
 ) {
     val spacing = AppTheme.spacing
-    val localSelected = !state.inSmbMode && !state.isRootBrowsing && !state.inZipMode
-    val rootSelected = !state.inSmbMode && state.isRootBrowsing
+    val currentNorm = StorageScanPruner.normalizePath(state.currentPath)
+    val activePinned = pinnedFolders.firstOrNull { p ->
+        if (p.isRemote) {
+            state.activeSmbConfig?.id == p.connectionId &&
+                SmbPathUtils.normalize(state.smbPath) == SmbPathUtils.normalize(p.remotePath.orEmpty())
+        } else {
+            !state.inSmbMode && !state.inZipMode && currentNorm == StorageScanPruner.normalizePath(p.path)
+        }
+    }
+    val localSelected = activePinned == null && !state.inSmbMode && !state.isRootBrowsing && !state.inZipMode
+    val rootSelected = activePinned == null && !state.inSmbMode && state.isRootBrowsing
 
     LazyRow(
         modifier = Modifier
@@ -1047,7 +1141,7 @@ private fun SourceSwitcherBar(
         horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        item {
+        item(key = "src_local") {
             SourceChip(
                 icon = Icons.Rounded.Storage,
                 label = "内部存储",
@@ -1056,7 +1150,7 @@ private fun SourceSwitcherBar(
             )
         }
         if (rootModeEnabled) {
-            item {
+            item(key = "src_root") {
                 SourceChip(
                     icon = Icons.Rounded.AdminPanelSettings,
                     label = "ROOT /",
@@ -1066,23 +1160,226 @@ private fun SourceSwitcherBar(
                 )
             }
         }
-        items(smbConnections.size) { idx ->
+        items(pinnedFolders.size, key = { idx -> "pin_${pinnedFolders[idx].path}" }) { idx ->
+            val pinned = pinnedFolders[idx]
+            SourceChip(
+                icon = if (pinned.isRemote) Icons.Rounded.Dns else Icons.Rounded.Folder,
+                label = pinned.label,
+                selected = activePinned?.path == pinned.path,
+                onClick = { onOpenPinned(pinned) },
+                onLongClick = onManagePinned,
+            )
+        }
+        items(smbConnections.size, key = { idx -> "smb_${smbConnections[idx].id}" }) { idx ->
             val cfg = smbConnections[idx]
             SourceChip(
                 icon = Icons.Rounded.Dns,
                 label = cfg.displayLabel,
-                selected = state.activeSmbConfig?.id == cfg.id,
+                selected = activePinned == null && state.activeSmbConfig?.id == cfg.id,
                 onClick = { onOpenSmb(cfg) },
                 onLongClick = { onEditSmb(cfg) },
             )
         }
-        item {
+        item(key = "src_manage") {
+            SourceChip(
+                icon = Icons.Rounded.Tune,
+                label = "快捷栏",
+                selected = false,
+                onClick = onManagePinned,
+            )
+        }
+        item(key = "src_add_smb") {
             SourceChip(
                 icon = Icons.Rounded.Add,
                 label = "远程",
                 selected = false,
                 onClick = onAddSmb,
             )
+        }
+    }
+}
+
+@Composable
+private fun ManagePinnedFoldersSheet(
+    rootPath: String,
+    pinnedFolders: List<PinnedFolder>,
+    currentCandidate: PinnedFolder?,
+    onAdd: (PinnedFolder) -> Unit,
+    onRemove: (String) -> Unit,
+    onMove: (Int, Int) -> Unit,
+    onAddSmb: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val normRoot = rootPath.trimEnd('/')
+    val presets = remember(normRoot) {
+        listOf(
+            PinnedFolder("$normRoot/Download", "Download"),
+            PinnedFolder("$normRoot/Download/Origami Files", "Origami Files"),
+            PinnedFolder("$normRoot/Documents", "Documents"),
+            PinnedFolder("$normRoot/DCIM", "DCIM"),
+            PinnedFolder("$normRoot/Pictures", "Pictures"),
+            PinnedFolder("$normRoot/Music", "Music"),
+            PinnedFolder("$normRoot/Movies", "Movies"),
+        ).filter { File(it.path).exists() }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = AppShapes.SheetTop,
+        containerColor = currentSurfaceColor(SurfaceLevel.PAGE),
+    ) {
+        ElevatedSurfaceTheme {
+            val scheme = AppTheme.colorScheme
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = AppSpace.space24),
+            ) {
+                item {
+                    Text(
+                        text = "自定义顶部快捷栏",
+                        style = AppText.TITLE3.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurface,
+                        modifier = Modifier.padding(horizontal = AppSpace.space20, vertical = AppSpace.space10),
+                    )
+                    Text(
+                        text = "添加常用文件夹（如 Download）并调整显示顺序，长按顶部栏快捷项也可打开此菜单。",
+                        style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = AppSpace.space20, vertical = AppSpace.space4),
+                    )
+                }
+
+                if (currentCandidate != null) {
+                    val already = PinnedFolderStore.isPinned(pinnedFolders, currentCandidate.path)
+                    item {
+                        ListSectionHeader(title = "当前目录", topPadding = AppSpace.space14)
+                        GroupedListSection {
+                            PrismListRow(
+                                title = currentCandidate.label,
+                                subtitle = currentCandidate.path,
+                                leadingIcon = Icons.Rounded.PushPin,
+                                leadingPlateColor = if (already) scheme.outline else scheme.primary,
+                                value = if (already) "已固定" else "添加",
+                                onClick = {
+                                    if (already) onRemove(currentCandidate.path) else onAdd(currentCandidate)
+                                },
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    ListSectionHeader(title = "已固定（${pinnedFolders.size}）", topPadding = AppSpace.space18)
+                }
+                if (pinnedFolders.isEmpty()) {
+                    item {
+                        Text(
+                            text = "尚未固定自定义文件夹，可从下方常用目录快速添加，或在文件列表中长按任意文件夹选择「固定到顶部栏」。",
+                            style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = AppSpace.space20, vertical = AppSpace.space8),
+                        )
+                    }
+                } else {
+                    item {
+                        GroupedListSection {
+                            pinnedFolders.forEachIndexed { idx, folder ->
+                                if (idx > 0) ListRowDivider()
+                                PrismListRow(
+                                    title = folder.label,
+                                    subtitle = folder.path,
+                                    leadingIcon = if (folder.isRemote) Icons.Rounded.Dns else Icons.Rounded.Folder,
+                                    leadingPlateColor = scheme.primary,
+                                    trailing = {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(
+                                                enabled = idx > 0,
+                                                onClick = { onMove(idx, -1) },
+                                                modifier = Modifier.size(AppSpace.space32),
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.ArrowUpward,
+                                                    contentDescription = "上移",
+                                                    modifier = Modifier.size(AppSpace.space18),
+                                                    tint = if (idx > 0) scheme.onSurface else scheme.outline.copy(alpha = 0.4f),
+                                                )
+                                            }
+                                            IconButton(
+                                                enabled = idx < pinnedFolders.lastIndex,
+                                                onClick = { onMove(idx, 1) },
+                                                modifier = Modifier.size(AppSpace.space32),
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.ArrowDownward,
+                                                    contentDescription = "下移",
+                                                    modifier = Modifier.size(AppSpace.space18),
+                                                    tint = if (idx < pinnedFolders.lastIndex) scheme.onSurface else scheme.outline.copy(alpha = 0.4f),
+                                                )
+                                            }
+                                            IconButton(
+                                                onClick = { onRemove(folder.path) },
+                                                modifier = Modifier.size(AppSpace.space32),
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Close,
+                                                    contentDescription = "移除",
+                                                    modifier = Modifier.size(AppSpace.space18),
+                                                    tint = AppTheme.status.destructive,
+                                                )
+                                            }
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (presets.isNotEmpty()) {
+                    item {
+                        ListSectionHeader(title = "常用目录快速添加", topPadding = AppSpace.space18)
+                        GroupedListSection {
+                            presets.forEachIndexed { idx, preset ->
+                                if (idx > 0) ListRowDivider()
+                                val pinned = PinnedFolderStore.isPinned(pinnedFolders, preset.path)
+                                PrismListRow(
+                                    title = preset.label,
+                                    subtitle = preset.path,
+                                    leadingIcon = Icons.Rounded.Folder,
+                                    value = if (pinned) "已添加" else "添加",
+                                    trailing = if (pinned) {
+                                        {
+                                            Icon(
+                                                Icons.Rounded.Check,
+                                                contentDescription = "已添加",
+                                                tint = scheme.primary,
+                                            )
+                                        }
+                                    } else null,
+                                    onClick = {
+                                        if (pinned) onRemove(preset.path) else onAdd(preset)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
+                item {
+                    Spacer(Modifier.height(AppSpace.space12))
+                    GroupedListSection {
+                        PrismListRow(
+                            title = "添加远程服务器（SMB / FTP / SFTP）",
+                            leadingIcon = Icons.Rounded.Dns,
+                            showChevron = true,
+                            onClick = onAddSmb,
+                        )
+                    }
+                }
+            }
         }
     }
 }

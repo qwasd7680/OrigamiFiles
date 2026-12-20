@@ -2,6 +2,8 @@ package com.origami.files.ui.screens
 
 import com.origami.files.data.AppPreferences
 import com.origami.files.data.BannerTone
+import com.origami.files.data.PinnedFolder
+import com.origami.files.data.PinnedFolderStore
 import com.origami.files.data.PlaybackHistoryStore
 import com.origami.files.data.PreferencesRepository
 import com.origami.files.data.SortField
@@ -122,6 +124,46 @@ internal class SettingsController(
         scope.launch(Dispatchers.IO) {
             playbackHistoryStore.clearAll()
             showBanner("已清除本地播放历史记录", BannerTone.SUCCESS)
+        }
+    }
+
+    fun addPinnedFolder(folder: PinnedFolder) {
+        scope.launch {
+            val next = PinnedFolderStore.add(preferences.value.pinnedFolders, folder)
+            if (next != preferences.value.pinnedFolders) {
+                preferencesRepository.setPinnedFolders(next)
+                showBanner("已固定「${folder.label}」到顶部栏", BannerTone.SUCCESS)
+            } else {
+                showBanner("「${folder.label}」已在顶部栏中", BannerTone.INFO)
+            }
+        }
+    }
+
+    fun togglePinnedFolder(folder: PinnedFolder) {
+        scope.launch {
+            val wasPinned = PinnedFolderStore.isPinned(preferences.value.pinnedFolders, folder.path)
+            val next = PinnedFolderStore.toggle(preferences.value.pinnedFolders, folder)
+            preferencesRepository.setPinnedFolders(next)
+            showBanner(
+                if (wasPinned) "已取消固定「${folder.label}」" else "已固定「${folder.label}」到顶部栏",
+                BannerTone.INFO,
+            )
+        }
+    }
+
+    fun removePinnedFolder(path: String) {
+        scope.launch {
+            val next = PinnedFolderStore.remove(preferences.value.pinnedFolders, path)
+            preferencesRepository.setPinnedFolders(next)
+        }
+    }
+
+    fun movePinnedFolder(index: Int, delta: Int) {
+        scope.launch {
+            val next = PinnedFolderStore.move(preferences.value.pinnedFolders, index, delta)
+            if (next != preferences.value.pinnedFolders) {
+                preferencesRepository.setPinnedFolders(next)
+            }
         }
     }
 }
