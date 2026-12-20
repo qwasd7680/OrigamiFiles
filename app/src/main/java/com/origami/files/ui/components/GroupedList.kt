@@ -24,10 +24,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kyant.capsule.ContinuousRoundedRectangle
+import com.origami.files.ui.theme.AppCorner
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
@@ -124,6 +128,52 @@ fun GroupedListSection(
                 .background(cardColor),
             content = content,
         )
+    }
+}
+
+fun groupedItemShape(index: Int, count: Int): Shape = when {
+    count <= 1 -> AppShapes.ListGroup
+    index == 0 -> ContinuousRoundedRectangle(
+        topStart = AppCorner.LIST_GROUP,
+        topEnd = AppCorner.LIST_GROUP,
+        bottomEnd = AppCorner.NONE,
+        bottomStart = AppCorner.NONE,
+    )
+    index == count - 1 -> ContinuousRoundedRectangle(
+        topStart = AppCorner.NONE,
+        topEnd = AppCorner.NONE,
+        bottomEnd = AppCorner.LIST_GROUP,
+        bottomStart = AppCorner.LIST_GROUP,
+    )
+    else -> RectangleShape
+}
+
+/**
+ * Virtualized single-row wrapper for LazyColumn items that renders seamlessly as an iOS inset grouped list.
+ */
+@Composable
+fun LazyGroupedRowContainer(
+    index: Int,
+    count: Int,
+    horizontalMargin: Dp = AppTheme.spacing.listInsets.margin,
+    dividerStartInset: Dp? = null,
+    content: @Composable () -> Unit,
+) {
+    val cardColor = currentSurfaceColor(SurfaceLevel.CARD)
+    val shape = groupedItemShape(index, count)
+    SurfaceLevelScope(SurfaceLevel.CARD) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = horizontalMargin)
+                .clip(shape)
+                .background(cardColor),
+        ) {
+            content()
+            if (dividerStartInset != null && index < count - 1) {
+                ListRowDivider(startInset = dividerStartInset)
+            }
+        }
     }
 }
 

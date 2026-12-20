@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,7 @@ fun GlassSurface(
     modifier: Modifier = Modifier,
     preset: GlassPreset = GlassPreset.REGULAR,
     hazeState: HazeState? = LocalHazeState.current,
+    useLiveBlur: Boolean = true,
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit,
 ) {
@@ -54,17 +56,28 @@ fun GlassSurface(
     val scheme = AppTheme.colorScheme
     val cardColor = currentSurfaceColor(SurfaceLevel.CARD)
 
-    val canBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+    val canBlur = useLiveBlur &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
         mode != LiquidGlassMode.NONE &&
         hazeState != null
 
     if (!canBlur) {
+        val bg = if (mode == LiquidGlassMode.NONE) {
+            cardColor
+        } else {
+            cardColor.copy(alpha = if (isDark) 0.88f else 0.92f)
+        }
+        val rimColor = if (mode == LiquidGlassMode.NONE) {
+            scheme.outlineVariant
+        } else {
+            if (isDark) Color.White.copy(alpha = 0.14f) else scheme.outlineVariant
+        }
         Box(
             modifier = modifier
-                .origamiShadow(shape, ShadowLevel.MARK, isDark)
+                .origamiShadow(shape, if (useLiveBlur) ShadowLevel.MARK else ShadowLevel.NONE, isDark)
                 .clip(shape)
-                .background(cardColor, shape)
-                .border(0.5.dp, scheme.outlineVariant, shape),
+                .background(bg, shape)
+                .border(0.5.dp, rimColor, shape),
             contentAlignment = contentAlignment,
             content = content,
         )
@@ -72,38 +85,44 @@ fun GlassSurface(
     }
 
     val isUltra = mode == LiquidGlassMode.ULTRA
-    val tintColor = when (preset) {
-        GlassPreset.REGULAR -> if (isDark) cardColor.copy(alpha = 0.62f) else Color(0xFFFDFDFD).copy(alpha = 0.56f)
-        GlassPreset.PILL -> if (isDark) cardColor.copy(alpha = 0.52f) else Color(0xFFF4F4F4).copy(alpha = 0.60f)
-        GlassPreset.BANNER -> if (isDark) scheme.surfaceContainerHigh.copy(alpha = 0.64f) else Color(0xFFF9F9F9).copy(alpha = 0.68f)
+    val tintColor = remember(preset, isDark, cardColor, scheme.surfaceContainerHigh) {
+        when (preset) {
+            GlassPreset.REGULAR -> if (isDark) cardColor.copy(alpha = 0.68f) else Color(0xFFFDFDFD).copy(alpha = 0.62f)
+            GlassPreset.PILL -> if (isDark) cardColor.copy(alpha = 0.58f) else Color(0xFFF4F4F4).copy(alpha = 0.66f)
+            GlassPreset.BANNER -> if (isDark) scheme.surfaceContainerHigh.copy(alpha = 0.70f) else Color(0xFFF9F9F9).copy(alpha = 0.72f)
+        }
     }
     val blurRadius = when {
-        preset == GlassPreset.PILL || preset == GlassPreset.BANNER -> if (isUltra) 22.dp else 16.dp
-        isUltra -> 20.dp
-        else -> 14.dp
+        preset == GlassPreset.PILL || preset == GlassPreset.BANNER -> if (isUltra) 20.dp else 14.dp
+        isUltra -> 18.dp
+        else -> 12.dp
     }
-    val rimBrush = if (isUltra) {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = if (isDark) 0.42f else 0.78f),
-                Color.White.copy(alpha = if (isDark) 0.08f else 0.16f),
-                Color.White.copy(alpha = if (isDark) 0.22f else 0.36f),
-            ),
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(
-                Color.White.copy(alpha = if (isDark) 0.24f else 0.58f),
-                Color.White.copy(alpha = if (isDark) 0.06f else 0.12f),
-            ),
-        )
+    val rimBrush = remember(isUltra, isDark) {
+        if (isUltra) {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (isDark) 0.42f else 0.78f),
+                    Color.White.copy(alpha = if (isDark) 0.08f else 0.16f),
+                    Color.White.copy(alpha = if (isDark) 0.22f else 0.36f),
+                ),
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (isDark) 0.24f else 0.58f),
+                    Color.White.copy(alpha = if (isDark) 0.06f else 0.12f),
+                ),
+            )
+        }
     }
 
-    val style = HazeBlurStyle {
-        backgroundColor(Color.Transparent)
-        colorEffects(listOf(HazeColorEffect.tint(tintColor)))
-        blurRadius(blurRadius)
-        noiseFactor(if (isUltra) 0.04f else 0.02f)
+    val style = remember(tintColor, blurRadius, isUltra) {
+        HazeBlurStyle {
+            backgroundColor(Color.Transparent)
+            colorEffects(listOf(HazeColorEffect.tint(tintColor)))
+            blurRadius(blurRadius)
+            noiseFactor(if (isUltra) 0.04f else 0.02f)
+        }
     }
 
     Box(
@@ -126,12 +145,15 @@ fun GlassCircleButton(
     size: Dp = 44.dp,
     tint: Color = AppTheme.colorScheme.onSurface,
     active: Boolean = false,
+    useLiveBlur: Boolean = false,
 ) {
     val iconTint = if (active) AppTheme.colorScheme.primary else tint
     GlassSurface(
         shape = AppShapes.Full,
+        useLiveBlur = useLiveBlur,
         modifier = modifier
             .size(size)
+            .clip(AppShapes.Full)
             .clickable(onClick = onClick),
     ) {
         Icon(

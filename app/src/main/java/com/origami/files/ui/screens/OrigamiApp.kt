@@ -2,16 +2,19 @@ package com.origami.files.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -30,11 +33,12 @@ import com.origami.files.ui.screens.preview.CodeTextPreviewScreen
 import com.origami.files.ui.screens.preview.ImagePreviewScreen
 import com.origami.files.ui.screens.preview.MediaPreviewScreen
 import com.origami.files.ui.screens.preview.PdfPreviewScreen
-import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppEasing
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.OrigamiTheme
+import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.TabAnimation
+import com.origami.files.ui.theme.currentSurfaceColor
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
@@ -74,9 +78,17 @@ fun OrigamiApp(
         val spacing = AppTheme.spacing
         val isWide = spacing.viewMode.isDesktop
         val hazeState = rememberHazeState()
+        val pageBg = currentSurfaceColor(SurfaceLevel.PAGE)
         val bottomInset = if (isWide) 16.dp else spacing.navBarHeight + spacing.navBarBottomPadding + 20.dp
         val contentBottomPadding = PaddingValues(bottom = bottomInset)
         val rootPath = viewModel.storageRepository.primaryRootPath()
+
+        // Hoist per-tab scroll states so switching tabs preserves scroll position instantly
+        val homeListState = rememberLazyListState()
+        val browserListState = rememberLazyListState()
+        val browserGridState = rememberLazyGridState()
+        val categoriesListState = rememberLazyListState()
+        val settingsListState = rememberLazyListState()
 
         BackHandler(
             enabled = activePreview != null || showAppearance || (destination == AppDestination.FILES && (browser.inSelectionMode || browser.inZipMode || browser.inSmbMode || browser.currentPath != (if (prefs.rootModeEnabled) "/" else rootPath))),
@@ -91,7 +103,12 @@ fun OrigamiApp(
         }
 
         CompositionLocalProvider(LocalHazeState provides hazeState) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            // Opaque page background on the root guarantees window theme NEVER flashes through transitions
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(pageBg),
+            ) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     if (isWide && activePreview == null) {
                         OrigamiNavRail(
@@ -104,18 +121,19 @@ fun OrigamiApp(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxSize()
+                            .background(pageBg)
                             .hazeSource(hazeState),
                     ) {
                         AnimatedContent(
                             targetState = destination to showAppearance,
                             transitionSpec = {
                                 if (prefs.themeSettings.tabAnimation == TabAnimation.FADE) {
-                                    fadeIn(tween(AppDurations.FADE_TAB_MS, easing = AppEasing.easeInOut)) togetherWith
-                                        fadeOut(tween(AppDurations.FADE_TAB_MS, easing = AppEasing.easeInOut))
+                                    fadeIn(tween(140, easing = AppEasing.easeInOut)) togetherWith
+                                        fadeOut(tween(110, easing = AppEasing.easeInOut))
                                 } else {
                                     val forward = targetState.first.ordinal >= initialState.first.ordinal || targetState.second
-                                    (slideInHorizontally(tween(AppDurations.COMMON_MS, easing = AppEasing.emphasizedDecelerate)) { if (forward) it / 4 else -it / 4 } + fadeIn(tween(AppDurations.MID_MS))) togetherWith
-                                        (slideOutHorizontally(tween(AppDurations.COMMON_MS, easing = AppEasing.standardAccelerate)) { if (forward) -it / 4 else it / 4 } + fadeOut(tween(AppDurations.MID_MS)))
+                                    (slideInHorizontally(tween(180, easing = AppEasing.emphasizedDecelerate)) { if (forward) it / 12 else -it / 12 } + fadeIn(tween(160))) togetherWith
+                                        (slideOutHorizontally(tween(150, easing = AppEasing.standardAccelerate)) { if (forward) -it / 16 else it / 16 } + fadeOut(tween(120)))
                                 }
                             },
                             label = "mainContent",
@@ -161,6 +179,7 @@ fun OrigamiApp(
                                     hasAllFilesAccess = hasAccess,
                                     onRequestPermission = onRequestStoragePermission,
                                     bottomPadding = contentBottomPadding,
+                                    listState = homeListState,
                                 )
                                 dest == AppDestination.FILES -> BrowserScreen(
                                     state = browser,
@@ -175,6 +194,7 @@ fun OrigamiApp(
                                     onOpenDirectory = viewModel::openDirectory,
                                     onOpenZipEntry = viewModel::openZipArchive,
                                     onOpenSmb = viewModel::openSmbConnection,
+                                    onEditSmb = viewModel::openEditSmbSheet,
                                     onAddSmb = viewModel::openAddSmbSheet,
                                     onRefresh = viewModel::refreshBrowser,
                                     onToggleGridView = viewModel::toggleGridView,
@@ -188,6 +208,8 @@ fun OrigamiApp(
                                     onShowDetails = viewModel::showDetails,
                                     onCreateFolder = viewModel::createFolder,
                                     onCreateTextFile = viewModel::createTextFile,
+                                    onRenameItem = viewModel::renameItem,
+                                    onDownloadSmbItem = viewModel::downloadSmbFile,
                                     onCopySelected = { viewModel.copyToClipboard(it, ClipboardMode.COPY) },
                                     onMoveSelected = { viewModel.copyToClipboard(it, ClipboardMode.MOVE) },
                                     onShareSelected = viewModel::sharePaths,
@@ -197,6 +219,8 @@ fun OrigamiApp(
                                     onClearClipboard = viewModel::clearClipboard,
                                     onExtractZipHere = viewModel::extractActiveZipHere,
                                     bottomPadding = contentBottomPadding,
+                                    listState = browserListState,
+                                    gridState = browserGridState,
                                 )
                                 dest == AppDestination.CATEGORIES -> CategoriesScreen(
                                     selectedCategory = selectedCategory,
@@ -210,6 +234,7 @@ fun OrigamiApp(
                                     onOpenItem = viewModel::openFileItem,
                                     onShowDetails = viewModel::showDetails,
                                     bottomPadding = contentBottomPadding,
+                                    listState = categoriesListState,
                                 )
                                 dest == AppDestination.SETTINGS -> SettingsScreen(
                                     preferences = prefs,
@@ -222,6 +247,7 @@ fun OrigamiApp(
                                     onRequestStoragePermission = onRequestStoragePermission,
                                     onOpenTransfers = viewModel::openTransferSheet,
                                     bottomPadding = contentBottomPadding,
+                                    listState = settingsListState,
                                 )
                             }
                         }
@@ -244,6 +270,7 @@ fun OrigamiApp(
                         initialIndex = preview.initialIndex,
                         onClose = viewModel::closePreview,
                         onShare = { viewModel.sharePaths(listOf(it.path)) },
+                        onDownloadSmb = viewModel::downloadSmbFile,
                         onShowDetails = viewModel::showDetails,
                     )
                     is PreviewRequest.Media -> MediaPreviewScreen(
@@ -281,6 +308,9 @@ fun OrigamiApp(
                         mediaMeta = detailMediaMeta,
                         onOpen = { viewModel.openFileItem(item) },
                         onShare = { viewModel.sharePaths(listOf(item.path)) },
+                        onDownloadSmb = if (item.isRemoteSmb && !item.isDirectory) {
+                            { viewModel.downloadSmbFile(item) }
+                        } else null,
                         onToggleFavorite = { viewModel.toggleFavorite(item.path) },
                         onRename = { viewModel.renameItem(item, it) },
                         onDelete = { viewModel.deletePaths(listOf(item.path)) },
@@ -306,8 +336,8 @@ fun OrigamiApp(
                     SmbConnectionSheet(
                         initial = editingSmb.second,
                         onTest = viewModel::testSmbConnection,
-                        onSave = viewModel::saveSmbConnection,
-                        onDelete = editingSmb.second?.let { cfg -> { id -> viewModel.deleteSmbConnection(id) } },
+                        onSave = { cfg, openNow -> viewModel.saveSmbConnection(cfg, openNow) },
+                        onDelete = editingSmb.second?.let { { id -> viewModel.deleteSmbConnection(id) } },
                         onDismiss = viewModel::closeSmbSheet,
                     )
                 }

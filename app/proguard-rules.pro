@@ -1,5 +1,15 @@
 # Origami Files ProGuard / R8 rules
 
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+
+# MBassador EventBus (used reflectively by SMBJ)
+-keep class net.engio.mbassy.** { *; }
+-keep interface net.engio.mbassy.** { *; }
+-keepclassmembers class * {
+    @net.engio.mbassy.listener.Handler *;
+}
+-dontwarn net.engio.mbassy.**
+
 # SMBJ & ASN.1
 -keep class com.hierynomus.** { *; }
 -keep interface com.hierynomus.** { *; }
@@ -19,7 +29,6 @@
 -dontwarn org.ietf.jgss.**
 -dontwarn javax.security.auth.kerberos.**
 -dontwarn java.lang.management.**
--dontwarn net.engio.mbassy.**
 
 # Coil 3
 -keep class coil3.** { *; }

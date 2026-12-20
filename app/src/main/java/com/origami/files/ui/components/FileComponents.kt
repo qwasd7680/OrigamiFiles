@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -123,19 +124,21 @@ fun FileThumbnail(
         return
     }
 
-    val model: Any = when {
-        isSmbImage -> ImageRequest.Builder(context)
-            .data(SmbImageRequest(item.smbConnectionId!!, item.smbRelativePath!!, maxDimensionPx = 360))
-            .diskCachePolicy(CachePolicy.DISABLED)
-            .memoryCachePolicy(CachePolicy.ENABLED)
-            .build()
-        isRootImage -> ImageRequest.Builder(context)
-            .data(RootImageRequest(item.path, maxDimensionPx = 360))
-            .diskCachePolicy(CachePolicy.DISABLED)
-            .memoryCachePolicy(CachePolicy.ENABLED)
-            .build()
-        item.category == FileCategory.IMAGE -> item.path
-        else -> MultiFormatThumbRequest(item.path, item.category)
+    val model: Any = remember(item.path, item.lastModifiedMs, item.isRemoteSmb, item.isRootProtected, item.category) {
+        when {
+            isSmbImage -> ImageRequest.Builder(context)
+                .data(SmbImageRequest(item.smbConnectionId!!, item.smbRelativePath!!, maxDimensionPx = 360))
+                .diskCachePolicy(CachePolicy.DISABLED)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .build()
+            isRootImage -> ImageRequest.Builder(context)
+                .data(RootImageRequest(item.path, maxDimensionPx = 360))
+                .diskCachePolicy(CachePolicy.DISABLED)
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .build()
+            item.category == FileCategory.IMAGE -> item.path
+            else -> MultiFormatThumbRequest(item.path, item.category)
+        }
     }
 
     Box(

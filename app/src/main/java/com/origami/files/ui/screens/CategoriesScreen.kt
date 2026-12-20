@@ -14,11 +14,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -41,8 +44,7 @@ import com.origami.files.ui.components.EmptyStateView
 import com.origami.files.ui.components.FileGridCell
 import com.origami.files.ui.components.FileRow
 import com.origami.files.ui.components.GlassCircleButton
-import com.origami.files.ui.components.GroupedListSection
-import com.origami.files.ui.components.ListRowDivider
+import com.origami.files.ui.components.LazyGroupedRowContainer
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
@@ -63,6 +65,7 @@ fun CategoriesScreen(
     onOpenItem: (FileItem, List<FileItem>) -> Unit,
     onShowDetails: (FileItem) -> Unit,
     bottomPadding: PaddingValues,
+    listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
 ) {
     val spacing = AppTheme.spacing
@@ -185,27 +188,32 @@ fun CategoriesScreen(
                 }
             }
             else -> {
+                val dividerInset = spacing.listInsets.leading + spacing.fileRowThumbSize + spacing.listBadgeTitleGap
                 LazyColumn(
+                    state = listState,
                     contentPadding = PaddingValues(
                         top = 4.dp,
                         bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance,
                     ),
                 ) {
-                    item {
-                        GroupedListSection {
-                            files.forEachIndexed { idx, item ->
-                                FileRow(
-                                    item = item,
-                                    selectionMode = false,
-                                    selected = false,
-                                    onClick = { onOpenItem(item, files) },
-                                    onLongClick = { onShowDetails(item) },
-                                    onMoreClick = { onShowDetails(item) },
-                                )
-                                if (idx < files.lastIndex) {
-                                    ListRowDivider(startInset = spacing.listInsets.leading + spacing.fileRowThumbSize + spacing.listBadgeTitleGap)
-                                }
-                            }
+                    itemsIndexed(
+                        items = files,
+                        key = { _, item -> item.path },
+                        contentType = { _, _ -> "file" },
+                    ) { idx, item ->
+                        LazyGroupedRowContainer(
+                            index = idx,
+                            count = files.size,
+                            dividerStartInset = dividerInset,
+                        ) {
+                            FileRow(
+                                item = item,
+                                selectionMode = false,
+                                selected = false,
+                                onClick = { onOpenItem(item, files) },
+                                onLongClick = { onShowDetails(item) },
+                                onMoreClick = { onShowDetails(item) },
+                            )
                         }
                     }
                 }

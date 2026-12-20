@@ -171,7 +171,7 @@ class StorageRepository(private val context: Context) {
                         sizeBytes = if (isDir) 0L else file.length(),
                         lastModifiedMs = file.lastModified(),
                         category = FileCategory.fromFileName(file.name, isDir),
-                        childCount = if (isDir) file.list()?.size ?: 0 else null,
+                        childCount = null,
                         mimeType = if (isDir) null else guessMimeType(file.name),
                     )
                 }

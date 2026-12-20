@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
@@ -115,6 +117,7 @@ fun HomeScreen(
     hasAllFilesAccess: Boolean,
     onRequestPermission: () -> Unit,
     bottomPadding: PaddingValues,
+    listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
 ) {
     val spacing = AppTheme.spacing
@@ -123,6 +126,7 @@ fun HomeScreen(
     val primaryVolume = volumes.firstOrNull()
 
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .background(currentSurfaceColor(SurfaceLevel.PAGE)),

@@ -1,7 +1,10 @@
 package com.origami.files.ui.screens.preview
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,10 +28,14 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.RotateRight
 import androidx.compose.material.icons.rounded.BrokenImage
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.FitScreen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,6 +74,7 @@ import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
 import kotlinx.coroutines.launch
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -75,6 +84,7 @@ fun ImagePreviewScreen(
     initialIndex: Int,
     onClose: () -> Unit,
     onShare: (FileItem) -> Unit,
+    onDownloadSmb: ((FileItem) -> Unit)? = null,
     onShowDetails: (FileItem) -> Unit,
 ) {
     val context = LocalContext.current
@@ -84,8 +94,11 @@ fun ImagePreviewScreen(
         pageCount = { items.size },
     )
     val pageScales = remember { mutableStateMapOf<Int, Float>() }
+    val pageRotations = remember { mutableStateMapOf<Int, Float>() }
+    val pageResetTokens = remember { mutableStateMapOf<Int, Int>() }
     val currentScale = pageScales[pagerState.currentPage] ?: 1f
 
+    var hudVisible by remember { mutableStateOf(true) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     val bgAlpha = (1f - abs(dragOffsetY) / 900f).coerceIn(0.2f, 1f)
     val currentItem = items.getOrNull(pagerState.currentPage)
@@ -108,9 +121,20 @@ fun ImagePreviewScreen(
             var scale by remember(page) { mutableFloatStateOf(1f) }
             var offset by remember(page) { mutableStateOf(Offset.Zero) }
             var containerSize by remember { mutableStateOf(IntSize.Zero) }
+            val rotation = pageRotations[page] ?: 0f
+            val resetToken = pageResetTokens[page] ?: 0
 
             LaunchedEffect(scale) {
                 pageScales[page] = scale
+            }
+            LaunchedEffect(resetToken) {
+                if (resetToken > 0) {
+                    offset = Offset.Zero
+                    scaleAnim.snapTo(scale)
+                    scaleAnim.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 380f)) {
+                        scale = value
+                    }
+                }
             }
 
             fun clampOffset(candidate: Offset, currentZoom: Float): Offset {
@@ -149,6 +173,7 @@ fun ImagePreviewScreen(
                     .onSizeChanged { containerSize = it }
                     .pointerInput(page) {
                         detectTapGestures(
+                            onTap = { hudVisible = !hudVisible },
                             onDoubleTap = {
                                 scope.launch {
                                     val target = if (scale > 1.2f) 1f else 2.5f
@@ -177,19 +202,15 @@ fun ImagePreviewScreen(
                                 val pan = event.calculatePan()
 
                                 if (pressedCount >= 2) {
-                                    // Two-finger pinch zoom & pan: consume immediately
                                     val nextScale = (scale * zoom).coerceIn(1f, 5f)
                                     scale = nextScale
                                     offset = clampOffset(offset + pan, nextScale)
                                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                                 } else if (scale > 1.02f) {
-                                    // Panning while zoomed in: consume so pager does not hijack
                                     val nextOffset = clampOffset(offset + pan, scale)
                                     offset = nextOffset
                                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                                 } else if (pressedCount == 1) {
-                                    // Unzoomed 1-finger gesture: let horizontal swipes pass to HorizontalPager,
-                                    // only intercept strong vertical drag for pull-to-dismiss.
                                     if (!verticalDismissActive && abs(pan.y) > 10f && abs(pan.y) > abs(pan.x) * 1.4f) {
                                         verticalDismissActive = true
                                     }
@@ -220,6 +241,7 @@ fun ImagePreviewScreen(
                         .graphicsLayer {
                             scaleX = scale
                             scaleY = scale
+                            rotationZ = rotation
                             translationX = offset.x
                             translationY = offset.y
                         },
@@ -260,81 +282,151 @@ fun ImagePreviewScreen(
             }
         }
 
-        // Top floating glass bar
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        // Top floating bar (tap image to toggle immersive mode)
+        AnimatedVisibility(
+            visible = hudVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.TopCenter),
         ) {
-            GlassCircleButton(
-                icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "返回",
-                onClick = onClose,
-            )
-            if (currentItem != null) {
-                GlassSurface(
-                    shape = AppShapes.Full,
-                    preset = GlassPreset.PILL,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .padding(horizontal = 10.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                GlassCircleButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "返回",
+                    onClick = onClose,
+                    useLiveBlur = false,
+                )
+                if (currentItem != null) {
+                    GlassSurface(
+                        shape = AppShapes.Full,
+                        preset = GlassPreset.PILL,
+                        useLiveBlur = false,
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .padding(horizontal = 10.dp),
                     ) {
-                        Text(
-                            text = "${pagerState.currentPage + 1}/${items.size} · ${currentItem.name}",
-                            style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                            color = AppTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.MiddleEllipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (currentItem.isRemoteSmb) {
-                            Box(
-                                modifier = Modifier
-                                    .background(AppTheme.colorScheme.primaryContainer, AppShapes.Full)
-                                    .padding(horizontal = 6.dp, vertical = 1.dp),
-                            ) {
-                                Text(
-                                    text = "SMB 直连",
-                                    style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                    color = AppTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
-                        } else if (currentItem.isRootProtected) {
-                            Box(
-                                modifier = Modifier
-                                    .background(AppTheme.status.warningContainer, AppShapes.Full)
-                                    .padding(horizontal = 6.dp, vertical = 1.dp),
-                            ) {
-                                Text(
-                                    text = "ROOT",
-                                    style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                    color = AppTheme.status.onWarningContainer,
-                                )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = "${pagerState.currentPage + 1}/${items.size} · ${currentItem.name}",
+                                style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                color = AppTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.MiddleEllipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                            if (currentItem.isRemoteSmb) {
+                                Box(
+                                    modifier = Modifier
+                                        .background(AppTheme.colorScheme.primaryContainer, AppShapes.Full)
+                                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                                ) {
+                                    Text(
+                                        text = "SMB 直连",
+                                        style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                        color = AppTheme.colorScheme.onPrimaryContainer,
+                                    )
+                                }
+                            } else if (currentItem.isRootProtected) {
+                                Box(
+                                    modifier = Modifier
+                                        .background(AppTheme.status.warningContainer, AppShapes.Full)
+                                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                                ) {
+                                    Text(
+                                        text = "ROOT",
+                                        style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                        color = AppTheme.status.onWarningContainer,
+                                    )
+                                }
                             }
                         }
                     }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!currentItem.isRemoteSmb && !currentItem.isRootProtected) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (!currentItem.isRemoteSmb && !currentItem.isRootProtected) {
+                            GlassCircleButton(
+                                icon = Icons.Rounded.Share,
+                                contentDescription = "分享",
+                                onClick = { onShare(currentItem) },
+                                useLiveBlur = false,
+                            )
+                        } else if (currentItem.isRemoteSmb && onDownloadSmb != null) {
+                            GlassCircleButton(
+                                icon = Icons.Rounded.Download,
+                                contentDescription = "下载到本地",
+                                onClick = { onDownloadSmb(currentItem) },
+                                useLiveBlur = false,
+                            )
+                        }
                         GlassCircleButton(
-                            icon = Icons.Rounded.Share,
-                            contentDescription = "分享",
-                            onClick = { onShare(currentItem) },
+                            icon = Icons.Rounded.Info,
+                            contentDescription = "详情",
+                            onClick = { onShowDetails(currentItem) },
+                            useLiveBlur = false,
                         )
                     }
-                    GlassCircleButton(
-                        icon = Icons.Rounded.Info,
-                        contentDescription = "详情",
-                        onClick = { onShowDetails(currentItem) },
-                    )
+                }
+            }
+        }
+
+        // Bottom quick controls pill (rotate 90°, reset zoom, zoom readout)
+        AnimatedVisibility(
+            visible = hudVisible,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 20.dp),
+        ) {
+            GlassSurface(
+                shape = AppShapes.Full,
+                preset = GlassPreset.PILL,
+                useLiveBlur = false,
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    IconButton(onClick = {
+                        val page = pagerState.currentPage
+                        pageRotations[page] = ((pageRotations[page] ?: 0f) + 90f) % 360f
+                    }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.RotateRight,
+                            contentDescription = "旋转 90°",
+                            tint = AppTheme.colorScheme.onSurface,
+                        )
+                    }
+                    if (currentScale > 1.05f) {
+                        Text(
+                            text = String.format(Locale.US, "%.1f×", currentScale),
+                            style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = AppTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        )
+                        IconButton(onClick = {
+                            val page = pagerState.currentPage
+                            pageResetTokens[page] = (pageResetTokens[page] ?: 0) + 1
+                        }) {
+                            Icon(
+                                imageVector = Icons.Rounded.FitScreen,
+                                contentDescription = "还原缩放",
+                                tint = AppTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
                 }
             }
         }

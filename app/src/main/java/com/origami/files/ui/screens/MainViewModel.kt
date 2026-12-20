@@ -171,6 +171,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _activePreview = MutableStateFlow<PreviewRequest?>(null)
     val activePreview: StateFlow<PreviewRequest?> = _activePreview.asStateFlow()
 
+    private var browserLoadJob: kotlinx.coroutines.Job? = null
+
     init {
         viewModelScope.launch {
             preferencesRepository.preferencesFlow.collect { prefs ->
@@ -217,7 +219,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openEditSmbSheet(config: SmbConnectionConfig) { _editingSmbSheet.value = true to config }
     fun closeSmbSheet() { _editingSmbSheet.value = false to null }
 
-    fun saveSmbConnection(config: SmbConnectionConfig) {
+    fun saveSmbConnection(config: SmbConnectionConfig, openAfterSave: Boolean = false) {
         viewModelScope.launch {
             val list = preferences.value.smbConnections.toMutableList()
             val idx = list.indexOfFirst { it.id == config.id }
@@ -225,6 +227,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             preferencesRepository.setSmbConnections(list)
             smbRepository.registerConfigs(list)
             showBanner("已保存 SMB 连接：${config.displayLabel}", BannerTone.SUCCESS)
+            if (openAfterSave) {
+                openSmbConnection(config, "")
+            }
+        }
+    }
+
+    fun downloadSmbFile(item: FileItem) {
+        val smbCfg = _browser.value.activeSmbConfig ?: item.smbConnectionId?.let(smbRepository::getConfig) ?: return
+        val relPath = item.smbRelativePath ?: return
+        if (item.isDirectory) {
+            showBanner("暂不支持直接下载整个远程文件夹", BannerTone.WARNING)
+            return
+        }
+        viewModelScope.launch {
+            val dlDir = File(
+                android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
+                "Origami Files",
+            )
+            dlDir.mkdirs()
+            val target = storageRepository.uniqueTarget(dlDir, item.name)
+            showBanner("正在下载：${item.name}", BannerTone.INFO)
+            smbRepository.downloadToLocal(smbCfg, relPath, target)
+                .onSuccess { file ->
+                    showBanner("已下载到 Download/Origami Files/${file.name}", BannerTone.SUCCESS)
+                }
+                .onFailure { err ->
+                    showBanner("下载失败：${err.message ?: "未知错误"}", BannerTone.ERROR)
+                }
         }
     }
 
@@ -444,7 +474,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshBrowser() {
-        viewModelScope.launch {
+        browserLoadJob?.cancel()
+        browserLoadJob = viewModelScope.launch {
             val state = _browser.value
             val prefs = preferences.first()
             _browser.update { it.copy(isLoading = true, error = null) }

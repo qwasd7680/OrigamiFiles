@@ -26,6 +26,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.origami.files.data.SmbConnectionConfig
+import com.origami.files.data.SmbPathUtils
 import com.origami.files.ui.components.StatusPill
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppText
@@ -55,7 +57,7 @@ import java.util.UUID
 fun SmbConnectionSheet(
     initial: SmbConnectionConfig?,
     onTest: suspend (SmbConnectionConfig) -> Result<Int>,
-    onSave: (SmbConnectionConfig) -> Unit,
+    onSave: (SmbConnectionConfig, Boolean) -> Unit,
     onDelete: ((String) -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
@@ -136,9 +138,18 @@ fun SmbConnectionSheet(
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = host,
-                        onValueChange = { host = it },
+                        onValueChange = { input ->
+                            val parsed = SmbPathUtils.parseEndpoint(input)
+                            if (parsed != null) {
+                                host = parsed.host
+                                parsed.port?.let { port = it.toString() }
+                                parsed.shareName?.let { shareName = it }
+                            } else {
+                                host = input
+                            }
+                        },
                         label = { Text("主机 / IP") },
-                        placeholder = { Text("192.168.1.100") },
+                        placeholder = { Text("192.168.1.100 或 \\\\IP\\共享名") },
                         singleLine = true,
                         shape = AppShapes.Md,
                         modifier = Modifier.weight(1f),
@@ -158,7 +169,7 @@ fun SmbConnectionSheet(
                     value = shareName,
                     onValueChange = { shareName = it },
                     label = { Text("共享名（Share）") },
-                    placeholder = { Text("例如：Photos / Media") },
+                    placeholder = { Text("例如：Photos / qwasd") },
                     singleLine = true,
                     shape = AppShapes.Md,
                     modifier = Modifier.fillMaxWidth(),
@@ -235,7 +246,7 @@ fun SmbConnectionSheet(
                                 testStatus = null
                                 onTest(buildConfig())
                                     .onSuccess { count -> testStatus = true to "已连通（$count 项）" }
-                                    .onFailure { err -> testStatus = false to (err.message?.take(18) ?: "连接失败") }
+                                    .onFailure { err -> testStatus = false to (err.message?.take(22) ?: "连接失败") }
                                 testing = false
                             }
                         },
@@ -256,7 +267,7 @@ fun SmbConnectionSheet(
                     Button(
                         enabled = isValid,
                         onClick = {
-                            onSave(buildConfig())
+                            onSave(buildConfig(), true)
                             onDismiss()
                         },
                         shape = AppShapes.Full,
@@ -264,8 +275,19 @@ fun SmbConnectionSheet(
                             .weight(1f)
                             .height(48.dp),
                     ) {
-                        Text("保存")
+                        Text("保存并打开")
                     }
+                }
+
+                TextButton(
+                    enabled = isValid,
+                    onClick = {
+                        onSave(buildConfig(), false)
+                        onDismiss()
+                    },
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                ) {
+                    Text("仅保存配置")
                 }
 
                 if (initial != null && onDelete != null) {

@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.ColorLens
@@ -47,12 +49,14 @@ fun SettingsScreen(
     onRequestStoragePermission: () -> Unit,
     onOpenTransfers: () -> Unit,
     bottomPadding: PaddingValues,
+    listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
 ) {
     val spacing = AppTheme.spacing
     val scheme = AppTheme.colorScheme
 
     LazyColumn(
+        state = listState,
         modifier = modifier
             .fillMaxSize()
             .background(currentSurfaceColor(SurfaceLevel.PAGE)),

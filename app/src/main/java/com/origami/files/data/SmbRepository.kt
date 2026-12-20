@@ -16,12 +16,42 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.util.EnumSet
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 class SmbRepository {
+    companion object {
+        fun friendlySmbError(t: Throwable): String {
+            val msg = t.message.orEmpty()
+            return when {
+                t is UnknownHostException || t.cause is UnknownHostException ->
+                    "找不到主机地址，请检查 IP 或主机名"
+                t is ConnectException || t.cause is ConnectException ->
+                    "连接被拒绝，请确认 SMB 服务已开启且端口正确（默认 445）"
+                t is SocketTimeoutException || t.cause is SocketTimeoutException ->
+                    "连接超时，请确认设备与 NAS 在同一局域网"
+                msg.contains("STATUS_LOGON_FAILURE", ignoreCase = true) ->
+                    "用户名或密码错误"
+                msg.contains("STATUS_BAD_NETWORK_NAME", ignoreCase = true) ->
+                    "共享名不存在，请检查 Share 名称"
+                msg.contains("STATUS_ACCESS_DENIED", ignoreCase = true) ->
+                    "没有访问权限，请检查账号权限"
+                msg.contains("STATUS_OBJECT_NAME_NOT_FOUND", ignoreCase = true) ->
+                    "目标文件或文件夹不存在"
+                msg.isNotBlank() -> msg
+                else -> "SMB 连接失败"
+            }
+        }
+    }
+
     private val client: SMBClient by lazy {
         val config = SmbConfig.builder()
             .withSecurityProvider(BCSecurityProvider())
@@ -126,7 +156,7 @@ class SmbRepository {
             } finally {
                 runCatching { connection.close() }
             }
-        }
+        }.recoverCatching { throw IllegalStateException(friendlySmbError(it), it) }
     }
 
     suspend fun listDirectory(
@@ -163,7 +193,42 @@ class SmbRepository {
                     )
                 }
             sortItems(items, sortField, sortAscending)
-        }
+        }.recoverCatching { throw IllegalStateException(friendlySmbError(it), it) }
+    }
+
+    suspend fun downloadToLocal(
+        config: SmbConnectionConfig,
+        remotePath: String,
+        destFile: File,
+        onBytes: (Long) -> Unit = {},
+        isCancelled: () -> Boolean = { false },
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val share = getOrOpenShare(config)
+            val smbPath = SmbPathUtils.toSmbPath(remotePath)
+            destFile.parentFile?.mkdirs()
+            share.openFile(
+                smbPath,
+                EnumSet.of(AccessMask.GENERIC_READ),
+                null,
+                SMB2ShareAccess.ALL,
+                SMB2CreateDisposition.FILE_OPEN,
+                null,
+            ).use { remoteFile ->
+                remoteFile.inputStream.use { input ->
+                    BufferedOutputStream(FileOutputStream(destFile)).use { output ->
+                        val buf = ByteArray(64 * 1024)
+                        while (!isCancelled()) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            output.write(buf, 0, read)
+                            onBytes(read.toLong())
+                        }
+                    }
+                }
+            }
+            destFile
+        }.recoverCatching { throw IllegalStateException(friendlySmbError(it), it) }
     }
 
     /**

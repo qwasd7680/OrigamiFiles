@@ -116,4 +116,39 @@ object SmbPathUtils {
         val n = normalize(relativePath)
         return if (n.isEmpty()) "smb://$connectionId/" else "smb://$connectionId/$n"
     }
+
+    data class ParsedEndpoint(
+        val host: String,
+        val port: Int? = null,
+        val shareName: String? = null,
+    )
+
+    /**
+     * Parses pasted SMB or UNC paths such as `\\192.168.1.10\qwasd` or `smb://192.168.1.10:445/qwasd`.
+     */
+    fun parseEndpoint(raw: String): ParsedEndpoint? {
+        val trimmed = raw.trim()
+        val stripped = when {
+            trimmed.startsWith("smb://", ignoreCase = true) -> trimmed.substring(6)
+            trimmed.startsWith("""\\""") -> trimmed.substring(2)
+            trimmed.startsWith("//") -> trimmed.substring(2)
+            else -> return null
+        }.replace('\\', '/')
+
+        val parts = stripped.split('/').filter { it.isNotEmpty() }
+        if (parts.isEmpty()) return null
+        val hostPort = parts.first()
+        val host: String
+        val port: Int?
+        val colonIdx = hostPort.lastIndexOf(':')
+        if (colonIdx > 0 && !hostPort.endsWith("]")) {
+            host = hostPort.substring(0, colonIdx)
+            port = hostPort.substring(colonIdx + 1).toIntOrNull()?.takeIf { it in 1..65535 }
+        } else {
+            host = hostPort
+            port = null
+        }
+        val share = parts.getOrNull(1)?.takeIf { it.isNotBlank() }
+        return ParsedEndpoint(host = host, port = port, shareName = share)
+    }
 }

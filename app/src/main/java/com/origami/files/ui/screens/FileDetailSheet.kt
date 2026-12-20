@@ -15,6 +15,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -69,6 +70,7 @@ fun FileDetailSheet(
     mediaMeta: List<Pair<String, String>>,
     onOpen: () -> Unit,
     onShare: () -> Unit,
+    onDownloadSmb: (() -> Unit)? = null,
     onToggleFavorite: () -> Unit,
     onRename: (String) -> Unit,
     onDelete: () -> Unit,
@@ -140,11 +142,21 @@ fun FileDetailSheet(
                         },
                         modifier = Modifier.weight(1f),
                     )
-                    if (!item.isDirectory && !item.isVirtualZipEntry) {
+                    if (!item.isDirectory && !item.isVirtualZipEntry && !item.isRemoteSmb && !item.isRootProtected) {
                         DetailActionButton(
                             icon = Icons.Rounded.Share,
                             label = "分享",
                             onClick = onShare,
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else if (item.isRemoteSmb && !item.isDirectory && onDownloadSmb != null) {
+                        DetailActionButton(
+                            icon = Icons.Rounded.Download,
+                            label = "下载",
+                            onClick = {
+                                onDownloadSmb()
+                                onDismiss()
+                            },
                             modifier = Modifier.weight(1f),
                         )
                     }
