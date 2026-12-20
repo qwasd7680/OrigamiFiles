@@ -140,7 +140,7 @@ fun HomeScreen(
 ) {
     val spacing = AppTheme.spacing
     val scheme = AppTheme.colorScheme
-    val visibleCards = if (editMode) cardOrder else cardOrder.filterNot { it in hiddenCards }
+    val visibleCards = cardOrder.filterNot { it == DashboardCardId.TRANSFERS || (!editMode && it in hiddenCards) }
     val primaryVolume = volumes.firstOrNull()
 
     LazyColumn(
@@ -230,6 +230,29 @@ fun HomeScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
+                }
+            }
+        }
+
+        // Dynamic Transfers card at the very top of Home only when tasks exist
+        if (transferTasks.isNotEmpty()) {
+            item(key = "active_transfers_top") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateItem(
+                            fadeInSpec = tween(220),
+                            placementSpec = AppSprings.sortableMove(),
+                            fadeOutSpec = tween(180),
+                        ),
+                ) {
+                    TransfersSummaryCard(
+                        tasks = transferTasks,
+                        editMode = false,
+                        isDimmed = false,
+                        wigglePhase = 0f,
+                        onClick = onOpenTransfers,
+                    )
                 }
             }
         }
@@ -1051,7 +1074,7 @@ private fun TransfersSummaryCard(
                 icon = Icons.Rounded.SwapVert,
                 leading = {
                     val running = tasks.count { it.status == TransferStatus.RUNNING }
-                    if (running > 0) CountPill(running)
+                    CountPill(if (running > 0) running else tasks.size)
                 },
                 showChevron = true,
             )

@@ -102,6 +102,7 @@ import com.origami.files.data.FileItem
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.SmbPathUtils
 import com.origami.files.data.SortField
+import com.origami.files.data.StorageScanPruner
 import com.origami.files.ui.components.EmptyStateView
 import com.origami.files.ui.components.FileGridCell
 import com.origami.files.ui.components.FileRow
@@ -258,10 +259,21 @@ fun BrowserScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            if (state.inZipMode || state.inSmbMode || (state.currentPath.isNotEmpty() && state.currentPath != (if (rootModeEnabled) "/" else rootPath))) {
+                            val currentNorm = StorageScanPruner.normalizePath(state.currentPath)
+                            val rootNorm = StorageScanPruner.normalizePath(rootPath)
+                            val entryNorm = state.entryRootPath?.takeIf { it.isNotEmpty() }?.let(StorageScanPruner::normalizePath)
+                            val atEntryRoot = state.openedFromHome && !state.inZipMode && (
+                                (state.inSmbMode && state.smbPath.isEmpty()) ||
+                                    (!state.inSmbMode && entryNorm != null && currentNorm == entryNorm)
+                                )
+                            val showBackButton = state.openedFromHome ||
+                                state.inZipMode ||
+                                state.inSmbMode ||
+                                (currentNorm.isNotEmpty() && currentNorm != rootNorm && currentNorm != "/")
+                            if (showBackButton) {
                                 GlassCircleButton(
                                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = "返回上一级",
+                                    contentDescription = if (atEntryRoot) "返回主页" else "返回上一级",
                                     onClick = onNavigateUp,
                                 )
                             }

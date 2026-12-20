@@ -45,7 +45,7 @@ enum class DashboardCardId(val title: String, val fillsRow: Boolean) {
     CATEGORIES("分类", true),
     QUICK_TOGGLES("快捷开关", true),
     VOLUMES("存储设备", false),
-    TRANSFERS("传输任务", false),
+    TRANSFERS("传输任务", true),
     NETWORK_SMB("网络共享 (SMB)", true),
     RECENT("最近文件", true),
 }
@@ -69,7 +69,6 @@ val DefaultDashboardCardOrder: List<DashboardCardId> = listOf(
     DashboardCardId.CATEGORIES,
     DashboardCardId.QUICK_TOGGLES,
     DashboardCardId.VOLUMES,
-    DashboardCardId.TRANSFERS,
     DashboardCardId.NETWORK_SMB,
     DashboardCardId.RECENT,
 )

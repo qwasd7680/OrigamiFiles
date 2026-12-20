@@ -100,14 +100,15 @@ fun OrigamiApp(
         val settingsListState = rememberLazyListState()
 
         BackHandler(
-            enabled = activePreview != null || showAppearance || (destination == AppDestination.FILES && (browser.inSelectionMode || browser.inZipMode || browser.inSmbMode || browser.currentPath != (if (prefs.rootModeEnabled) "/" else rootPath))),
+            enabled = activePreview != null || showAppearance || destination != AppDestination.HOME || editMode,
         ) {
             when {
                 activePreview != null -> viewModel.closePreview()
                 showAppearance -> viewModel.closeAppearanceScreen()
-                destination == AppDestination.FILES -> {
-                    if (!viewModel.navigateUp()) viewModel.navigateTo(AppDestination.HOME)
-                }
+                destination == AppDestination.FILES -> viewModel.navigateUpOrHome()
+                destination == AppDestination.CATEGORIES -> viewModel.navigateTo(AppDestination.HOME)
+                destination == AppDestination.SETTINGS -> viewModel.navigateTo(AppDestination.HOME)
+                destination == AppDestination.HOME && editMode -> viewModel.toggleHomeEditMode()
             }
         }
 
@@ -176,14 +177,14 @@ fun OrigamiApp(
                                     onOpenLargeFiles = { viewModel.openStorageInsight(StorageInsightKind.LARGE_FILES) },
                                     onOpenCleanableFiles = { viewModel.openStorageInsight(StorageInsightKind.CLEANABLE) },
                                     onCategoryClick = { viewModel.openCategory(it) },
-                                    onVolumeClick = { viewModel.openDirectory(it.rootPath) },
-                                    onOpenPath = viewModel::openDirectory,
+                                    onVolumeClick = { viewModel.openDirectory(it.rootPath, fromHome = true) },
+                                    onOpenPath = { path -> viewModel.openDirectory(path, fromHome = true) },
                                     onRecentClick = { viewModel.openFileItem(it, recentFiles) },
                                     onShowAllRecent = { viewModel.openCategory(null) },
                                     onToggleHidden = viewModel::setShowHiddenFiles,
                                     onToggleFtp = viewModel::setFtpQuickToggle,
                                     onToggleRoot = viewModel::setRootModeEnabled,
-                                    onOpenSmb = { cfg -> viewModel.openSmbConnection(cfg, "") },
+                                    onOpenSmb = { cfg -> viewModel.openSmbConnection(cfg, "", fromHome = true) },
                                     onEditSmb = viewModel::openEditSmbSheet,
                                     onAddSmb = viewModel::openAddSmbSheet,
                                     onOpenTransfers = viewModel::openTransferSheet,
@@ -201,8 +202,8 @@ fun OrigamiApp(
                                     sortField = prefs.sortField,
                                     sortAscending = prefs.sortAscending,
                                     clipboard = clipboard,
-                                    onNavigateUp = { viewModel.navigateUp() },
-                                    onOpenDirectory = viewModel::openDirectory,
+                                    onNavigateUp = { viewModel.navigateUpOrHome() },
+                                    onOpenDirectory = { path -> viewModel.openDirectory(path) },
                                     onOpenZipEntry = viewModel::openZipArchive,
                                     onOpenSmb = viewModel::openSmbConnection,
                                     onEditSmb = viewModel::openEditSmbSheet,
