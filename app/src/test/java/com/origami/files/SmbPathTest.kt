@@ -3,8 +3,12 @@ package com.origami.files
 import com.hierynomus.security.bc.BCSecurityProvider
 import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.SmbConfig
+import com.origami.files.data.FtpSftpRepository
+import com.origami.files.data.RemoteProtocol
+import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.SmbPathUtils
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -50,6 +54,65 @@ class SmbPathTest {
         assertEquals("Photos", uri.shareName)
 
         assertNull(SmbPathUtils.parseEndpoint("192.168.1.10"))
+    }
+
+    @Test
+    fun parsesFtpAndSftpEndpoints() {
+        val ftp = SmbPathUtils.parseEndpoint("ftp://192.168.1.20:2121/Movies/4K")
+        assertNotNull(ftp)
+        assertEquals(RemoteProtocol.FTP, ftp!!.protocol)
+        assertEquals("192.168.1.20", ftp.host)
+        assertEquals(2121, ftp.port)
+        assertEquals("Movies/4K", ftp.shareName)
+
+        val sftp = SmbPathUtils.parseEndpoint("sftp://nas.local/home/admin/photos")
+        assertNotNull(sftp)
+        assertEquals(RemoteProtocol.SFTP, sftp!!.protocol)
+        assertEquals("nas.local", sftp.host)
+        assertNull(sftp.port)
+        assertEquals("home/admin/photos", sftp.shareName)
+
+        assertTrue(SmbPathUtils.isRemoteUri("ftp://id1/a"))
+        assertTrue(SmbPathUtils.isRemoteUri("sftp://id1/a"))
+        assertTrue(SmbPathUtils.isRemoteUri("smb://id1/a"))
+        assertFalse(SmbPathUtils.isRemoteUri("/storage/emulated/0/a"))
+    }
+
+    @Test
+    fun formatsRemoteConfigSubtitlesAndResolvesFtpSftpPaths() {
+        assertEquals(RemoteProtocol.SMB, RemoteProtocol.fromNameOrDefault(null))
+        assertEquals(RemoteProtocol.SMB, RemoteProtocol.fromNameOrDefault(""))
+        assertEquals(RemoteProtocol.FTP, RemoteProtocol.fromNameOrDefault("FTP"))
+        assertEquals(RemoteProtocol.SFTP, RemoteProtocol.fromNameOrDefault("sftp"))
+
+        val ftpCfg = SmbConnectionConfig(
+            id = "ftp-1",
+            name = "FTP",
+            host = "10.0.0.5",
+            port = 2121,
+            shareName = "media",
+            username = "user",
+            password = "secret",
+            protocol = RemoteProtocol.FTP,
+            passiveMode = false,
+        )
+        assertEquals("FTP · 10.0.0.5:2121/media · user", ftpCfg.endpointSubtitle)
+        assertEquals("/media", FtpSftpRepository.resolveRemotePath(ftpCfg, ""))
+        assertEquals("/media/Movies/4K", FtpSftpRepository.resolveRemotePath(ftpCfg, "Movies/4K"))
+
+        val sftpRootCfg = SmbConnectionConfig(
+            id = "sftp-1",
+            name = "",
+            host = "nas.local",
+            port = 22,
+            shareName = "",
+            username = "root",
+            protocol = RemoteProtocol.SFTP,
+        )
+        assertEquals("nas.local", sftpRootCfg.displayLabel)
+        assertEquals("SFTP · nas.local · root", sftpRootCfg.endpointSubtitle)
+        assertEquals("/", FtpSftpRepository.resolveRemotePath(sftpRootCfg, ""))
+        assertEquals("/etc/hosts", FtpSftpRepository.resolveRemotePath(sftpRootCfg, "etc/hosts"))
     }
 
     @Test

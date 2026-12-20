@@ -245,6 +245,7 @@ class SmbRepository {
                         lastModifiedMs = info.lastWriteTime.toEpochMillis().coerceAtLeast(0L),
                         category = FileCategory.fromFileName(name, isDir),
                         isRemoteSmb = true,
+                        remoteProtocol = RemoteProtocol.SMB,
                         smbConnectionId = config.id,
                         smbRelativePath = relPath,
                     )

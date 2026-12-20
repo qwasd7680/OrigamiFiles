@@ -47,6 +47,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.origami.files.data.FileItem
+import com.origami.files.data.FtpSftpRepository
+import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.RootRepository
 import com.origami.files.data.SmbRepository
 import com.origami.files.ui.components.GlassCircleButton
@@ -64,6 +66,7 @@ import java.io.File
 fun CodeTextPreviewScreen(
     item: FileItem,
     smbRepository: SmbRepository,
+    ftpSftpRepository: FtpSftpRepository,
     rootRepository: RootRepository,
     onSaved: (String) -> Unit,
     onClose: () -> Unit,
@@ -82,8 +85,12 @@ fun CodeTextPreviewScreen(
     LaunchedEffect(item.path) {
         val loaded = when {
             item.isRemoteSmb && item.smbConnectionId != null && item.smbRelativePath != null -> {
-                smbRepository.readTextInMemory(item.smbConnectionId, item.smbRelativePath)
-                    .getOrElse { "无法读取远程文件：${it.message}" }
+                val res = if ((item.remoteProtocol ?: RemoteProtocol.SMB) == RemoteProtocol.SMB) {
+                    smbRepository.readTextInMemory(item.smbConnectionId, item.smbRelativePath)
+                } else {
+                    ftpSftpRepository.readTextInMemory(item.smbConnectionId, item.smbRelativePath)
+                }
+                res.getOrElse { "无法读取远程文件：${it.message}" }
             }
             item.isRootProtected -> {
                 rootRepository.readTextFile(item.path)
@@ -165,7 +172,11 @@ fun CodeTextPreviewScreen(
                         scope.launch {
                             val saveResult = when {
                                 item.isRemoteSmb && item.smbConnectionId != null && item.smbRelativePath != null -> {
-                                    smbRepository.writeTextRemote(item.smbConnectionId, item.smbRelativePath, editedText)
+                                    if ((item.remoteProtocol ?: RemoteProtocol.SMB) == RemoteProtocol.SMB) {
+                                        smbRepository.writeTextRemote(item.smbConnectionId, item.smbRelativePath, editedText)
+                                    } else {
+                                        ftpSftpRepository.writeTextRemote(item.smbConnectionId, item.smbRelativePath, editedText)
+                                    }
                                 }
                                 item.isRootProtected -> {
                                     rootRepository.writeTextFile(item.path, editedText)

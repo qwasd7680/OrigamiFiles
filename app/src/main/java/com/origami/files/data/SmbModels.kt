@@ -5,6 +5,22 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
+enum class RemoteProtocol(
+    val label: String,
+    val shortBadge: String,
+    val defaultPort: Int,
+    val uriScheme: String,
+) {
+    SMB("SMB", "SB", 445, "smb"),
+    FTP("FTP", "FT", 21, "ftp"),
+    SFTP("SFTP", "SF", 22, "sftp");
+
+    companion object {
+        fun fromNameOrDefault(raw: String?): RemoteProtocol =
+            entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: SMB
+    }
+}
+
 @Immutable
 data class SmbConnectionConfig(
     val id: String = UUID.randomUUID().toString(),
@@ -16,17 +32,25 @@ data class SmbConnectionConfig(
     val username: String = "",
     val password: String = "",
     val anonymous: Boolean = false,
+    val protocol: RemoteProtocol = RemoteProtocol.SMB,
+    val passiveMode: Boolean = true,
 ) {
     val displayLabel: String
-        get() = name.ifBlank { "$host/$shareName" }
+        get() = name.ifBlank {
+            if (shareName.isNotBlank()) "$host/${shareName.trim('/')}" else host
+        }
 
     val endpointSubtitle: String
         get() = buildString {
-            append(host)
-            if (port != 445) append(":$port")
-            append("/")
-            append(shareName.trim('/'))
-            if (anonymous) append(" · 匿名") else if (username.isNotBlank()) append(" · $username")
+            append("${protocol.label} · $host")
+            if (port != protocol.defaultPort) append(":$port")
+            val trimmedShare = shareName.trim('/')
+            if (trimmedShare.isNotEmpty()) append("/$trimmedShare")
+            if (anonymous && protocol != RemoteProtocol.SFTP) {
+                append(" · 匿名")
+            } else if (username.isNotBlank()) {
+                append(" · $username")
+            }
         }
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -39,20 +63,27 @@ data class SmbConnectionConfig(
         put("username", username)
         put("password", password)
         put("anonymous", anonymous)
+        put("protocol", protocol.name)
+        put("passiveMode", passiveMode)
     }
 
     companion object {
-        fun fromJson(obj: JSONObject): SmbConnectionConfig = SmbConnectionConfig(
-            id = obj.optString("id", UUID.randomUUID().toString()),
-            name = obj.optString("name", ""),
-            host = obj.optString("host", ""),
-            port = obj.optInt("port", 445).takeIf { it in 1..65535 } ?: 445,
-            shareName = obj.optString("shareName", ""),
-            domain = obj.optString("domain", ""),
-            username = obj.optString("username", ""),
-            password = obj.optString("password", ""),
-            anonymous = obj.optBoolean("anonymous", false),
-        )
+        fun fromJson(obj: JSONObject): SmbConnectionConfig {
+            val protocol = RemoteProtocol.fromNameOrDefault(obj.optString("protocol", ""))
+            return SmbConnectionConfig(
+                id = obj.optString("id", UUID.randomUUID().toString()),
+                name = obj.optString("name", ""),
+                host = obj.optString("host", ""),
+                port = obj.optInt("port", protocol.defaultPort).takeIf { it in 1..65535 } ?: protocol.defaultPort,
+                shareName = obj.optString("shareName", ""),
+                domain = obj.optString("domain", ""),
+                username = obj.optString("username", ""),
+                password = obj.optString("password", ""),
+                anonymous = obj.optBoolean("anonymous", false),
+                protocol = protocol,
+                passiveMode = obj.optBoolean("passiveMode", true),
+            )
+        }
 
         fun encodeList(list: List<SmbConnectionConfig>): String {
             val arr = JSONArray()
@@ -76,7 +107,7 @@ data class SmbConnectionConfig(
 
 object SmbPathUtils {
     /**
-     * Normalizes an SMB share-relative path to use forward slashes with no leading/trailing slash.
+     * Normalizes a remote share/directory-relative path to use forward slashes with no leading/trailing slash.
      */
     fun normalize(path: String): String =
         path.replace('\\', '/')
@@ -112,30 +143,60 @@ object SmbPathUtils {
         }
     }
 
-    fun displayUri(connectionId: String, relativePath: String): String {
+    fun displayUri(connectionId: String, relativePath: String): String =
+        displayUri(RemoteProtocol.SMB, connectionId, relativePath)
+
+    fun displayUri(protocol: RemoteProtocol, connectionId: String, relativePath: String): String {
         val n = normalize(relativePath)
-        return if (n.isEmpty()) "smb://$connectionId/" else "smb://$connectionId/$n"
+        val scheme = protocol.uriScheme
+        return if (n.isEmpty()) "$scheme://$connectionId/" else "$scheme://$connectionId/$n"
     }
+
+    fun isRemoteUri(path: String): Boolean =
+        path.startsWith("smb://") || path.startsWith("ftp://") || path.startsWith("sftp://")
 
     data class ParsedEndpoint(
         val host: String,
         val port: Int? = null,
         val shareName: String? = null,
+        val protocol: RemoteProtocol? = null,
     )
 
     /**
-     * Parses pasted SMB or UNC paths such as `\\192.168.1.10\qwasd` or `smb://192.168.1.10:445/qwasd`.
+     * Parses pasted SMB, UNC, FTP, or SFTP URIs such as:
+     * `\\192.168.1.10\qwasd`, `smb://192.168.1.10:445/qwasd`, `ftp://192.168.1.10:2121/Movies`,
+     * `sftp://nas.local:22/home/user`.
      */
     fun parseEndpoint(raw: String): ParsedEndpoint? {
         val trimmed = raw.trim()
-        val stripped = when {
-            trimmed.startsWith("smb://", ignoreCase = true) -> trimmed.substring(6)
-            trimmed.startsWith("""\\""") -> trimmed.substring(2)
-            trimmed.startsWith("//") -> trimmed.substring(2)
+        val protocol: RemoteProtocol?
+        val stripped: String
+        when {
+            trimmed.startsWith("sftp://", ignoreCase = true) -> {
+                protocol = RemoteProtocol.SFTP
+                stripped = trimmed.substring(7)
+            }
+            trimmed.startsWith("ftp://", ignoreCase = true) -> {
+                protocol = RemoteProtocol.FTP
+                stripped = trimmed.substring(6)
+            }
+            trimmed.startsWith("smb://", ignoreCase = true) -> {
+                protocol = RemoteProtocol.SMB
+                stripped = trimmed.substring(6)
+            }
+            trimmed.startsWith("""\\""") -> {
+                protocol = RemoteProtocol.SMB
+                stripped = trimmed.substring(2)
+            }
+            trimmed.startsWith("//") -> {
+                protocol = RemoteProtocol.SMB
+                stripped = trimmed.substring(2)
+            }
             else -> return null
-        }.replace('\\', '/')
+        }
 
-        val parts = stripped.split('/').filter { it.isNotEmpty() }
+        val normalized = stripped.replace('\\', '/')
+        val parts = normalized.split('/').filter { it.isNotEmpty() }
         if (parts.isEmpty()) return null
         val hostPort = parts.first()
         val host: String
@@ -148,7 +209,11 @@ object SmbPathUtils {
             host = hostPort
             port = null
         }
-        val share = parts.getOrNull(1)?.takeIf { it.isNotBlank() }
-        return ParsedEndpoint(host = host, port = port, shareName = share)
+        val share = if (protocol == RemoteProtocol.FTP || protocol == RemoteProtocol.SFTP) {
+            parts.drop(1).joinToString("/").takeIf { it.isNotBlank() }
+        } else {
+            parts.getOrNull(1)?.takeIf { it.isNotBlank() }
+        }
+        return ParsedEndpoint(host = host, port = port, shareName = share, protocol = protocol)
     }
 }

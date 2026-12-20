@@ -1,0 +1,713 @@
+package com.origami.files.data
+
+import com.jcraft.jsch.ChannelSftp
+import com.jcraft.jsch.JSch
+import com.jcraft.jsch.Session
+import com.origami.files.ui.theme.FileCategory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
+import org.apache.commons.net.ftp.FTP
+import org.apache.commons.net.ftp.FTPClient
+import org.apache.commons.net.ftp.FTPReply
+import java.io.BufferedOutputStream
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import java.util.Properties
+import java.util.Vector
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+
+class FtpSftpRepository {
+
+    companion object {
+        fun friendlyRemoteError(t: Throwable): String {
+            val msg = t.message.orEmpty()
+            return when {
+                t is UnknownHostException || t.cause is UnknownHostException ->
+                    "找不到主机地址，请检查 IP 或主机名"
+                t is ConnectException || t.cause is ConnectException ->
+                    "连接被拒绝，请确认服务已开启且端口正确"
+                t is SocketTimeoutException || t.cause is SocketTimeoutException ->
+                    "连接超时，请确认设备与服务器网络互通"
+                msg.contains("Auth fail", ignoreCase = true) ||
+                    msg.contains("530", ignoreCase = true) ||
+                    msg.contains("Login incorrect", ignoreCase = true) ->
+                    "用户名或密码错误"
+                msg.contains("550", ignoreCase = true) ||
+                    msg.contains("Permission denied", ignoreCase = true) ->
+                    "没有访问权限或目标不存在"
+                msg.contains("No such file", ignoreCase = true) ->
+                    "目标文件或文件夹不存在"
+                msg.isNotBlank() -> msg
+                else -> "远程连接失败"
+            }
+        }
+
+        fun resolveRemotePath(config: SmbConnectionConfig, relativePath: String): String {
+            val base = SmbPathUtils.normalize(config.shareName)
+            val rel = SmbPathUtils.normalize(relativePath)
+            val combined = listOf(base, rel).filter { it.isNotEmpty() }.joinToString("/")
+            return if (combined.isEmpty()) "/" else "/$combined"
+        }
+    }
+
+    private val configRegistry = ConcurrentHashMap<String, SmbConnectionConfig>()
+    private val ftpClients = ConcurrentHashMap<String, Pair<SmbConnectionConfig, FTPClient>>()
+    private val sftpSessions = ConcurrentHashMap<String, Pair<SmbConnectionConfig, Session>>()
+    private val connectionMutexes = ConcurrentHashMap<String, Mutex>()
+
+    private val highPriorityActive = AtomicInteger(0)
+    private val highPriorityState = MutableStateFlow(0)
+    private val thumbnailSemaphore = Semaphore(3)
+    private val prefetchSemaphore = Semaphore(2)
+
+    private fun mutexFor(id: String): Mutex = connectionMutexes.computeIfAbsent(id) { Mutex() }
+
+    private suspend fun awaitNoHighPriority() {
+        if (highPriorityActive.get() > 0) {
+            highPriorityState.first { it == 0 }
+        }
+    }
+
+    private suspend fun <T> withReadPriority(
+        priority: SmbReadPriority,
+        block: suspend () -> T,
+    ): T = when (priority) {
+        SmbReadPriority.HIGH -> {
+            highPriorityState.value = highPriorityActive.incrementAndGet()
+            try {
+                block()
+            } finally {
+                highPriorityState.value = highPriorityActive.decrementAndGet().coerceAtLeast(0)
+            }
+        }
+        SmbReadPriority.PREFETCH -> {
+            awaitNoHighPriority()
+            prefetchSemaphore.withPermit {
+                awaitNoHighPriority()
+                block()
+            }
+        }
+        SmbReadPriority.THUMBNAIL -> {
+            awaitNoHighPriority()
+            thumbnailSemaphore.withPermit {
+                awaitNoHighPriority()
+                block()
+            }
+        }
+    }
+
+    fun registerConfigs(configs: List<SmbConnectionConfig>) {
+        val remoteIds = configs.filter { it.protocol != RemoteProtocol.SMB }.mapTo(mutableSetOf()) { it.id }
+        val staleIds = configRegistry.keys.filterNot { it in remoteIds }
+        staleIds.forEach { closeConnection(it) }
+        configRegistry.keys.retainAll(remoteIds)
+        configs.filter { it.protocol != RemoteProtocol.SMB }.forEach { cfg ->
+            val prev = configRegistry.put(cfg.id, cfg)
+            if (prev != null && prev != cfg) {
+                closeConnection(cfg.id)
+            }
+        }
+    }
+
+    fun getConfig(connectionId: String): SmbConnectionConfig? = configRegistry[connectionId]
+
+    fun closeConnection(connectionId: String) {
+        ftpClients.remove(connectionId)?.second?.let { disconnectFtpQuietly(it) }
+        sftpSessions.remove(connectionId)?.second?.let { runCatching { it.disconnect() } }
+    }
+
+    private fun disconnectFtpQuietly(client: FTPClient) {
+        runCatching {
+            if (client.isConnected) {
+                client.logout()
+                client.disconnect()
+            }
+        }
+    }
+
+    private fun openFtpClient(config: SmbConnectionConfig): FTPClient {
+        val client = FTPClient().apply {
+            connectTimeout = 12_000
+            defaultTimeout = 20_000
+            controlEncoding = "UTF-8"
+            setAutodetectUTF8(true)
+            bufferSize = 256 * 1024
+        }
+        try {
+            client.connect(config.host.trim(), config.port)
+            val reply = client.replyCode
+            if (!FTPReply.isPositiveCompletion(reply)) {
+                error("FTP 服务器拒绝连接（$reply）")
+            }
+            val user = if (config.anonymous) "anonymous" else config.username.ifBlank { "anonymous" }
+            val pass = if (config.anonymous) "anonymous@origami" else config.password
+            if (!client.login(user, pass)) {
+                error("530 用户名或密码错误")
+            }
+            client.soTimeout = 25_000
+            if (config.passiveMode) client.enterLocalPassiveMode() else client.enterLocalActiveMode()
+            client.setFileType(FTP.BINARY_FILE_TYPE)
+            return client
+        } catch (t: Throwable) {
+            disconnectFtpQuietly(client)
+            throw t
+        }
+    }
+
+    private suspend fun <T> withFtp(
+        config: SmbConnectionConfig,
+        block: suspend (FTPClient) -> T,
+    ): T = mutexFor(config.id).withLock {
+        val existing = ftpClients[config.id]
+        val client = if (existing != null && existing.first == config && existing.second.isConnected) {
+            val alive = runCatching { existing.second.sendNoOp() }.getOrDefault(false)
+            if (alive) {
+                existing.second
+            } else {
+                disconnectFtpQuietly(existing.second)
+                ftpClients.remove(config.id)
+                openFtpClient(config).also { ftpClients[config.id] = config to it }
+            }
+        } else {
+            existing?.second?.let { disconnectFtpQuietly(it) }
+            openFtpClient(config).also { ftpClients[config.id] = config to it }
+        }
+        try {
+            block(client)
+        } catch (t: Throwable) {
+            // Reset FTP control channel on any failure/cancellation so it never falls out of sync
+            disconnectFtpQuietly(client)
+            ftpClients.remove(config.id)
+            throw t
+        }
+    }
+
+    private fun openSftpSession(config: SmbConnectionConfig): Session {
+        val jsch = JSch()
+        val session = jsch.getSession(config.username.trim(), config.host.trim(), config.port)
+        session.setPassword(config.password)
+        val props = Properties().apply {
+            put("StrictHostKeyChecking", "no")
+            put("PreferredAuthentications", "password,keyboard-interactive,publickey")
+        }
+        session.setConfig(props)
+        session.serverAliveInterval = 30_000
+        session.connect(12_000)
+        return session
+    }
+
+    private suspend fun getOrOpenSftpSession(config: SmbConnectionConfig): Session {
+        val existing = sftpSessions[config.id]
+        if (existing != null && existing.first == config && existing.second.isConnected) {
+            return existing.second
+        }
+        return mutexFor(config.id).withLock {
+            val recheck = sftpSessions[config.id]
+            if (recheck != null && recheck.first == config && recheck.second.isConnected) {
+                return@withLock recheck.second
+            }
+            recheck?.second?.let { runCatching { it.disconnect() } }
+            sftpSessions.remove(config.id)
+            val created = openSftpSession(config)
+            sftpSessions[config.id] = config to created
+            created
+        }
+    }
+
+    private suspend fun <T> withSftpChannel(
+        config: SmbConnectionConfig,
+        block: suspend (ChannelSftp) -> T,
+    ): T {
+        val session = getOrOpenSftpSession(config)
+        val channel = session.openChannel("sftp") as ChannelSftp
+        try {
+            channel.connect(10_000)
+            return block(channel)
+        } finally {
+            runCatching { channel.disconnect() }
+        }
+    }
+
+    suspend fun testConnection(config: SmbConnectionConfig): Result<Int> = withContext(Dispatchers.IO) {
+        runCatching {
+            val basePath = resolveRemotePath(config, "")
+            when (config.protocol) {
+                RemoteProtocol.FTP -> {
+                    val client = openFtpClient(config)
+                    try {
+                        client.listFiles(basePath).count { it != null && it.name != "." && it.name != ".." }
+                    } finally {
+                        disconnectFtpQuietly(client)
+                    }
+                }
+                RemoteProtocol.SFTP -> {
+                    val session = openSftpSession(config)
+                    try {
+                        val channel = session.openChannel("sftp") as ChannelSftp
+                        try {
+                            channel.connect(10_000)
+                            @Suppress("UNCHECKED_CAST")
+                            val entries = channel.ls(basePath) as Vector<ChannelSftp.LsEntry>
+                            entries.count { it.filename != "." && it.filename != ".." }
+                        } finally {
+                            runCatching { channel.disconnect() }
+                        }
+                    } finally {
+                        runCatching { session.disconnect() }
+                    }
+                }
+                RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+            }
+        }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
+    }
+
+    suspend fun listDirectory(
+        config: SmbConnectionConfig,
+        remotePath: String,
+        showHidden: Boolean,
+        sortField: SortField,
+        sortAscending: Boolean,
+        smartNumericSort: Boolean = true,
+    ): Result<List<FileItem>> = withContext(Dispatchers.IO) {
+        runCatching {
+            val normalized = SmbPathUtils.normalize(remotePath)
+            val absPath = resolveRemotePath(config, normalized)
+            val items = when (config.protocol) {
+                RemoteProtocol.FTP -> withFtp(config) { ftp ->
+                    ftp.listFiles(absPath).orEmpty()
+                        .filter { info ->
+                            info != null &&
+                                info.name != "." &&
+                                info.name != ".." &&
+                                (showHidden || !info.name.startsWith("."))
+                        }
+                        .map { info ->
+                            val name = info.name
+                            val isDir = info.isDirectory
+                            val relPath = SmbPathUtils.childPath(normalized, name)
+                            FileItem(
+                                path = SmbPathUtils.displayUri(RemoteProtocol.FTP, config.id, relPath),
+                                name = name,
+                                isDirectory = isDir,
+                                sizeBytes = if (isDir) 0L else info.size.coerceAtLeast(0L),
+                                lastModifiedMs = info.timestamp?.timeInMillis?.coerceAtLeast(0L) ?: 0L,
+                                category = FileCategory.fromFileName(name, isDir),
+                                isRemoteSmb = true,
+                                remoteProtocol = RemoteProtocol.FTP,
+                                smbConnectionId = config.id,
+                                smbRelativePath = relPath,
+                            )
+                        }
+                }
+                RemoteProtocol.SFTP -> withSftpChannel(config) { ch ->
+                    @Suppress("UNCHECKED_CAST")
+                    val entries = ch.ls(absPath) as Vector<ChannelSftp.LsEntry>
+                    entries
+                        .filter { entry ->
+                            entry.filename != "." &&
+                                entry.filename != ".." &&
+                                (showHidden || !entry.filename.startsWith("."))
+                        }
+                        .map { entry ->
+                            val name = entry.filename
+                            val isDir = entry.attrs.isDir
+                            val relPath = SmbPathUtils.childPath(normalized, name)
+                            FileItem(
+                                path = SmbPathUtils.displayUri(RemoteProtocol.SFTP, config.id, relPath),
+                                name = name,
+                                isDirectory = isDir,
+                                sizeBytes = if (isDir) 0L else entry.attrs.size.coerceAtLeast(0L),
+                                lastModifiedMs = (entry.attrs.mTime.toLong() * 1000L).coerceAtLeast(0L),
+                                category = FileCategory.fromFileName(name, isDir),
+                                isRemoteSmb = true,
+                                remoteProtocol = RemoteProtocol.SFTP,
+                                smbConnectionId = config.id,
+                                smbRelativePath = relPath,
+                            )
+                        }
+                }
+                RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+            }
+            FileSorter.sort(items, sortField, sortAscending, smartNumericSort).items
+        }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
+    }
+
+    suspend fun <T : Any> readImageThumbnailOrFull(
+        connectionId: String,
+        remotePath: String,
+        maxHeaderBytes: Int = 64 * 1024,
+        maxFullBytes: Int = 16 * 1024 * 1024,
+        tryDecodeHeader: (ByteArray) -> T?,
+        decodeFull: (ByteArray) -> T?,
+    ): Result<T> = withContext(Dispatchers.IO) {
+        withReadPriority(SmbReadPriority.THUMBNAIL) {
+            runCatching {
+                val config = configRegistry[connectionId] ?: error("远程连接配置不存在")
+                val absPath = resolveRemotePath(config, remotePath)
+                when (config.protocol) {
+                    RemoteProtocol.FTP -> withFtp(config) { ftp ->
+                        val stream = ftp.retrieveFileStream(absPath)
+                            ?: error("无法打开远程文件（${ftp.replyCode}）")
+                        var finishedCleanly = false
+                        try {
+                            val headerOut = ByteArrayOutputStream(maxHeaderBytes)
+                            val headerBuf = ByteArray(16 * 1024)
+                            while (headerOut.size() < maxHeaderBytes) {
+                                currentCoroutineContext().ensureActive()
+                                val toRead = minOf(headerBuf.size, maxHeaderBytes - headerOut.size())
+                                val read = stream.read(headerBuf, 0, toRead)
+                                if (read <= 0) break
+                                headerOut.write(headerBuf, 0, read)
+                            }
+                            val headerBytes = headerOut.toByteArray()
+                            currentCoroutineContext().ensureActive()
+                            val headerThumb = tryDecodeHeader(headerBytes)
+                            if (headerThumb != null) {
+                                stream.close()
+                                runCatching { ftp.abort() }
+                                // Invalidate pooled client if abort left control stream dirty
+                                if (!FTPReply.isPositiveCompletion(ftp.replyCode)) {
+                                    disconnectFtpQuietly(ftp)
+                                    ftpClients.remove(config.id)
+                                }
+                                finishedCleanly = true
+                                return@withFtp headerThumb
+                            }
+
+                            val out = ByteArrayOutputStream(maxOf(headerBytes.size, 256 * 1024))
+                            out.write(headerBytes)
+                            val buf = ByteArray(256 * 1024)
+                            var total = headerBytes.size
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                awaitNoHighPriority()
+                                val read = stream.read(buf)
+                                if (read <= 0) break
+                                total += read
+                                if (total > maxFullBytes) {
+                                    error("文件超过缩略图预览上限（${maxFullBytes / (1024 * 1024)} MB）")
+                                }
+                                out.write(buf, 0, read)
+                            }
+                            stream.close()
+                            if (!ftp.completePendingCommand()) {
+                                error("FTP 读取未正常完成")
+                            }
+                            finishedCleanly = true
+                            currentCoroutineContext().ensureActive()
+                            decodeFull(out.toByteArray()) ?: error("无法解码缩略图")
+                        } finally {
+                            if (!finishedCleanly) {
+                                runCatching { stream.close() }
+                                disconnectFtpQuietly(ftp)
+                                ftpClients.remove(config.id)
+                            }
+                        }
+                    }
+                    RemoteProtocol.SFTP -> withSftpChannel(config) { ch ->
+                        ch.get(absPath).use { input ->
+                            val headerOut = ByteArrayOutputStream(maxHeaderBytes)
+                            val headerBuf = ByteArray(16 * 1024)
+                            while (headerOut.size() < maxHeaderBytes) {
+                                currentCoroutineContext().ensureActive()
+                                val toRead = minOf(headerBuf.size, maxHeaderBytes - headerOut.size())
+                                val read = input.read(headerBuf, 0, toRead)
+                                if (read <= 0) break
+                                headerOut.write(headerBuf, 0, read)
+                            }
+                            val headerBytes = headerOut.toByteArray()
+                            currentCoroutineContext().ensureActive()
+                            val headerThumb = tryDecodeHeader(headerBytes)
+                            if (headerThumb != null) {
+                                return@withSftpChannel headerThumb
+                            }
+
+                            val out = ByteArrayOutputStream(maxOf(headerBytes.size, 256 * 1024))
+                            out.write(headerBytes)
+                            val buf = ByteArray(256 * 1024)
+                            var total = headerBytes.size
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                awaitNoHighPriority()
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                total += read
+                                if (total > maxFullBytes) {
+                                    error("文件超过缩略图预览上限（${maxFullBytes / (1024 * 1024)} MB）")
+                                }
+                                out.write(buf, 0, read)
+                            }
+                            currentCoroutineContext().ensureActive()
+                            decodeFull(out.toByteArray()) ?: error("无法解码缩略图")
+                        }
+                    }
+                    RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+                }
+            }
+        }
+    }
+
+    suspend fun readFileBytesInMemory(
+        connectionId: String,
+        remotePath: String,
+        maxBytes: Int = 64 * 1024 * 1024,
+        priority: SmbReadPriority = SmbReadPriority.HIGH,
+    ): Result<ByteArray> = withContext(Dispatchers.IO) {
+        withReadPriority(priority) {
+            runCatching {
+                val config = configRegistry[connectionId] ?: error("远程连接配置不存在")
+                val absPath = resolveRemotePath(config, remotePath)
+                when (config.protocol) {
+                    RemoteProtocol.FTP -> withFtp(config) { ftp ->
+                        val stream = ftp.retrieveFileStream(absPath)
+                            ?: error("无法打开远程文件（${ftp.replyCode}）")
+                        var finishedCleanly = false
+                        try {
+                            val out = ByteArrayOutputStream(256 * 1024)
+                            val buf = ByteArray(256 * 1024)
+                            var total = 0
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                if (priority != SmbReadPriority.HIGH) awaitNoHighPriority()
+                                val read = stream.read(buf)
+                                if (read <= 0) break
+                                total += read
+                                if (total > maxBytes) error("文件超过内存预览上限（${maxBytes / (1024 * 1024)} MB）")
+                                out.write(buf, 0, read)
+                            }
+                            stream.close()
+                            if (!ftp.completePendingCommand()) error("FTP 读取未正常完成")
+                            finishedCleanly = true
+                            out.toByteArray()
+                        } finally {
+                            if (!finishedCleanly) {
+                                runCatching { stream.close() }
+                                disconnectFtpQuietly(ftp)
+                                ftpClients.remove(config.id)
+                            }
+                        }
+                    }
+                    RemoteProtocol.SFTP -> withSftpChannel(config) { ch ->
+                        val expectedSize = runCatching { ch.stat(absPath).size }.getOrDefault(0L)
+                        if (expectedSize > maxBytes) {
+                            error("文件超过内存预览上限（${maxBytes / (1024 * 1024)} MB）")
+                        }
+                        val cap = if (expectedSize > 0L) expectedSize.toInt() else 256 * 1024
+                        ch.get(absPath).use { input ->
+                            val out = ByteArrayOutputStream(cap)
+                            val buf = ByteArray(256 * 1024)
+                            var total = 0
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                if (priority != SmbReadPriority.HIGH) awaitNoHighPriority()
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                total += read
+                                if (total > maxBytes) error("文件超过内存预览上限（${maxBytes / (1024 * 1024)} MB）")
+                                out.write(buf, 0, read)
+                            }
+                            out.toByteArray()
+                        }
+                    }
+                    RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+                }
+            }
+        }
+    }
+
+    suspend fun readTextInMemory(
+        connectionId: String,
+        remotePath: String,
+        maxBytes: Int = 512 * 1024,
+    ): Result<String> = withContext(Dispatchers.IO) {
+        readFileBytesInMemory(connectionId, remotePath, maxBytes = maxBytes, priority = SmbReadPriority.HIGH)
+            .map { it.toString(Charsets.UTF_8) }
+    }
+
+    suspend fun writeTextRemote(
+        connectionId: String,
+        remotePath: String,
+        content: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val config = configRegistry[connectionId] ?: error("远程连接配置不存在")
+            val absPath = resolveRemotePath(config, remotePath)
+            val bytes = content.toByteArray(Charsets.UTF_8)
+            when (config.protocol) {
+                RemoteProtocol.FTP -> withFtp(config) { ftp ->
+                    ByteArrayInputStream(bytes).use { input ->
+                        check(ftp.storeFile(absPath, input)) { "写入失败（${ftp.replyCode}）" }
+                    }
+                }
+                RemoteProtocol.SFTP -> withSftpChannel(config) { ch ->
+                    ByteArrayInputStream(bytes).use { input ->
+                        ch.put(input, absPath)
+                    }
+                }
+                RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+            }
+        }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
+    }
+
+    suspend fun downloadToLocal(
+        config: SmbConnectionConfig,
+        remotePath: String,
+        destFile: File,
+        onBytes: (Long) -> Unit = {},
+        isCancelled: () -> Boolean = { false },
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val absPath = resolveRemotePath(config, remotePath)
+            destFile.parentFile?.mkdirs()
+            when (config.protocol) {
+                RemoteProtocol.FTP -> withFtp(config) { ftp ->
+                    BufferedOutputStream(FileOutputStream(destFile)).use { output ->
+                        val ok = ftp.retrieveFile(absPath, output)
+                        check(ok) { "下载失败（${ftp.replyCode}）" }
+                    }
+                }
+                RemoteProtocol.SFTP -> withSftpChannel(config) { ch ->
+                    ch.get(absPath).use { input ->
+                        BufferedOutputStream(FileOutputStream(destFile)).use { output ->
+                            val buf = ByteArray(256 * 1024)
+                            while (!isCancelled()) {
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                output.write(buf, 0, read)
+                                onBytes(read.toLong())
+                            }
+                        }
+                    }
+                }
+                RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+            }
+            destFile
+        }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
+    }
+
+    suspend fun createFolder(
+        config: SmbConnectionConfig,
+        parentRelativePath: String,
+        name: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(name.isNotBlank()) { "名称不能为空" }
+            val absPath = resolveRemotePath(config, SmbPathUtils.childPath(parentRelativePath, name.trim()))
+            when (config.protocol) {
+                RemoteProtocol.FTP -> withFtp(config) { ftp ->
+                    check(ftp.makeDirectory(absPath)) { "创建文件夹失败（${ftp.replyCode}）" }
+                }
+                RemoteProtocol.SFTP -> withSftpChannel(config) { ch -> ch.mkdir(absPath) }
+                RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+            }
+        }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
+    }
+
+    suspend fun createTextFile(
+        config: SmbConnectionConfig,
+        parentRelativePath: String,
+        name: String,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(name.isNotBlank()) { "名称不能为空" }
+            val absPath = resolveRemotePath(config, SmbPathUtils.childPath(parentRelativePath, name.trim()))
+            when (config.protocol) {
+                RemoteProtocol.FTP -> withFtp(config) { ftp ->
+                    ByteArrayInputStream(ByteArray(0)).use { input ->
+                        check(ftp.storeFile(absPath, input)) { "创建文件失败（${ftp.replyCode}）" }
+                    }
+                }
+                RemoteProtocol.SFTP -> withSftpChannel(config) { ch ->
+                    ByteArrayInputStream(ByteArray(0)).use { input ->
+                        ch.put(input, absPath)
+                    }
+                }
+                RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+            }
+        }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
+    }
+
+    suspend fun rename(
+        config: SmbConnectionConfig,
+        relativePath: String,
+        newName: String,
+        isDirectory: Boolean,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val clean = newName.trim()
+            require(clean.isNotBlank()) { "名称不能为空" }
+            val src = resolveRemotePath(config, relativePath)
+            val parent = SmbPathUtils.parentPath(relativePath)
+            val dest = resolveRemotePath(config, SmbPathUtils.childPath(parent, clean))
+            when (config.protocol) {
+                RemoteProtocol.FTP -> withFtp(config) { ftp ->
+                    check(ftp.rename(src, dest)) { "重命名失败（${ftp.replyCode}）" }
+                }
+                RemoteProtocol.SFTP -> withSftpChannel(config) { ch -> ch.rename(src, dest) }
+                RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+            }
+        }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
+    }
+
+    suspend fun delete(
+        config: SmbConnectionConfig,
+        relativePath: String,
+        isDirectory: Boolean,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            val absPath = resolveRemotePath(config, relativePath)
+            when (config.protocol) {
+                RemoteProtocol.FTP -> withFtp(config) { ftp ->
+                    if (isDirectory) {
+                        deleteFtpRecursive(ftp, absPath)
+                    } else {
+                        check(ftp.deleteFile(absPath)) { "删除失败（${ftp.replyCode}）" }
+                    }
+                }
+                RemoteProtocol.SFTP -> withSftpChannel(config) { ch ->
+                    if (isDirectory) {
+                        deleteSftpRecursive(ch, absPath)
+                    } else {
+                        ch.rm(absPath)
+                    }
+                }
+                RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+            }
+        }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
+    }
+
+    private fun deleteFtpRecursive(ftp: FTPClient, path: String) {
+        val children = ftp.listFiles(path).orEmpty()
+        for (child in children) {
+            if (child == null || child.name == "." || child.name == "..") continue
+            val childPath = if (path == "/") "/${child.name}" else "$path/${child.name}"
+            if (child.isDirectory) deleteFtpRecursive(ftp, childPath) else ftp.deleteFile(childPath)
+        }
+        check(ftp.removeDirectory(path)) { "删除文件夹失败（${ftp.replyCode}）" }
+    }
+
+    private fun deleteSftpRecursive(ch: ChannelSftp, path: String) {
+        @Suppress("UNCHECKED_CAST")
+        val children = ch.ls(path) as Vector<ChannelSftp.LsEntry>
+        for (child in children) {
+            if (child.filename == "." || child.filename == "..") continue
+            val childPath = if (path == "/") "/${child.filename}" else "$path/${child.filename}"
+            if (child.attrs.isDir) deleteSftpRecursive(ch, childPath) else ch.rm(childPath)
+        }
+        ch.rmdir(path)
+    }
+}

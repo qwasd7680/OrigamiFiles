@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import com.origami.files.data.ExifMetadata
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
+import com.origami.files.data.RemoteProtocol
 import com.origami.files.ui.components.FileThumbnail
 import com.origami.files.ui.components.GroupedListSection
 import com.origami.files.ui.components.ListRowDivider
@@ -182,7 +183,7 @@ fun FileDetailSheet(
                     if (item.isRemoteSmb || item.isRootProtected) {
                         PrismListRow(
                             title = "来源",
-                            value = if (item.isRemoteSmb) "SMB 远程共享" else "ROOT 系统路径",
+                            value = if (item.isRemoteSmb) "${(item.remoteProtocol ?: RemoteProtocol.SMB).label} 远程服务器" else "ROOT 系统路径",
                         )
                         ListRowDivider()
                     }

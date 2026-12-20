@@ -125,6 +125,8 @@ dependencies {
         exclude(group = "org.bouncycastle", module = "bcprov-jdk15to18")
     }
     implementation(libs.bouncycastle.bcprov)
+    implementation(libs.commons.net)
+    implementation(libs.jsch)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

@@ -51,6 +51,7 @@ import coil3.request.ImageRequest
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
 import com.origami.files.data.MultiFormatThumbRequest
+import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.RootImageRequest
 import com.origami.files.data.SmbImageRequest
 import com.origami.files.data.SmbReadPriority
@@ -148,6 +149,7 @@ fun FileThumbnail(
                     lastModifiedMs = item.lastModifiedMs,
                     isThumbnail = true,
                     priority = SmbReadPriority.THUMBNAIL,
+                    protocol = item.remoteProtocol ?: RemoteProtocol.SMB,
                 )
                 ImageRequest.Builder(context)
                     .data(req)

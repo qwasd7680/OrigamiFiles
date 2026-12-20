@@ -25,6 +25,7 @@ data class FileItem(
     val zipContainerPath: String? = null,
     val zipEntryPath: String? = null,
     val isRemoteSmb: Boolean = false,
+    val remoteProtocol: RemoteProtocol? = null,
     val smbConnectionId: String? = null,
     val smbRelativePath: String? = null,
     val isRootProtected: Boolean = false,

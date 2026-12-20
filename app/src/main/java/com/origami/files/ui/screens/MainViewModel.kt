@@ -17,7 +17,9 @@ import com.origami.files.data.ClipboardState
 import com.origami.files.data.ExifMetadata
 import com.origami.files.data.FileItem
 import com.origami.files.data.FileSorter
+import com.origami.files.data.FtpSftpRepository
 import com.origami.files.data.PreferencesRepository
+import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.RootRepository
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.SmbPathUtils
@@ -94,6 +96,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val preferencesRepository = PreferencesRepository(application)
     val storageRepository = StorageRepository(application)
     val smbRepository: SmbRepository = origamiApp.smbRepository
+    val ftpSftpRepository: FtpSftpRepository = origamiApp.ftpSftpRepository
     val rootRepository: RootRepository = origamiApp.rootRepository
 
     private val bannerIdGen = AtomicLong(1L)
@@ -194,6 +197,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             preferencesRepository.preferencesFlow.collect { prefs ->
                 smbRepository.registerConfigs(prefs.smbConnections)
+                ftpSftpRepository.registerConfigs(prefs.smbConnections)
             }
         }
         viewModelScope.launch {
@@ -272,15 +276,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (idx >= 0) list[idx] = config else list.add(config)
             preferencesRepository.setSmbConnections(list)
             smbRepository.registerConfigs(list)
-            showBanner("已保存 SMB 连接：${config.displayLabel}", BannerTone.SUCCESS)
+            ftpSftpRepository.registerConfigs(list)
+            showBanner("已保存 ${config.protocol.label} 连接：${config.displayLabel}", BannerTone.SUCCESS)
             if (openAfterSave) {
-                openSmbConnection(config, "")
+                openSmbConnection(config, "", fromHome = false)
             }
         }
     }
 
     fun downloadSmbFile(item: FileItem) {
-        val smbCfg = _browser.value.activeSmbConfig ?: item.smbConnectionId?.let(smbRepository::getConfig) ?: return
+        val smbCfg = _browser.value.activeSmbConfig
+            ?: item.smbConnectionId?.let { id -> smbRepository.getConfig(id) ?: ftpSftpRepository.getConfig(id) }
+            ?: return
         val relPath = item.smbRelativePath ?: return
         if (item.isDirectory) {
             showBanner("暂不支持直接下载整个远程文件夹", BannerTone.WARNING)
@@ -294,7 +301,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             dlDir.mkdirs()
             val target = storageRepository.uniqueTarget(dlDir, item.name)
             showBanner("正在下载：${item.name}", BannerTone.INFO)
-            smbRepository.downloadToLocal(smbCfg, relPath, target)
+            val result = if (smbCfg.protocol == RemoteProtocol.SMB) {
+                smbRepository.downloadToLocal(smbCfg, relPath, target)
+            } else {
+                ftpSftpRepository.downloadToLocal(smbCfg, relPath, target)
+            }
+            result
                 .onSuccess { file ->
                     showBanner("已下载到 Download/Origami Files/${file.name}", BannerTone.SUCCESS)
                 }
@@ -309,16 +321,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val list = preferences.value.smbConnections.filterNot { it.id == id }
             preferencesRepository.setSmbConnections(list)
             smbRepository.closeConnection(id)
+            ftpSftpRepository.closeConnection(id)
             smbRepository.registerConfigs(list)
+            ftpSftpRepository.registerConfigs(list)
             if (_browser.value.activeSmbConfig?.id == id) {
                 openDirectory(storageRepository.primaryRootPath())
             }
-            showBanner("已删除 SMB 连接", BannerTone.INFO)
+            showBanner("已删除远程连接", BannerTone.INFO)
         }
     }
 
     suspend fun testSmbConnection(config: SmbConnectionConfig): Result<Int> =
-        smbRepository.testConnection(config)
+        if (config.protocol == RemoteProtocol.SMB) {
+            smbRepository.testConnection(config)
+        } else {
+            ftpSftpRepository.testConnection(config)
+        }
 
     fun openSmbConnection(
         config: SmbConnectionConfig,
@@ -628,14 +646,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             val smbCfg = state.activeSmbConfig
             if (smbCfg != null) {
-                smbRepository.listDirectory(
-                    config = smbCfg,
-                    remotePath = state.smbPath,
-                    showHidden = prefs.showHiddenFiles,
-                    sortField = prefs.sortField,
-                    sortAscending = prefs.sortAscending,
-                    smartNumericSort = prefs.smartNumericSort,
-                ).onSuccess { items ->
+                val listRes = if (smbCfg.protocol == RemoteProtocol.SMB) {
+                    smbRepository.listDirectory(
+                        config = smbCfg,
+                        remotePath = state.smbPath,
+                        showHidden = prefs.showHiddenFiles,
+                        sortField = prefs.sortField,
+                        sortAscending = prefs.sortAscending,
+                        smartNumericSort = prefs.smartNumericSort,
+                    )
+                } else {
+                    ftpSftpRepository.listDirectory(
+                        config = smbCfg,
+                        remotePath = state.smbPath,
+                        showHidden = prefs.showHiddenFiles,
+                        sortField = prefs.sortField,
+                        sortAscending = prefs.sortAscending,
+                        smartNumericSort = prefs.smartNumericSort,
+                    )
+                }
+                listRes.onSuccess { items ->
                     val numericActive = prefs.smartNumericSort &&
                         prefs.sortField != SortField.SIZE &&
                         FileSorter.hasNumericNamedGroup(items)
@@ -649,7 +679,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 }.onFailure { err ->
-                    _browser.update { it.copy(items = emptyList(), isLoading = false, isRootBrowsing = false, isNumericSortActive = false, error = err.message ?: "无法连接 SMB 共享") }
+                    _browser.update { it.copy(items = emptyList(), isLoading = false, isRootBrowsing = false, isNumericSortActive = false, error = err.message ?: "无法连接 ${smbCfg.protocol.label} 服务器") }
                 }
                 return@launch
             }
@@ -804,7 +834,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val rootEnabled = preferences.value.rootModeEnabled
         viewModelScope.launch {
             val res = when {
-                state.activeSmbConfig != null -> smbRepository.createFolder(state.activeSmbConfig, state.smbPath, name)
+                state.activeSmbConfig != null -> {
+                    val cfg = state.activeSmbConfig
+                    if (cfg.protocol == RemoteProtocol.SMB) {
+                        smbRepository.createFolder(cfg, state.smbPath, name)
+                    } else {
+                        ftpSftpRepository.createFolder(cfg, state.smbPath, name)
+                    }
+                }
                 state.isRootBrowsing -> rootRepository.createFolder(state.currentPath, name)
                 else -> {
                     val local = storageRepository.createFolder(state.currentPath, name).map { }
@@ -823,7 +860,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val rootEnabled = preferences.value.rootModeEnabled
         viewModelScope.launch {
             val res = when {
-                state.activeSmbConfig != null -> smbRepository.createTextFile(state.activeSmbConfig, state.smbPath, name)
+                state.activeSmbConfig != null -> {
+                    val cfg = state.activeSmbConfig
+                    if (cfg.protocol == RemoteProtocol.SMB) {
+                        smbRepository.createTextFile(cfg, state.smbPath, name)
+                    } else {
+                        ftpSftpRepository.createTextFile(cfg, state.smbPath, name)
+                    }
+                }
                 state.isRootBrowsing -> rootRepository.createTextFile(state.currentPath, name)
                 else -> {
                     val local = storageRepository.createTextFile(state.currentPath, name).map { }
@@ -838,12 +882,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun renameItem(item: FileItem, newName: String) {
-        val smbCfg = _browser.value.activeSmbConfig ?: item.smbConnectionId?.let(smbRepository::getConfig)
+        val smbCfg = _browser.value.activeSmbConfig
+            ?: item.smbConnectionId?.let { id -> smbRepository.getConfig(id) ?: ftpSftpRepository.getConfig(id) }
         val rootEnabled = preferences.value.rootModeEnabled
         viewModelScope.launch {
             val res = when {
-                item.isRemoteSmb && smbCfg != null && item.smbRelativePath != null ->
-                    smbRepository.rename(smbCfg, item.smbRelativePath, newName, item.isDirectory)
+                item.isRemoteSmb && smbCfg != null && item.smbRelativePath != null -> {
+                    if (smbCfg.protocol == RemoteProtocol.SMB) {
+                        smbRepository.rename(smbCfg, item.smbRelativePath, newName, item.isDirectory)
+                    } else {
+                        ftpSftpRepository.rename(smbCfg, item.smbRelativePath, newName, item.isDirectory)
+                    }
+                }
                 item.isRootProtected -> rootRepository.rename(item.path, newName)
                 else -> {
                     val local = storageRepository.rename(item.path, newName).map { }
@@ -867,27 +917,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _isDeleting.value = true
             try {
-                // Only route to SMB when paths are actually SMB URIs (never for local items opened from Home/Categories)
-                val isSmbBatch = paths.all { it.startsWith("smb://") }
-                if (isSmbBatch) {
+                // Only route to remote repo when paths are actually SMB/FTP/SFTP URIs
+                val isRemoteBatch = paths.all(SmbPathUtils::isRemoteUri)
+                if (isRemoteBatch) {
                     val smbCfg = state.activeSmbConfig
                     if (smbCfg == null) {
-                        showBanner("SMB 连接已失效，请重新打开共享", BannerTone.ERROR)
+                        showBanner("远程连接已失效，请重新打开服务器", BannerTone.ERROR)
                         return@launch
                     }
                     runCatching {
-                        val deletedSmb = mutableListOf<String>()
+                        val deletedRemote = mutableListOf<String>()
                         for (p in paths) {
                             val item = state.items.firstOrNull { it.path == p } ?: continue
                             val rel = item.smbRelativePath ?: continue
-                            smbRepository.delete(smbCfg, rel, item.isDirectory).getOrThrow()
-                            deletedSmb.add(p)
+                            val delRes = if (smbCfg.protocol == RemoteProtocol.SMB) {
+                                smbRepository.delete(smbCfg, rel, item.isDirectory)
+                            } else {
+                                ftpSftpRepository.delete(smbCfg, rel, item.isDirectory)
+                            }
+                            delRes.getOrThrow()
+                            deletedRemote.add(p)
                         }
-                        deletedSmb
-                    }.onSuccess { deletedSmb ->
+                        deletedRemote
+                    }.onSuccess { deletedRemote ->
                         clearSelection()
-                        pruneDeletedFromState(deletedSmb)
-                        showBanner("已删除 ${deletedSmb.size} 项", BannerTone.SUCCESS)
+                        pruneDeletedFromState(deletedRemote)
+                        showBanner("已删除 ${deletedRemote.size} 项", BannerTone.SUCCESS)
                         refreshAll()
                     }.onFailure { showBanner(it.message ?: "删除失败", BannerTone.ERROR) }
                     return@launch

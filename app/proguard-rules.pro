@@ -20,6 +20,14 @@
 -keep class org.bouncycastle.** { *; }
 -dontwarn org.bouncycastle.**
 
+# JSch (SFTP)
+-keep class com.jcraft.jsch.** { *; }
+-dontwarn com.jcraft.jsch.**
+
+# Apache Commons Net (FTP)
+-keep class org.apache.commons.net.** { *; }
+-dontwarn org.apache.commons.net.**
+
 # SLF4J
 -keep class org.slf4j.** { *; }
 -dontwarn org.slf4j.**

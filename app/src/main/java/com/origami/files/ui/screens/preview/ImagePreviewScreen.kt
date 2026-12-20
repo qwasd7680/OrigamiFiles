@@ -70,6 +70,7 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import coil3.toBitmap
 import com.origami.files.data.FileItem
+import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.RootImageRequest
 import com.origami.files.data.SmbImageRequest
 import com.origami.files.data.SmbReadPriority
@@ -165,6 +166,7 @@ fun ImagePreviewScreen(
                             lastModifiedMs = item.lastModifiedMs,
                             isThumbnail = false,
                             priority = priority,
+                            protocol = item.remoteProtocol ?: RemoteProtocol.SMB,
                         )
                         ImageRequest.Builder(context)
                             .data(req)
@@ -193,7 +195,12 @@ fun ImagePreviewScreen(
             val cachedThumbBitmap = remember(item.path, item.lastModifiedMs, item.isRemoteSmb, item.isRootProtected) {
                 val thumbKey = when {
                     item.isRemoteSmb && item.smbConnectionId != null && item.smbRelativePath != null ->
-                        SmbImageRequest.thumbCacheKey(item.smbConnectionId, item.smbRelativePath, item.lastModifiedMs)
+                        SmbImageRequest.thumbCacheKey(
+                            connectionId = item.smbConnectionId,
+                            remotePath = item.smbRelativePath,
+                            lastModifiedMs = item.lastModifiedMs,
+                            protocol = item.remoteProtocol ?: RemoteProtocol.SMB,
+                        )
                     item.isRootProtected ->
                         RootImageRequest(
                             path = item.path,
@@ -326,9 +333,10 @@ fun ImagePreviewScreen(
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     LoadingIndicator()
                                     if (item.isRemoteSmb) {
+                                        val protoLabel = (item.remoteProtocol ?: RemoteProtocol.SMB).label
                                         Spacer(Modifier.height(10.dp))
                                         Text(
-                                            text = "SMB 内存直连加载中…",
+                                            text = "$protoLabel 内存直连加载中…",
                                             style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                                             color = Color.White.copy(alpha = 0.8f),
                                         )
@@ -409,7 +417,7 @@ fun ImagePreviewScreen(
                                         .padding(horizontal = 6.dp, vertical = 1.dp),
                                 ) {
                                     Text(
-                                        text = "SMB 直连",
+                                        text = "${(currentItem.remoteProtocol ?: RemoteProtocol.SMB).label} 直连",
                                         style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                                         color = AppTheme.colorScheme.onPrimaryContainer,
                                     )
