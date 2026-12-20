@@ -13,8 +13,6 @@ import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import com.origami.files.ui.theme.FileCategory
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
 import java.io.File
@@ -24,6 +22,10 @@ import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 
 class StorageRepository(private val context: Context) {
 
@@ -101,7 +103,8 @@ class StorageRepository(private val context: Context) {
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             Environment.isExternalStorageManager()
         } else {
-            true
+            listOf(android.Manifest.permission.READ_EXTERNAL_STORAGE, android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                .all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
         }
     }
 
@@ -231,7 +234,7 @@ class StorageRepository(private val context: Context) {
             if (!dir.exists() || !dir.isDirectory) {
                 return@runCatching emptyList()
             }
-            val files = dir.listFiles() ?: return@runCatching emptyList()
+            val files = dir.listFiles() ?: error("目录不可读，请检查访问权限")
             val mapped = files
                 .filter { showHidden || !it.name.startsWith(".") }
                 .map { file ->
@@ -319,17 +322,25 @@ class StorageRepository(private val context: Context) {
         withContext(Dispatchers.IO) {
             runCatching {
                 val safeName = entryPath.substringAfterLast('/')
-                val outDir = File(context.cacheDir, "zip_preview").apply { mkdirs() }
-                val outFile = File(outDir, safeName)
-                ZipFile(File(zipPath)).use { zf ->
-                    val entry = zf.getEntry(entryPath) ?: error("压缩包条目不存在")
-                    zf.getInputStream(entry).use { input ->
-                        FileOutputStream(outFile).use { output ->
-                            input.copyTo(output)
+                require(validLeaf(safeName)) { "无效的压缩包文件名" }
+                val archive = File(zipPath)
+                val cached = previewCache.target("zip", "$zipPath!/$entryPath", safeName, archive.length(), archive.lastModified())
+                ZipFile(archive).use { zip ->
+                    val entry = zip.getEntry(entryPath) ?: error("压缩包条目不存在")
+                    previewCache.load(cached, entry.size, protect = archive) { temp ->
+                        zip.getInputStream(entry).use { input ->
+                            temp.outputStream().use { output ->
+                                val buffer = ByteArray(64 * 1024)
+                                while (true) {
+                                    currentCoroutineContext().ensureActive()
+                                    val n = input.read(buffer)
+                                    if (n < 0) break
+                                    output.write(buffer, 0, n)
+                                }
+                            }
                         }
                     }
                 }
-                outFile
             }
         }
 
@@ -337,20 +348,10 @@ class StorageRepository(private val context: Context) {
         val counts = mutableMapOf<FileCategory, Int>()
         val sizes = mutableMapOf<FileCategory, Long>()
 
-        if (hasAllFilesAccess()) {
-            queryFilesFromMediaStore(null, maxCount = 5000).forEach { item ->
-                counts[item.category] = (counts[item.category] ?: 0) + 1
-                sizes[item.category] = (sizes[item.category] ?: 0L) + item.sizeBytes
-            }
-        } else {
-            val root = File(primaryRootPath())
-            root.walkTopDown().maxDepth(4).forEach { file ->
-                if (file.isFile && !file.name.startsWith(".")) {
-                    val cat = FileCategory.fromFileName(file.name, false)
-                    counts[cat] = (counts[cat] ?: 0) + 1
-                    sizes[cat] = (sizes[cat] ?: 0L) + file.length()
-                }
-            }
+        visitFiles(summaryOnly = true) { _, _, cat, size, _, _ ->
+            counts[cat] = (counts[cat] ?: 0) + 1
+            sizes[cat] = (sizes[cat] ?: 0L) + size
+            true
         }
 
         FileCategory.browseCategories.map { cat ->
@@ -365,90 +366,80 @@ class StorageRepository(private val context: Context) {
     suspend fun loadFilesByCategory(
         category: FileCategory?,
         query: String = "",
-        maxCount: Int = 300,
     ): List<FileItem> = withContext(Dispatchers.IO) {
-        val q = query.trim().lowercase()
-        val items = if (hasAllFilesAccess()) {
-            queryFilesFromMediaStore(category, maxCount = maxCount * 2)
-        } else {
-            val root = File(primaryRootPath())
-            root.walkTopDown().maxDepth(5)
-                .filter { it.isFile && !it.name.startsWith(".") }
-                .map { file ->
-                    FileItem(
-                        path = file.absolutePath,
-                        name = file.name,
-                        isDirectory = false,
-                        sizeBytes = file.length(),
-                        lastModifiedMs = file.lastModified(),
-                        category = FileCategory.fromFileName(file.name, false),
-                        mimeType = guessMimeType(file.name),
-                    )
-                }
-                .toList()
+        val result = mutableListOf<FileItem>()
+        visitFiles(category, query.trim()) { path, name, cat, size, modified, mime ->
+            result.add(FileItem(path, name, false, size, modified, cat, mimeType = mime ?: guessMimeType(name)))
+            true
         }
-        items.filter { item ->
-            (category == null || item.category == category) &&
-                (q.isEmpty() || item.name.lowercase().contains(q))
-        }
-            .sortedByDescending { it.lastModifiedMs }
-            .take(maxCount)
+        result
     }
 
     suspend fun loadRecentFiles(limit: Int = 10): List<FileItem> = withContext(Dispatchers.IO) {
-        loadFilesByCategory(category = null, maxCount = limit)
+        val result = mutableListOf<FileItem>()
+        val ordered = hasAllFilesAccess()
+        visitFiles(recent = true) { path, name, cat, size, modified, mime ->
+            result.add(FileItem(path, name, false, size, modified, cat, mimeType = mime ?: guessMimeType(name)))
+            !ordered || result.size < limit
+        }
+        result.sortedByDescending { it.lastModifiedMs }.take(limit)
     }
 
-    private fun queryFilesFromMediaStore(category: FileCategory?, maxCount: Int): List<FileItem> {
-        val results = mutableListOf<FileItem>()
-        val uri = MediaStore.Files.getContentUri("external")
-        val projection = arrayOf(
+    // Stream summaries without retaining one FileItem per indexed file.
+    private suspend fun visitFiles(
+        category: FileCategory? = null,
+        query: String = "",
+        summaryOnly: Boolean = false,
+        recent: Boolean = false,
+        visit: (String, String, FileCategory, Long, Long, String?) -> Boolean,
+    ) {
+        val job = currentCoroutineContext()
+        fun matches(name: String): FileCategory? {
+            if (name.startsWith('.') || !name.contains(query, ignoreCase = true)) return null
+            val cat = FileCategory.fromFileName(name, false)
+            return cat.takeIf { category == null || cat == category }
+        }
+        if (!hasAllFilesAccess()) {
+            for (file in File(primaryRootPath()).walkTopDown().onEnter { !java.nio.file.Files.isSymbolicLink(it.toPath()) }) {
+                job.ensureActive()
+                if (!file.isFile) continue
+                val cat = matches(file.name) ?: continue
+                if (!visit(file.path, file.name, cat, file.length(), file.lastModified(), null)) break
+            }
+            return
+        }
+
+        val columns = arrayOf(
             MediaStore.Files.FileColumns.DATA,
             MediaStore.Files.FileColumns.DISPLAY_NAME,
             MediaStore.Files.FileColumns.SIZE,
             MediaStore.Files.FileColumns.DATE_MODIFIED,
             MediaStore.Files.FileColumns.MIME_TYPE,
         )
-        runCatching {
+        val sort = if (recent) "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC" else null
+        try {
             context.contentResolver.query(
-                uri,
-                projection,
-                "${MediaStore.Files.FileColumns.SIZE} > 0",
-                null,
-                "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC",
+                MediaStore.Files.getContentUri("external"),
+                if (summaryOnly) columns.take(3).toTypedArray() else columns,
+                null, null, sort,
             )?.use { cursor ->
-                val dataCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATA)
-                val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DISPLAY_NAME)
-                val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.SIZE)
-                val modCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATE_MODIFIED)
-                val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.MIME_TYPE)
-
-                while (cursor.moveToNext() && results.size < maxCount) {
-                    val path = cursor.getString(dataCol) ?: continue
-                    val name = cursor.getString(nameCol) ?: path.substringAfterLast('/')
-                    if (name.startsWith(".")) continue
-                    val cat = FileCategory.fromFileName(name, false)
-                    if (category != null && cat != category) continue
-                    // Skip stale MediaStore ghost records whose backing file no longer exists
-                    if (hasAllFilesAccess() && !File(path).exists()) continue
-                    val size = cursor.getLong(sizeCol)
-                    val modified = cursor.getLong(modCol) * 1000L
-                    val mime = cursor.getString(mimeCol) ?: guessMimeType(name)
-                    results.add(
-                        FileItem(
-                            path = path,
-                            name = name,
-                            isDirectory = false,
-                            sizeBytes = size,
-                            lastModifiedMs = modified,
-                            category = cat,
-                            mimeType = mime,
-                        ),
-                    )
+                while (cursor.moveToNext()) {
+                    job.ensureActive()
+                    val path = cursor.getString(0) ?: continue
+                    val name = cursor.getString(1) ?: path.substringAfterLast('/')
+                    val cat = matches(name) ?: continue
+                    val size = cursor.getLong(2)
+                    if (!File(path).isFile) continue
+                    val modified = if (summaryOnly) 0L else cursor.getLong(3) * 1000L
+                    val mime = if (summaryOnly) null else cursor.getString(4)
+                    if (!visit(path, name, cat, size, modified, mime)) break
                 }
             }
+        } catch (_: SecurityException) {
+            // Access can be revoked while a query is running.
+        } catch (_: android.database.SQLException) {
+            // A removable volume may disappear while its cursor is being consumed.
         }
-        return results
     }
 
     suspend fun runQuickScan(): StorageScanResult = withContext(Dispatchers.IO) {
@@ -464,13 +455,16 @@ class StorageRepository(private val context: Context) {
         val largeThreshold = 50L * 1024L * 1024L
 
         runCatching {
-            root.walkTopDown().maxDepth(6).onEnter { dir ->
-                dir.canRead() && (dir.name != "Android" || dir.parentFile == root)
-            }.forEach { file ->
+            val pending = ArrayDeque<File>()
+            pending.add(root)
+            while (pending.isNotEmpty()) {
+                currentCoroutineContext().ensureActive()
+                val file = pending.removeLast()
+                if (java.nio.file.Files.isSymbolicLink(file.toPath())) continue
                 if (file.isDirectory) {
-                    if (file != root && file.canRead() && (file.list()?.isEmpty() == true)) {
-                        emptyFolders++
-                    }
+                    val children = file.listFiles() ?: continue
+                    if (file != root && children.isEmpty()) emptyFolders++
+                    pending.addAll(children)
                 } else {
                     val len = file.length()
                     val lower = file.name.lowercase()
@@ -504,6 +498,7 @@ class StorageRepository(private val context: Context) {
                 }
             }
         }
+        currentCoroutineContext().ensureActive()
         largeList.sortByDescending { it.sizeBytes }
         cleanableList.sortByDescending { it.sizeBytes }
 
@@ -600,137 +595,13 @@ class StorageRepository(private val context: Context) {
         }
     }
 
-    fun calculateTotalSize(paths: List<String>): Long {
-        var total = 0L
-        for (p in paths) {
-            val f = File(p)
-            if (f.isDirectory) {
-                f.walkTopDown().forEach { if (it.isFile) total += it.length() }
-            } else if (f.isFile) {
-                total += f.length()
-            }
-        }
-        return total
-    }
-
-    fun uniqueTarget(parent: File, desiredName: String): File {
-        var candidate = File(parent, desiredName)
-        if (!candidate.exists()) return candidate
-        val dot = desiredName.lastIndexOf('.')
-        val base = if (dot > 0) desiredName.substring(0, dot) else desiredName
-        val ext = if (dot > 0) desiredName.substring(dot) else ""
-        var index = 1
-        while (candidate.exists()) {
-            candidate = File(parent, "$base ($index)$ext")
-            index++
-        }
-        return candidate
-    }
-
-    fun copyFileRecursive(
-        src: File,
-        dest: File,
-        onBytes: (Long) -> Unit,
-        isCancelled: () -> Boolean,
-    ) {
-        if (isCancelled()) return
-        if (src.isDirectory) {
-            dest.mkdirs()
-            src.listFiles()?.forEach { child ->
-                copyFileRecursive(child, File(dest, child.name), onBytes, isCancelled)
-            }
-        } else {
-            dest.parentFile?.mkdirs()
-            val buf = ByteArray(64 * 1024)
-            BufferedInputStream(FileInputStream(src)).use { input ->
-                BufferedOutputStream(FileOutputStream(dest)).use { output ->
-                    while (!isCancelled()) {
-                        val read = input.read(buf)
-                        if (read <= 0) break
-                        output.write(buf, 0, read)
-                        onBytes(read.toLong())
-                    }
-                }
-            }
-        }
-    }
-
-    fun compressPathsToZip(
-        paths: List<String>,
-        outputZip: File,
-        onBytes: (Long) -> Unit,
-        isCancelled: () -> Boolean,
-    ) {
-        val buf = ByteArray(64 * 1024)
-        ZipOutputStream(BufferedOutputStream(FileOutputStream(outputZip))).use { zos ->
-            fun add(file: File, base: String) {
-                if (isCancelled()) return
-                val entryName = if (base.isEmpty()) file.name else "$base/${file.name}"
-                if (file.isDirectory) {
-                    val children = file.listFiles().orEmpty()
-                    if (children.isEmpty()) {
-                        zos.putNextEntry(ZipEntry("$entryName/"))
-                        zos.closeEntry()
-                    } else {
-                        children.forEach { add(it, entryName) }
-                    }
-                } else {
-                    zos.putNextEntry(ZipEntry(entryName))
-                    BufferedInputStream(FileInputStream(file)).use { input ->
-                        while (!isCancelled()) {
-                            val read = input.read(buf)
-                            if (read <= 0) break
-                            zos.write(buf, 0, read)
-                            onBytes(read.toLong())
-                        }
-                    }
-                    zos.closeEntry()
-                }
-            }
-            paths.map(::File).filter(File::exists).forEach { add(it, "") }
-        }
-    }
-
-    fun extractZipArchive(
-        zipFile: File,
-        destDir: File,
-        onBytes: (Long) -> Unit,
-        isCancelled: () -> Boolean,
-    ) {
-        destDir.mkdirs()
-        val destCanonical = destDir.canonicalPath
-        val buf = ByteArray(64 * 1024)
-        ZipFile(zipFile).use { zf ->
-            val entries = zf.entries()
-            while (entries.hasMoreElements() && !isCancelled()) {
-                val entry = entries.nextElement()
-                val out = File(destDir, entry.name)
-                if (!out.canonicalPath.startsWith(destCanonical)) continue // Zip Slip guard
-                if (entry.isDirectory) {
-                    out.mkdirs()
-                } else {
-                    out.parentFile?.mkdirs()
-                    zf.getInputStream(entry).use { input ->
-                        BufferedOutputStream(FileOutputStream(out)).use { output ->
-                            while (!isCancelled()) {
-                                val read = input.read(buf)
-                                if (read <= 0) break
-                                output.write(buf, 0, read)
-                                onBytes(read.toLong())
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     suspend fun computeMd5(path: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
             val md = MessageDigest.getInstance("MD5")
             val buf = ByteArray(64 * 1024)
             FileInputStream(File(path)).use { input ->
                 while (true) {
+                    currentCoroutineContext().ensureActive()
                     val read = input.read(buf)
                     if (read <= 0) break
                     md.update(buf, 0, read)
@@ -857,41 +728,7 @@ class StorageRepository(private val context: Context) {
         true
     }.getOrDefault(false)
 
-    fun remotePreviewCacheFile(
-        connectionId: String,
-        remotePath: String,
-        fileName: String,
-        sizeBytes: Long,
-        lastModifiedMs: Long,
-    ): File {
-        val rawKey = "$connectionId|$remotePath|$sizeBytes|$lastModifiedMs"
-        val hash = MessageDigest.getInstance("MD5")
-            .digest(rawKey.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
-            .take(16)
-        val safeName = fileName.replace('/', '_').replace('\\', '_').ifBlank { "file" }
-        val dir = File(File(context.cacheDir, "remote_preview"), hash).apply { mkdirs() }
-        return File(dir, safeName)
-    }
-
-    fun trimRemotePreviewCache(maxTotalBytes: Long = 200L * 1024L * 1024L) {
-        val root = File(context.cacheDir, "remote_preview")
-        if (!root.exists()) return
-        val files = root.walkTopDown().filter { it.isFile }.toList()
-        var total = files.sumOf { it.length() }
-        if (total <= maxTotalBytes) return
-        files.sortedBy { it.lastModified() }.forEach { f ->
-            if (total <= maxTotalBytes) return
-            val len = f.length()
-            if (runCatching { f.delete() }.getOrDefault(false)) {
-                total -= len
-                val parent = f.parentFile
-                if (parent != null && parent != root && parent.list().isNullOrEmpty()) {
-                    parent.delete()
-                }
-            }
-        }
-    }
+    val previewCache by lazy { PreviewCache(File(context.cacheDir, "remote_preview")) }
 
     fun guessMimeType(name: String): String {
         val ext = name.substringAfterLast('.', "").lowercase()

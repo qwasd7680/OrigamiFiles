@@ -45,7 +45,7 @@ enum class SmbReadPriority {
     THUMBNAIL,
 }
 
-class SmbRepository {
+class SmbRepository : RemoteFileRepository {
     companion object {
         fun friendlySmbError(t: Throwable): String {
             val msg = t.message.orEmpty()
@@ -150,17 +150,12 @@ class SmbRepository {
         override fun sizeOf(key: String, value: ByteArray): Int = value.size
     }
 
-    private fun rawCacheKey(connectionId: String, remotePath: String): String =
-        "$connectionId:${SmbPathUtils.normalize(remotePath)}"
+    private fun rawCacheKey(connectionId: String, remotePath: String, version: String): String =
+        "$connectionId:${SmbPathUtils.normalize(remotePath)}\u0000$version"
 
     private fun evictRawCache(connectionId: String, remotePath: String? = null) {
-        if (remotePath == null) {
-            val prefix = "$connectionId:"
-            val snapshot = rawBytesCache.snapshot().keys
-            snapshot.forEach { k -> if (k.startsWith(prefix)) rawBytesCache.remove(k) }
-        } else {
-            rawBytesCache.remove(rawCacheKey(connectionId, remotePath))
-        }
+        val prefix = if (remotePath == null) "$connectionId:" else rawCacheKey(connectionId, remotePath, "")
+        rawBytesCache.snapshot().keys.filter { it.startsWith(prefix) }.forEach { rawBytesCache.remove(it) }
     }
 
     private fun mutexFor(id: String): Mutex = mutexes.computeIfAbsent(id) { Mutex() }
@@ -168,6 +163,7 @@ class SmbRepository {
 
     fun registerConfigs(configs: List<SmbConnectionConfig>) {
         val validIds = configs.mapTo(mutableSetOf()) { it.id }
+        configRegistry.keys.filterNot { it in validIds }.forEach(::closeConnection)
         configRegistry.keys.retainAll(validIds)
         configs.forEach { cfg ->
             val prev = configRegistry.put(cfg.id, cfg)
@@ -234,7 +230,7 @@ class SmbRepository {
     private suspend fun getOrOpenPreviewShare(config: SmbConnectionConfig): DiskShare =
         getOrOpenShareFromPool(config, previewSessions, previewMutexFor(config.id))
 
-    suspend fun testConnection(config: SmbConnectionConfig): Result<Int> = withContext(Dispatchers.IO) {
+    override suspend fun testConnection(config: SmbConnectionConfig): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             val connection = client.connect(config.host.trim(), config.port)
             try {
@@ -252,13 +248,13 @@ class SmbRepository {
         }.recoverCatching { throw IllegalStateException(friendlySmbError(it), it) }
     }
 
-    suspend fun listDirectory(
+    override suspend fun listDirectory(
         config: SmbConnectionConfig,
         remotePath: String,
         showHidden: Boolean,
         sortField: SortField,
         sortAscending: Boolean,
-        smartNumericSort: Boolean = true,
+        smartNumericSort: Boolean,
     ): Result<List<FileItem>> = withContext(Dispatchers.IO) {
         runCatching {
             val normalized = SmbPathUtils.normalize(remotePath)
@@ -283,6 +279,7 @@ class SmbRepository {
                         category = FileCategory.fromFileName(name, isDir),
                         isRemoteSmb = true,
                         remoteProtocol = RemoteProtocol.SMB,
+                        remoteSource = config.cacheSource,
                         smbConnectionId = config.id,
                         smbRelativePath = relPath,
                     )
@@ -291,12 +288,12 @@ class SmbRepository {
         }.recoverCatching { throw IllegalStateException(friendlySmbError(it), it) }
     }
 
-    suspend fun downloadToLocal(
+    override suspend fun downloadToLocal(
         config: SmbConnectionConfig,
         remotePath: String,
         destFile: File,
-        onBytes: (Long) -> Unit = {},
-        isCancelled: () -> Boolean = { false },
+        onBytes: (Long) -> Unit,
+        isCancelled: () -> Boolean,
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val share = getOrOpenShare(config)
@@ -330,11 +327,12 @@ class SmbRepository {
      * Reads at most [maxHeaderBytes] first to attempt instant embedded EXIF thumbnail decoding
      * before falling back to reading the remainder of the file on the same open handle.
      */
-    suspend fun <T : Any> readImageThumbnailOrFull(
+    override suspend fun <T : Any> readImageThumbnailOrFull(
         connectionId: String,
         remotePath: String,
-        maxHeaderBytes: Int = 64 * 1024,
-        maxFullBytes: Int = 16 * 1024 * 1024,
+        version: String,
+        maxHeaderBytes: Int,
+        maxFullBytes: Int,
         tryDecodeHeader: (ByteArray) -> T?,
         decodeFull: (ByteArray) -> T?,
     ): Result<T> = withContext(Dispatchers.IO) {
@@ -397,7 +395,7 @@ class SmbRepository {
                         currentCoroutineContext().ensureActive()
                         val fullBytes = out.toByteArray()
                         if (fullBytes.size <= 8 * 1024 * 1024) {
-                            rawBytesCache.put(rawCacheKey(connectionId, remotePath), fullBytes)
+                            rawBytesCache.put(rawCacheKey(connectionId, remotePath, version), fullBytes)
                         }
                         decodeFull(fullBytes) ?: error("无法解码缩略图")
                     }
@@ -411,13 +409,14 @@ class SmbRepository {
      * Uses a dedicated preview SMB connection for HIGH priority, checks the in-memory raw LRU cache,
      * and performs 4-way parallel offset-slice reads into a single ByteArray for files >= 1 MB.
      */
-    suspend fun readFileBytesInMemory(
+    override suspend fun readFileBytesInMemory(
         connectionId: String,
         remotePath: String,
-        maxBytes: Int = 64 * 1024 * 1024,
-        priority: SmbReadPriority = SmbReadPriority.HIGH,
+        version: String,
+        maxBytes: Int,
+        priority: SmbReadPriority,
     ): Result<ByteArray> = withContext(Dispatchers.IO) {
-        val cacheKey = rawCacheKey(connectionId, remotePath)
+        val cacheKey = rawCacheKey(connectionId, remotePath, version)
         rawBytesCache.get(cacheKey)?.let { cached ->
             if (cached.size <= maxBytes) {
                 return@withContext Result.success(cached)
@@ -510,8 +509,15 @@ class SmbRepository {
 
     class SmbStreamHandle(
         val file: com.hierynomus.smbj.share.File,
-        val length: Long,
-    ) : java.io.Closeable {
+        override val totalLength: Long,
+        private var position: Long,
+    ) : RemoteStream {
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            val count = file.read(buffer, position, offset, length)
+            if (count > 0) position += count
+            return count
+        }
+
         override fun close() {
             runCatching { file.close() }
         }
@@ -520,7 +526,7 @@ class SmbRepository {
     /**
      * Opens a blocking random-access handle for Media3 DataSource (called on ExoPlayer loader thread).
      */
-    fun openBlockingStreamHandle(connectionId: String, remotePath: String): SmbStreamHandle {
+    override fun openBlockingStreamAt(connectionId: String, remotePath: String, offset: Long): RemoteStream {
         val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
         val share = runBlocking { getOrOpenPreviewShare(config) }
         val smbPath = SmbPathUtils.toSmbPath(remotePath)
@@ -533,14 +539,14 @@ class SmbRepository {
             null,
         )
         val length = runCatching { remoteFile.length }.getOrDefault(-1L)
-        return SmbStreamHandle(remoteFile, length)
+        return SmbStreamHandle(remoteFile, length, offset)
     }
 
-    suspend fun readTextInMemory(
+    override suspend fun readTextInMemory(
         connectionId: String,
         remotePath: String,
-        maxBytes: Int = 512 * 1024,
-    ): Result<String> = withContext(Dispatchers.IO) {
+        maxBytes: Int,
+    ): Result<TextPreview> = withContext(Dispatchers.IO) {
         runCatching {
             val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
             val share = getOrOpenShare(config)
@@ -554,24 +560,13 @@ class SmbRepository {
                 null,
             ).use { remoteFile ->
                 remoteFile.inputStream.use { input ->
-                    val out = ByteArrayOutputStream()
-                    val buf = ByteArray(16 * 1024)
-                    var truncated = false
-                    while (out.size() < maxBytes) {
-                        val toRead = minOf(buf.size, maxBytes - out.size())
-                        val read = input.read(buf, 0, toRead)
-                        if (read <= 0) break
-                        out.write(buf, 0, read)
-                        if (out.size() >= maxBytes) truncated = true
-                    }
-                    val text = out.toByteArray().toString(Charsets.UTF_8)
-                    if (truncated) "$text\n\n…（文件超过 512KB，仅预览前段）" else text
+                    input.readTextPreview(maxBytes)
                 }
             }
         }
     }
 
-    suspend fun writeTextRemote(
+    override suspend fun writeTextRemote(
         connectionId: String,
         remotePath: String,
         content: String,
@@ -596,7 +591,7 @@ class SmbRepository {
         }
     }
 
-    suspend fun createFolder(
+    override suspend fun createFolder(
         config: SmbConnectionConfig,
         parentRelativePath: String,
         name: String,
@@ -609,7 +604,7 @@ class SmbRepository {
         }
     }
 
-    suspend fun createTextFile(
+    override suspend fun createTextFile(
         config: SmbConnectionConfig,
         parentRelativePath: String,
         name: String,
@@ -629,17 +624,17 @@ class SmbRepository {
         }
     }
 
-    suspend fun rename(
+    override suspend fun rename(
         config: SmbConnectionConfig,
-        oldRelativePath: String,
+        relativePath: String,
         newName: String,
         isDirectory: Boolean,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             require(newName.isNotBlank()) { "名称不能为空" }
             val share = getOrOpenShare(config)
-            val oldSmb = SmbPathUtils.toSmbPath(oldRelativePath)
-            val parent = SmbPathUtils.parentPath(oldRelativePath)
+            val oldSmb = SmbPathUtils.toSmbPath(relativePath)
+            val parent = SmbPathUtils.parentPath(relativePath)
             val newSmb = SmbPathUtils.toSmbPath(SmbPathUtils.childPath(parent, newName.trim()))
             if (isDirectory) {
                 share.openDirectory(
@@ -660,11 +655,11 @@ class SmbRepository {
                     null,
                 ).use { file -> file.rename(newSmb, false) }
             }
-            evictRawCache(config.id, oldRelativePath)
+            evictRawCache(config.id)
         }
     }
 
-    suspend fun delete(
+    override suspend fun delete(
         config: SmbConnectionConfig,
         relativePath: String,
         isDirectory: Boolean,

@@ -38,12 +38,13 @@ import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.Morph
 import androidx.graphics.shapes.toPath
 import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppEasing
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
@@ -60,7 +61,7 @@ fun MorphActionButton(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 64.dp,
+    size: Dp = AppSizes.scanButton,
     containerColor: Color = AppTheme.colorScheme.primary,
     contentColor: Color = AppTheme.colorScheme.onPrimary,
 ) {
@@ -77,17 +78,16 @@ fun MorphActionButton(
     )
     val spinRotation = if (isActive) {
         val infinite = rememberInfiniteTransition(label = "morphSpin")
-        val deg by infinite.animateFloat(
+        infinite.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 8000, easing = LinearEasing),
+                animation = tween(durationMillis = AppDurations.SCAN_ROTATION_MS, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
             label = "spinDeg",
         )
-        deg
-    } else 0f
+    } else null
 
     val interactionSource = remember { MutableInteractionSource() }
     val androidPath = remember { android.graphics.Path() }
@@ -107,7 +107,7 @@ fun MorphActionButton(
                     composePath.reset()
                     composePath.addPath(androidPath.asComposePath())
                     val scaleVal = kotlin.math.min(this.size.width, this.size.height)
-                    rotate(degrees = progress * 40f + spinRotation) {
+                    rotate(degrees = progress * 40f + (spinRotation?.value ?: 0f)) {
                         translate(
                             left = (this.size.width - scaleVal) / 2f,
                             top = (this.size.height - scaleVal) / 2f,
@@ -147,17 +147,16 @@ fun HeroBackdropLobedShape(
     )
     val rotation = if (isActive) {
         val infinite = rememberInfiniteTransition(label = "backdropRot")
-        val deg by infinite.animateFloat(
+        infinite.animateFloat(
             initialValue = 0f,
             targetValue = 360f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 18000, easing = LinearEasing),
+                animation = tween(durationMillis = AppDurations.BACKDROP_ROTATION_MS, easing = LinearEasing),
                 repeatMode = RepeatMode.Restart,
             ),
             label = "deg",
         )
-        deg
-    } else 0f
+    } else null
 
     val composePath = remember {
         polygon.toPath().asComposePath()
@@ -165,9 +164,10 @@ fun HeroBackdropLobedShape(
 
     Box(
         modifier = modifier.drawWithCache {
-            val s = kotlin.math.min(size.width, size.height) * scaleFactor
+            val side = kotlin.math.min(size.width, size.height)
             onDrawBehind {
-                rotate(degrees = rotation) {
+                val s = side * scaleFactor
+                rotate(degrees = rotation?.value ?: 0f) {
                     translate(
                         left = (size.width - s) / 2f,
                         top = (size.height - s) / 2f,
@@ -218,7 +218,7 @@ fun MorphToggleTile(
         modifier = modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 4.dp),
+            .padding(vertical = AppSpace.space4),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -246,13 +246,13 @@ fun MorphToggleTile(
                 imageVector = icon,
                 contentDescription = null,
                 tint = iconColor,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(AppSpace.space22),
             )
         }
-        Spacer(Modifier.width(14.dp))
+        Spacer(Modifier.width(AppSpace.space14))
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(AppSpace.space2),
         ) {
             Text(
                 text = title,
@@ -269,7 +269,7 @@ fun MorphToggleTile(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(AppSpace.space10))
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,

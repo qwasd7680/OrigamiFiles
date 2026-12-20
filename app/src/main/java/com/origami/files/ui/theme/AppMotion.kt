@@ -15,6 +15,21 @@ object AppEasing {
 }
 
 object AppDurations {
+    const val VIDEO_CONTROLS_MS = 3200L
+    const val TAB_EXIT_MS = 110
+    const val FAST_FADE_MS = 120
+    const val ICON_EXIT_MS = 130
+    const val OVERLAY_EXIT_MS = 140
+    const val PRESS_MS = 150
+    const val SHORT_MS = 160
+    const val OVERLAY_ENTER_MS = 180
+    const val EMPTY_CONTENT_MS = 240
+    const val EMPTY_ICON_MS = 260
+    const val STATUS_PULSE_MS = 650
+    const val EMPTY_ROTATION_MS = 4000
+    const val SCAN_ROTATION_MS = 8000
+    const val BACKDROP_ROTATION_MS = 18000
+    const val WIGGLE_VARIATION_MS = 30
     const val MID_MS = 200
     const val FADE_TAB_MS = 220
     const val COMMON_MS = 300
@@ -37,6 +52,8 @@ object AppDurations {
 }
 
 object AppSprings {
+    fun <T> imageZoom(): SpringSpec<T> = spring(dampingRatio = 0.8f, stiffness = 380f)
+
     fun <T> fromDurationAndBounce(
         durationMs: Int,
         bounce: Float = 0f,

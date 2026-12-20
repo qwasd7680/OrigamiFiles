@@ -1,0 +1,402 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package com.origami.files.ui.screens.preview
+
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.view.ViewGroup
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.C
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.ui.PlayerView
+import com.origami.files.data.FileFormatters
+import com.origami.files.data.FileItem
+import com.origami.files.data.RemoteFiles
+import com.origami.files.data.VideoLibrary
+import com.origami.files.ui.theme.*
+import kotlinx.coroutines.delay
+
+internal enum class VideoMenu(val title: String) {
+    AUDIO("音轨"), CAPTIONS("字幕"), SPEED("倍速"), INFO("播放信息")
+}
+
+@Stable
+internal class VideoState(val player: ExoPlayer) : Player.Listener {
+    var videoDecoderName by mutableStateOf<String?>(null)
+    var audioDecoderName by mutableStateOf<String?>(null)
+    val analytics = object : AnalyticsListener {
+        override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String,
+            initializedTimestampMs: Long, initializationDurationMs: Long) {
+            videoDecoderName = decoderName
+        }
+
+        override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String,
+            initializedTimestampMs: Long, initializationDurationMs: Long) {
+            audioDecoderName = decoderName
+        }
+    }
+    var playing by mutableStateOf(false)
+    var buffering by mutableStateOf(true)
+    var ended by mutableStateOf(false)
+    var error by mutableStateOf<String?>(null)
+    var tracks by mutableStateOf(Tracks.EMPTY)
+    var speed by mutableFloatStateOf(1f)
+    var subtitleSize by mutableIntStateOf(1)
+    var mutedCaptions by mutableStateOf(false)
+    var controls by mutableStateOf(true)
+    var menu by mutableStateOf<VideoMenu?>(null)
+    var scrubbing by mutableStateOf(false)
+    var touch by mutableIntStateOf(0)
+    var withoutSidecars by mutableStateOf(false)
+
+    override fun onEvents(player: Player, events: Player.Events) {
+        playing = player.isPlaying
+        buffering = player.playbackState == Player.STATE_BUFFERING
+        ended = player.playbackState == Player.STATE_ENDED
+        tracks = player.currentTracks
+        speed = player.playbackParameters.speed
+        if (!player.playWhenReady || ended) controls = true
+    }
+
+    override fun onPlayerError(error: PlaybackException) {
+        this.error = when (error.errorCode) {
+            PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+            PlaybackException.ERROR_CODE_DECODING_FAILED -> "当前设备无法解码此视频"
+            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "文件已移动或不存在"
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "无法连接服务器"
+            else -> "无法播放 · ${error.errorCodeName.removePrefix("ERROR_CODE_")}"
+        }
+        controls = true
+    }
+
+    fun toggle() {
+        if (player.playWhenReady && !ended) player.pause()
+        else {
+            if (ended) player.seekTo(0)
+            player.play()
+        }
+        touch++
+    }
+
+    fun choose(menu: VideoMenu) {
+        this.menu = menu
+        touch++
+    }
+}
+
+@Composable
+internal fun VideoPreviewScreen(
+    initial: FileItem,
+    library: VideoLibrary,
+    remoteFiles: RemoteFiles,
+    onClose: () -> Unit,
+    onExternal: (FileItem) -> Unit,
+) {
+    val context = LocalContext.current
+    val activity = LocalActivity.current
+    val owner = LocalLifecycleOwner.current
+    val state = remember { VideoState(newMediaPlayer(context)) }
+    val player = state.player
+    var index by remember { mutableIntStateOf(library.videos.indexOfFirst { it.path == initial.path }.coerceAtLeast(0)) }
+    val item = library.videos[index]
+    var autoNext by remember { mutableStateOf(false) }
+    var fullscreen by remember { mutableStateOf(false) }
+    var retry by remember { mutableIntStateOf(0) }
+    val next = library.videos.getOrNull(index + 1)
+    fun switchTo(position: Int) {
+        if (position == index || position !in library.videos.indices) return
+        state.ended = false
+        state.withoutSidecars = false
+        index = position
+    }
+    DisposableEffect(state) {
+        player.addListener(state)
+        player.addAnalyticsListener(state.analytics)
+        onDispose {
+            player.removeAnalyticsListener(state.analytics)
+            player.removeListener(state)
+            player.release()
+        }
+    }
+    DisposableEffect(owner, state) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) player.pause()
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(item.path, retry) {
+        state.tracks = Tracks.EMPTY
+        state.buffering = true
+        state.error = null
+        state.ended = false
+        state.controls = true
+        state.scrubbing = false
+        state.touch++
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverrides()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, state.mutedCaptions)
+            .setPreferredTextLanguages("zh", "zh-Hans", "zh-Hant")
+            .build()
+        val captions = if (state.withoutSidecars) null else library
+        val source = mediaSource(context, item, remoteFiles, captions)
+        player.setMediaSource(source)
+        player.prepare()
+        player.play()
+    }
+    LaunchedEffect(state.ended, autoNext) {
+        if (state.ended && autoNext && next != null) switchTo(index + 1)
+    }
+    LaunchedEffect(state.controls, state.playing, state.menu, state.scrubbing, state.touch) {
+        if (state.controls && state.playing && state.menu == null && !state.scrubbing) {
+            delay(AppDurations.VIDEO_CONTROLS_MS)
+            state.controls = false
+        }
+    }
+    val external = { player.pause(); onExternal(item) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        val landscape = maxWidth > maxHeight
+        var showListInLandscape by remember(landscape) { mutableStateOf(false) }
+        val theater = fullscreen || (landscape && !showListInLandscape)
+        fun leaveTheater() {
+            fullscreen = false
+            showListInLandscape = landscape
+        }
+        BackHandler(enabled = theater) { leaveTheater() }
+        FullscreenWindow(activity, theater, fullscreen)
+        val playerHeight = minOf(maxWidth * 9 / 16, maxHeight * 0.52f, AppSizes.playerMaxHeight)
+        Column(Modifier.fillMaxSize().then(if (theater) Modifier else Modifier
+            .background(currentSurfaceColor(SurfaceLevel.PAGE)).statusBarsPadding())) {
+            VideoSurface(
+                state, item, theater, { if (theater) leaveTheater() else onClose() }, external,
+                onFullscreen = { if (theater) leaveTheater() else fullscreen = true },
+                onNext = if (next == null) null else ({ switchTo(index + 1) }),
+                onRetry = {
+                    state.withoutSidecars = library.subtitlesFor(item).isNotEmpty()
+                    retry++
+                },
+                modifier = if (theater) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(playerHeight),
+            )
+            if (!theater) {
+                VideoDetails(state, item, library.videos, index, autoNext, { autoNext = it }, ::switchTo)
+            }
+        }
+    }
+    state.menu?.let { menu ->
+        VideoOptions(menu, state, item) { state.menu = null }
+    }
+}
+
+@Composable
+private fun FullscreenWindow(activity: Activity?, enabled: Boolean, rotate: Boolean) {
+    DisposableEffect(activity, enabled, rotate) {
+        if (!enabled || activity == null) return@DisposableEffect onDispose {}
+        val original = activity.requestedOrientation
+        val window = activity.window
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        val behavior = controller.systemBarsBehavior
+        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+        if (rotate) activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose {
+            if (rotate) activity.requestedOrientation = original
+            controller.systemBarsBehavior = behavior
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+}
+
+@Composable
+private fun VideoSurface(
+    state: VideoState,
+    item: FileItem,
+    theater: Boolean,
+    back: () -> Unit,
+    external: () -> Unit,
+    onFullscreen: () -> Unit,
+    onNext: (() -> Unit)?,
+    onRetry: () -> Unit,
+    modifier: Modifier,
+) {
+    val player = state.player
+    val unavailable = state.tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+        .takeIf { it.isNotEmpty() }?.none { it.isSupported } == true
+    val error = state.error ?: if (unavailable) "视频编码不受支持，可尝试外部播放器" else null
+    Box(modifier.background(Color.Black)) {
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    useController = false
+                    setEnableComposeSurfaceSyncWorkaround(true)
+                }
+            },
+            update = { view ->
+                view.player = player
+                view.keepScreenOn = state.playing
+                view.subtitleView?.setApplyEmbeddedFontSizes(state.subtitleSize == 1)
+                view.subtitleView?.setFractionalTextSize(when (state.subtitleSize) {
+                    0 -> 0.048f
+                    2 -> 0.08f
+                    else -> 0.062f
+                })
+                view.subtitleView?.setBottomPaddingFraction(if (state.controls) 0.24f else 0.08f)
+            },
+            onRelease = { it.player = null },
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(Modifier.fillMaxSize().pointerInput(state) {
+            detectTapGestures(
+                onTap = { state.controls = !state.controls },
+                onDoubleTap = { point ->
+                    when {
+                        point.x < size.width / 3f -> player.seekBack()
+                        point.x > size.width * 2f / 3 -> player.seekForward()
+                        else -> state.toggle()
+                    }
+                    state.controls = true
+                    state.touch++
+                },
+            )
+        })
+        if (state.buffering && error == null) LoadingIndicator(Modifier.align(Alignment.Center))
+        if (error != null) {
+            Column(
+                Modifier.align(Alignment.Center).padding(horizontal = AppSpace.space16),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(error, style = AppText.FOOTNOTE.style(), color = Color.White, textAlign = TextAlign.Center, maxLines = 2)
+                Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space12)) {
+                    TextButton(onClick = onRetry) { Text("重试", color = Color.White) }
+                    Button(onClick = external) { Text("外部播放") }
+                }
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = state.controls || error != null || state.ended,
+            enter = fadeIn(tween(AppDurations.SHORT_MS)),
+            exit = fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
+        ) {
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                listOf(Color.Black.copy(alpha = 0.55f), Color.Transparent, Color.Transparent, Color.Black.copy(alpha = 0.78f)),
+            )).then(if (theater) Modifier.safeDrawingPadding() else Modifier)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    IconButton(onClick = back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回", tint = Color.White) }
+                    if (theater) Text(item.name, Modifier.weight(1f), Color.White, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, style = AppText.CALLOUT.style(true))
+                    else Spacer(Modifier.weight(1f))
+                    if (theater) {
+                        IconButton(onClick = { state.choose(VideoMenu.AUDIO) }) { Icon(Icons.Rounded.Audiotrack, "音轨", tint = Color.White) }
+                        IconButton(onClick = { state.choose(VideoMenu.CAPTIONS) }) { Icon(Icons.Rounded.Subtitles, "字幕", tint = Color.White) }
+                        TextButton(onClick = { state.choose(VideoMenu.SPEED) }) { Text(speedLabel(state.speed), color = Color.White) }
+                    }
+                    IconButton(onClick = external) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, "外部播放器打开", tint = Color.White) }
+                }
+                if (error == null) {
+                    if (!state.playing && !state.buffering) {
+                        IconButton(
+                            onClick = state::toggle,
+                            modifier = Modifier.align(Alignment.Center).size(AppSizes.videoButton)
+                                .background(Color.Black.copy(alpha = 0.48f), AppShapes.Full),
+                        ) {
+                            Icon(if (state.ended) Icons.Rounded.Replay else Icons.Rounded.PlayArrow,
+                                if (state.ended) "重播" else "继续播放", Modifier.size(AppSpace.space34), tint = Color.White)
+                        }
+                    }
+                    VideoTransport(state, theater, onNext, onFullscreen, Modifier.align(Alignment.BottomCenter))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoTransport(
+    state: VideoState,
+    theater: Boolean,
+    onNext: (() -> Unit)?,
+    onFullscreen: () -> Unit,
+    modifier: Modifier,
+) {
+    val player = state.player
+    var position by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(0L) }
+    var scrubPosition by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(player) {
+        while (true) {
+            position = player.currentPosition.coerceAtLeast(0)
+            duration = player.duration.coerceAtLeast(0)
+            delay(250)
+        }
+    }
+    val progress = if (state.scrubbing) scrubPosition else if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = state::toggle) {
+            Icon(if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                if (state.playing) "暂停" else "播放", tint = Color.White)
+        }
+        if (onNext != null) IconButton(onClick = onNext) {
+            Icon(Icons.Rounded.SkipNext, "下一个视频", tint = Color.White)
+        }
+        Text(FileFormatters.formatDuration(if (state.scrubbing) (progress * duration).toLong() else position),
+            style = AppText.CAPTION1.style(), color = Color.White)
+        val slider = remember { SliderState() }
+        SideEffect { slider.value = progress }
+        Slider(
+            state = slider,
+            onValueChange = { state.scrubbing = true; scrubPosition = it },
+            onValueChangeFinished = {
+                player.seekTo((duration * scrubPosition).toLong())
+                state.scrubbing = false
+                state.touch++
+            },
+            enabled = duration > 0 && player.isCurrentMediaItemSeekable,
+            modifier = Modifier.weight(1f).padding(horizontal = AppSpace.space6),
+            colors = SliderDefaults.colors(thumbColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.35f)),
+            thumb = { Box(Modifier.size(AppSpace.space12).background(Color.White, AppShapes.Full)) },
+            track = {
+                Box(Modifier.fillMaxWidth().height(AppSizes.playerProgressHeight).background(Color.White.copy(alpha = 0.35f), AppShapes.Full)) {
+                    Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(AppTheme.colorScheme.primary, AppShapes.Full))
+                }
+            },
+        )
+        Text(FileFormatters.formatDuration(duration), style = AppText.CAPTION1.style(), color = Color.White)
+        IconButton(onClick = onFullscreen) {
+            Icon(if (theater) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                if (theater) "退出全屏" else "全屏", tint = Color.White)
+        }
+    }
+}

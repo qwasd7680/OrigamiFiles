@@ -1,6 +1,5 @@
 package com.origami.files.data
 
-import android.content.ContextWrapper
 import com.origami.files.ui.theme.FileCategory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -28,7 +27,6 @@ class TransferManagerTest {
             val completed = CompletableDeferred<Unit>()
             var completedCalls = 0
             val manager = TransferManager(
-                storageRepository = StorageRepository(ContextWrapper(null)),
                 scope = scope,
                 onBanner = { _, _ -> },
                 onCompleted = {
@@ -41,12 +39,12 @@ class TransferManagerTest {
                 category = FileCategory.OTHER,
                 totalBytes = 2048L,
                 destFile = destFile,
-            ) { onBytes, _ ->
-                destFile.writeBytes(ByteArray(2048))
+            ) { temp, onBytes, _ ->
+                temp.writeBytes(ByteArray(2048))
                 onBytes(1024L)
                 delay(15)
                 onBytes(1024L)
-                Result.success(destFile)
+                Result.success(temp)
             }
 
             withTimeout(3_000L) { completed.await() }
@@ -75,7 +73,6 @@ class TransferManagerTest {
             val completed = CompletableDeferred<Unit>()
             var completedCalls = 0
             val manager = TransferManager(
-                storageRepository = StorageRepository(ContextWrapper(null)),
                 scope = scope,
                 onBanner = { _, _ -> },
                 onCompleted = {
@@ -101,6 +98,87 @@ class TransferManagerTest {
         } finally {
             scope.cancel()
             tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun cancelledDownloadRemovesOnlyItsOwnStagingFile() = runBlocking {
+        val tempDir = Files.createTempDirectory("origami_cancel_test").toFile()
+        val existing = File(tempDir, "important.txt").apply { writeText("original") }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val started = CompletableDeferred<Unit>()
+            val manager = TransferManager(scope, { _, _ -> }, { error("Must not complete") })
+            manager.downloadRemote(existing.name, FileCategory.OTHER, 64L, existing) { file, _, _ ->
+                file.writeText("partial")
+                started.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            }
+            withTimeout(3000L) { started.await() }
+            manager.cancelTask(manager.tasks.value.single().id)
+            withTimeout(3000L) {
+                while (tempDir.listFiles()?.size != 1) delay(10L)
+            }
+            assertEquals(TransferStatus.CANCELLED, manager.tasks.value.single().status)
+            assertEquals("original", existing.readText())
+        } finally {
+            scope.cancel()
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun partialDownloadFailsWithoutPublishing() = runBlocking {
+        val tempDir = Files.createTempDirectory("origami_incomplete_test").toFile()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val manager = TransferManager(scope, { _, _ -> }, { error("Must not complete") })
+            manager.downloadRemote("test.bin", FileCategory.OTHER, 80L, File(tempDir, "test.bin")) { file, _, _ ->
+                file.writeText("partial")
+                Result.success(file)
+            }
+            withTimeout(3000L) { manager.tasks.first { it.single().status == TransferStatus.FAILED } }
+            assertTrue(tempDir.listFiles()!!.isEmpty())
+        } finally {
+            scope.cancel()
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun queuedTaskIsCancellableAndSurvivesClearFinishedUntilCancelled() = runBlocking {
+        val dir = Files.createTempDirectory("origami_queue_test").toFile()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        try {
+            val manager = TransferManager(scope, { _, _ -> }, {})
+            val gate = CompletableDeferred<Unit>()
+            val running = List(2) { CompletableDeferred<Unit>() }
+            running.forEachIndexed { i, started ->
+                manager.downloadRemote("file$i", FileCategory.OTHER, 2, File(dir, "file$i")) { file, _, _ ->
+                    started.complete(Unit)
+                    gate.await()
+                    file.writeText("ok")
+                    Result.success(file)
+                }
+            }
+            withTimeout(3000) { running.forEach { it.await() } }
+            manager.downloadRemote("queued", FileCategory.OTHER, 2, File(dir, "queued")) { _, _, _ ->
+                error("Cancelled work should never run")
+            }
+            manager.clearFinished()
+            val queued = manager.tasks.value.single { it.title == "queued" }
+            assertEquals(TransferStatus.QUEUED, queued.status)
+            manager.cancelTask(queued.id)
+            gate.complete(Unit)
+            val final = withTimeout(3000) { manager.tasks.first { tasks -> tasks.none { it.active } } }
+            assertEquals(TransferStatus.CANCELLED, final.single { it.id == queued.id }.status)
+            assertEquals(2, final.count { it.status == TransferStatus.COMPLETED })
+            assertEquals(2, dir.listFiles()!!.size)
+            manager.clearFinished()
+            assertTrue(manager.tasks.value.isEmpty())
+        } finally {
+            scope.cancel()
+            dir.deleteRecursively()
         }
     }
 }

@@ -1,0 +1,72 @@
+package com.origami.files.data
+
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+
+class PreviewCacheTest {
+    @get:Rule val tmp = TemporaryFolder()
+
+    @Test fun simultaneousReadersShareOneCompleteDownload() = runBlocking {
+        val cache = PreviewCache(tmp.root)
+        val dest = cache.target("nas", "photos/a.jpg", "a.jpg", 4, 123)
+        val writes = AtomicInteger()
+        val readers = List(6) {
+            async {
+                cache.load(dest, 4) { staging ->
+                    writes.incrementAndGet()
+                    staging.writeText("test")
+                    delay(10)
+                    assertFalse(dest.exists())
+                }.readText()
+            }
+        }
+        assertEquals(List(6) { "test" }, readers.awaitAll())
+        assertEquals(1, writes.get())
+    }
+
+    @Test fun differentSourcesAndVersionsHaveIndependentKeys() {
+        val cache = PreviewCache(tmp.root)
+        val original = cache.target("nas", "a", "a", 4, 1)
+        assertNotEquals(original, cache.target("usb", "a", "a", 4, 1))
+        assertNotEquals(original, cache.target("nas", "a", "a", 5, 1))
+        assertNotEquals(original, cache.target("nas", "a", "a", 4, 2))
+        val image = SmbImageRequest("id", "path", source = "first", sizeBytes = 4)
+        assertNotEquals(image.cacheKey(), image.copy(source = "second").cacheKey())
+        assertNotEquals(image.cacheKey(), image.copy(sizeBytes = 5).cacheKey())
+    }
+
+    @Test fun failedWriteCanBeRetriedWithoutAnExtraCopy() = runBlocking {
+        val cache = PreviewCache(tmp.root)
+        val dest = cache.target("sftp", "/music", "music", 2, 0)
+        val first = runCatching { cache.load(dest, 2) { it.writeText("x") } }
+        assertTrue(first.isFailure)
+        assertNull(cache.find(dest, 2))
+        val result = cache.load(dest, 2) { it.writeText("ok") }
+        assertEquals(dest, result)
+        assertEquals("ok", result.readText())
+        assertEquals(1, dest.parentFile!!.listFiles()!!.size)
+    }
+
+    @Test fun leastRecentlyUsedFileEvictedWhileArchiveAndStagingRemain() = runBlocking {
+        val cache = PreviewCache(tmp.root, maxBytes = 8)
+        val archive = cache.target("nas", "z", "z.zip", 4, 1)
+        val old = cache.target("nas", "a", "a.txt", 4, 1)
+        val entry = cache.target("zip", "z/b", "b.txt", 4, 1)
+        val staging = File(tmp.newFolder(".origami-test"), "payload").apply { writeText("in progress") }
+        for (file in listOf(archive, old)) cache.load(file, 4) { it.writeText("test") }
+        old.setLastModified(1000)
+        cache.load(entry, 4, protect = archive) { it.writeText("text") }
+        assertFalse(old.exists())
+        assertTrue(staging.exists())
+        assertTrue(archive.exists())
+        assertTrue(entry.exists())
+    }
+}

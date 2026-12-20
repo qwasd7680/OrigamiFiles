@@ -26,6 +26,7 @@ data class FileItem(
     val zipEntryPath: String? = null,
     val isRemoteSmb: Boolean = false,
     val remoteProtocol: RemoteProtocol? = null,
+    val remoteSource: String = "",
     val smbConnectionId: String? = null,
     val smbRelativePath: String? = null,
     val isRootProtected: Boolean = false,
@@ -107,6 +108,7 @@ enum class TransferType(val label: String) {
 }
 
 enum class TransferStatus {
+    QUEUED,
     RUNNING,
     COMPLETED,
     FAILED,
@@ -125,6 +127,7 @@ data class TransferTask(
     val status: TransferStatus = TransferStatus.RUNNING,
     val errorMessage: String? = null,
 ) {
+    val active: Boolean get() = status == TransferStatus.RUNNING || status == TransferStatus.QUEUED
     val progress: Float
         get() = if (totalBytes > 0L) (bytesProcessed.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
     val progressPercent: Int
@@ -165,3 +168,8 @@ data class ApkMetadata(
     val minSdk: Int,
     val permissions: List<String>,
 )
+
+internal fun List<FileItem>.matchingNames(query: String): List<FileItem> {
+    val filter = query.trim()
+    return if (filter.isEmpty()) this else filter { it.name.contains(filter, ignoreCase = true) }
+}

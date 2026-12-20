@@ -57,7 +57,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
 import com.origami.files.data.StorageInsightKind
@@ -67,6 +66,9 @@ import com.origami.files.ui.components.LazyGroupedRowContainer
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppSizes
+import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.DashboardText
 import com.origami.files.ui.theme.ElevatedSurfaceTheme
@@ -118,13 +120,13 @@ fun StorageInsightSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 640.dp)
-                    .padding(bottom = 24.dp),
+                    .heightIn(max = AppSizes.insightMaxHeight)
+                    .padding(bottom = AppSpace.space24),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                        .padding(horizontal = AppSpace.space20, vertical = AppSpace.space8),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -170,12 +172,12 @@ fun StorageInsightSheet(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(240.dp),
+                                .height(AppSizes.emptyInsightHeight),
                             contentAlignment = Alignment.Center,
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
                             ) {
                                 LoadingIndicator()
                                 Text(
@@ -196,12 +198,12 @@ fun StorageInsightSheet(
                         )
                     }
                     else -> {
-                        val dividerInset = spacing.listInsets.leading + 76.dp
+                        val dividerInset = spacing.listInsets.leading + AppSpace.space76
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f, fill = false),
-                            contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp),
+                            contentPadding = PaddingValues(top = AppSpace.space8, bottom = AppSpace.space12),
                         ) {
                             itemsIndexed(
                                 items = items,
@@ -217,7 +219,7 @@ fun StorageInsightSheet(
 
                                 val rowBg by animateColorAsState(
                                     targetValue = if (selected) scheme.primary.copy(alpha = 0.08f) else Color.Transparent,
-                                    animationSpec = tween(160),
+                                    animationSpec = tween(AppDurations.SHORT_MS),
                                     label = "insightRowBg",
                                 )
                                 val checkScale by animateFloatAsState(
@@ -230,9 +232,9 @@ fun StorageInsightSheet(
                                     index = idx,
                                     count = items.size,
                                     modifier = Modifier.animateItem(
-                                        fadeInSpec = tween(220),
+                                        fadeInSpec = tween(AppDurations.FADE_TAB_MS),
                                         placementSpec = AppSprings.sortableMove(),
-                                        fadeOutSpec = tween(180),
+                                        fadeOutSpec = tween(AppDurations.OVERLAY_ENTER_MS),
                                     ),
                                     dividerStartInset = dividerInset,
                                 ) {
@@ -241,12 +243,12 @@ fun StorageInsightSheet(
                                             .fillMaxWidth()
                                             .background(rowBg)
                                             .clickable { onOpenItem(item, items) }
-                                            .padding(horizontal = spacing.listInsets.leading, vertical = 10.dp),
+                                            .padding(horizontal = spacing.listInsets.leading, vertical = AppSpace.space10),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(34.dp)
+                                                .size(AppSpace.space34)
                                                 .clip(AppShapes.Full)
                                                 .clickable {
                                                     selectedPaths = if (selected) selectedPaths - item.path else selectedPaths + item.path
@@ -258,19 +260,19 @@ fun StorageInsightSheet(
                                                 contentDescription = if (selected) "已选中" else "未选中",
                                                 tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
                                                 modifier = Modifier
-                                                    .size(22.dp)
+                                                    .size(AppSpace.space22)
                                                     .graphicsLayer {
                                                         scaleX = checkScale
                                                         scaleY = checkScale
                                                     },
                                             )
                                         }
-                                        Spacer(Modifier.width(6.dp))
-                                        FileThumbnail(item = item, size = 40.dp, shape = AppShapes.Sm)
-                                        Spacer(Modifier.width(10.dp))
+                                        Spacer(Modifier.width(AppSpace.space6))
+                                        FileThumbnail(item = item, size = AppSpace.space40, shape = AppShapes.Sm)
+                                        Spacer(Modifier.width(AppSpace.space10))
                                         Column(
                                             modifier = Modifier.weight(1f),
-                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                            verticalArrangement = Arrangement.spacedBy(AppSpace.space2),
                                         ) {
                                             Text(
                                                 text = item.name,
@@ -301,11 +303,11 @@ fun StorageInsightSheet(
 
                         AnimatedVisibility(
                             visible = selectedPaths.isNotEmpty() || isDeleting,
-                            enter = slideInVertically(AppSprings.navLensTravel()) { it / 2 } + fadeIn(tween(180)) + expandVertically(),
-                            exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(140)) + shrinkVertically(),
+                            enter = slideInVertically(AppSprings.navLensTravel()) { it / 2 } + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)) + expandVertically(),
+                            exit = slideOutVertically(tween(AppDurations.OVERLAY_ENTER_MS)) { it / 2 } + fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)) + shrinkVertically(),
                         ) {
                             Column {
-                                Spacer(Modifier.height(8.dp))
+                                Spacer(Modifier.height(AppSpace.space8))
                                 Button(
                                     onClick = { showConfirmDelete = true },
                                     enabled = !isDeleting && selectedPaths.isNotEmpty(),
@@ -316,19 +318,19 @@ fun StorageInsightSheet(
                                     shape = AppShapes.Full,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 20.dp)
-                                        .height(50.dp),
+                                        .padding(horizontal = AppSpace.space20)
+                                        .height(AppSizes.cleanupButton),
                                 ) {
                                     if (isDeleting) {
                                         LoadingIndicator(
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(AppSpace.space18),
                                             color = Color.White,
                                         )
-                                        Spacer(Modifier.width(8.dp))
+                                        Spacer(Modifier.width(AppSpace.space8))
                                         Text("正在清理…")
                                     } else {
-                                        Icon(Icons.Rounded.Delete, null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(6.dp))
+                                        Icon(Icons.Rounded.Delete, null, modifier = Modifier.size(AppSpace.space18))
+                                        Spacer(Modifier.width(AppSpace.space6))
                                         Text("清理所选（${selectedPaths.size} 项 · ${FileFormatters.formatBytes(selectedBytes)}）")
                                     }
                                 }

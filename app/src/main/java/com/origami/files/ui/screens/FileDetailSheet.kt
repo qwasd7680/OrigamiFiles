@@ -44,7 +44,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.origami.files.data.ExifMetadata
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
@@ -56,6 +55,7 @@ import com.origami.files.ui.components.ListSectionHeader
 import com.origami.files.ui.components.PrismListRow
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.ElevatedSurfaceTheme
 import com.origami.files.ui.theme.SurfaceLevel
@@ -97,7 +97,7 @@ fun FileDetailSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(bottom = 32.dp),
+                    .padding(bottom = AppSpace.space32),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 FileThumbnail(
@@ -105,7 +105,7 @@ fun FileDetailSheet(
                     size = spacing.detailBadgeSize,
                     shape = AppShapes.Xl,
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(AppSpace.space14))
                 Text(
                     text = item.name,
                     style = AppText.TITLE3.style(emphasized = true, fontFamily = AppTheme.fontFamily),
@@ -113,15 +113,15 @@ fun FileDetailSheet(
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 24.dp),
+                    modifier = Modifier.padding(horizontal = AppSpace.space24),
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(AppSpace.space4))
                 Text(
                     text = if (item.isDirectory) "文件夹" else "${item.category.displayName} · ${FileFormatters.formatBytes(item.sizeBytes)}",
                     style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(AppSpace.space18))
 
                 // Concentric Quick Action Button Group
                 Row(
@@ -131,7 +131,7 @@ fun FileDetailSheet(
                         .clip(AppShapes.ListGroup)
                         .background(currentSurfaceColor(SurfaceLevel.CARD))
                         .padding(spacing.buttonGroupInset),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                 ) {
                     DetailActionButton(
                         icon = Icons.Rounded.OpenInNew,
@@ -178,7 +178,7 @@ fun FileDetailSheet(
                 }
 
                 // Basic Metadata Group
-                ListSectionHeader(title = "基本信息", topPadding = 22.dp)
+                ListSectionHeader(title = "基本信息", topPadding = AppSpace.space22)
                 GroupedListSection {
                     if (item.isRemoteSmb || item.isRootProtected) {
                         PrismListRow(
@@ -214,7 +214,7 @@ fun FileDetailSheet(
                     PrismListRow(
                         title = "路径",
                         subtitle = item.path,
-                        trailing = { Icon(Icons.Rounded.ContentCopy, "复制路径", modifier = Modifier.size(18.dp), tint = scheme.primary) },
+                        trailing = { Icon(Icons.Rounded.ContentCopy, "复制路径", modifier = Modifier.size(AppSpace.space18), tint = scheme.primary) },
                         onClick = onCopyPath,
                     )
                     if (!item.isDirectory && !item.isVirtualZipEntry) {
@@ -224,7 +224,7 @@ fun FileDetailSheet(
                             subtitle = md5Hash ?: "点击计算",
                             leadingIcon = Icons.Rounded.Fingerprint,
                             trailing = if (md5Loading) {
-                                { LoadingIndicator(modifier = Modifier.size(22.dp)) }
+                                { LoadingIndicator(modifier = Modifier.size(AppSpace.space22)) }
                             } else null,
                             onClick = onComputeMd5,
                         )
@@ -232,7 +232,7 @@ fun FileDetailSheet(
                 }
 
                 if (exif != null && exif.entries.isNotEmpty()) {
-                    ListSectionHeader(title = "图片 EXIF 信息", topPadding = 22.dp)
+                    ListSectionHeader(title = "图片 EXIF 信息", topPadding = AppSpace.space22)
                     GroupedListSection {
                         exif.entries.forEachIndexed { idx, (k, v) ->
                             PrismListRow(title = k, value = v)
@@ -242,7 +242,7 @@ fun FileDetailSheet(
                 }
 
                 if (mediaMeta.isNotEmpty()) {
-                    ListSectionHeader(title = "媒体信息", topPadding = 22.dp)
+                    ListSectionHeader(title = "媒体信息", topPadding = AppSpace.space22)
                     GroupedListSection {
                         mediaMeta.forEachIndexed { idx, (k, v) ->
                             PrismListRow(title = k, value = v)
@@ -252,7 +252,7 @@ fun FileDetailSheet(
                 }
 
                 if (!item.isVirtualZipEntry) {
-                    Spacer(Modifier.height(18.dp))
+                    Spacer(Modifier.height(AppSpace.space18))
                     GroupedListSection {
                         if (item.isArchive) {
                             PrismListRow(
@@ -334,14 +334,14 @@ private fun DetailActionButton(
 
     Column(
         modifier = modifier
-            .clip(AppShapes.of(18.dp)) // 26 outer - 8 inset = 18 concentric!
+            .clip(AppShapes.of(AppSpace.space18)) // 26 outer - 8 inset = 18 concentric!
             .background(bg)
             .clickable(onClick = onClick)
-            .padding(vertical = 12.dp),
+            .padding(vertical = AppSpace.space12),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(AppSpace.space4),
     ) {
-        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(AppSpace.space20))
         Text(
             text = label,
             style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),

@@ -139,17 +139,17 @@ data class AppSpacing(
     val dialogMinWidth: Dp = 280.dp
     val dialogHorizontalInset: Dp = 40.dp
 
-    val space2: Dp = 2.dp
-    val space4: Dp = 4.dp
-    val space6: Dp = 6.dp
-    val space8: Dp = 8.dp
-    val space10: Dp = 10.dp
-    val space12: Dp = 12.dp
-    val space14: Dp = 14.dp
-    val space16: Dp = 16.dp
-    val space20: Dp = 20.dp
-    val space24: Dp = 24.dp
-    val space32: Dp = 32.dp
+    val space2: Dp = AppSpace.space2
+    val space4: Dp = AppSpace.space4
+    val space6: Dp = AppSpace.space6
+    val space8: Dp = AppSpace.space8
+    val space10: Dp = AppSpace.space10
+    val space12: Dp = AppSpace.space12
+    val space14: Dp = AppSpace.space14
+    val space16: Dp = AppSpace.space16
+    val space20: Dp = AppSpace.space20
+    val space24: Dp = AppSpace.space24
+    val space32: Dp = AppSpace.space32
 
     val gridMinCellWidth: Dp = 110.dp
     val maxTitleTextScale: Float = 1.34f
@@ -167,4 +167,63 @@ data class AppSpacing(
 
 val LocalAppSpacing = staticCompositionLocalOf {
     AppSpacing.forWidth(412.dp, 1f)
+}
+
+/** Fixed spacing scale shared by composables, drawing scopes and modifier defaults. */
+object AppSpace {
+    val space0 = 0.dp
+    val space1 = 1.dp
+    val space2 = 2.dp
+    val space3 = 3.dp
+    val space4 = 4.dp
+    val space5 = 5.dp
+    val space6 = 6.dp
+    val space7 = 7.dp
+    val space8 = 8.dp
+    val space10 = 10.dp
+    val space12 = 12.dp
+    val space14 = 14.dp
+    val space16 = 16.dp
+    val space18 = 18.dp
+    val space20 = 20.dp
+    val space22 = 22.dp
+    val space24 = 24.dp
+    val space28 = 28.dp
+    val space30 = 30.dp
+    val space32 = 32.dp
+    val space34 = 34.dp
+    val space36 = 36.dp
+    val space40 = 40.dp
+    val space44 = 44.dp
+    val space48 = 48.dp
+    val space52 = 52.dp
+    val space56 = 56.dp
+    val space72 = 72.dp
+    val space76 = 76.dp
+}
+
+object AppSizes {
+    val videoPreviewWidth = 124.dp
+    val videoPreviewHeight = 72.dp
+    val playerMaxHeight = 480.dp
+    val playerProgressHeight = 3.dp
+    val videoButton = 52.dp
+    val videoSheetHeight = 480.dp
+    val hairline = 0.5.dp
+    val glassRim = 0.67.dp
+    val lensRim = 0.75.dp
+    val swatchOutline = 2.5.dp
+    val swatch = 38.dp
+    val connectionButton = 46.dp
+    val cleanupButton = 50.dp
+    val scanButton = 64.dp
+    val transferDividerInset = 68.dp
+    val connectionLabel = 82.dp
+    val emptyBackdrop = 112.dp
+    val appearancePreview = 164.dp
+    val dashboardBackdrop = 168.dp
+    val albumArtwork = 220.dp
+    val emptyInsightHeight = 240.dp
+    val navMaxWidth = 440.dp
+    val insightMaxHeight = 640.dp
 }

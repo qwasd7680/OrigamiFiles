@@ -27,9 +27,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.TabAnimation
@@ -53,11 +54,11 @@ fun MiniScreen(
         modifier = modifier
             .fillMaxSize()
             .background(page)
-            .padding(6.dp),
+            .padding(AppSpace.space6),
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(AppSpace.space5),
         ) {
             // Top bar line
             Row(
@@ -67,13 +68,13 @@ fun MiniScreen(
             ) {
                 Box(
                     Modifier
-                        .width(28.dp)
-                        .height(5.dp)
+                        .width(AppSpace.space28)
+                        .height(AppSpace.space5)
                         .background(colorScheme.onSurface.copy(alpha = 0.75f), AppShapes.Full),
                 )
                 Box(
                     Modifier
-                        .size(8.dp)
+                        .size(AppSpace.space8)
                         .background(card, AppShapes.Full),
                 )
             }
@@ -81,25 +82,25 @@ fun MiniScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(22.dp)
+                    .height(AppSpace.space22)
                     .background(card, AppShapes.Sm)
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                    .padding(horizontal = AppSpace.space6, vertical = AppSpace.space4),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Box(Modifier.width(22.dp).height(4.dp).background(colorScheme.onSurface.copy(alpha = 0.7f), AppShapes.Full))
-                    Box(Modifier.width(14.dp).height(3.dp).background(colorScheme.onSurfaceVariant.copy(alpha = 0.45f), AppShapes.Full))
+                Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space3)) {
+                    Box(Modifier.width(AppSpace.space22).height(AppSpace.space4).background(colorScheme.onSurface.copy(alpha = 0.7f), AppShapes.Full))
+                    Box(Modifier.width(AppSpace.space14).height(AppSpace.space3).background(colorScheme.onSurfaceVariant.copy(alpha = 0.45f), AppShapes.Full))
                 }
-                Box(Modifier.size(12.dp).background(colorScheme.primary, AppShapes.Full))
+                Box(Modifier.size(AppSpace.space12).background(colorScheme.primary, AppShapes.Full))
             }
             // Two small blocks / tab animation preview
             if (midTabAnimation != null) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        .height(AppSpace.space24),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
                 ) {
                     Box(
                         Modifier
@@ -122,19 +123,19 @@ fun MiniScreen(
             } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
                 ) {
-                    Box(Modifier.weight(1f).height(16.dp).background(block, AppShapes.Xs))
-                    Box(Modifier.weight(1f).height(16.dp).background(block, AppShapes.Xs))
+                    Box(Modifier.weight(1f).height(AppSpace.space16).background(block, AppShapes.Xs))
+                    Box(Modifier.weight(1f).height(AppSpace.space16).background(block, AppShapes.Xs))
                 }
             }
             // List rows under nav bar
-            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space3)) {
                 repeat(2) {
                     Box(
                         Modifier
                             .fillMaxWidth()
-                            .height(7.dp)
+                            .height(AppSpace.space7)
                             .background(inset.copy(alpha = 0.85f), AppShapes.Full),
                     )
                 }
@@ -151,19 +152,19 @@ fun MiniScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth(if (floatingBar) 0.90f else 1f)
-                .height(if (floatingBar) 10.dp else 12.dp)
+                .height(if (floatingBar) AppSpace.space10 else AppSpace.space12)
                 .background(navBg, if (floatingBar) AppShapes.Full else AppShapes.Xs)
                 .then(
                     if (floatingBar && liquidGlass) {
-                        Modifier.border(0.5.dp, Color.White.copy(alpha = 0.65f), AppShapes.Full)
+                        Modifier.border(AppSizes.hairline, Color.White.copy(alpha = 0.65f), AppShapes.Full)
                     } else Modifier,
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.size(4.dp).background(colorScheme.primary, AppShapes.Full))
-                Box(Modifier.size(4.dp).background(colorScheme.onSurfaceVariant.copy(alpha = 0.45f), AppShapes.Full))
-                Box(Modifier.size(4.dp).background(colorScheme.onSurfaceVariant.copy(alpha = 0.45f), AppShapes.Full))
+            Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
+                Box(Modifier.size(AppSpace.space4).background(colorScheme.primary, AppShapes.Full))
+                Box(Modifier.size(AppSpace.space4).background(colorScheme.onSurfaceVariant.copy(alpha = 0.45f), AppShapes.Full))
+                Box(Modifier.size(AppSpace.space4).background(colorScheme.onSurfaceVariant.copy(alpha = 0.45f), AppShapes.Full))
             }
         }
     }
@@ -216,7 +217,7 @@ fun <T> PreviewChoiceGroup(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = spacing.listInsets.margin),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
     ) {
         choices.forEach { choice ->
             val isSelected = choice.value == selected
@@ -226,12 +227,12 @@ fun <T> PreviewChoiceGroup(
                     .clip(AppShapes.Lg)
                     .background(cardColor)
                     .border(
-                        width = if (isSelected) 2.dp else 0.5.dp,
+                        width = if (isSelected) AppSpace.space2 else AppSizes.hairline,
                         color = if (isSelected) scheme.primary else scheme.outlineVariant,
                         shape = AppShapes.Lg,
                     )
                     .clickable { onSelect(choice.value) }
-                    .padding(8.dp),
+                    .padding(AppSpace.space8),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Box(
@@ -248,13 +249,13 @@ fun <T> PreviewChoiceGroup(
                             tint = scheme.primary,
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(4.dp)
-                                .size(16.dp)
+                                .padding(AppSpace.space4)
+                                .size(AppSpace.space16)
                                 .background(Color.White, AppShapes.Full),
                         )
                     }
                 }
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(AppSpace.space6))
                 Text(
                     text = choice.label,
                     style = AppText.FOOTNOTE.style(

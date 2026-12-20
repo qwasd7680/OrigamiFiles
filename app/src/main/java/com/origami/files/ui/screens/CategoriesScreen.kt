@@ -52,7 +52,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.origami.files.data.FileItem
 import com.origami.files.data.SortField
 import com.origami.files.ui.components.EmptyStateView
@@ -63,6 +62,8 @@ import com.origami.files.ui.components.LazyGroupedRowContainer
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.FileCategory
 import com.origami.files.ui.theme.SurfaceLevel
@@ -101,7 +102,7 @@ fun CategoriesScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = spacing.listInsets.margin, vertical = 12.dp),
+                .padding(horizontal = spacing.listInsets.margin, vertical = AppSpace.space12),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -117,7 +118,7 @@ fun CategoriesScreen(
                     color = scheme.onSurfaceVariant,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
                 GlassCircleButton(
                     icon = if (gridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
                     contentDescription = "切换视图",
@@ -183,12 +184,12 @@ fun CategoriesScreen(
             ),
         )
 
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(AppSpace.space10))
 
         // Category Filter Chips
         LazyRow(
             contentPadding = PaddingValues(horizontal = spacing.listInsets.margin),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
         ) {
             item {
                 FilterChip(
@@ -208,7 +209,7 @@ fun CategoriesScreen(
             }
         }
 
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(AppSpace.space8))
 
         when {
             isLoading -> {
@@ -227,8 +228,8 @@ fun CategoriesScreen(
                 AnimatedContent(
                     targetState = gridView,
                     transitionSpec = {
-                        (fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.97f)) togetherWith
-                            fadeOut(tween(130))
+                        (fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)) + scaleIn(tween(AppDurations.OVERLAY_ENTER_MS), initialScale = 0.97f)) togetherWith
+                            fadeOut(tween(AppDurations.ICON_EXIT_MS))
                     },
                     label = "categoriesLayoutMode",
                 ) { isGrid ->
@@ -239,11 +240,11 @@ fun CategoriesScreen(
                             contentPadding = PaddingValues(
                                 start = spacing.listInsets.margin,
                                 end = spacing.listInsets.margin,
-                                top = 4.dp,
+                                top = AppSpace.space4,
                                 bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance,
                             ),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                         ) {
                             items(files, key = { it.path }) { item ->
                                 FileGridCell(
@@ -251,9 +252,9 @@ fun CategoriesScreen(
                                     selectionMode = false,
                                     selected = false,
                                     modifier = Modifier.animateItem(
-                                        fadeInSpec = tween(200),
+                                        fadeInSpec = tween(AppDurations.MID_MS),
                                         placementSpec = AppSprings.sortableMove(),
-                                        fadeOutSpec = tween(160),
+                                        fadeOutSpec = tween(AppDurations.SHORT_MS),
                                     ),
                                     onClick = { onOpenItem(item, files) },
                                     onLongClick = { onShowDetails(item) },
@@ -265,7 +266,7 @@ fun CategoriesScreen(
                         LazyColumn(
                             state = listState,
                             contentPadding = PaddingValues(
-                                top = 4.dp,
+                                top = AppSpace.space4,
                                 bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance,
                             ),
                         ) {
@@ -278,9 +279,9 @@ fun CategoriesScreen(
                                     index = idx,
                                     count = files.size,
                                     modifier = Modifier.animateItem(
-                                        fadeInSpec = tween(200),
+                                        fadeInSpec = tween(AppDurations.MID_MS),
                                         placementSpec = AppSprings.sortableMove(),
-                                        fadeOutSpec = tween(160),
+                                        fadeOutSpec = tween(AppDurations.SHORT_MS),
                                     ),
                                     dividerStartInset = dividerInset,
                                 ) {

@@ -28,7 +28,8 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.CancellationException
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -44,7 +45,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.origami.files.data.FileItem
 import com.origami.files.ui.components.EmptyStateView
 import com.origami.files.ui.components.GlassCircleButton
@@ -52,6 +52,7 @@ import com.origami.files.ui.components.GlassPreset
 import com.origami.files.ui.components.GlassSurface
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
@@ -64,12 +65,10 @@ fun PdfPreviewScreen(
     item: FileItem,
     onClose: () -> Unit,
 ) {
-    var renderer by remember { mutableStateOf<PdfRenderer?>(null) }
-    var pfd by remember { mutableStateOf<ParcelFileDescriptor?>(null) }
-    var pageCount by remember { mutableIntStateOf(0) }
-    var pageIndex by remember { mutableIntStateOf(0) }
-    var pageBitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var pageCount by remember(item.path) { mutableIntStateOf(0) }
+    var pageIndex by remember(item.path) { mutableIntStateOf(0) }
+    var pageBitmap by remember(item.path) { mutableStateOf<Bitmap?>(null) }
+    var error by remember(item.path) { mutableStateOf<String?>(null) }
 
     var scale by remember(pageIndex) { mutableFloatStateOf(1f) }
     var offset by remember(pageIndex) { mutableStateOf(Offset.Zero) }
@@ -79,34 +78,46 @@ fun PdfPreviewScreen(
         offset = if (next > 1f) offset + panChange else Offset.Zero
     }
 
-    DisposableEffect(item.path) {
-        runCatching {
-            val fd = ParcelFileDescriptor.open(File(item.path), ParcelFileDescriptor.MODE_READ_ONLY)
-            val r = PdfRenderer(fd)
-            pfd = fd
-            renderer = r
-            pageCount = r.pageCount
-        }.onFailure {
-            error = it.message ?: "无法打开 PDF 文件"
-        }
-        onDispose {
-            runCatching { renderer?.close() }
-            runCatching { pfd?.close() }
-        }
-    }
-
-    LaunchedEffect(renderer, pageIndex) {
-        val r = renderer ?: return@LaunchedEffect
-        if (pageIndex !in 0 until r.pageCount) return@LaunchedEffect
-        pageBitmap = withContext(Dispatchers.IO) {
-            r.openPage(pageIndex).use { page ->
-                val targetW = (page.width * 2).coerceIn(720, 1800)
-                val targetH = (page.height * (targetW.toFloat() / page.width.coerceAtLeast(1))).toInt().coerceAtLeast(1)
-                val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
-                bmp.eraseColor(AndroidColor.WHITE)
-                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                bmp
+    // A single worker owns the renderer and closes pages before rendering the next request.
+    LaunchedEffect(item.path) {
+        try {
+            withContext(Dispatchers.IO) {
+                val fd = ParcelFileDescriptor.open(File(item.path), ParcelFileDescriptor.MODE_READ_ONLY)
+                val renderer = try {
+                    PdfRenderer(fd)
+                } catch (e: Exception) {
+                    fd.close()
+                    throw e
+                }
+                renderer.use { pdf ->
+                    check(pdf.pageCount > 0) { "PDF 没有可显示的页面" }
+                    val cache = object : android.util.LruCache<Int, Bitmap>(16 * 1024 * 1024) {
+                        override fun sizeOf(key: Int, value: Bitmap): Int = value.allocationByteCount
+                    }
+                    withContext(Dispatchers.Main) { pageCount = pdf.pageCount }
+                    snapshotFlow { pageIndex }.collect { index ->
+                        val bitmap = cache.get(index) ?: pdf.openPage(index).use { page ->
+                            val width = page.width.coerceAtLeast(1)
+                            val height = page.height.coerceAtLeast(1)
+                            val scaleFactor = minOf((width * 2f).coerceIn(720f, 1800f) / width, 3000f / height)
+                            val bmp = Bitmap.createBitmap(
+                                (width * scaleFactor).toInt().coerceAtLeast(1),
+                                (height * scaleFactor).toInt().coerceAtLeast(1),
+                                Bitmap.Config.ARGB_8888,
+                            )
+                            bmp.eraseColor(AndroidColor.WHITE)
+                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            cache.put(index, bmp)
+                            bmp
+                        }
+                        withContext(Dispatchers.Main) { if (pageIndex == index) pageBitmap = bitmap }
+                    }
+                }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.message ?: "无法打开 PDF 文件"
         }
     }
 
@@ -134,7 +145,7 @@ fun PdfPreviewScreen(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(vertical = 72.dp, horizontal = 12.dp)
+                        .padding(vertical = AppSpace.space72, horizontal = AppSpace.space12)
                         .graphicsLayer {
                             scaleX = scale
                             scaleY = scale
@@ -151,9 +162,9 @@ fun PdfPreviewScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = AppSpace.space16, vertical = AppSpace.space12),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
         ) {
             GlassCircleButton(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -171,7 +182,7 @@ fun PdfPreviewScreen(
                     color = AppTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.MiddleEllipsis,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = AppSpace.space14, vertical = AppSpace.space8),
                 )
             }
             if (pageCount > 0) {
@@ -180,7 +191,7 @@ fun PdfPreviewScreen(
                         text = "${pageIndex + 1} / $pageCount",
                         style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                         color = AppTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier.padding(horizontal = AppSpace.space12, vertical = AppSpace.space8),
                     )
                 }
             }
@@ -194,13 +205,13 @@ fun PdfPreviewScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 16.dp)
+                    .padding(horizontal = AppSpace.space20, vertical = AppSpace.space16)
                     .fillMaxWidth(),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = AppSpace.space8, vertical = AppSpace.space4),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(

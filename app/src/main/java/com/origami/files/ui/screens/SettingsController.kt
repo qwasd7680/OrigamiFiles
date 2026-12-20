@@ -1,0 +1,89 @@
+package com.origami.files.ui.screens
+
+import com.origami.files.data.AppPreferences
+import com.origami.files.data.BannerTone
+import com.origami.files.data.PreferencesRepository
+import com.origami.files.data.SortField
+import com.origami.files.ui.theme.DashboardCardId
+import com.origami.files.ui.theme.ThemeSettings
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+internal class SettingsController(
+    private val scope: CoroutineScope,
+    private val preferencesRepository: PreferencesRepository,
+    private val preferences: StateFlow<AppPreferences>,
+    private val refreshBrowser: () -> Unit,
+    private val onSortChanged: () -> Unit,
+    private val showBanner: (String, BannerTone) -> Unit,
+) {
+    private val _showAppearanceScreen = MutableStateFlow(false)
+    val showAppearanceScreen: StateFlow<Boolean> = _showAppearanceScreen.asStateFlow()
+
+    fun openAppearanceScreen() { _showAppearanceScreen.value = true }
+    fun closeAppearanceScreen() { _showAppearanceScreen.value = false }
+    fun moveDashboardCard(id: DashboardCardId, delta: Int) {
+        scope.launch {
+            val current = preferences.value.dashboardOrder.toMutableList()
+            val idx = current.indexOf(id)
+            val target = (idx + delta).coerceIn(0, current.lastIndex)
+            if (idx >= 0 && idx != target) {
+                current.removeAt(idx)
+                current.add(target, id)
+                preferencesRepository.setDashboardOrder(current)
+            }
+        }
+    }
+
+    fun toggleCardVisibility(id: DashboardCardId) {
+        scope.launch { preferencesRepository.toggleCardVisibility(id) }
+    }
+
+    fun updateTheme(transform: (ThemeSettings) -> ThemeSettings) {
+        scope.launch { preferencesRepository.updateTheme(transform) }
+    }
+
+    fun setShowHiddenFiles(show: Boolean) {
+        scope.launch {
+            preferencesRepository.setShowHiddenFiles(show)
+            refreshBrowser()
+        }
+    }
+
+    fun setFtpQuickToggle(enabled: Boolean) {
+        scope.launch {
+            preferencesRepository.setFtpQuickToggle(enabled)
+            showBanner(
+                if (enabled) "局域网共享已模拟开启（端口 2121）" else "局域网共享已关闭",
+                BannerTone.INFO,
+            )
+        }
+    }
+
+    fun toggleGridView() {
+        scope.launch {
+            preferencesRepository.setGridViewEnabled(!preferences.value.gridViewEnabled)
+        }
+    }
+
+    fun setSort(field: SortField, ascending: Boolean) {
+        scope.launch {
+            preferencesRepository.setSort(field, ascending)
+            onSortChanged()
+        }
+    }
+
+    fun setSmartNumericSort(enabled: Boolean) {
+        scope.launch {
+            preferencesRepository.setSmartNumericSort(enabled)
+            onSortChanged()
+        }
+    }
+
+    fun toggleFavorite(path: String) {
+        scope.launch { preferencesRepository.toggleFavorite(path) }
+    }
+}

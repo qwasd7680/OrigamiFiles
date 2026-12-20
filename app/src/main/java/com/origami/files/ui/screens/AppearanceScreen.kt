@@ -44,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.unit.dp
 import com.origami.files.ui.components.DashboardCard
 import com.origami.files.ui.components.GlassCircleButton
 import com.origami.files.ui.components.GroupedListSection
@@ -58,6 +57,8 @@ import com.origami.files.ui.components.PrismListRow
 import com.origami.files.ui.theme.AppFontFamily
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.ColorStyle
 import com.origami.files.ui.theme.LiquidGlassMode
@@ -104,8 +105,8 @@ fun AppearanceScreen(
             .fillMaxSize()
             .background(currentSurfaceColor(SurfaceLevel.PAGE)),
         contentPadding = PaddingValues(
-            top = 8.dp,
-            bottom = bottomPadding.calculateBottomPadding() + 40.dp,
+            top = AppSpace.space8,
+            bottom = bottomPadding.calculateBottomPadding() + AppSpace.space40,
         ),
         verticalArrangement = Arrangement.spacedBy(spacing.infoSectionSpacing),
     ) {
@@ -115,9 +116,9 @@ fun AppearanceScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = spacing.listInsets.margin, vertical = 8.dp),
+                    .padding(horizontal = spacing.listInsets.margin, vertical = AppSpace.space8),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
             ) {
                 GlassCircleButton(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -136,12 +137,12 @@ fun AppearanceScreen(
         item {
             DashboardCard(
                 modifier = Modifier.padding(horizontal = spacing.listInsets.margin),
-                padding = PaddingValues(14.dp),
+                padding = PaddingValues(AppSpace.space14),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(164.dp)
+                        .height(AppSizes.appearancePreview)
                         .clip(AppShapes.Lg),
                 ) {
                     MiniScreen(
@@ -203,25 +204,25 @@ fun AppearanceScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                            .padding(AppSpace.space16),
+                        verticalArrangement = Arrangement.spacedBy(AppSpace.space14),
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             // Dynamic system color dot
                             val isDynamic = settings.seedColorArgb == null
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(AppSizes.swatch)
                                     .clip(AppShapes.Full)
                                     .background(scheme.primaryContainer)
                                     .border(
-                                        width = if (isDynamic) 2.5.dp else 1.dp,
+                                        width = if (isDynamic) AppSizes.swatchOutline else AppSpace.space1,
                                         color = if (isDynamic) scheme.primary else scheme.outlineVariant,
                                         shape = AppShapes.Full,
                                     )
@@ -232,7 +233,7 @@ fun AppearanceScreen(
                                     Icons.Rounded.AutoAwesome,
                                     contentDescription = "壁纸取色",
                                     tint = scheme.onPrimaryContainer,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(AppSpace.space18),
                                 )
                             }
                             PresetSeedColors.forEach { preset ->
@@ -240,11 +241,11 @@ fun AppearanceScreen(
                                 val selected = settings.seedColorArgb == argbLong
                                 Box(
                                     modifier = Modifier
-                                        .size(38.dp)
+                                        .size(AppSizes.swatch)
                                         .clip(AppShapes.Full)
                                         .background(preset)
                                         .border(
-                                            width = if (selected) 2.5.dp else 0.dp,
+                                            width = if (selected) AppSizes.swatchOutline else AppSpace.space0,
                                             color = if (selected) scheme.onSurface else Color.Transparent,
                                             shape = AppShapes.Full,
                                         )
@@ -258,7 +259,7 @@ fun AppearanceScreen(
                                             Icons.Rounded.Check,
                                             contentDescription = "已选",
                                             tint = Color.White,
-                                            modifier = Modifier.size(18.dp),
+                                            modifier = Modifier.size(AppSpace.space18),
                                         )
                                     }
                                 }
@@ -269,7 +270,7 @@ fun AppearanceScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                         ) {
                             ColorStyle.entries.forEach { style ->
                                 FilterChip(
@@ -378,7 +379,7 @@ fun AppearanceScreen(
                             title = font.label,
                             value = "Aa",
                             trailing = if (selected) {
-                                { Icon(Icons.Rounded.Check, "已选", tint = scheme.primary, modifier = Modifier.size(18.dp)) }
+                                { Icon(Icons.Rounded.Check, "已选", tint = scheme.primary, modifier = Modifier.size(AppSpace.space18)) }
                             } else null,
                             onClick = { onUpdateTheme { it.copy(fontFamily = font) } },
                         )
@@ -396,7 +397,7 @@ fun AppearanceScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                            .padding(horizontal = AppSpace.space16, vertical = AppSpace.space14),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -413,7 +414,7 @@ fun AppearanceScreen(
                                 color = scheme.primary,
                             )
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(AppSpace.space8))
                         Slider(
                             value = settings.textScale,
                             onValueChange = { scale -> onUpdateTheme { it.copy(textScale = scale) } },

@@ -44,9 +44,13 @@ data class SmbImageRequest(
     val isThumbnail: Boolean = false,
     val priority: SmbReadPriority = SmbReadPriority.HIGH,
     val protocol: RemoteProtocol = RemoteProtocol.SMB,
+    val sizeBytes: Long = 0L,
+    val source: String = "",
 ) {
+    val version: String get() = "$source:$sizeBytes:$lastModifiedMs"
+
     // Exclude priority so a prefetched image immediately hits RAM cache when promoted to HIGH
-    fun cacheKey(): String = "${protocol.uriScheme}:$connectionId:$remotePath:$maxDimensionPx:$lastModifiedMs"
+    fun cacheKey(): String = "${protocol.uriScheme}:$connectionId:$remotePath:$maxDimensionPx:$version"
 
     companion object {
         const val THUMB_MAX_DIM_PX = 240
@@ -57,7 +61,7 @@ data class SmbImageRequest(
             remotePath: String,
             lastModifiedMs: Long,
             protocol: RemoteProtocol = RemoteProtocol.SMB,
-        ): String = "${protocol.uriScheme}:$connectionId:$remotePath:$THUMB_MAX_DIM_PX:$lastModifiedMs"
+        ): String = "${protocol.uriScheme}:$connectionId:$remotePath:$THUMB_MAX_DIM_PX::0:$lastModifiedMs"
     }
 }
 
@@ -204,66 +208,26 @@ internal fun decodeSampledBitmapWithExif(
 }
 
 class SmbImageFetcher(
-    private val smbRepository: SmbRepository,
-    private val ftpSftpRepository: FtpSftpRepository,
+    private val repository: RemoteFileRepository,
     private val data: SmbImageRequest,
 ) : Fetcher {
     override suspend fun fetch(): FetchResult? {
-        val isSmb = data.protocol == RemoteProtocol.SMB
         val bmp = if (data.isThumbnail) {
-            val res = if (isSmb) {
-                smbRepository.readImageThumbnailOrFull(
-                    connectionId = data.connectionId,
-                    remotePath = data.remotePath,
-                    maxHeaderBytes = 64 * 1024,
-                    maxFullBytes = 16 * 1024 * 1024,
-                    tryDecodeHeader = { headerBytes -> decodeExifEmbeddedThumbnail(headerBytes) },
-                    decodeFull = { fullBytes ->
-                        decodeSampledBitmapWithExif(
-                            bytes = fullBytes,
-                            maxDimensionPx = data.maxDimensionPx,
-                            preferRgb565 = true,
-                        )
-                    },
-                )
-            } else {
-                ftpSftpRepository.readImageThumbnailOrFull(
-                    connectionId = data.connectionId,
-                    remotePath = data.remotePath,
-                    maxHeaderBytes = 64 * 1024,
-                    maxFullBytes = 16 * 1024 * 1024,
-                    tryDecodeHeader = { headerBytes -> decodeExifEmbeddedThumbnail(headerBytes) },
-                    decodeFull = { fullBytes ->
-                        decodeSampledBitmapWithExif(
-                            bytes = fullBytes,
-                            maxDimensionPx = data.maxDimensionPx,
-                            preferRgb565 = true,
-                        )
-                    },
-                )
-            }
-            res.getOrNull()
+            repository.readImageThumbnailOrFull(
+                connectionId = data.connectionId,
+                remotePath = data.remotePath,
+                version = data.version,
+                tryDecodeHeader = ::decodeExifEmbeddedThumbnail,
+                decodeFull = { decodeSampledBitmapWithExif(it, data.maxDimensionPx, preferRgb565 = true) },
+            ).getOrNull()
         } else {
-            val bytes = if (isSmb) {
-                smbRepository.readFileBytesInMemory(
-                    connectionId = data.connectionId,
-                    remotePath = data.remotePath,
-                    maxBytes = 64 * 1024 * 1024,
-                    priority = data.priority,
-                )
-            } else {
-                ftpSftpRepository.readFileBytesInMemory(
-                    connectionId = data.connectionId,
-                    remotePath = data.remotePath,
-                    maxBytes = 64 * 1024 * 1024,
-                    priority = data.priority,
-                )
-            }.getOrNull() ?: return null
-            decodeSampledBitmapWithExif(
-                bytes = bytes,
-                maxDimensionPx = data.maxDimensionPx,
-                preferRgb565 = false,
-            )
+            val bytes = repository.readFileBytesInMemory(
+                connectionId = data.connectionId,
+                remotePath = data.remotePath,
+                version = data.version,
+                priority = data.priority,
+            ).getOrNull() ?: return null
+            decodeSampledBitmapWithExif(bytes, data.maxDimensionPx, preferRgb565 = false)
         } ?: return null
 
         return ImageFetchResult(
@@ -274,14 +238,13 @@ class SmbImageFetcher(
     }
 
     class Factory(
-        private val smbRepository: SmbRepository,
-        private val ftpSftpRepository: FtpSftpRepository,
+        private val remoteFiles: RemoteFiles,
     ) : Fetcher.Factory<SmbImageRequest> {
         override fun create(
             data: SmbImageRequest,
             options: Options,
             imageLoader: ImageLoader,
-        ): Fetcher = SmbImageFetcher(smbRepository, ftpSftpRepository, data)
+        ): Fetcher = SmbImageFetcher(remoteFiles[data.protocol], data)
     }
 }
 
@@ -342,8 +305,11 @@ class MultiFormatThumbnailFetcher(
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(path)
-            retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                ?: retriever.frameAtTime
+            if (android.os.Build.VERSION.SDK_INT >= 27) {
+                retriever.getScaledFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 384, 216)
+            } else {
+                retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+            } ?: retriever.frameAtTime
         } finally {
             retriever.release()
         }
@@ -413,8 +379,7 @@ class MultiFormatThumbnailFetcher(
 object OrigamiImageLoader {
     fun create(
         context: Context,
-        smbRepository: SmbRepository,
-        ftpSftpRepository: FtpSftpRepository,
+        remoteFiles: RemoteFiles,
         rootRepository: RootRepository,
     ): ImageLoader = ImageLoader.Builder(context)
         .memoryCache {
@@ -426,7 +391,7 @@ object OrigamiImageLoader {
             add(SmbImageKeyer())
             add(RootImageKeyer())
             add(MultiFormatThumbKeyer())
-            add(SmbImageFetcher.Factory(smbRepository, ftpSftpRepository))
+            add(SmbImageFetcher.Factory(remoteFiles))
             add(RootImageFetcher.Factory(rootRepository))
             add(MultiFormatThumbnailFetcher.Factory(context))
         }

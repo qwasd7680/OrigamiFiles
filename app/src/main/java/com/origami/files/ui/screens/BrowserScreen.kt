@@ -97,12 +97,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.origami.files.data.BrowserNavigationPolicy
 import com.origami.files.data.ClipboardMode
 import com.origami.files.data.ClipboardState
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
+import com.origami.files.data.matchingNames
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.SmbPathUtils
 import com.origami.files.data.SortField
@@ -122,6 +122,8 @@ import com.origami.files.ui.components.PrismListRow
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.ElevatedSurfaceTheme
 import com.origami.files.ui.theme.SurfaceLevel
@@ -175,8 +177,7 @@ fun BrowserScreen(
     val spacing = AppTheme.spacing
     val scheme = AppTheme.colorScheme
     val filteredItems = remember(state.items, state.searchQuery) {
-        val q = state.searchQuery.trim().lowercase()
-        if (q.isEmpty()) state.items else state.items.filter { it.name.lowercase().contains(q) }
+        state.items.matchingNames(state.searchQuery)
     }
     val folders = remember(filteredItems) { filteredItems.filter { it.isDirectory } }
     val files = remember(filteredItems) { filteredItems.filter { !it.isDirectory } }
@@ -217,8 +218,8 @@ fun BrowserScreen(
             AnimatedContent(
                 targetState = state.inSelectionMode,
                 transitionSpec = {
-                    (fadeIn(tween(180)) + slideInVertically(tween(180)) { if (targetState) -it / 4 else it / 4 }) togetherWith
-                        (fadeOut(tween(130)) + slideOutVertically(tween(130)) { if (targetState) it / 4 else -it / 4 })
+                    (fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)) + slideInVertically(tween(AppDurations.OVERLAY_ENTER_MS)) { if (targetState) -it / 4 else it / 4 }) togetherWith
+                        (fadeOut(tween(AppDurations.ICON_EXIT_MS)) + slideOutVertically(tween(AppDurations.ICON_EXIT_MS)) { if (targetState) it / 4 else -it / 4 })
                 },
                 label = "browserTopBar",
             ) { inSelect ->
@@ -226,13 +227,13 @@ fun BrowserScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = spacing.listInsets.margin, vertical = 10.dp),
+                            .padding(horizontal = spacing.listInsets.margin, vertical = AppSpace.space10),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                         ) {
                             GlassCircleButton(
                                 icon = Icons.Rounded.Close,
@@ -255,14 +256,14 @@ fun BrowserScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = spacing.listInsets.margin, vertical = 8.dp),
+                            .padding(horizontal = spacing.listInsets.margin, vertical = AppSpace.space8),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Row(
                             modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
                         ) {
                             val currentNorm = StorageScanPruner.normalizePath(state.currentPath)
                             val rootNorm = StorageScanPruner.normalizePath(rootPath)
@@ -300,7 +301,7 @@ fun BrowserScreen(
                                 )
                             }
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
                             GlassCircleButton(
                                 icon = Icons.Rounded.Search,
                                 contentDescription = "搜索",
@@ -355,7 +356,7 @@ fun BrowserScreen(
                     onValueChange = onSearchQueryChange,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = spacing.listInsets.margin, vertical = 4.dp),
+                        .padding(horizontal = spacing.listInsets.margin, vertical = AppSpace.space4),
                     placeholder = { Text("在当前目录搜索…") },
                     leadingIcon = { Icon(Icons.Rounded.Search, null) },
                     trailingIcon = {
@@ -398,22 +399,22 @@ fun BrowserScreen(
                 onOpenDirectory = onOpenDirectory,
                 onOpenZipEntry = onOpenZipEntry,
                 onOpenSmb = onOpenSmb,
-                modifier = Modifier.padding(vertical = 4.dp),
+                modifier = Modifier.padding(vertical = AppSpace.space4),
             )
 
             // Virtual ZIP banner action
             AnimatedVisibility(
                 visible = state.inZipMode,
-                enter = expandVertically(AppSprings.sortableMove()) + fadeIn(tween(180)),
-                exit = shrinkVertically(tween(180)) + fadeOut(tween(140)),
+                enter = expandVertically(AppSprings.sortableMove()) + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
+                exit = shrinkVertically(tween(AppDurations.OVERLAY_ENTER_MS)) + fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = spacing.listInsets.margin, vertical = 4.dp)
+                        .padding(horizontal = spacing.listInsets.margin, vertical = AppSpace.space4)
                         .clip(AppShapes.Lg)
                         .background(scheme.primaryContainer)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = AppSpace.space14, vertical = AppSpace.space8),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -423,8 +424,8 @@ fun BrowserScreen(
                         color = scheme.onPrimaryContainer,
                     )
                     TextButton(onClick = onExtractZipHere) {
-                        Icon(Icons.Rounded.Unarchive, null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
+                        Icon(Icons.Rounded.Unarchive, null, modifier = Modifier.size(AppSpace.space16))
+                        Spacer(Modifier.width(AppSpace.space4))
                         Text("解压到此处")
                     }
                 }
@@ -433,17 +434,17 @@ fun BrowserScreen(
             // Clipboard Paste Bar
             AnimatedVisibility(
                 visible = clipboard != null && !state.inZipMode && !state.inSmbMode && !state.inSelectionMode,
-                enter = expandVertically(AppSprings.sortableMove()) + fadeIn(tween(180)),
-                exit = shrinkVertically(tween(180)) + fadeOut(tween(140)),
+                enter = expandVertically(AppSprings.sortableMove()) + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
+                exit = shrinkVertically(tween(AppDurations.OVERLAY_ENTER_MS)) + fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
             ) {
                 val activeClipboard = clipboard ?: return@AnimatedVisibility
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = spacing.listInsets.margin, vertical = 4.dp)
+                        .padding(horizontal = spacing.listInsets.margin, vertical = AppSpace.space4)
                         .clip(AppShapes.Lg)
                         .background(scheme.primaryContainer)
-                        .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                        .padding(start = AppSpace.space14, end = AppSpace.space6, top = AppSpace.space4, bottom = AppSpace.space4),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -457,10 +458,10 @@ fun BrowserScreen(
                         Button(
                             onClick = onPasteHere,
                             shape = AppShapes.Full,
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = AppSpace.space14, vertical = AppSpace.space6),
                         ) {
-                            Icon(Icons.Rounded.ContentPaste, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
+                            Icon(Icons.Rounded.ContentPaste, null, modifier = Modifier.size(AppSpace.space16))
+                            Spacer(Modifier.width(AppSpace.space4))
                             Text("粘贴")
                         }
                     }
@@ -477,7 +478,7 @@ fun BrowserScreen(
                     state.error != null -> {
                         EmptyStateView(
                             icon = if (state.inSmbMode) Icons.Rounded.Dns else Icons.Rounded.FolderOpen,
-                            title = if (state.inSmbMode) "SMB 连接失败" else "无法访问此目录",
+                            title = if (state.inSmbMode) "${state.activeSmbConfig?.protocol?.label} 连接失败" else "无法访问此目录",
                             description = state.error,
                             actionLabel = if (state.inSmbMode && state.activeSmbConfig != null) "重试连接" else "重试",
                             onAction = onRefresh,
@@ -494,8 +495,8 @@ fun BrowserScreen(
                         AnimatedContent(
                             targetState = gridView,
                             transitionSpec = {
-                                (fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.97f)) togetherWith
-                                    fadeOut(tween(130))
+                                (fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)) + scaleIn(tween(AppDurations.OVERLAY_ENTER_MS), initialScale = 0.97f)) togetherWith
+                                    fadeOut(tween(AppDurations.ICON_EXIT_MS))
                             },
                             label = "browserLayoutMode",
                         ) { isGrid ->
@@ -507,11 +508,11 @@ fun BrowserScreen(
                                     contentPadding = PaddingValues(
                                         start = spacing.listInsets.margin,
                                         end = spacing.listInsets.margin,
-                                        top = 8.dp,
-                                        bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance + 72.dp,
+                                        top = AppSpace.space8,
+                                        bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance + AppSpace.space72,
                                     ),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
                                     items(filteredItems, key = { it.path }, contentType = { if (it.isDirectory) "folder" else "file" }) { item ->
@@ -520,9 +521,9 @@ fun BrowserScreen(
                                             selectionMode = state.inSelectionMode,
                                             selected = item.path in state.selectedPaths,
                                             modifier = Modifier.animateItem(
-                                                fadeInSpec = tween(200),
+                                                fadeInSpec = tween(AppDurations.MID_MS),
                                                 placementSpec = AppSprings.sortableMove(),
-                                                fadeOutSpec = tween(160),
+                                                fadeOutSpec = tween(AppDurations.SHORT_MS),
                                             ),
                                             onClick = {
                                                 if (state.inSelectionMode) onToggleSelect(item.path)
@@ -537,14 +538,14 @@ fun BrowserScreen(
                                 LazyColumn(
                                     state = listState,
                                     contentPadding = PaddingValues(
-                                        top = 4.dp,
-                                        bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance + 72.dp,
+                                        top = AppSpace.space4,
+                                        bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance + AppSpace.space72,
                                     ),
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
                                     if (folders.isNotEmpty()) {
                                         item(key = "header_folders", contentType = "header") {
-                                            ListSectionHeader(title = "文件夹（${folders.size}）", topPadding = 10.dp)
+                                            ListSectionHeader(title = "文件夹（${folders.size}）", topPadding = AppSpace.space10)
                                         }
                                         itemsIndexed(
                                             items = folders,
@@ -555,9 +556,9 @@ fun BrowserScreen(
                                                 index = idx,
                                                 count = folders.size,
                                                 modifier = Modifier.animateItem(
-                                                    fadeInSpec = tween(200),
+                                                    fadeInSpec = tween(AppDurations.MID_MS),
                                                     placementSpec = AppSprings.sortableMove(),
-                                                    fadeOutSpec = tween(160),
+                                                    fadeOutSpec = tween(AppDurations.SHORT_MS),
                                                 ),
                                                 dividerStartInset = dividerInset,
                                             ) {
@@ -579,7 +580,7 @@ fun BrowserScreen(
                                         item(key = "header_files", contentType = "header") {
                                             ListSectionHeader(
                                                 title = "文件（${files.size}）",
-                                                topPadding = if (folders.isEmpty()) 10.dp else 22.dp,
+                                                topPadding = if (folders.isEmpty()) AppSpace.space10 else AppSpace.space22,
                                             )
                                         }
                                         itemsIndexed(
@@ -591,9 +592,9 @@ fun BrowserScreen(
                                                 index = idx,
                                                 count = files.size,
                                                 modifier = Modifier.animateItem(
-                                                    fadeInSpec = tween(200),
+                                                    fadeInSpec = tween(AppDurations.MID_MS),
                                                     placementSpec = AppSprings.sortableMove(),
-                                                    fadeOutSpec = tween(160),
+                                                    fadeOutSpec = tween(AppDurations.SHORT_MS),
                                                 ),
                                                 dividerStartInset = dividerInset,
                                             ) {
@@ -627,13 +628,13 @@ fun BrowserScreen(
         )
         AnimatedVisibility(
             visible = !state.inSelectionMode && !state.inZipMode,
-            enter = scaleIn(AppSprings.dialog()) + fadeIn(tween(180)),
-            exit = scaleOut(tween(150)) + fadeOut(tween(120)),
+            enter = scaleIn(AppSprings.dialog()) + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
+            exit = scaleOut(tween(AppDurations.PRESS_MS)) + fadeOut(tween(AppDurations.FAST_FADE_MS)),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(
                     end = spacing.listInsets.margin,
-                    bottom = bottomPadding.calculateBottomPadding() + 16.dp,
+                    bottom = bottomPadding.calculateBottomPadding() + AppSpace.space16,
                 ),
         ) {
             Box {
@@ -677,11 +678,11 @@ fun BrowserScreen(
         // Multi-Select Glass Action Toolbar
         AnimatedVisibility(
             visible = state.inSelectionMode,
-            enter = slideInVertically(AppSprings.navLensTravel()) { it } + fadeIn(tween(180)),
-            exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
+            enter = slideInVertically(AppSprings.navLensTravel()) { it } + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
+            exit = slideOutVertically(tween(AppDurations.OVERLAY_ENTER_MS)) { it } + fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = AppSpace.space16, vertical = AppSpace.space14),
         ) {
             GlassSurface(
                 shape = AppShapes.Full,
@@ -691,16 +692,17 @@ fun BrowserScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                        .padding(horizontal = AppSpace.space8, vertical = AppSpace.space6),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val selected = state.selectedPaths.toList()
-                    ToolbarAction(Icons.Rounded.ContentCopy, "复制") { onCopySelected(selected) }
-                    ToolbarAction(Icons.AutoMirrored.Rounded.DriveFileMove, "移动") { onMoveSelected(selected) }
-                    ToolbarAction(Icons.Rounded.Share, "分享") { onShareSelected(selected) }
-                    ToolbarAction(Icons.Rounded.FolderZip, "压缩") { showCompressDialog = true }
-                    ToolbarAction(Icons.Rounded.Delete, "删除", tint = AppTheme.status.destructive) {
+                    val local = !state.inSmbMode && !state.inZipMode
+                    ToolbarAction(Icons.Rounded.ContentCopy, "复制", enabled = local) { onCopySelected(selected) }
+                    ToolbarAction(Icons.AutoMirrored.Rounded.DriveFileMove, "移动", enabled = local) { onMoveSelected(selected) }
+                    ToolbarAction(Icons.Rounded.Share, "分享", enabled = local) { onShareSelected(selected) }
+                    ToolbarAction(Icons.Rounded.FolderZip, "压缩", enabled = local) { showCompressDialog = true }
+                    ToolbarAction(Icons.Rounded.Delete, "删除", tint = AppTheme.status.destructive, enabled = !state.inZipMode) {
                         showDeleteConfirm = true
                     }
                 }
@@ -887,16 +889,16 @@ private fun QuickFileActionSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 28.dp),
+                    .padding(bottom = AppSpace.space28),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 10.dp),
+                        .padding(horizontal = AppSpace.space20, vertical = AppSpace.space10),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
                 ) {
-                    FileThumbnail(item = item, size = 44.dp, shape = AppShapes.Md)
+                    FileThumbnail(item = item, size = AppSpace.space44, shape = AppShapes.Md)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = item.name,
@@ -913,7 +915,7 @@ private fun QuickFileActionSheet(
                     }
                 }
 
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(AppSpace.space6))
                 GroupedListSection {
                     PrismListRow(
                         title = if (item.isDirectory) "打开文件夹" else "预览 / 打开",
@@ -973,7 +975,7 @@ private fun QuickFileActionSheet(
                 }
 
                 if (!item.isVirtualZipEntry) {
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(AppSpace.space12))
                     GroupedListSection {
                         PrismListRow(
                             title = "删除",
@@ -993,21 +995,22 @@ private fun ToolbarAction(
     icon: ImageVector,
     label: String,
     tint: Color = AppTheme.colorScheme.onSurface,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Column(
         modifier = Modifier
             .clip(AppShapes.Md)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = AppSpace.space10, vertical = AppSpace.space6),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(AppSpace.space2),
     ) {
-        Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = label, tint = if (enabled) tint else AppTheme.colorScheme.outline, modifier = Modifier.size(AppSpace.space20))
         Text(
             text = label,
             style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-            color = tint,
+            color = if (enabled) tint else AppTheme.colorScheme.outline,
         )
     }
 }
@@ -1031,9 +1034,9 @@ private fun SourceSwitcherBar(
     LazyRow(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 2.dp, bottom = 4.dp),
+            .padding(top = AppSpace.space2, bottom = AppSpace.space4),
         contentPadding = PaddingValues(horizontal = spacing.listInsets.margin),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         item {
@@ -1099,7 +1102,7 @@ private fun SourceChip(
             selected -> scheme.primary
             else -> currentSurfaceColor(SurfaceLevel.CARD)
         },
-        animationSpec = tween(160),
+        animationSpec = tween(AppDurations.SHORT_MS),
         label = "sourceChipBg",
     )
     val fg by animateColorAsState(
@@ -1108,7 +1111,7 @@ private fun SourceChip(
             selected -> scheme.onPrimary
             else -> scheme.onSurface
         },
-        animationSpec = tween(160),
+        animationSpec = tween(AppDurations.SHORT_MS),
         label = "sourceChipFg",
     )
     Row(
@@ -1125,11 +1128,11 @@ private fun SourceChip(
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = AppSpace.space12, vertical = AppSpace.space6),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(AppSpace.space5),
     ) {
-        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(AppSpace.space14))
         Text(
             text = label,
             style = AppText.CAPTION1.style(emphasized = selected, fontFamily = AppTheme.fontFamily),
@@ -1209,7 +1212,7 @@ private fun BreadcrumbBar(
         state = rowState,
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = spacing.listInsets.margin),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         itemsIndexed(crumbs) { idx, crumb ->
@@ -1221,7 +1224,7 @@ private fun BreadcrumbBar(
                         if (isLast) scheme.primaryContainer else currentSurfaceColor(SurfaceLevel.INSET),
                     )
                     .clickable(enabled = !isLast, onClick = crumb.onClick)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                    .padding(horizontal = AppSpace.space12, vertical = AppSpace.space6),
             ) {
                 Text(
                     text = crumb.label,

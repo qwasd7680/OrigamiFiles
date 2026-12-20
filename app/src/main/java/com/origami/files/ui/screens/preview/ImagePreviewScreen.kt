@@ -2,7 +2,6 @@ package com.origami.files.ui.screens.preview
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -60,7 +59,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
 import coil3.SingletonImageLoader
 import coil3.compose.SubcomposeAsyncImage
 import coil3.request.CachePolicy
@@ -75,6 +73,8 @@ import com.origami.files.ui.components.GlassPreset
 import com.origami.files.ui.components.GlassSurface
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -106,11 +106,11 @@ fun ImagePreviewScreen(
     val bgAlpha = (1f - abs(dragOffsetY) / 900f).coerceIn(0.2f, 1f)
     val currentItem = items.getOrNull(pagerState.currentPage)
 
-    // Proactively prefetch ±2 neighbor remote images into RAM MemoryCache for instant swiping
+    // The pager already composes adjacent pages. Cancel distant prefetch on a page change.
     LaunchedEffect(pagerState.currentPage, items) {
         val loader = SingletonImageLoader.get(context)
         val cur = pagerState.currentPage
-        listOf(cur + 1, cur - 1, cur + 2, cur - 2)
+        listOf(cur + 2, cur - 2)
             .filter { it in items.indices }
             .forEach { idx ->
                 val neighbor = items[idx]
@@ -122,16 +122,17 @@ fun ImagePreviewScreen(
                         lastModifiedMs = neighbor.lastModifiedMs,
                         isThumbnail = false,
                         priority = SmbReadPriority.PREFETCH,
+                        source = neighbor.remoteSource,
+                        sizeBytes = neighbor.sizeBytes,
                         protocol = neighbor.remoteProtocol ?: RemoteProtocol.SMB,
                     )
-                    loader.enqueue(
-                        ImageRequest.Builder(context)
+                    val request = ImageRequest.Builder(context)
                             .data(req)
                             .memoryCacheKey(req.cacheKey())
                             .diskCachePolicy(CachePolicy.DISABLED)
                             .memoryCachePolicy(CachePolicy.ENABLED)
-                            .build(),
-                    )
+                            .build()
+                    launch { loader.execute(request) }
                 }
             }
     }
@@ -164,7 +165,7 @@ fun ImagePreviewScreen(
                 if (resetToken > 0) {
                     offset = Offset.Zero
                     scaleAnim.snapTo(scale)
-                    scaleAnim.animateTo(1f, spring(dampingRatio = 0.8f, stiffness = 380f)) {
+                    scaleAnim.animateTo(1f, AppSprings.imageZoom()) {
                         scale = value
                     }
                 }
@@ -182,7 +183,7 @@ fun ImagePreviewScreen(
 
             val isCurrentPage = page == pagerState.currentPage
             val priority = if (isCurrentPage) SmbReadPriority.HIGH else SmbReadPriority.PREFETCH
-            val model: Any = remember(item.path, item.lastModifiedMs, item.isRemoteSmb, item.isRootProtected, priority) {
+            val model: Any = remember(item, priority) {
                 when {
                     item.isRemoteSmb && item.smbConnectionId != null && item.smbRelativePath != null -> {
                         val req = SmbImageRequest(
@@ -192,6 +193,8 @@ fun ImagePreviewScreen(
                             lastModifiedMs = item.lastModifiedMs,
                             isThumbnail = false,
                             priority = priority,
+                            source = item.remoteSource,
+                            sizeBytes = item.sizeBytes,
                             protocol = item.remoteProtocol ?: RemoteProtocol.SMB,
                         )
                         ImageRequest.Builder(context)
@@ -235,7 +238,7 @@ fun ImagePreviewScreen(
                                     scaleAnim.snapTo(scale)
                                     scaleAnim.animateTo(
                                         targetValue = target,
-                                        animationSpec = spring(dampingRatio = 0.8f, stiffness = 380f),
+                                        animationSpec = AppSprings.imageZoom(),
                                     ) {
                                         scale = value
                                     }
@@ -303,7 +306,7 @@ fun ImagePreviewScreen(
                                 LoadingIndicator()
                                 if (item.isRemoteSmb) {
                                     val protoLabel = (item.remoteProtocol ?: RemoteProtocol.SMB).label
-                                    Spacer(Modifier.height(10.dp))
+                                    Spacer(Modifier.height(AppSpace.space10))
                                     Text(
                                         text = "$protoLabel 高速直连加载中…",
                                         style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
@@ -320,9 +323,9 @@ fun ImagePreviewScreen(
                                     imageVector = Icons.Rounded.BrokenImage,
                                     contentDescription = "加载失败",
                                     tint = Color.White.copy(alpha = 0.65f),
-                                    modifier = Modifier.size(48.dp),
+                                    modifier = Modifier.size(AppSpace.space48),
                                 )
-                                Spacer(Modifier.height(8.dp))
+                                Spacer(Modifier.height(AppSpace.space8))
                                 Text(
                                     text = "图片加载失败",
                                     style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
@@ -346,7 +349,7 @@ fun ImagePreviewScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = AppSpace.space16, vertical = AppSpace.space12),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -363,12 +366,12 @@ fun ImagePreviewScreen(
                         useLiveBlur = false,
                         modifier = Modifier
                             .weight(1f, fill = false)
-                            .padding(horizontal = 10.dp),
+                            .padding(horizontal = AppSpace.space10),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            modifier = Modifier.padding(horizontal = AppSpace.space14, vertical = AppSpace.space8),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                         ) {
                             Text(
                                 text = "${pagerState.currentPage + 1}/${items.size} · ${currentItem.name}",
@@ -382,7 +385,7 @@ fun ImagePreviewScreen(
                                 Box(
                                     modifier = Modifier
                                         .background(AppTheme.colorScheme.primaryContainer, AppShapes.Full)
-                                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                                        .padding(horizontal = AppSpace.space6, vertical = AppSpace.space1),
                                 ) {
                                     Text(
                                         text = "${(currentItem.remoteProtocol ?: RemoteProtocol.SMB).label} 直连",
@@ -394,7 +397,7 @@ fun ImagePreviewScreen(
                                 Box(
                                     modifier = Modifier
                                         .background(AppTheme.status.warningContainer, AppShapes.Full)
-                                        .padding(horizontal = 6.dp, vertical = 1.dp),
+                                        .padding(horizontal = AppSpace.space6, vertical = AppSpace.space1),
                                 ) {
                                     Text(
                                         text = "ROOT",
@@ -405,7 +408,7 @@ fun ImagePreviewScreen(
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
                         if (!currentItem.isRemoteSmb && !currentItem.isRootProtected) {
                             GlassCircleButton(
                                 icon = Icons.Rounded.Share,
@@ -440,7 +443,7 @@ fun ImagePreviewScreen(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 20.dp),
+                .padding(bottom = AppSpace.space20),
         ) {
             GlassSurface(
                 shape = AppShapes.Full,
@@ -448,9 +451,9 @@ fun ImagePreviewScreen(
                 useLiveBlur = false,
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    modifier = Modifier.padding(horizontal = AppSpace.space12, vertical = AppSpace.space4),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
                 ) {
                     IconButton(onClick = {
                         val page = pagerState.currentPage
@@ -467,7 +470,7 @@ fun ImagePreviewScreen(
                             text = String.format(Locale.US, "%.1f×", currentScale),
                             style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                             color = AppTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 4.dp),
+                            modifier = Modifier.padding(horizontal = AppSpace.space4),
                         )
                         IconButton(onClick = {
                             val page = pagerState.currentPage

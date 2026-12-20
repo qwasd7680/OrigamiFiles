@@ -26,12 +26,13 @@ import java.io.FileOutputStream
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.util.Properties
 import java.util.Vector
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
-class FtpSftpRepository {
+class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository {
+    private val trust = SftpTrust(context.applicationContext)
+    val hostConfirmation = trust.confirmation
 
     companion object {
         fun friendlyRemoteError(t: Throwable): String {
@@ -197,18 +198,32 @@ class FtpSftpRepository {
         }
     }
 
-    private fun openSftpSession(config: SmbConnectionConfig): Session {
-        val jsch = JSch()
-        val session = jsch.getSession(config.username.trim(), config.host.trim(), config.port)
-        session.setPassword(config.password)
-        val props = Properties().apply {
-            put("StrictHostKeyChecking", "no")
-            put("PreferredAuthentications", "password,keyboard-interactive,publickey")
+    private suspend fun openSftpSession(config: SmbConnectionConfig): Session {
+        val host = config.host.trim()
+        val endpoint = "[${host.lowercase()}]:${config.port}"
+        var expected = trust.known(endpoint)
+        repeat(2) { attempt ->
+            val keys = PinnedHostKeys(expected)
+            val jsch = JSch().apply { setHostKeyRepository(keys) }
+            val session = jsch.getSession(config.username.trim(), host, config.port)
+            session.setPassword(config.password)
+            session.setConfig("StrictHostKeyChecking", "yes")
+            session.setConfig("PreferredAuthentications", "password,keyboard-interactive,publickey")
+            session.serverAliveInterval = 30_000
+            try {
+                session.connect(12_000)
+                return session
+            } catch (e: Exception) {
+                session.disconnect()
+                currentCoroutineContext().ensureActive()
+                val fingerprint = keys.observed
+                if (attempt != 0 || fingerprint == null || fingerprint == expected) throw e
+                // Strict verification rejected this handshake before authentication.
+                trust.confirm(endpoint, expected, fingerprint)
+                expected = fingerprint
+            }
         }
-        session.setConfig(props)
-        session.serverAliveInterval = 30_000
-        session.connect(12_000)
-        return session
+        error("主机指纹验证失败")
     }
 
     private suspend fun getOrOpenSftpSession(config: SmbConnectionConfig): Session {
@@ -243,7 +258,7 @@ class FtpSftpRepository {
         }
     }
 
-    suspend fun testConnection(config: SmbConnectionConfig): Result<Int> = withContext(Dispatchers.IO) {
+    override suspend fun testConnection(config: SmbConnectionConfig): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             val basePath = resolveRemotePath(config, "")
             when (config.protocol) {
@@ -276,13 +291,13 @@ class FtpSftpRepository {
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
 
-    suspend fun listDirectory(
+    override suspend fun listDirectory(
         config: SmbConnectionConfig,
         remotePath: String,
         showHidden: Boolean,
         sortField: SortField,
         sortAscending: Boolean,
-        smartNumericSort: Boolean = true,
+        smartNumericSort: Boolean,
     ): Result<List<FileItem>> = withContext(Dispatchers.IO) {
         runCatching {
             val normalized = SmbPathUtils.normalize(remotePath)
@@ -309,6 +324,7 @@ class FtpSftpRepository {
                                 category = FileCategory.fromFileName(name, isDir),
                                 isRemoteSmb = true,
                                 remoteProtocol = RemoteProtocol.FTP,
+                                remoteSource = config.cacheSource,
                                 smbConnectionId = config.id,
                                 smbRelativePath = relPath,
                             )
@@ -336,6 +352,7 @@ class FtpSftpRepository {
                                 category = FileCategory.fromFileName(name, isDir),
                                 isRemoteSmb = true,
                                 remoteProtocol = RemoteProtocol.SFTP,
+                                remoteSource = config.cacheSource,
                                 smbConnectionId = config.id,
                                 smbRelativePath = relPath,
                             )
@@ -347,11 +364,12 @@ class FtpSftpRepository {
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
 
-    suspend fun <T : Any> readImageThumbnailOrFull(
+    override suspend fun <T : Any> readImageThumbnailOrFull(
         connectionId: String,
         remotePath: String,
-        maxHeaderBytes: Int = 64 * 1024,
-        maxFullBytes: Int = 16 * 1024 * 1024,
+        version: String,
+        maxHeaderBytes: Int,
+        maxFullBytes: Int,
         tryDecodeHeader: (ByteArray) -> T?,
         decodeFull: (ByteArray) -> T?,
     ): Result<T> = withContext(Dispatchers.IO) {
@@ -462,11 +480,12 @@ class FtpSftpRepository {
         }
     }
 
-    suspend fun readFileBytesInMemory(
+    override suspend fun readFileBytesInMemory(
         connectionId: String,
         remotePath: String,
-        maxBytes: Int = 64 * 1024 * 1024,
-        priority: SmbReadPriority = SmbReadPriority.HIGH,
+        version: String,
+        maxBytes: Int,
+        priority: SmbReadPriority,
     ): Result<ByteArray> = withContext(Dispatchers.IO) {
         withReadPriority(priority) {
             runCatching {
@@ -487,7 +506,7 @@ class FtpSftpRepository {
                                 val read = stream.read(buf)
                                 if (read <= 0) break
                                 total += read
-                                if (total > maxBytes) error("文件超过内存预览上限（${maxBytes / (1024 * 1024)} MB）")
+                                if (total > maxBytes) error("文件超过内存预览上限（${FileFormatters.formatBytes(maxBytes.toLong())}）")
                                 out.write(buf, 0, read)
                             }
                             stream.close()
@@ -505,7 +524,7 @@ class FtpSftpRepository {
                     RemoteProtocol.SFTP -> withSftpChannel(config) { ch ->
                         val expectedSize = runCatching { ch.stat(absPath).size }.getOrDefault(0L)
                         if (expectedSize > maxBytes) {
-                            error("文件超过内存预览上限（${maxBytes / (1024 * 1024)} MB）")
+                            error("文件超过内存预览上限（${FileFormatters.formatBytes(maxBytes.toLong())}）")
                         }
                         val cap = if (expectedSize > 0L) expectedSize.toInt() else 256 * 1024
                         ch.get(absPath).use { input ->
@@ -518,7 +537,7 @@ class FtpSftpRepository {
                                 val read = input.read(buf)
                                 if (read <= 0) break
                                 total += read
-                                if (total > maxBytes) error("文件超过内存预览上限（${maxBytes / (1024 * 1024)} MB）")
+                                if (total > maxBytes) error("文件超过内存预览上限（${FileFormatters.formatBytes(maxBytes.toLong())}）")
                                 out.write(buf, 0, read)
                             }
                             out.toByteArray()
@@ -532,9 +551,12 @@ class FtpSftpRepository {
 
     class RemoteInputStreamHandle(
         val inputStream: java.io.InputStream,
-        val totalLength: Long,
+        override val totalLength: Long,
         private val onClose: () -> Unit,
-    ) : java.io.Closeable {
+    ) : RemoteStream {
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+            inputStream.read(buffer, offset, length)
+
         override fun close() {
             runCatching { inputStream.close() }
             runCatching { onClose() }
@@ -544,7 +566,7 @@ class FtpSftpRepository {
     /**
      * Opens a blocking stream starting at [offset] for Media3 DataSource (called on ExoPlayer loader thread).
      */
-    fun openBlockingStreamAt(
+    override fun openBlockingStreamAt(
         connectionId: String,
         remotePath: String,
         offset: Long,
@@ -589,16 +611,16 @@ class FtpSftpRepository {
         }
     }
 
-    suspend fun readTextInMemory(
+    override suspend fun readTextInMemory(
         connectionId: String,
         remotePath: String,
-        maxBytes: Int = 512 * 1024,
-    ): Result<String> = withContext(Dispatchers.IO) {
+        maxBytes: Int,
+    ): Result<TextPreview> = withContext(Dispatchers.IO) {
         readFileBytesInMemory(connectionId, remotePath, maxBytes = maxBytes, priority = SmbReadPriority.HIGH)
-            .map { it.toString(Charsets.UTF_8) }
+            .mapCatching { bytes -> bytes.inputStream().use { it.readTextPreview(maxBytes) } }
     }
 
-    suspend fun writeTextRemote(
+    override suspend fun writeTextRemote(
         connectionId: String,
         remotePath: String,
         content: String,
@@ -623,12 +645,12 @@ class FtpSftpRepository {
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
 
-    suspend fun downloadToLocal(
+    override suspend fun downloadToLocal(
         config: SmbConnectionConfig,
         remotePath: String,
         destFile: File,
-        onBytes: (Long) -> Unit = {},
-        isCancelled: () -> Boolean = { false },
+        onBytes: (Long) -> Unit,
+        isCancelled: () -> Boolean,
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val absPath = resolveRemotePath(config, remotePath)
@@ -688,7 +710,7 @@ class FtpSftpRepository {
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
 
-    suspend fun createFolder(
+    override suspend fun createFolder(
         config: SmbConnectionConfig,
         parentRelativePath: String,
         name: String,
@@ -706,7 +728,7 @@ class FtpSftpRepository {
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
 
-    suspend fun createTextFile(
+    override suspend fun createTextFile(
         config: SmbConnectionConfig,
         parentRelativePath: String,
         name: String,
@@ -730,7 +752,7 @@ class FtpSftpRepository {
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
 
-    suspend fun rename(
+    override suspend fun rename(
         config: SmbConnectionConfig,
         relativePath: String,
         newName: String,
@@ -752,7 +774,7 @@ class FtpSftpRepository {
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
 
-    suspend fun delete(
+    override suspend fun delete(
         config: SmbConnectionConfig,
         relativePath: String,
         isDirectory: Boolean,

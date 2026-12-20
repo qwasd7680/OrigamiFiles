@@ -1,0 +1,178 @@
+package com.origami.files.ui.screens
+
+import com.origami.files.data.AppPreferences
+import com.origami.files.data.BrowserLocation
+import com.origami.files.data.FileItem
+import com.origami.files.data.FileSorter
+import com.origami.files.data.PreferencesRepository
+import com.origami.files.data.RemoteFiles
+import com.origami.files.data.RootRepository
+import com.origami.files.data.SmbConnectionConfig
+import com.origami.files.data.SmbPathUtils
+import com.origami.files.data.SortField
+import com.origami.files.data.StorageRepository
+import com.origami.files.data.matchingNames
+import com.origami.files.ui.components.AppDestination
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class BrowserState(
+    val currentPath: String = "",
+    val activeZipPath: String? = null,
+    val zipInnerPrefix: String = "",
+    val activeSmbConfig: SmbConnectionConfig? = null,
+    val smbPath: String = "",
+    val isRootBrowsing: Boolean = false,
+    val isNumericSortActive: Boolean = false,
+    val items: List<FileItem> = emptyList(),
+    val isLoading: Boolean = false,
+    val error: String? = null,
+    val searchQuery: String = "",
+    val searchActive: Boolean = false,
+    val selectedPaths: Set<String> = emptySet(),
+    val openedFromHome: Boolean = false,
+    val entryRootPath: String? = null,
+    val zipReturnDestination: AppDestination? = null,
+    val zipReturnSmbConfig: SmbConnectionConfig? = null,
+    val zipReturnSmbPath: String = "",
+) {
+    val inSelectionMode: Boolean get() = selectedPaths.isNotEmpty()
+    val inZipMode: Boolean get() = activeZipPath != null
+    val inSmbMode: Boolean get() = activeSmbConfig != null
+    val hasZipReturnOrigin: Boolean get() = zipReturnDestination != null || zipReturnSmbConfig != null
+    fun toLocation(): BrowserLocation = BrowserLocation(
+        currentPath = currentPath,
+        inSelectionMode = inSelectionMode,
+        searchActive = searchActive,
+        inSmbMode = inSmbMode,
+        smbPath = smbPath,
+        activeZipPath = activeZipPath,
+        zipInnerPrefix = zipInnerPrefix,
+        hasZipReturnOrigin = hasZipReturnOrigin,
+        openedFromHome = openedFromHome,
+        entryRootPath = entryRootPath,
+    )
+    val displayTitle: String
+        get() = when {
+            activeSmbConfig != null && smbPath.isEmpty() -> activeSmbConfig.displayLabel
+            activeSmbConfig != null -> SmbPathUtils.normalize(smbPath).substringAfterLast('/')
+            activeZipPath != null && zipInnerPrefix.isEmpty() -> File(activeZipPath).name
+            activeZipPath != null -> zipInnerPrefix.trimEnd('/').substringAfterLast('/')
+            currentPath == "/" -> "根目录 /"
+            currentPath.isNotEmpty() -> File(currentPath).name.ifBlank { "内部存储" }
+            else -> "文件"
+        }
+}
+
+internal class BrowserController(
+    private val scope: CoroutineScope,
+    private val storageRepository: StorageRepository,
+    private val preferencesRepository: PreferencesRepository,
+    private val rootRepository: RootRepository,
+    private val remoteFiles: RemoteFiles,
+    private val _browser: MutableStateFlow<BrowserState>,
+) {
+    private var browserLoadJob: Job? = null
+
+    private fun shouldUseRoot(path: String, rootEnabled: Boolean): Boolean {
+        if (!rootEnabled) return false
+        val primaryRoot = storageRepository.primaryRootPath()
+        return path == "/" ||
+            !path.startsWith(primaryRoot) ||
+            path.contains("/Android/data") ||
+            path.contains("/Android/obb") ||
+            !File(path).canRead()
+    }
+
+    private data class Listing(val items: List<FileItem>, val root: Boolean = false)
+
+    private suspend fun list(state: BrowserState, prefs: AppPreferences): Listing {
+        val field = prefs.sortField
+        val ascending = prefs.sortAscending
+        val numeric = prefs.smartNumericSort
+        val hidden = prefs.showHiddenFiles
+        state.activeSmbConfig?.let { config ->
+            return Listing(remoteFiles[config.protocol].listDirectory(
+                config, state.smbPath, hidden, field, ascending, numeric,
+            ).getOrThrow())
+        }
+        state.activeZipPath?.let { path ->
+            return Listing(storageRepository.listZipArchive(
+                path, state.zipInnerPrefix, field, ascending, numeric,
+            ).getOrThrow())
+        }
+        val path = state.currentPath.ifBlank { storageRepository.primaryRootPath() }
+        if (shouldUseRoot(path, prefs.rootModeEnabled)) {
+            return Listing(rootRepository.listDirectory(path, hidden, field, ascending, numeric).getOrThrow(), true)
+        }
+        val local = storageRepository.listDirectory(path, hidden, field, ascending, numeric)
+        if (prefs.rootModeEnabled && local.getOrNull().isNullOrEmpty()) {
+            val privileged = rootRepository.listDirectory(path, hidden, field, ascending, numeric)
+            if (privileged.isSuccess && (local.isFailure || privileged.getOrThrow().isNotEmpty())) {
+                return Listing(privileged.getOrThrow(), true)
+            }
+        }
+        return Listing(local.getOrThrow())
+    }
+
+    fun refresh() {
+        browserLoadJob?.cancel()
+        browserLoadJob = scope.launch {
+            val location = _browser.value
+            _browser.update { it.copy(isLoading = true, error = null) }
+            try {
+                val prefs = preferencesRepository.currentSettings()
+                val listing = withContext(Dispatchers.IO) { list(location, prefs) }
+                val numeric = prefs.smartNumericSort && prefs.sortField != SortField.SIZE &&
+                    withContext(Dispatchers.Default) { FileSorter.hasNumericNamedGroup(listing.items) }
+                ensureActive()
+                _browser.update { current ->
+                    val selected = if (current.selectedPaths.isEmpty()) emptySet() else
+                        listing.items.mapNotNullTo(mutableSetOf()) { it.path.takeIf(current.selectedPaths::contains) }
+                    current.copy(
+                        items = listing.items, selectedPaths = selected, isLoading = false,
+                        isRootBrowsing = listing.root, isNumericSortActive = numeric, error = null,
+                    )
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                ensureActive()
+                _browser.update { it.copy(
+                    isLoading = false, items = emptyList(), selectedPaths = emptySet(),
+                    isRootBrowsing = false, isNumericSortActive = false, error = e.message ?: "无法读取目录",
+                ) }
+            }
+        }
+    }
+
+    fun setBrowserSearchActive(active: Boolean) {
+        _browser.update { it.copy(searchActive = active, searchQuery = if (active) it.searchQuery else "") }
+    }
+
+    fun setBrowserSearchQuery(query: String) {
+        _browser.update { it.copy(searchQuery = query) }
+    }
+
+    fun toggleSelection(path: String) {
+        _browser.update { state ->
+            val next = if (path in state.selectedPaths) state.selectedPaths - path else state.selectedPaths + path
+            state.copy(selectedPaths = next)
+        }
+    }
+
+    fun selectAll() {
+        _browser.update { state -> state.copy(selectedPaths = state.items.matchingNames(state.searchQuery).map { it.path }.toSet()) }
+    }
+
+    fun clearSelection() {
+        _browser.update { it.copy(selectedPaths = emptySet()) }
+    }
+}

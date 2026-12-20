@@ -38,15 +38,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.origami.files.ui.theme.AppOpacity
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSprings
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.DashboardText
 import com.origami.files.ui.theme.ShadowLevel
@@ -90,17 +90,16 @@ fun DashboardCard(
 
     val wiggleAngle = if (editMode && !isLifted) {
         val infinite = rememberInfiniteTransition(label = "wiggle")
-        val swing by infinite.animateFloat(
+        infinite.animateFloat(
             initialValue = -1f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 160 + (wigglePhase * 30).toInt(), easing = LinearEasing),
+                animation = tween(durationMillis = AppDurations.SHORT_MS + (wigglePhase * AppDurations.WIGGLE_VARIATION_MS).toInt(), easing = LinearEasing),
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "swing",
         )
-        swing * 0.85f // ~±0.0024-0.0075 turn gentle sway
-    } else 0f
+    } else null
 
     val shadowLevel = if (isLifted) ShadowLevel.E2 else ShadowLevel.E1
 
@@ -111,7 +110,7 @@ fun DashboardCard(
                 .graphicsLayer {
                     scaleX = pressScale
                     scaleY = pressScale
-                    rotationZ = wiggleAngle
+                    rotationZ = (wiggleAngle?.value ?: 0f) * 0.85f
                     alpha = cardAlpha
                 }
                 .origamiShadow(shape, shadowLevel, isDark)
@@ -192,7 +191,7 @@ fun DashboardCardHeader(
                     imageVector = Icons.Rounded.ChevronRight,
                     contentDescription = null,
                     tint = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(AppSpace.space18),
                 )
             }
         }
@@ -215,7 +214,7 @@ fun StatusPill(
             isWarning -> status.warningContainer
             else -> status.successContainer
         },
-        animationSpec = tween(220),
+        animationSpec = tween(AppDurations.FADE_TAB_MS),
         label = "statusBg",
     )
     val fg by animateColorAsState(
@@ -224,7 +223,7 @@ fun StatusPill(
             isWarning -> status.onWarningContainer
             else -> status.onSuccessContainer
         },
-        animationSpec = tween(220),
+        animationSpec = tween(AppDurations.FADE_TAB_MS),
         label = "statusFg",
     )
     val dot by animateColorAsState(
@@ -233,34 +232,33 @@ fun StatusPill(
             isWarning -> status.warning
             else -> status.success
         },
-        animationSpec = tween(220),
+        animationSpec = tween(AppDurations.FADE_TAB_MS),
         label = "statusDot",
     )
     val dotAlpha = if (label == "扫描中") {
         val pulseTransition = rememberInfiniteTransition(label = "statusPulse")
-        val a by pulseTransition.animateFloat(
+        pulseTransition.animateFloat(
             initialValue = 0.35f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(650, easing = com.origami.files.ui.theme.AppEasing.easeInOut),
+                animation = tween(AppDurations.STATUS_PULSE_MS, easing = com.origami.files.ui.theme.AppEasing.easeInOut),
                 repeatMode = RepeatMode.Reverse,
             ),
             label = "dotAlpha",
         )
-        a
-    } else 1f
+    } else null
 
     Row(
         modifier = modifier
             .background(bg, AppShapes.Full)
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .padding(horizontal = AppSpace.space8, vertical = AppSpace.space3),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(AppSpace.space5),
     ) {
         Box(
             modifier = Modifier
-                .size(6.dp)
-                .graphicsLayer { alpha = dotAlpha }
+                .size(AppSpace.space6)
+                .graphicsLayer { alpha = dotAlpha?.value ?: 1f }
                 .background(dot, AppShapes.Full),
         )
         Text(
@@ -284,14 +282,14 @@ fun CountPill(
     Box(
         modifier = modifier
             .background(currentSurfaceColor(SurfaceLevel.INSET), AppShapes.Full)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
+            .padding(horizontal = AppSpace.space8, vertical = AppSpace.space2),
         contentAlignment = Alignment.Center,
     ) {
         AnimatedContent(
             targetState = count,
             transitionSpec = {
-                (slideInVertically(tween(200, easing = com.origami.files.ui.theme.AppEasing.emphasizedDecelerate)) { it / 2 } + fadeIn(tween(160))) togetherWith
-                    (slideOutVertically(tween(150)) { -it / 2 } + fadeOut(tween(120))) using
+                (slideInVertically(tween(AppDurations.MID_MS, easing = com.origami.files.ui.theme.AppEasing.emphasizedDecelerate)) { it / 2 } + fadeIn(tween(AppDurations.SHORT_MS))) togetherWith
+                    (slideOutVertically(tween(AppDurations.PRESS_MS)) { -it / 2 } + fadeOut(tween(AppDurations.FAST_FADE_MS))) using
                     SizeTransform(clip = false)
             },
             label = "countPill",
@@ -319,13 +317,13 @@ fun FigureText(
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.Bottom,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
     ) {
         AnimatedContent(
             targetState = value,
             transitionSpec = {
-                (slideInVertically(tween(220, easing = com.origami.files.ui.theme.AppEasing.emphasizedDecelerate)) { it / 3 } + fadeIn(tween(180))) togetherWith
-                    (slideOutVertically(tween(160)) { -it / 3 } + fadeOut(tween(140))) using
+                (slideInVertically(tween(AppDurations.FADE_TAB_MS, easing = com.origami.files.ui.theme.AppEasing.emphasizedDecelerate)) { it / 3 } + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS))) togetherWith
+                    (slideOutVertically(tween(AppDurations.SHORT_MS)) { -it / 3 } + fadeOut(tween(AppDurations.OVERLAY_EXIT_MS))) using
                     SizeTransform(clip = false)
             },
             modifier = Modifier.alignByBaseline(),
@@ -356,7 +354,7 @@ fun FigureText(
 fun LetterAvatar(
     text: String,
     modifier: Modifier = Modifier,
-    size: androidx.compose.ui.unit.Dp = 36.dp,
+    size: androidx.compose.ui.unit.Dp = AppSpace.space36,
     color: androidx.compose.ui.graphics.Color? = null,
 ) {
     val bg = color?.copy(alpha = if (AppTheme.isDark) 0.22f else 0.14f) ?: currentSurfaceColor(SurfaceLevel.INSET)
@@ -397,7 +395,7 @@ fun SkeletonBox(
     )
     Box(
         modifier = modifier
-            .alpha(pulse)
+            .graphicsLayer { alpha = pulse }
             .background(base, shape),
     )
 }

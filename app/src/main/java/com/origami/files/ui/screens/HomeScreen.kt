@@ -63,7 +63,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.origami.files.data.CategorySummary
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
@@ -91,6 +90,10 @@ import com.origami.files.ui.components.WavyMeter
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppSizes
+import com.origami.files.ui.theme.AppAccents
+import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.DashboardCardId
 import com.origami.files.ui.theme.DashboardText
@@ -150,9 +153,9 @@ fun HomeScreen(
             .fillMaxSize()
             .background(currentSurfaceColor(SurfaceLevel.PAGE)),
         contentPadding = PaddingValues(
-            start = if (spacing.viewMode.isDesktop) 20.dp else spacing.mobileSideMargin,
-            end = if (spacing.viewMode.isDesktop) 20.dp else spacing.mobileSideMargin,
-            top = 8.dp,
+            start = if (spacing.viewMode.isDesktop) AppSpace.space20 else spacing.mobileSideMargin,
+            end = if (spacing.viewMode.isDesktop) AppSpace.space20 else spacing.mobileSideMargin,
+            top = AppSpace.space8,
             bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance,
         ),
         verticalArrangement = Arrangement.spacedBy(spacing.cardGap),
@@ -163,7 +166,7 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(top = 8.dp, bottom = 12.dp),
+                    .padding(top = AppSpace.space8, bottom = AppSpace.space12),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -180,8 +183,8 @@ fun HomeScreen(
                     )
                     AnimatedVisibility(
                         visible = editMode || primaryVolume != null,
-                        enter = expandVertically(AppSprings.sortableMove()) + fadeIn(tween(180)),
-                        exit = shrinkVertically(tween(160)) + fadeOut(tween(120)),
+                        enter = expandVertically(AppSprings.sortableMove()) + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
+                        exit = shrinkVertically(tween(AppDurations.SHORT_MS)) + fadeOut(tween(AppDurations.FAST_FADE_MS)),
                     ) {
                         Text(
                             text = if (editMode) {
@@ -194,7 +197,7 @@ fun HomeScreen(
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
                     GlassCircleButton(
                         icon = Icons.Rounded.Search,
                         contentDescription = "搜索",
@@ -214,13 +217,13 @@ fun HomeScreen(
         if (!hasAllFilesAccess) {
             item(key = "perm_banner") {
                 DashboardCard(
-                    padding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+                    padding = PaddingValues(horizontal = AppSpace.space18, vertical = AppSpace.space14),
                     onClick = onRequestPermission,
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
                     ) {
                         StatusPill(label = "沙盒模式", isWarning = true)
                         Text(
@@ -246,9 +249,9 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .animateItem(
-                            fadeInSpec = tween(220),
+                            fadeInSpec = tween(AppDurations.FADE_TAB_MS),
                             placementSpec = AppSprings.sortableMove(),
-                            fadeOutSpec = tween(180),
+                            fadeOutSpec = tween(AppDurations.OVERLAY_ENTER_MS),
                         ),
                 ) {
                     TransfersSummaryCard(
@@ -327,11 +330,11 @@ fun HomeScreen(
                             )
                             androidx.compose.animation.AnimatedVisibility(
                                 visible = editMode,
-                                enter = scaleIn(AppSprings.dialog()) + fadeIn(tween(160)),
-                                exit = scaleOut(tween(140)) + fadeOut(tween(120)),
+                                enter = scaleIn(AppSprings.dialog()) + fadeIn(tween(AppDurations.SHORT_MS)),
+                                exit = scaleOut(tween(AppDurations.OVERLAY_EXIT_MS)) + fadeOut(tween(AppDurations.FAST_FADE_MS)),
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .padding(10.dp),
+                                    .padding(AppSpace.space10),
                             ) {
                                 Row(
                                     modifier = Modifier.background(
@@ -342,25 +345,25 @@ fun HomeScreen(
                                 ) {
                                     IconButton(
                                         onClick = { onMoveCard(cardId, -1) },
-                                        modifier = Modifier.size(34.dp),
+                                        modifier = Modifier.size(AppSpace.space34),
                                     ) {
-                                        Icon(Icons.Rounded.ArrowUpward, "上移", modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Rounded.ArrowUpward, "上移", modifier = Modifier.size(AppSpace.space16))
                                     }
                                     IconButton(
                                         onClick = { onMoveCard(cardId, 1) },
-                                        modifier = Modifier.size(34.dp),
+                                        modifier = Modifier.size(AppSpace.space34),
                                     ) {
-                                        Icon(Icons.Rounded.ArrowDownward, "下移", modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Rounded.ArrowDownward, "下移", modifier = Modifier.size(AppSpace.space16))
                                     }
                                     IconButton(
                                         onClick = { onToggleCardVisibility(cardId) },
-                                        modifier = Modifier.size(34.dp),
+                                        modifier = Modifier.size(AppSpace.space34),
                                     ) {
                                         Icon(
                                             if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                             if (isHidden) "显示" else "隐藏",
                                             tint = if (isHidden) scheme.onSurfaceVariant else scheme.primary,
-                                            modifier = Modifier.size(16.dp),
+                                            modifier = Modifier.size(AppSpace.space16),
                                         )
                                     }
                                 }
@@ -513,14 +516,14 @@ private fun StorageHeroCard(
             HeroBackdropLobedShape(
                 isActive = isScanning,
                 modifier = Modifier
-                    .size(168.dp)
+                    .size(AppSizes.dashboardBackdrop)
                     .align(Alignment.CenterEnd)
-                    .offset(x = 34.dp, y = 4.dp),
+                    .offset(x = AppSpace.space34, y = AppSpace.space4),
             )
 
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
             ) {
                 DashboardCardHeader(
                     title = volume?.label ?: "内部存储",
@@ -544,7 +547,7 @@ private fun StorageHeroCard(
                 ) {
                     Column(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(AppSpace.space4),
                     ) {
                         FigureText(
                             value = usedSplit.number,
@@ -564,7 +567,7 @@ private fun StorageHeroCard(
                         activeIcon = Icons.Rounded.Stop,
                         contentDescription = if (isScanning) "正在扫描" else "开始扫描",
                         onClick = onScanClick,
-                        size = 64.dp,
+                        size = AppSizes.scanButton,
                     )
                 }
 
@@ -586,17 +589,17 @@ private fun StorageHeroCard(
                 if (topLegend.isNotEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         topLegend.forEach { (cat, seg) ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .size(6.dp)
+                                        .size(AppSpace.space6)
                                         .background(seg.color, AppShapes.Full),
                                 )
                                 Text(
@@ -635,7 +638,7 @@ private fun StorageInsightsCard(
         isDimmed = isDimmed,
         wigglePhase = wigglePhase,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space12)) {
             DashboardCardHeader(
                 title = "存储分析",
                 icon = Icons.Rounded.Insights,
@@ -645,7 +648,7 @@ private fun StorageInsightsCard(
                             .clip(AppShapes.Full)
                             .background(scheme.primaryContainer.copy(alpha = 0.7f))
                             .clickable(enabled = !isScanning, onClick = onScanClick)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                            .padding(horizontal = AppSpace.space10, vertical = AppSpace.space4),
                     ) {
                         Text(
                             text = if (isScanning) "扫描中…" else if (scanResult == null) "扫描" else "重新扫描",
@@ -719,7 +722,7 @@ private fun InsightSubBlock(
                 onClick = onClick,
             )
             .padding(AppTheme.spacing.smallCardPadding),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(AppSpace.space4),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -738,7 +741,7 @@ private fun InsightSubBlock(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
                 tint = scheme.onSurfaceVariant.copy(alpha = 0.65f),
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(AppSpace.space16),
             )
         }
         FigureText(
@@ -775,7 +778,7 @@ private fun CategoriesGridCard(
         isDimmed = isDimmed,
         wigglePhase = wigglePhase,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space14)) {
             DashboardCardHeader(
                 title = "分类",
                 icon = Icons.Rounded.Category,
@@ -806,9 +809,9 @@ private fun CategoriesGridCard(
                                     indication = null,
                                     onClick = { onCategoryClick(summary.category) },
                                 )
-                                .padding(vertical = 4.dp),
+                                .padding(vertical = AppSpace.space4),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
                         ) {
                             FileTypeBadge(
                                 category = summary.category,
@@ -854,7 +857,7 @@ private fun QuickTogglesCard(
         isDimmed = isDimmed,
         wigglePhase = wigglePhase,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space12)) {
             DashboardCardHeader(
                 title = "快捷开关",
                 icon = Icons.Rounded.ToggleOn,
@@ -900,7 +903,7 @@ private fun StorageVolumesCard(
         isDimmed = isDimmed,
         wigglePhase = wigglePhase,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space14)) {
             DashboardCardHeader(
                 title = "存储设备",
                 icon = Icons.Rounded.Storage,
@@ -919,8 +922,8 @@ private fun StorageVolumesCard(
                             .fillMaxWidth()
                             .clip(AppShapes.Md)
                             .clickable { onVolumeClick(vol) }
-                            .padding(vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                            .padding(vertical = AppSpace.space4),
+                        verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -929,9 +932,9 @@ private fun StorageVolumesCard(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
                             ) {
-                                LetterAvatar(text = if (vol.isPrimary) "IN" else "SD", size = 30.dp)
+                                LetterAvatar(text = if (vol.isPrimary) "IN" else "SD", size = AppSpace.space30)
                                 Text(
                                     text = vol.label,
                                     style = DashboardText.rowTitle(AppTheme.fontFamily),
@@ -959,7 +962,7 @@ private fun StorageVolumesCard(
             if (rootModeEnabled) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                 ) {
                     listOf("/" to "根目录 /", "/data/data" to "/data/data", "/sdcard/Android/data" to "Android/data").forEach { (p, label) ->
                         Box(
@@ -967,7 +970,7 @@ private fun StorageVolumesCard(
                                 .clip(AppShapes.Full)
                                 .background(AppTheme.status.warningContainer)
                                 .clickable { onOpenPath(p) }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .padding(horizontal = AppSpace.space10, vertical = AppSpace.space6),
                         ) {
                             Text(
                                 text = label,
@@ -1001,7 +1004,7 @@ private fun NetworkSmbCard(
         isDimmed = isDimmed,
         wigglePhase = wigglePhase,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space10)) {
             DashboardCardHeader(
                 title = "远程服务器",
                 icon = Icons.Rounded.Dns,
@@ -1012,11 +1015,11 @@ private fun NetworkSmbCard(
                             .clip(AppShapes.Full)
                             .background(scheme.primaryContainer)
                             .clickable(onClick = onAddConnection)
-                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                            .padding(horizontal = AppSpace.space10, vertical = AppSpace.space4),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
                     ) {
-                        Icon(Icons.Rounded.Add, null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Rounded.Add, null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(AppSpace.space14))
                         Text(
                             text = "添加",
                             style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
@@ -1032,7 +1035,7 @@ private fun NetworkSmbCard(
                         .clip(AppShapes.Md)
                         .background(blockColor)
                         .clickable(onClick = onAddConnection)
-                        .padding(horizontal = 12.dp, vertical = 14.dp),
+                        .padding(horizontal = AppSpace.space12, vertical = AppSpace.space14),
                 ) {
                     Text(
                         text = "添加 SMB / FTP / SFTP 服务器，图片免下载直连滑动预览",
@@ -1043,9 +1046,9 @@ private fun NetworkSmbCard(
             } else {
                 connections.forEach { cfg ->
                     val badgeColor = when (cfg.protocol) {
-                        RemoteProtocol.SMB -> androidx.compose.ui.graphics.Color(0xFF007AFF)
-                        RemoteProtocol.FTP -> androidx.compose.ui.graphics.Color(0xFF34C759)
-                        RemoteProtocol.SFTP -> androidx.compose.ui.graphics.Color(0xFF8B5CF6)
+                        RemoteProtocol.SMB -> AppAccents.blue
+                        RemoteProtocol.FTP -> AppAccents.green
+                        RemoteProtocol.SFTP -> AppAccents.purple
                     }
                     Row(
                         modifier = Modifier
@@ -1053,13 +1056,13 @@ private fun NetworkSmbCard(
                             .clip(AppShapes.Md)
                             .background(blockColor)
                             .clickable { onOpenConnection(cfg) }
-                            .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                            .padding(start = AppSpace.space12, end = AppSpace.space6, top = AppSpace.space8, bottom = AppSpace.space8),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
                     ) {
                         LetterAvatar(
                             text = cfg.protocol.shortBadge,
-                            size = 34.dp,
+                            size = AppSpace.space34,
                             color = badgeColor,
                         )
                         Column(modifier = Modifier.weight(1f)) {
@@ -1080,9 +1083,9 @@ private fun NetworkSmbCard(
                         }
                         IconButton(
                             onClick = { onEditConnection(cfg) },
-                            modifier = Modifier.size(36.dp),
+                            modifier = Modifier.size(AppSpace.space36),
                         ) {
-                            Icon(Icons.Rounded.Edit, "编辑", tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Edit, "编辑", tint = scheme.onSurfaceVariant, modifier = Modifier.size(AppSpace.space18))
                         }
                     }
                 }
@@ -1101,7 +1104,8 @@ private fun TransfersSummaryCard(
 ) {
     val scheme = AppTheme.colorScheme
     val insetColor = currentSurfaceColor(SurfaceLevel.INSET)
-    val shown = tasks.take(2)
+    val shown = tasks.asSequence().filter { it.status == TransferStatus.RUNNING }
+        .plus(tasks.asSequence().filter { it.status != TransferStatus.RUNNING }).take(2).toList()
 
     DashboardCard(
         editMode = editMode,
@@ -1109,12 +1113,12 @@ private fun TransfersSummaryCard(
         wigglePhase = wigglePhase,
         onClick = onClick,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space10)) {
             DashboardCardHeader(
                 title = "传输任务",
                 icon = Icons.Rounded.SwapVert,
                 leading = {
-                    val running = tasks.count { it.status == TransferStatus.RUNNING }
+                    val running = tasks.count { it.active }
                     CountPill(if (running > 0) running else tasks.size)
                 },
                 showChevron = true,
@@ -1124,7 +1128,7 @@ private fun TransfersSummaryCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(insetColor, AppShapes.Md)
-                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                        .padding(horizontal = AppSpace.space12, vertical = AppSpace.space12),
                 ) {
                     Text(
                         text = "当前无进行中的复制、移动或解压任务",
@@ -1138,8 +1142,8 @@ private fun TransfersSummaryCard(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(insetColor, AppShapes.Md)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                            .padding(horizontal = AppSpace.space12, vertical = AppSpace.space10),
+                        verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1156,6 +1160,7 @@ private fun TransfersSummaryCard(
                             )
                             Text(
                                 text = when (task.status) {
+                                    TransferStatus.QUEUED -> "等待传输"
                                     TransferStatus.RUNNING ->
                                         "${task.progressPercent}% · ${FileFormatters.formatSpeed(task.speedBytesPerSec)}"
                                     TransferStatus.COMPLETED -> "${task.type.label}完成"
@@ -1207,7 +1212,7 @@ private fun RecentFilesCard(
         wigglePhase = wigglePhase,
         onClick = onShowAll,
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space10)) {
             DashboardCardHeader(
                 title = "最近文件",
                 icon = Icons.Rounded.History,
@@ -1228,13 +1233,13 @@ private fun RecentFilesCard(
                             .clip(AppShapes.Md)
                             .background(blockColor)
                             .clickable { onFileClick(file) }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                            .padding(horizontal = AppSpace.space10, vertical = AppSpace.space8),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
                     ) {
                         FileThumbnail(
                             item = file,
-                            size = 36.dp,
+                            size = AppSpace.space36,
                             shape = AppShapes.Sm,
                         )
                         Column(modifier = Modifier.weight(1f)) {

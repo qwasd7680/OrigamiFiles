@@ -15,3 +15,8 @@ local.properties
 *.hprof
 .DS_Store
 Thumbs.db
+
+# Release signing material is local only
+/keystore.properties
+*.jks
+*.keystore

@@ -44,16 +44,18 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.origami.files.data.FileItem
-import com.origami.files.data.FtpSftpRepository
+import com.origami.files.data.readTextPreview
+import com.origami.files.data.saveLocalText
+import com.origami.files.data.RemoteFiles
 import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.RootRepository
-import com.origami.files.data.SmbRepository
 import com.origami.files.ui.components.GlassCircleButton
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.CompactText
+import com.origami.files.ui.theme.AppAccents
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
@@ -65,58 +67,61 @@ import java.io.File
 @Composable
 fun CodeTextPreviewScreen(
     item: FileItem,
-    smbRepository: SmbRepository,
-    ftpSftpRepository: FtpSftpRepository,
+    remoteFiles: RemoteFiles,
     rootRepository: RootRepository,
-    onSaved: (String) -> Unit,
+    onSaved: () -> Unit,
+    onError: (String) -> Unit,
     onClose: () -> Unit,
 ) {
     val scheme = AppTheme.colorScheme
     val isDark = AppTheme.isDark
     val scope = rememberCoroutineScope()
 
-    var content by remember { mutableStateOf<String?>(null) }
-    var editedText by remember { mutableStateOf("") }
-    var editing by remember { mutableStateOf(false) }
+    var editable by remember(item) { mutableStateOf(false) }
+    var saving by remember(item) { mutableStateOf(false) }
+    var content by remember(item) { mutableStateOf<String?>(null) }
+    var editedText by remember(item) { mutableStateOf("") }
+    var editing by remember(item) { mutableStateOf(false) }
     var wrapText by remember { mutableStateOf(true) }
     var searchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
 
-    LaunchedEffect(item.path) {
-        val loaded = when {
-            item.isRemoteSmb && item.smbConnectionId != null && item.smbRelativePath != null -> {
-                val res = if ((item.remoteProtocol ?: RemoteProtocol.SMB) == RemoteProtocol.SMB) {
-                    smbRepository.readTextInMemory(item.smbConnectionId, item.smbRelativePath)
-                } else {
-                    ftpSftpRepository.readTextInMemory(item.smbConnectionId, item.smbRelativePath)
-                }
-                res.getOrElse { "无法读取远程文件：${it.message}" }
+    LaunchedEffect(item) {
+        val result = when {
+            item.isRemoteSmb && (item.smbConnectionId == null || item.smbRelativePath == null) ->
+                Result.failure(IllegalStateException("远程连接已失效"))
+            item.isRemoteSmb -> {
+                val id = requireNotNull(item.smbConnectionId)
+                val path = requireNotNull(item.smbRelativePath)
+                remoteFiles[item.remoteProtocol ?: RemoteProtocol.SMB].readTextInMemory(id, path)
             }
-            item.isRootProtected -> {
-                rootRepository.readTextFile(item.path)
-                    .getOrElse { "无法读取受保护文件：${it.message}" }
-            }
+            item.isRootProtected -> rootRepository.readTextFile(item.path)
             else -> withContext(Dispatchers.IO) {
-                runCatching {
-                    val f = File(item.path)
-                    val maxRead = 512 * 1024
-                    if (f.length() > maxRead) {
-                        f.inputStream().use { it.readNBytes(maxRead).toString(Charsets.UTF_8) } + "\n\n…（文件超过 512KB，仅预览前段）"
-                    } else {
-                        f.readText()
-                    }
-                }.getOrElse { "无法读取文件：${it.message}" }
+                runCatching { File(item.path).inputStream().use { it.readTextPreview() } }
             }
         }
-        content = loaded
-        editedText = loaded
+        result.onSuccess {
+            content = it.text
+            editable = it.editable && item.zipContainerPath == null && !item.isVirtualZipEntry
+        }.onFailure { content = "无法读取文件：${it.message ?: "读取失败"}" }
     }
 
+    // Bound the work of each lazy row even for minified files with a single huge line.
     val lines = remember(content) { content?.lines().orEmpty() }
-    val keywordColor = if (isDark) Color(0xFFFF7AB2) else Color(0xFF9B2393)
-    val stringColor = if (isDark) Color(0xFFFF8170) else Color(0xFFC41A16)
-    val commentColor = if (isDark) Color(0xFF7F8C98) else Color(0xFF5D6C79)
-    val numberColor = if (isDark) Color(0xFFD9C97C) else Color(0xFF1C00CF)
+    val rows = remember(lines) {
+        buildList {
+            lines.forEachIndexed { index, line ->
+                if (line.length <= 2048) add((index + 1) to line)
+                else line.chunked(2048).forEachIndexed { part, chunk ->
+                    add((if (part == 0) index + 1 else null) to chunk)
+                }
+            }
+        }
+    }
+    val keywordColor = if (isDark) AppAccents.darkKeyword else AppAccents.lightKeyword
+    val stringColor = if (isDark) AppAccents.darkString else AppAccents.lightString
+    val commentColor = if (isDark) AppAccents.darkComment else AppAccents.lightComment
+    val numberColor = if (isDark) AppAccents.darkNumber else AppAccents.lightNumber
 
     Column(
         modifier = Modifier
@@ -128,9 +133,9 @@ fun CodeTextPreviewScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = AppSpace.space16, vertical = AppSpace.space10),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
         ) {
             GlassCircleButton(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -165,32 +170,34 @@ fun CodeTextPreviewScreen(
             )
             GlassCircleButton(
                 icon = if (editing) Icons.Rounded.Save else Icons.Rounded.Edit,
-                contentDescription = if (editing) "保存" else "编辑",
+                contentDescription = if (!editable) "只读预览" else if (editing) "保存" else "编辑",
+                enabled = editable && !saving,
                 active = editing,
                 onClick = {
+                    if (!editable || saving) return@GlassCircleButton
                     if (editing) {
+                        val original = content ?: return@GlassCircleButton
+                        val snapshot = editedText
+                        saving = true
                         scope.launch {
                             val saveResult = when {
                                 item.isRemoteSmb && item.smbConnectionId != null && item.smbRelativePath != null -> {
-                                    if ((item.remoteProtocol ?: RemoteProtocol.SMB) == RemoteProtocol.SMB) {
-                                        smbRepository.writeTextRemote(item.smbConnectionId, item.smbRelativePath, editedText)
-                                    } else {
-                                        ftpSftpRepository.writeTextRemote(item.smbConnectionId, item.smbRelativePath, editedText)
-                                    }
+                                    remoteFiles[item.remoteProtocol ?: RemoteProtocol.SMB].writeTextRemote(item.smbConnectionId, item.smbRelativePath, snapshot)
                                 }
                                 item.isRootProtected -> {
-                                    rootRepository.writeTextFile(item.path, editedText)
+                                    rootRepository.writeTextFile(item.path, snapshot)
                                 }
                                 else -> withContext(Dispatchers.IO) {
-                                    runCatching { File(item.path).writeText(editedText) }
+                                    runCatching { saveLocalText(File(item.path), original, snapshot) }
                                 }
                             }
+                            saving = false
                             saveResult.onSuccess {
-                                content = editedText
+                                content = snapshot
                                 editing = false
-                                onSaved("已保存：${item.name}")
+                                onSaved()
                             }.onFailure { err ->
-                                onSaved("保存失败：${err.message ?: "未知错误"}")
+                                onError("保存失败：${err.message ?: "未知错误"}")
                             }
                         }
                     } else {
@@ -217,7 +224,7 @@ fun CodeTextPreviewScreen(
                 shape = AppShapes.Md,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .padding(horizontal = AppSpace.space16, vertical = AppSpace.space6),
             )
         }
 
@@ -230,16 +237,17 @@ fun CodeTextPreviewScreen(
             editing -> {
                 OutlinedTextField(
                     value = editedText,
+                    readOnly = saving,
                     onValueChange = { editedText = it },
                     textStyle = AppText.FOOTNOTE.style(fontFamily = FontFamily.Monospace).copy(
-                        fontSize = 13.sp,
-                        lineHeight = 20.sp,
+                        fontSize = CompactText.code,
+                        lineHeight = CompactText.codeLineHeight,
                         color = scheme.onSurface,
                     ),
                     shape = AppShapes.Lg,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(16.dp),
+                        .padding(AppSpace.space16),
                 )
             }
             else -> {
@@ -249,25 +257,25 @@ fun CodeTextPreviewScreen(
                         .fillMaxSize()
                         .background(currentSurfaceColor(SurfaceLevel.CARD))
                         .then(if (!wrapText) Modifier.horizontalScroll(hScroll) else Modifier)
-                        .padding(vertical = 10.dp),
+                        .padding(vertical = AppSpace.space10),
                 ) {
-                    itemsIndexed(lines) { index, rawLine ->
+                    itemsIndexed(rows) { _, (lineNumber, rawLine) ->
                         val isMatch = query.isNotBlank() && rawLine.contains(query, ignoreCase = true)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .background(if (isMatch) scheme.primaryContainer.copy(alpha = 0.5f) else Color.Transparent)
-                                .padding(horizontal = 12.dp, vertical = 1.dp),
+                                .padding(horizontal = AppSpace.space12, vertical = AppSpace.space1),
                             verticalAlignment = Alignment.Top,
                         ) {
                             Text(
-                                text = (index + 1).toString().padStart(3, ' '),
+                                text = (lineNumber?.toString() ?: "").padStart(3, ' '),
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 12.sp,
-                                lineHeight = 20.sp,
+                                fontSize = CompactText.lineNumber,
+                                lineHeight = CompactText.codeLineHeight,
                                 color = scheme.onSurfaceVariant.copy(alpha = 0.55f),
                             )
-                            Spacer(Modifier.width(12.dp))
+                            Spacer(Modifier.width(AppSpace.space12))
                             Text(
                                 text = highlightLine(
                                     line = rawLine,
@@ -278,8 +286,8 @@ fun CodeTextPreviewScreen(
                                     numberColor = numberColor,
                                 ),
                                 fontFamily = FontFamily.Monospace,
-                                fontSize = 13.sp,
-                                lineHeight = 20.sp,
+                                fontSize = CompactText.code,
+                                lineHeight = CompactText.codeLineHeight,
                                 color = scheme.onSurface,
                                 softWrap = wrapText,
                             )
@@ -306,6 +314,7 @@ private fun highlightLine(
     numberColor: Color,
 ): AnnotatedString = buildAnnotatedString {
     append(line)
+    if (line.length > 1024) return@buildAnnotatedString
     val trimmed = line.trimStart()
     if (ext in setOf("kt", "kts", "java", "js", "ts", "c", "cpp", "rs", "go", "dart") && trimmed.startsWith("//")) {
         addStyle(SpanStyle(color = commentColor), 0, line.length)

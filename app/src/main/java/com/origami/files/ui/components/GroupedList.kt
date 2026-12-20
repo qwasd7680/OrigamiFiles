@@ -29,11 +29,12 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.kyant.capsule.ContinuousRoundedRectangle
 import com.origami.files.ui.theme.AppCorner
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.SurfaceLevelScope
@@ -69,7 +70,7 @@ fun ListSectionHeader(
         )
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
             content = trailing,
         )
     }
@@ -92,13 +93,13 @@ fun InfoSectionHeader(
                 bottom = spacing.infoSectionContentGap,
             ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = scheme.onSurfaceVariant,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(AppSpace.space18),
         )
         Text(
             text = title,
@@ -184,7 +185,7 @@ fun ListRowDivider(
 ) {
     HorizontalDivider(
         modifier = Modifier.padding(start = startInset),
-        thickness = 0.5.dp,
+        thickness = AppSizes.hairline,
         color = AppTheme.colorScheme.outlineVariant,
     )
 }
@@ -240,14 +241,14 @@ fun PrismListRow(
                     imageVector = leadingIcon,
                     contentDescription = null,
                     tint = leadingPlateColor ?: scheme.onSurfaceVariant,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(AppSpace.space22),
                 )
                 Spacer(Modifier.width(spacing.listLeadingTitleGap))
             }
         }
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(AppSpace.space2),
         ) {
             Text(
                 text = title,
@@ -267,7 +268,7 @@ fun PrismListRow(
             }
         }
         if (!value.isNullOrBlank()) {
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(AppSpace.space8))
             Text(
                 text = value,
                 style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
@@ -277,16 +278,16 @@ fun PrismListRow(
             )
         }
         if (trailing != null) {
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(AppSpace.space8))
             trailing()
         }
         if (showChevron) {
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(AppSpace.space4))
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
                 tint = scheme.onSurfaceVariant.copy(alpha = 0.65f),
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(AppSpace.space18),
             )
         }
     }

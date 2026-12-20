@@ -15,40 +15,28 @@ import java.io.IOException
  */
 @OptIn(UnstableApi::class)
 class RemoteMediaDataSource(
-    private val smbRepository: SmbRepository,
-    private val ftpSftpRepository: FtpSftpRepository,
+    private val repository: RemoteFileRepository,
     private val item: FileItem,
+    private val sidecars: Map<Uri, FileItem>,
 ) : BaseDataSource(/* isNetwork = */ true) {
 
     private var currentUri: Uri? = null
     private var opened = false
     private var bytesRemaining: Long = C.LENGTH_UNSET.toLong()
-    private var smbPosition: Long = 0L
-
-    private var smbHandle: SmbRepository.SmbStreamHandle? = null
-    private var streamHandle: FtpSftpRepository.RemoteInputStreamHandle? = null
+    private var streamHandle: RemoteStream? = null
 
     override fun open(dataSpec: DataSpec): Long {
-        val connId = item.smbConnectionId ?: throw IOException("远程连接 ID 缺失")
-        val relPath = item.smbRelativePath ?: throw IOException("远程文件路径缺失")
-        val protocol = item.remoteProtocol ?: RemoteProtocol.SMB
+        val source = sidecars[dataSpec.uri] ?: item
+        val connId = source.smbConnectionId ?: throw IOException("远程连接 ID 缺失")
+        val relPath = source.smbRelativePath ?: throw IOException("远程文件路径缺失")
 
         currentUri = dataSpec.uri
         transferInitializing(dataSpec)
 
         try {
-            val totalLength: Long
-            if (protocol == RemoteProtocol.SMB) {
-                val handle = smbRepository.openBlockingStreamHandle(connId, relPath)
-                smbHandle = handle
-                smbPosition = dataSpec.position
-                totalLength = handle.length
-            } else {
-                val handle = ftpSftpRepository.openBlockingStreamAt(connId, relPath, dataSpec.position)
-                streamHandle = handle
-                totalLength = handle.totalLength
-            }
-
+            val handle = repository.openBlockingStreamAt(connId, relPath, dataSpec.position)
+            streamHandle = handle
+            val totalLength = handle.totalLength
             bytesRemaining = when {
                 dataSpec.length != C.LENGTH_UNSET.toLong() -> dataSpec.length
                 totalLength >= 0L -> (totalLength - dataSpec.position).coerceAtLeast(0L)
@@ -75,17 +63,8 @@ class RemoteMediaDataSource(
         }
 
         val read = try {
-            val sHandle = smbHandle
-            val rHandle = streamHandle
-            when {
-                sHandle != null -> {
-                    val n = sHandle.file.read(buffer, smbPosition, offset, toRead)
-                    if (n > 0) smbPosition += n
-                    n
-                }
-                rHandle != null -> rHandle.inputStream.read(buffer, offset, toRead)
-                else -> throw IOException("媒体流尚未打开")
-            }
+            val stream = streamHandle ?: throw IOException("媒体流尚未打开")
+            stream.read(buffer, offset, toRead)
         } catch (t: Throwable) {
             throw IOException(t.message ?: "读取远程媒体流失败", t)
         }
@@ -112,18 +91,16 @@ class RemoteMediaDataSource(
     }
 
     private fun closeQuietly() {
-        smbHandle?.let { runCatching { it.close() } }
-        smbHandle = null
         streamHandle?.let { runCatching { it.close() } }
         streamHandle = null
     }
 
     class Factory(
-        private val smbRepository: SmbRepository,
-        private val ftpSftpRepository: FtpSftpRepository,
+        private val repository: RemoteFileRepository,
         private val item: FileItem,
+        private val sidecars: Map<Uri, FileItem> = emptyMap(),
     ) : DataSource.Factory {
         override fun createDataSource(): DataSource =
-            RemoteMediaDataSource(smbRepository, ftpSftpRepository, item)
+            RemoteMediaDataSource(repository, item, sidecars)
     }
 }

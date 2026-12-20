@@ -64,7 +64,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.SmbPathUtils
@@ -76,6 +75,9 @@ import com.origami.files.ui.components.StatusPill
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppSizes
+import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
@@ -162,9 +164,9 @@ fun SmbConnectionSheet(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = spacing.listInsets.margin, vertical = 10.dp),
+                .padding(horizontal = spacing.listInsets.margin, vertical = AppSpace.space10),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
         ) {
             GlassCircleButton(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -182,8 +184,8 @@ fun SmbConnectionSheet(
             )
             AnimatedVisibility(
                 visible = testStatus != null,
-                enter = fadeIn(tween(180)),
-                exit = fadeOut(tween(140)),
+                enter = fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
+                exit = fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
             ) {
                 testStatus?.let { (ok, label) ->
                     StatusPill(label = label, isWarning = !ok)
@@ -197,7 +199,7 @@ fun SmbConnectionSheet(
                 .weight(1f)
                 .fillMaxWidth()
                 .imePadding(),
-            contentPadding = PaddingValues(top = 6.dp, bottom = 36.dp),
+            contentPadding = PaddingValues(top = AppSpace.space6, bottom = AppSpace.space36),
         ) {
             // Protocol segmented switcher
             item(key = "protocol_picker") {
@@ -205,7 +207,7 @@ fun SmbConnectionSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = spacing.listInsets.margin),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
                 ) {
                     ProtocolSegmentedControl(
                         selected = protocol,
@@ -215,14 +217,14 @@ fun SmbConnectionSheet(
                         text = protocolHint,
                         style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 6.dp),
+                        modifier = Modifier.padding(horizontal = AppSpace.space6),
                     )
                 }
             }
 
             // Server info section
             item(key = "server_info") {
-                ListSectionHeader(title = "服务器信息", topPadding = 18.dp)
+                ListSectionHeader(title = "服务器信息", topPadding = AppSpace.space18)
                 GroupedListSection {
                     GroupedFormInputRow(
                         label = "别名",
@@ -275,7 +277,7 @@ fun SmbConnectionSheet(
 
             // Connection & auth section
             item(key = "auth_info") {
-                ListSectionHeader(title = "连接与认证", topPadding = 22.dp)
+                ListSectionHeader(title = "连接与认证", topPadding = AppSpace.space22)
                 GroupedListSection {
                     var needsDivider = false
 
@@ -328,13 +330,13 @@ fun SmbConnectionSheet(
                             trailing = {
                                 IconButton(
                                     onClick = { passwordVisible = !passwordVisible },
-                                    modifier = Modifier.size(32.dp),
+                                    modifier = Modifier.size(AppSpace.space32),
                                 ) {
                                     Icon(
                                         imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                         contentDescription = "切换密码可见性",
                                         tint = scheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(AppSpace.space18),
                                     )
                                 }
                             },
@@ -349,13 +351,13 @@ fun SmbConnectionSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = spacing.listInsets.margin)
-                        .padding(top = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                        .padding(top = AppSpace.space24),
+                    verticalArrangement = Arrangement.spacedBy(AppSpace.space10),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
                     ) {
                         OutlinedButton(
                             enabled = isValid && !testing,
@@ -372,14 +374,14 @@ fun SmbConnectionSheet(
                             shape = AppShapes.Full,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp),
+                                .height(AppSpace.space48),
                         ) {
                             if (testing) {
-                                LoadingIndicator(modifier = Modifier.size(18.dp))
+                                LoadingIndicator(modifier = Modifier.size(AppSpace.space18))
                             } else {
-                                Icon(Icons.Rounded.NetworkCheck, null, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Rounded.NetworkCheck, null, modifier = Modifier.size(AppSpace.space18))
                             }
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(AppSpace.space6))
                             Text("测试连接")
                         }
 
@@ -392,7 +394,7 @@ fun SmbConnectionSheet(
                             shape = AppShapes.Full,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(48.dp),
+                                .height(AppSpace.space48),
                         ) {
                             Text("保存并打开")
                         }
@@ -421,10 +423,10 @@ fun SmbConnectionSheet(
                             shape = AppShapes.Full,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(46.dp),
+                                .height(AppSizes.connectionButton),
                         ) {
-                            Icon(Icons.Rounded.Delete, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
+                            Icon(Icons.Rounded.Delete, null, modifier = Modifier.size(AppSpace.space18))
+                            Spacer(Modifier.width(AppSpace.space6))
                             Text("删除此连接")
                         }
                     }
@@ -452,10 +454,10 @@ private fun ProtocolSegmentedControl(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .height(AppSpace.space44)
             .clip(AppShapes.Full)
             .background(currentSurfaceColor(SurfaceLevel.INSET))
-            .padding(4.dp),
+            .padding(AppSpace.space4),
     ) {
         val segWidth = maxWidth / items.size
         val segWidthPx = with(density) { segWidth.toPx() }
@@ -472,7 +474,7 @@ private fun ProtocolSegmentedControl(
                 val isActive = proto == selected
                 val textColor by animateColorAsState(
                     targetValue = if (isActive) scheme.primary else scheme.onSurfaceVariant,
-                    animationSpec = tween(160),
+                    animationSpec = tween(AppDurations.SHORT_MS),
                     label = "protoColor",
                 )
                 val interaction = remember { MutableInteractionSource() }
@@ -519,15 +521,15 @@ private fun GroupedFormInputRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 52.dp)
-            .padding(horizontal = spacing.listInsets.leading, vertical = 10.dp),
+            .heightIn(min = AppSpace.space52)
+            .padding(horizontal = spacing.listInsets.leading, vertical = AppSpace.space10),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
             style = AppText.BODY.style(emphasized = true, fontFamily = AppTheme.fontFamily),
             color = scheme.onSurface,
-            modifier = Modifier.width(82.dp),
+            modifier = Modifier.width(AppSizes.connectionLabel),
             maxLines = 1,
         )
         Box(
@@ -555,7 +557,7 @@ private fun GroupedFormInputRow(
             )
         }
         if (trailing != null) {
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(AppSpace.space4))
             trailing()
         }
     }
@@ -573,9 +575,9 @@ private fun GroupedFormSwitchRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = AppSpace.space56)
             .clickable { onCheckedChange(!checked) }
-            .padding(horizontal = spacing.listInsets.leading, vertical = 10.dp),
+            .padding(horizontal = spacing.listInsets.leading, vertical = AppSpace.space10),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -591,7 +593,7 @@ private fun GroupedFormSwitchRow(
                 color = scheme.onSurfaceVariant,
             )
         }
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(AppSpace.space12))
         Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

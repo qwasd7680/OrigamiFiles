@@ -31,7 +31,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.origami.files.data.AppBannerMessage
 import com.origami.files.data.BannerTone
 import com.origami.files.ui.theme.AppDurations
@@ -39,6 +38,7 @@ import com.origami.files.ui.theme.AppEasing
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppTheme
 import kotlinx.coroutines.delay
 
@@ -53,7 +53,7 @@ fun BannerHost(
         modifier = modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = AppSpace.space12, vertical = AppSpace.space8),
         contentAlignment = Alignment.TopCenter,
     ) {
         Column(
@@ -98,15 +98,15 @@ fun BannerHost(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                                .padding(start = AppSpace.space16, end = AppSpace.space8, top = AppSpace.space8, bottom = AppSpace.space8),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
                         ) {
                             Icon(
                                 imageVector = icon,
                                 contentDescription = null,
                                 tint = tint,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(AppSpace.space20),
                             )
                             Text(
                                 text = banner.message,
@@ -132,9 +132,9 @@ fun BannerHost(
                                 contentDescription = "关闭",
                                 tint = AppTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
-                                    .size(32.dp)
+                                    .size(AppSpace.space32)
                                     .clickable { onDismiss(banner.id) }
-                                    .padding(6.dp),
+                                    .padding(AppSpace.space6),
                             )
                         }
                     }

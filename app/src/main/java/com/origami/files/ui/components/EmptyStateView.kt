@@ -34,7 +34,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.graphics.shapes.toPath
 import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppEasing
@@ -42,6 +41,8 @@ import com.origami.files.ui.theme.AppOpacity
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppTheme
 import kotlinx.coroutines.delay
 
@@ -56,7 +57,7 @@ fun EmptyStateView(
 ) {
     val scheme = AppTheme.colorScheme
     val density = LocalDensity.current
-    val slidePx = with(density) { 14.dp.toPx() }
+    val slidePx = with(density) { AppSpace.space14.toPx() }
     val polygon = remember { MaterialShapes.Clover4Leaf }
     val composePath = remember { polygon.toPath().asComposePath() }
 
@@ -76,13 +77,13 @@ fun EmptyStateView(
         showAction = true
     }
 
-    val iconAlpha by animateFloatAsState(if (showIcon) 1f else 0f, tween(260), label = "esIconA")
+    val iconAlpha by animateFloatAsState(if (showIcon) 1f else 0f, tween(AppDurations.EMPTY_ICON_MS), label = "esIconA")
     val iconScale by animateFloatAsState(if (showIcon) 1f else 0.88f, AppSprings.dialog(), label = "esIconS")
-    val titleAlpha by animateFloatAsState(if (showTitle) 1f else 0f, tween(240), label = "esTitleA")
+    val titleAlpha by animateFloatAsState(if (showTitle) 1f else 0f, tween(AppDurations.EMPTY_CONTENT_MS), label = "esTitleA")
     val titleOffset by animateFloatAsState(if (showTitle) 0f else slidePx, AppSprings.dialog(), label = "esTitleY")
-    val descAlpha by animateFloatAsState(if (showDesc) 1f else 0f, tween(240), label = "esDescA")
+    val descAlpha by animateFloatAsState(if (showDesc) 1f else 0f, tween(AppDurations.EMPTY_CONTENT_MS), label = "esDescA")
     val descOffset by animateFloatAsState(if (showDesc) 0f else slidePx, AppSprings.dialog(), label = "esDescY")
-    val actionAlpha by animateFloatAsState(if (showAction) 1f else 0f, tween(240), label = "esActionA")
+    val actionAlpha by animateFloatAsState(if (showAction) 1f else 0f, tween(AppDurations.EMPTY_CONTENT_MS), label = "esActionA")
     val actionOffset by animateFloatAsState(if (showAction) 0f else slidePx, AppSprings.dialog(), label = "esActionY")
 
     // Gentle ambient breathing rotation on the Clover4Leaf backdrop
@@ -91,7 +92,7 @@ fun EmptyStateView(
         initialValue = -4f,
         targetValue = 4f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4000, easing = AppEasing.easeInOut),
+            animation = tween(durationMillis = AppDurations.EMPTY_ROTATION_MS, easing = AppEasing.easeInOut),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "cloverRot",
@@ -100,13 +101,13 @@ fun EmptyStateView(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 48.dp),
+            .padding(horizontal = AppSpace.space32, vertical = AppSpace.space48),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Box(
             modifier = Modifier
-                .size(112.dp)
+                .size(AppSizes.emptyBackdrop)
                 .graphicsLayer {
                     alpha = iconAlpha
                     scaleX = iconScale
@@ -116,7 +117,7 @@ fun EmptyStateView(
         ) {
             Box(
                 modifier = Modifier
-                    .size(112.dp)
+                    .size(AppSizes.emptyBackdrop)
                     .graphicsLayer { rotationZ = backdropRotation }
                     .drawWithCache {
                         val s = kotlin.math.min(size.width, size.height)
@@ -136,10 +137,10 @@ fun EmptyStateView(
                 imageVector = icon,
                 contentDescription = null,
                 tint = scheme.primary,
-                modifier = Modifier.size(44.dp),
+                modifier = Modifier.size(AppSpace.space44),
             )
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(AppSpace.space16))
         Text(
             text = title,
             style = AppText.TITLE3.style(emphasized = true, fontFamily = AppTheme.fontFamily),
@@ -150,7 +151,7 @@ fun EmptyStateView(
                 translationY = titleOffset
             },
         )
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(AppSpace.space6))
         Text(
             text = description,
             style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
@@ -162,7 +163,7 @@ fun EmptyStateView(
             },
         )
         if (actionLabel != null && onAction != null) {
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(AppSpace.space20))
             Button(
                 onClick = onAction,
                 shape = AppShapes.Full,

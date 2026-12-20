@@ -20,7 +20,13 @@ import com.origami.files.ui.theme.TabAnimation
 import com.origami.files.ui.theme.ThemeMode
 import com.origami.files.ui.theme.ThemeSettings
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "origami_prefs")
 
@@ -36,6 +42,7 @@ data class AppPreferences(
     val favorites: Set<String> = emptySet(),
     val ftpQuickToggle: Boolean = false,
     val rootModeEnabled: Boolean = false,
+    val connectionStorageError: Boolean = false,
     val smbConnections: List<SmbConnectionConfig> = emptyList(),
 )
 
@@ -66,7 +73,7 @@ class PreferencesRepository(private val context: Context) {
         val SMB_CONNECTIONS = stringPreferencesKey("smb_connections_json")
     }
 
-    val preferencesFlow: Flow<AppPreferences> = context.dataStore.data.map { prefs ->
+    private val settings = context.dataStore.data.map { prefs ->
         val useDynamic = prefs[Keys.USE_DYNAMIC_COLOR] ?: true
         val seedColor = if (useDynamic) null else prefs[Keys.SEED_COLOR]
         val theme = ThemeSettings(
@@ -104,9 +111,10 @@ class PreferencesRepository(private val context: Context) {
             favorites = prefs[Keys.FAVORITES] ?: emptySet(),
             ftpQuickToggle = prefs[Keys.FTP_TOGGLE] ?: false,
             rootModeEnabled = prefs[Keys.ROOT_MODE] ?: false,
-            smbConnections = SmbConnectionConfig.decodeList(prefs[Keys.SMB_CONNECTIONS]),
         )
     }
+
+    suspend fun currentSettings(): AppPreferences = settings.first()
 
     suspend fun updateTheme(transform: (ThemeSettings) -> ThemeSettings) {
         context.dataStore.edit { prefs ->
@@ -189,8 +197,33 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.ROOT_MODE] = enabled }
     }
 
-    suspend fun setSmbConnections(connections: List<SmbConnectionConfig>) {
-        context.dataStore.edit { it[Keys.SMB_CONNECTIONS] = SmbConnectionConfig.encodeList(connections) }
+    private val vault = ConnectionVault(context.noBackupFilesDir)
+    private val migrationMutex = Mutex()
+    private var migrated = false
+
+    private suspend fun migrateConnections() = migrationMutex.withLock {
+        if (migrated) return@withLock
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SMB_CONNECTIONS]?.let {
+                vault.migrate(it)
+                prefs.remove(Keys.SMB_CONNECTIONS)
+            }
+        }
+        migrated = true
+    }
+
+    private val connections = vault.connections()
+        .onStart { migrateConnections() }
+        .map { Result.success(it) }
+        .catch { emit(Result.failure(it)) }
+
+    val preferencesFlow: Flow<AppPreferences> = settings.combine(connections) { app, result ->
+        app.copy(smbConnections = result.getOrNull().orEmpty(), connectionStorageError = result.isFailure)
+    }
+
+    suspend fun updateConnections(transform: (List<SmbConnectionConfig>) -> List<SmbConnectionConfig>) {
+        migrateConnections()
+        vault.update(transform)
     }
 
     private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T {

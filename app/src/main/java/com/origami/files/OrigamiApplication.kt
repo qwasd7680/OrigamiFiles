@@ -6,6 +6,8 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import com.origami.files.data.FtpSftpRepository
 import com.origami.files.data.OrigamiImageLoader
+import com.origami.files.data.PreferencesRepository
+import com.origami.files.data.RemoteFiles
 import com.origami.files.data.RootRepository
 import com.origami.files.data.SmbRepository
 import org.bouncycastle.jce.provider.BouncyCastleProvider
@@ -13,8 +15,10 @@ import java.security.Security
 
 class OrigamiApplication : Application(), SingletonImageLoader.Factory {
 
+    val preferencesRepository by lazy { PreferencesRepository(this) }
     val smbRepository: SmbRepository by lazy { SmbRepository() }
-    val ftpSftpRepository: FtpSftpRepository by lazy { FtpSftpRepository() }
+    val ftpSftpRepository: FtpSftpRepository by lazy { FtpSftpRepository(this) }
+    val remoteFiles by lazy { RemoteFiles(smbRepository, ftpSftpRepository) }
     val rootRepository: RootRepository by lazy { RootRepository() }
 
     override fun onCreate() {
@@ -24,5 +28,5 @@ class OrigamiApplication : Application(), SingletonImageLoader.Factory {
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
-        OrigamiImageLoader.create(context, smbRepository, ftpSftpRepository, rootRepository)
+        OrigamiImageLoader.create(context, remoteFiles, rootRepository)
 }

@@ -35,6 +35,12 @@ data class SmbConnectionConfig(
     val protocol: RemoteProtocol = RemoteProtocol.SMB,
     val passiveMode: Boolean = true,
 ) {
+    // Keep accounts and endpoints separate, even when an existing connection is edited.
+    val cacheSource: String by lazy {
+        listOf(id, protocol.uriScheme, host, port.toString(), shareName, domain, username, anonymous.toString())
+            .joinToString("") { "${it.length}:$it" }
+    }
+
     val displayLabel: String
         get() = name.ifBlank {
             if (shareName.isNotBlank()) "$host/${shareName.trim('/')}" else host
@@ -93,14 +99,8 @@ data class SmbConnectionConfig(
 
         fun decodeList(raw: String?): List<SmbConnectionConfig> {
             if (raw.isNullOrBlank()) return emptyList()
-            return runCatching {
-                val arr = JSONArray(raw)
-                buildList {
-                    for (i in 0 until arr.length()) {
-                        add(fromJson(arr.getJSONObject(i)))
-                    }
-                }
-            }.getOrDefault(emptyList())
+            val arr = JSONArray(raw)
+            return List(arr.length()) { fromJson(arr.getJSONObject(it)) }
         }
     }
 }

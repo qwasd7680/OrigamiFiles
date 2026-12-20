@@ -59,13 +59,14 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppEasing
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppSizes
+import com.origami.files.ui.theme.CompactText
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.NavBarStyle
 import com.origami.files.ui.theme.SurfaceLevel
@@ -175,7 +176,7 @@ private fun FloatingNavDock(
             shape = AppShapes.Full,
             preset = GlassPreset.REGULAR,
             modifier = Modifier
-                .widthIn(max = 440.dp)
+                .widthIn(max = AppSizes.navMaxWidth)
                 .fillMaxWidth()
                 .height(spacing.navBarHeight),
         ) {
@@ -294,7 +295,7 @@ private fun FloatingNavDock(
                             .background(lensColor)
                             .then(
                                 if (liftProgress > 0.02f) {
-                                    Modifier.border(0.75.dp, lensRimColor, AppShapes.Full)
+                                    Modifier.border(AppSizes.lensRim, lensRimColor, AppShapes.Full)
                                 } else {
                                     Modifier
                                 },
@@ -332,13 +333,13 @@ private fun FloatingNavDock(
                                             scaleY = iconScale
                                         },
                                 )
-                                Spacer(Modifier.height(1.dp))
+                                Spacer(Modifier.height(AppSpace.space1))
                                 Text(
                                     text = dest.label,
                                     style = AppText.CAPTION2.style(
                                         emphasized = selected,
                                         fontFamily = AppTheme.fontFamily,
-                                    ).copy(fontSize = 10.sp, lineHeight = 12.sp),
+                                    ).copy(fontSize = CompactText.navLabel, lineHeight = CompactText.navLineHeight),
                                     color = tint,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -389,7 +390,7 @@ private fun DockedBottomNav(
             .background(bg)
             .navigationBarsPadding(),
     ) {
-        HorizontalDivider(thickness = 0.5.dp, color = scheme.outlineVariant)
+        HorizontalDivider(thickness = AppSizes.hairline, color = scheme.outlineVariant)
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
@@ -471,7 +472,7 @@ private fun DockedBottomNav(
                 Box(
                     modifier = Modifier
                         .width(cellWidth)
-                        .height(3.dp)
+                        .height(AppSpace.space3)
                         .graphicsLayer { translationX = indicatorPos.value * cellWidthPx }
                         .padding(horizontal = cellWidth * 0.28f)
                         .clip(AppShapes.Full)
@@ -506,19 +507,19 @@ private fun DockedBottomNav(
                                 contentDescription = dest.label,
                                 tint = tint,
                                 modifier = Modifier
-                                    .size(24.dp)
+                                    .size(AppSpace.space24)
                                     .graphicsLayer {
                                         scaleX = iconScale
                                         scaleY = iconScale
                                     },
                             )
-                            Spacer(Modifier.height(2.dp))
+                            Spacer(Modifier.height(AppSpace.space2))
                             Text(
                                 text = dest.label,
                                 style = AppText.CAPTION2.style(
                                     emphasized = selected,
                                     fontFamily = AppTheme.fontFamily,
-                                ).copy(fontSize = 10.sp, lineHeight = 12.sp),
+                                ).copy(fontSize = CompactText.navLabel, lineHeight = CompactText.navLineHeight),
                                 color = tint,
                                 maxLines = 1,
                             )
@@ -540,7 +541,7 @@ fun OrigamiNavRail(
         modifier = modifier,
         containerColor = currentSurfaceColor(SurfaceLevel.PAGE),
     ) {
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(AppSpace.space16))
         AppDestination.entries.forEach { dest ->
             val selected = dest == current
             NavigationRailItem(

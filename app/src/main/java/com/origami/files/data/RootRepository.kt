@@ -162,7 +162,7 @@ class RootRepository {
                         if (read <= 0) break
                         if (out.size() + read > maxBytes) {
                             process.destroyForcibly()
-                            error("文件超过内存预览上限（${maxBytes / (1024 * 1024)} MB）")
+                            error("文件超过内存预览上限（${FileFormatters.formatBytes(maxBytes.toLong())}）")
                         }
                         out.write(buf, 0, read)
                     }
@@ -186,9 +186,9 @@ class RootRepository {
     suspend fun readTextFile(
         path: String,
         maxBytes: Int = 512 * 1024,
-    ): Result<String> = withContext(Dispatchers.IO) {
-        readFileBytes(path, maxBytes).map { bytes ->
-            bytes.toString(Charsets.UTF_8)
+    ): Result<TextPreview> = withContext(Dispatchers.IO) {
+        readFileBytes(path, maxBytes).mapCatching { bytes ->
+            bytes.inputStream().use { it.readTextPreview(maxBytes) }
         }
     }
 
@@ -223,7 +223,7 @@ class RootRepository {
     suspend fun rename(path: String, newName: String): Result<Unit> = withContext(Dispatchers.IO) {
         val parent = path.substringBeforeLast('/').ifEmpty { "/" }
         val dest = if (parent == "/") "/$newName" else "$parent/$newName"
-        execSuText("mv ${shellQuote(path)} ${shellQuote(dest)}").map { }
+        execSuText("[ ! -e ${shellQuote(dest)} ] && mv ${shellQuote(path)} ${shellQuote(dest)}").map { }
     }
 
     suspend fun exists(path: String): Boolean = withContext(Dispatchers.IO) {
@@ -282,7 +282,9 @@ class RootRepository {
             runCatching {
                 val cmd = if (isMove) "mv" else "cp -r"
                 for (src in paths) {
-                    execSuText("$cmd ${shellQuote(src)} ${shellQuote(destDir)}").getOrThrow()
+                    requireOutside(java.io.File(src), java.io.File(destDir))
+                    val target = shellQuote(java.io.File(destDir, java.io.File(src).name).path)
+                    execSuText("[ ! -e $target ] && [ ! -L $target ] && $cmd ${shellQuote(src)} $target").getOrThrow()
                 }
             }
         }

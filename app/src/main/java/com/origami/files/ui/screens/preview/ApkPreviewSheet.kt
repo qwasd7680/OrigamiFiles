@@ -20,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.origami.files.data.ApkMetadata
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
@@ -31,6 +30,7 @@ import com.origami.files.ui.components.ListSectionHeader
 import com.origami.files.ui.components.PrismListRow
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.ElevatedSurfaceTheme
 import com.origami.files.ui.theme.SurfaceLevel
@@ -56,29 +56,29 @@ fun ApkPreviewSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(bottom = 32.dp),
+                    .padding(bottom = AppSpace.space32),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 FileThumbnail(
                     item = item,
-                    size = 76.dp,
+                    size = AppSpace.space76,
                     shape = AppShapes.Xl,
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(AppSpace.space14))
                 Text(
                     text = metadata?.appName ?: item.name,
                     style = AppText.TITLE2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurface,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 24.dp),
+                    modifier = Modifier.padding(horizontal = AppSpace.space24),
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(AppSpace.space4))
                 Text(
                     text = metadata?.packageName ?: "安装包文件",
                     style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurfaceVariant,
                 )
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(AppSpace.space18))
                 Button(
                     onClick = {
                         onInstall()
@@ -87,15 +87,15 @@ fun ApkPreviewSheet(
                     shape = AppShapes.Full,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .height(52.dp),
+                        .padding(horizontal = AppSpace.space20)
+                        .height(AppSpace.space52),
                 ) {
                     Icon(Icons.Rounded.InstallMobile, null)
-                    Spacer(Modifier.padding(4.dp))
+                    Spacer(Modifier.padding(AppSpace.space4))
                     Text("安装应用")
                 }
 
-                ListSectionHeader(title = "安装包信息", topPadding = 22.dp)
+                ListSectionHeader(title = "安装包信息", topPadding = AppSpace.space22)
                 GroupedListSection {
                     PrismListRow(title = "版本", value = metadata?.let { "${it.versionName} (${it.versionCode})" } ?: "未知")
                     ListRowDivider()
@@ -105,7 +105,7 @@ fun ApkPreviewSheet(
                 }
 
                 if (!metadata?.permissions.isNullOrEmpty()) {
-                    ListSectionHeader(title = "申请权限（${metadata!!.permissions.size}）", topPadding = 22.dp)
+                    ListSectionHeader(title = "申请权限（${metadata!!.permissions.size}）", topPadding = AppSpace.space22)
                     GroupedListSection {
                         metadata.permissions.take(15).forEachIndexed { idx, perm ->
                             PrismListRow(

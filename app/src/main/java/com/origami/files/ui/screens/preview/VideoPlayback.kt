@@ -1,0 +1,168 @@
+package com.origami.files.ui.screens.preview
+
+import android.content.Context
+import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.Format
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MediaSource
+import com.origami.files.data.FileItem
+import com.origami.files.data.RemoteFiles
+import com.origami.files.data.RemoteMediaDataSource
+import com.origami.files.data.RemoteProtocol
+import com.origami.files.data.VideoLibrary
+import com.origami.files.data.subtitleLanguage
+import java.io.File
+import java.util.Locale
+
+@OptIn(UnstableApi::class)
+internal fun newMediaPlayer(context: Context): ExoPlayer {
+    val renderers = DefaultRenderersFactory(context)
+        .setEnableDecoderFallback(true)
+        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+    return ExoPlayer.Builder(context, renderers)
+        .setAudioAttributes(AudioAttributes.DEFAULT, true)
+        .setHandleAudioBecomingNoisy(true)
+        .setSeekBackIncrementMs(10_000)
+        .setSeekForwardIncrementMs(10_000)
+        .build()
+}
+
+private fun FileItem.mediaUri(): Uri = if (!isRemoteSmb) Uri.fromFile(File(path)) else {
+    Uri.Builder().scheme((remoteProtocol ?: RemoteProtocol.SMB).uriScheme)
+        .authority(smbConnectionId).path("/" + smbRelativePath.orEmpty().trimStart('/')).build()
+}
+
+@OptIn(UnstableApi::class)
+internal fun mediaSource(
+    context: Context,
+    item: FileItem,
+    remoteFiles: RemoteFiles,
+    library: VideoLibrary? = null,
+): MediaSource {
+    val sidecars = library?.subtitlesFor(item).orEmpty().associateBy { it.mediaUri() }
+    val configs = sidecars.map { (uri, file) ->
+        val mime = when (file.extension) {
+            "vtt" -> MimeTypes.TEXT_VTT
+            "ssa", "ass" -> MimeTypes.TEXT_SSA
+            "ttml" -> MimeTypes.APPLICATION_TTML
+            else -> MimeTypes.APPLICATION_SUBRIP
+        }
+        MediaItem.SubtitleConfiguration.Builder(uri)
+            .setMimeType(mime)
+            .setLabel("外挂 · ${file.name}")
+            .setLanguage(subtitleLanguage(file.name))
+            .setSelectionFlags(if (file.name.substringBeforeLast('.') == item.name.substringBeforeLast('.'))
+                C.SELECTION_FLAG_DEFAULT else 0)
+            .build()
+    }
+    val media = MediaItem.Builder().setMediaId(item.path).setUri(item.mediaUri())
+        .setSubtitleConfigurations(configs).build()
+    val factory = if (item.isRemoteSmb) {
+        val remote = remoteFiles[item.remoteProtocol ?: RemoteProtocol.SMB]
+        DefaultMediaSourceFactory(RemoteMediaDataSource.Factory(remote, item, sidecars))
+    } else DefaultMediaSourceFactory(context)
+    return factory.createMediaSource(media)
+}
+
+internal data class TrackChoice(
+    val group: Tracks.Group,
+    val index: Int,
+    val name: String,
+    val description: String,
+    val selected: Boolean,
+    val supported: Boolean,
+)
+
+internal fun codecLabel(mime: String?, codecs: String? = null): String = when (mime) {
+    // Media3 normalizes parsed subtitle tracks to cues and preserves the original MIME in codecs.
+    "application/x-media3-cues" -> codecs?.let { codecLabel(it) }.orEmpty()
+    "audio/ac3" -> "Dolby Digital · AC-3"
+    "audio/eac3" -> "Dolby Digital Plus · E-AC-3"
+    "audio/eac3-joc" -> "Dolby Atmos · E-AC-3 JOC"
+    "audio/true-hd" -> "Dolby TrueHD"
+    "audio/ac4" -> "Dolby AC-4"
+    "video/dolby-vision" -> "Dolby Vision"
+    "video/hevc" -> "HEVC"
+    "video/avc" -> "H.264"
+    "video/av01" -> "AV1"
+    "audio/vnd.dts" -> "DTS"
+    "audio/vnd.dts.hd" -> "DTS-HD"
+    "audio/mp4a-latm" -> "AAC"
+    "audio/mpeg" -> "MP3"
+    "application/x-subrip" -> "SRT"
+    "text/x-ssa" -> "SSA / ASS"
+    "text/vtt" -> "WebVTT"
+    "application/pgs" -> "PGS"
+    "application/ttml+xml" -> "TTML"
+    else -> if (codecs?.contains('/') == true) codecLabel(codecs)
+        else codecs?.substringBefore('.')?.uppercase() ?: mime?.substringAfter('/')?.uppercase().orEmpty()
+}
+
+private fun languageName(language: String?): String? {
+    if (language.isNullOrBlank() || language == "und") return null
+    return when (language.lowercase()) {
+        "chi", "zho", "zh" -> "中文"
+        "eng", "en" -> "英语"
+        "jpn", "ja" -> "日语"
+        "kor", "ko" -> "韩语"
+        "yue" -> "粤语"
+        else -> Locale.forLanguageTag(language).getDisplayName(Locale.SIMPLIFIED_CHINESE).ifBlank { language }
+    }
+}
+
+internal fun Tracks.choices(type: Int): List<TrackChoice> = buildList {
+    for (group in groups) {
+        if (group.type != type) continue
+        for (i in 0 until group.length) {
+            val format = group.getTrackFormat(i)
+            val language = languageName(format.language)
+            val label = format.label?.takeIf { it.isNotBlank() && it != language }
+            val name = listOfNotNull(language, label).joinToString(" · ").ifEmpty {
+                (if (type == C.TRACK_TYPE_AUDIO) "音轨 " else "字幕 ") + (size + 1)
+            }
+            val description = buildList {
+                codecLabel(format.sampleMimeType, format.codecs).takeIf { it.isNotBlank() }?.let { add(it) }
+                when (format.channelCount) {
+                    1 -> add("单声道")
+                    2 -> add("立体声")
+                    in 3..Int.MAX_VALUE -> add("${format.channelCount} 声道")
+                }
+                if (format.sampleRate > 0) add("${format.sampleRate / 1000f} kHz")
+                if (format.selectionFlags and C.SELECTION_FLAG_FORCED != 0) add("强制")
+                if (!group.isTrackSupported(i)) add("当前设备不支持")
+            }.joinToString(" · ")
+            add(TrackChoice(group, i, name, description, group.isTrackSelected(i), group.isTrackSupported(i)))
+        }
+    }
+}
+
+internal fun Player.selectTrack(type: Int, choice: TrackChoice?, disabled: Boolean = false) {
+    val builder = trackSelectionParameters.buildUpon().clearOverridesOfType(type)
+        .setTrackTypeDisabled(type, disabled)
+    if (choice != null) {
+        builder.setOverrideForType(TrackSelectionOverride(choice.group.mediaTrackGroup, choice.index))
+    }
+    trackSelectionParameters = builder.build()
+}
+
+@OptIn(UnstableApi::class)
+internal fun Format.videoDescription(): String = listOfNotNull(
+    if (width > 0 && height > 0) "${width}×$height" else null,
+    codecLabel(sampleMimeType, codecs).takeIf { it.isNotBlank() },
+    when (colorInfo?.colorTransfer) {
+        C.COLOR_TRANSFER_ST2084 -> "HDR PQ"
+        C.COLOR_TRANSFER_HLG -> "HDR HLG"
+        else -> null
+    },
+).joinToString(" · ")

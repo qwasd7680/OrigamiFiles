@@ -26,9 +26,12 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSprings
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppSizes
+import com.origami.files.ui.theme.AppAccents
+import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.LiquidGlassMode
 import com.origami.files.ui.theme.ShadowLevel
@@ -85,7 +88,7 @@ fun GlassSurface(
                 .origamiShadow(shape, if (useLiveBlur) ShadowLevel.MARK else ShadowLevel.NONE, isDark)
                 .clip(shape)
                 .background(bg, shape)
-                .border(0.5.dp, rimColor, shape),
+                .border(AppSizes.hairline, rimColor, shape),
             contentAlignment = contentAlignment,
             content = content,
         )
@@ -95,15 +98,15 @@ fun GlassSurface(
     val isUltra = mode == LiquidGlassMode.ULTRA
     val tintColor = remember(preset, isDark, cardColor, scheme.surfaceContainerHigh) {
         when (preset) {
-            GlassPreset.REGULAR -> if (isDark) cardColor.copy(alpha = 0.68f) else Color(0xFFFDFDFD).copy(alpha = 0.62f)
-            GlassPreset.PILL -> if (isDark) cardColor.copy(alpha = 0.58f) else Color(0xFFF4F4F4).copy(alpha = 0.66f)
-            GlassPreset.BANNER -> if (isDark) scheme.surfaceContainerHigh.copy(alpha = 0.70f) else Color(0xFFF9F9F9).copy(alpha = 0.72f)
+            GlassPreset.REGULAR -> if (isDark) cardColor.copy(alpha = 0.68f) else AppAccents.glass.copy(alpha = 0.62f)
+            GlassPreset.PILL -> if (isDark) cardColor.copy(alpha = 0.58f) else AppAccents.glassPill.copy(alpha = 0.66f)
+            GlassPreset.BANNER -> if (isDark) scheme.surfaceContainerHigh.copy(alpha = 0.70f) else AppAccents.glassBanner.copy(alpha = 0.72f)
         }
     }
     val blurRadius = when {
-        preset == GlassPreset.PILL || preset == GlassPreset.BANNER -> if (isUltra) 20.dp else 14.dp
-        isUltra -> 18.dp
-        else -> 12.dp
+        preset == GlassPreset.PILL || preset == GlassPreset.BANNER -> if (isUltra) AppSpace.space20 else AppSpace.space14
+        isUltra -> AppSpace.space18
+        else -> AppSpace.space12
     }
     val rimBrush = remember(isUltra, isDark) {
         if (isUltra) {
@@ -138,7 +141,7 @@ fun GlassSurface(
             .origamiShadow(shape, ShadowLevel.MARK, isDark)
             .clip(shape)
             .hazeBlur(input = HazeInput.Sources(hazeState), style = style)
-            .border(width = if (isUltra) 1.dp else 0.67.dp, brush = rimBrush, shape = shape),
+            .border(width = if (isUltra) AppSpace.space1 else AppSizes.glassRim, brush = rimBrush, shape = shape),
         contentAlignment = contentAlignment,
         content = content,
     )
@@ -150,14 +153,15 @@ fun GlassCircleButton(
     contentDescription: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: Dp = 44.dp,
+    size: Dp = AppSpace.space44,
     tint: Color = AppTheme.colorScheme.onSurface,
     active: Boolean = false,
     useLiveBlur: Boolean = false,
+    enabled: Boolean = true,
 ) {
     val iconTint by animateColorAsState(
-        targetValue = if (active) AppTheme.colorScheme.primary else tint,
-        animationSpec = tween(180),
+        targetValue = if (!enabled) AppTheme.colorScheme.onSurfaceVariant else if (active) AppTheme.colorScheme.primary else tint,
+        animationSpec = tween(AppDurations.OVERLAY_ENTER_MS),
         label = "glassBtnTint",
     )
     val interactionSource = remember { MutableInteractionSource() }
@@ -178,6 +182,7 @@ fun GlassCircleButton(
             }
             .clip(AppShapes.Full)
             .clickable(
+                enabled = enabled,
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick,
@@ -187,7 +192,7 @@ fun GlassCircleButton(
             imageVector = icon,
             contentDescription = contentDescription,
             tint = iconTint,
-            modifier = Modifier.size(22.dp),
+            modifier = Modifier.size(AppSpace.space22),
         )
     }
 }

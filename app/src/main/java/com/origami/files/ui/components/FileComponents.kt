@@ -44,7 +44,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import coil3.compose.SubcomposeAsyncImage
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
@@ -58,6 +57,9 @@ import com.origami.files.data.SmbReadPriority
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppSizes
+import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.FileCategory
 import com.origami.files.ui.theme.FileTypeStyle
@@ -65,7 +67,7 @@ import com.origami.files.ui.theme.FileTypeStyle
 @Composable
 fun FileTypeBadge(
     category: FileCategory,
-    size: Dp = 40.dp,
+    size: Dp = AppSpace.space40,
     modifier: Modifier = Modifier,
     forceFilled: Boolean? = null,
 ) {
@@ -111,7 +113,7 @@ fun FileTypeBadge(
 @Composable
 fun FileThumbnail(
     item: FileItem,
-    size: Dp? = 40.dp,
+    size: Dp? = AppSpace.space40,
     shape: androidx.compose.ui.graphics.Shape = AppShapes.Sm,
     modifier: Modifier = Modifier,
 ) {
@@ -130,7 +132,7 @@ fun FileThumbnail(
         )
     val canLoadThumb = isSmbImage || isRootImage || canLoadLocalThumb
     val sizeModifier = if (size != null) modifier.size(size) else modifier
-    val badgeSize = size ?: 48.dp
+    val badgeSize = size ?: AppSpace.space48
 
     if (!canLoadThumb) {
         Box(modifier = sizeModifier, contentAlignment = Alignment.Center) {
@@ -139,7 +141,7 @@ fun FileThumbnail(
         return
     }
 
-    val model: Any = remember(item.path, item.lastModifiedMs, item.isRemoteSmb, item.isRootProtected, item.category) {
+    val model: Any = remember(item) {
         when {
             isSmbImage -> {
                 val req = SmbImageRequest(
@@ -149,6 +151,8 @@ fun FileThumbnail(
                     lastModifiedMs = item.lastModifiedMs,
                     isThumbnail = true,
                     priority = SmbReadPriority.THUMBNAIL,
+                    source = item.remoteSource,
+                    sizeBytes = item.sizeBytes,
                     protocol = item.remoteProtocol ?: RemoteProtocol.SMB,
                 )
                 ImageRequest.Builder(context)
@@ -182,7 +186,7 @@ fun FileThumbnail(
             .clip(shape)
             .then(
                 if (item.category == FileCategory.PDF) {
-                    Modifier.border(0.5.dp, outlineColor, shape)
+                    Modifier.border(AppSizes.hairline, outlineColor, shape)
                 } else Modifier,
             ),
         contentAlignment = Alignment.Center,
@@ -205,9 +209,9 @@ fun FileThumbnail(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(4.dp)
+                    .padding(AppSpace.space4)
                     .background(Color.Black.copy(alpha = 0.55f), AppShapes.Full)
-                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                    .padding(horizontal = AppSpace.space5, vertical = AppSpace.space1),
             ) {
                 Text(
                     text = FileFormatters.formatDuration(item.durationMs),
@@ -233,7 +237,7 @@ fun FileRow(
     val scheme = AppTheme.colorScheme
     val bgColor by animateColorAsState(
         targetValue = if (selected) scheme.primary.copy(alpha = 0.08f) else Color.Transparent,
-        animationSpec = tween(160),
+        animationSpec = tween(AppDurations.SHORT_MS),
         label = "fileRowBg",
     )
     val checkScale by animateFloatAsState(
@@ -258,8 +262,8 @@ fun FileRow(
     ) {
         AnimatedVisibility(
             visible = selectionMode,
-            enter = expandHorizontally(AppSprings.sortableMove()) + fadeIn(tween(160)),
-            exit = shrinkHorizontally(tween(160)) + fadeOut(tween(120)),
+            enter = expandHorizontally(AppSprings.sortableMove()) + fadeIn(tween(AppDurations.SHORT_MS)),
+            exit = shrinkHorizontally(tween(AppDurations.SHORT_MS)) + fadeOut(tween(AppDurations.FAST_FADE_MS)),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
@@ -267,13 +271,13 @@ fun FileRow(
                     contentDescription = if (selected) "已选中" else "未选中",
                     tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
                     modifier = Modifier
-                        .size(24.dp)
+                        .size(AppSpace.space24)
                         .graphicsLayer {
                             scaleX = checkScale
                             scaleY = checkScale
                         },
                 )
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(AppSpace.space12))
             }
         }
         FileThumbnail(
@@ -284,7 +288,7 @@ fun FileRow(
         Spacer(Modifier.width(spacing.listBadgeTitleGap))
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(AppSpace.space2),
         ) {
             Text(
                 text = item.name,
@@ -312,7 +316,7 @@ fun FileRow(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
                 tint = scheme.onSurfaceVariant.copy(alpha = 0.6f),
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(AppSpace.space18),
             )
         } else if (onMoreClick != null && !selectionMode) {
             Box(
@@ -345,7 +349,7 @@ fun FileGridCell(
     val shape = AppShapes.Md
     val bg by animateColorAsState(
         targetValue = if (selected) scheme.primary.copy(alpha = 0.12f) else Color.Transparent,
-        animationSpec = tween(160),
+        animationSpec = tween(AppDurations.SHORT_MS),
         label = "gridCellBg",
     )
     val cellScale by animateFloatAsState(
@@ -363,7 +367,7 @@ fun FileGridCell(
             .clip(shape)
             .background(bg)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(6.dp),
+            .padding(AppSpace.space6),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
@@ -382,21 +386,21 @@ fun FileGridCell(
             )
             androidx.compose.animation.AnimatedVisibility(
                 visible = selectionMode,
-                enter = scaleIn(AppSprings.dialog()) + fadeIn(tween(150)),
-                exit = scaleOut(tween(140)) + fadeOut(tween(120)),
+                enter = scaleIn(AppSprings.dialog()) + fadeIn(tween(AppDurations.PRESS_MS)),
+                exit = scaleOut(tween(AppDurations.OVERLAY_EXIT_MS)) + fadeOut(tween(AppDurations.FAST_FADE_MS)),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(6.dp),
+                    .padding(AppSpace.space6),
             ) {
                 Icon(
                     imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                     contentDescription = if (selected) "已选中" else "未选中",
                     tint = if (selected) scheme.primary else Color.White,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(AppSpace.space22),
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(AppSpace.space6))
         Text(
             text = FileFormatters.middleEllipsis(item.name, maxChars = 20),
             style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),

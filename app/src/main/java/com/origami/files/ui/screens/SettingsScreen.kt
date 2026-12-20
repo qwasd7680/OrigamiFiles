@@ -26,14 +26,14 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import com.origami.files.data.AppPreferences
 import com.origami.files.ui.components.GroupedListSection
 import com.origami.files.ui.components.ListRowDivider
 import com.origami.files.ui.components.ListSectionHeader
 import com.origami.files.ui.components.PrismListRow
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppAccents
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
@@ -63,7 +63,7 @@ fun SettingsScreen(
             .fillMaxSize()
             .background(currentSurfaceColor(SurfaceLevel.PAGE)),
         contentPadding = PaddingValues(
-            top = 8.dp,
+            top = AppSpace.space8,
             bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance,
         ),
     ) {
@@ -71,7 +71,7 @@ fun SettingsScreen(
             Column(
                 modifier = Modifier
                     .statusBarsPadding()
-                    .padding(horizontal = spacing.listInsets.margin, vertical = 12.dp),
+                    .padding(horizontal = spacing.listInsets.margin, vertical = AppSpace.space12),
             ) {
                 Text(
                     text = "设置",
@@ -82,7 +82,7 @@ fun SettingsScreen(
         }
 
         item {
-            ListSectionHeader(title = "个性化", topPadding = 8.dp)
+            ListSectionHeader(title = "个性化", topPadding = AppSpace.space8)
             GroupedListSection {
                 PrismListRow(
                     title = "外观与主题",
@@ -102,7 +102,7 @@ fun SettingsScreen(
                     title = "显示隐藏文件",
                     subtitle = "显示以 . 开头的系统文件和目录",
                     leadingIcon = Icons.Rounded.VisibilityOff,
-                    leadingPlateColor = Color(0xFF5856D6),
+                    leadingPlateColor = AppAccents.indigo,
                     trailing = {
                         Switch(
                             checked = preferences.showHiddenFiles,
@@ -116,7 +116,7 @@ fun SettingsScreen(
                     title = "默认网格视图",
                     subtitle = "以缩略图网格展示文件",
                     leadingIcon = Icons.Rounded.GridView,
-                    leadingPlateColor = Color(0xFF34C759),
+                    leadingPlateColor = AppAccents.green,
                     trailing = {
                         Switch(
                             checked = preferences.gridViewEnabled,
@@ -130,7 +130,7 @@ fun SettingsScreen(
                     title = "数字文件名按序号排序",
                     subtitle = "自动识别 1.jpg、2.jpg、10.jpg 按数值顺序排列",
                     leadingIcon = Icons.Rounded.FormatListNumbered,
-                    leadingPlateColor = Color(0xFF00C7BE),
+                    leadingPlateColor = AppAccents.teal,
                     trailing = {
                         Switch(
                             checked = preferences.smartNumericSort,
@@ -144,7 +144,7 @@ fun SettingsScreen(
                     title = "传输任务队列",
                     subtitle = "查看复制、移动、压缩与解压进度",
                     leadingIcon = Icons.Rounded.SwapVert,
-                    leadingPlateColor = Color(0xFFFF8D28),
+                    leadingPlateColor = AppAccents.orange,
                     showChevron = true,
                     onClick = onOpenTransfers,
                 )
@@ -168,7 +168,7 @@ fun SettingsScreen(
                     title = "ROOT 完整访问",
                     subtitle = if (preferences.rootModeEnabled) "已开启，可浏览 / 与 /data 及 Android/data" else "需要已 Root 的设备并授予 su 权限",
                     leadingIcon = Icons.Rounded.AdminPanelSettings,
-                    leadingPlateColor = if (preferences.rootModeEnabled) AppTheme.status.warning else Color(0xFF8E8E93),
+                    leadingPlateColor = if (preferences.rootModeEnabled) AppTheme.status.warning else AppAccents.gray,
                     trailing = {
                         Switch(
                             checked = preferences.rootModeEnabled,
@@ -183,7 +183,7 @@ fun SettingsScreen(
                     subtitle = "已配置 ${preferences.smbConnections.size} 个连接，支持图片免下载滑动预览",
                     value = "添加",
                     leadingIcon = Icons.Rounded.Dns,
-                    leadingPlateColor = Color(0xFF007AFF),
+                    leadingPlateColor = AppAccents.blue,
                     showChevron = true,
                     onClick = onAddSmb,
                 )
@@ -198,10 +198,10 @@ fun SettingsScreen(
                     subtitle = "Material You + M3 Expressive · 多格式文件管理器",
                     value = "v1.0.0",
                     leadingIcon = Icons.Rounded.Info,
-                    leadingPlateColor = Color(0xFF8E8E93),
+                    leadingPlateColor = AppAccents.gray,
                 )
             }
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(AppSpace.space16))
         }
     }
 }

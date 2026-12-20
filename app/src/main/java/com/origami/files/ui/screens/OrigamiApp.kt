@@ -17,6 +17,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -26,6 +27,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -33,7 +36,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.origami.files.data.ClipboardMode
 import com.origami.files.data.FileFormatters
@@ -51,11 +53,14 @@ import com.origami.files.ui.screens.preview.ApkPreviewSheet
 import com.origami.files.ui.screens.preview.CodeTextPreviewScreen
 import com.origami.files.ui.screens.preview.ImagePreviewScreen
 import com.origami.files.ui.screens.preview.MediaPreviewScreen
+import com.origami.files.ui.screens.preview.VideoPreviewScreen
 import com.origami.files.ui.screens.preview.PdfPreviewScreen
 import com.origami.files.ui.theme.AppEasing
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.OrigamiTheme
 import com.origami.files.ui.theme.SurfaceLevel
@@ -71,31 +76,30 @@ fun OrigamiApp(
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val destination by viewModel.currentDestination.collectAsStateWithLifecycle()
-    val volumes by viewModel.volumes.collectAsStateWithLifecycle()
+    val volumes by viewModel.dashboard.volumes.collectAsStateWithLifecycle()
     val hasAccess by viewModel.hasAllFilesAccess.collectAsStateWithLifecycle()
-    val summaries by viewModel.categorySummaries.collectAsStateWithLifecycle()
-    val recentFiles by viewModel.recentFiles.collectAsStateWithLifecycle()
-    val transferTasks by viewModel.transferTasks.collectAsStateWithLifecycle()
-    val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
+    val summaries by viewModel.dashboard.categorySummaries.collectAsStateWithLifecycle()
+    val recentFiles by viewModel.dashboard.recentFiles.collectAsStateWithLifecycle()
+    val isScanning by viewModel.dashboard.isScanning.collectAsStateWithLifecycle()
     val isDeleting by viewModel.isDeleting.collectAsStateWithLifecycle()
-    val scanResult by viewModel.scanResult.collectAsStateWithLifecycle()
+    val scanResult by viewModel.dashboard.scanResult.collectAsStateWithLifecycle()
     val editMode by viewModel.homeEditMode.collectAsStateWithLifecycle()
     val browser by viewModel.browser.collectAsStateWithLifecycle()
-    val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
-    val categoryQuery by viewModel.categorySearchQuery.collectAsStateWithLifecycle()
-    val categoryFiles by viewModel.categoryFiles.collectAsStateWithLifecycle()
-    val categoryLoading by viewModel.categoryLoading.collectAsStateWithLifecycle()
+    val selectedCategory by viewModel.categories.selectedCategory.collectAsStateWithLifecycle()
+    val categoryQuery by viewModel.categories.categorySearchQuery.collectAsStateWithLifecycle()
+    val categoryFiles by viewModel.categories.categoryFiles.collectAsStateWithLifecycle()
+    val categoryLoading by viewModel.categories.categoryLoading.collectAsStateWithLifecycle()
     val clipboard by viewModel.clipboard.collectAsStateWithLifecycle()
-    val detailItem by viewModel.detailItem.collectAsStateWithLifecycle()
-    val detailMd5 by viewModel.detailMd5.collectAsStateWithLifecycle()
-    val detailMd5Loading by viewModel.detailMd5Loading.collectAsStateWithLifecycle()
-    val detailExif by viewModel.detailExif.collectAsStateWithLifecycle()
-    val detailMediaMeta by viewModel.detailMediaMeta.collectAsStateWithLifecycle()
+    val detailItem by viewModel.details.detailItem.collectAsStateWithLifecycle()
+    val detailMd5 by viewModel.details.detailMd5.collectAsStateWithLifecycle()
+    val detailMd5Loading by viewModel.details.detailMd5Loading.collectAsStateWithLifecycle()
+    val detailExif by viewModel.details.detailExif.collectAsStateWithLifecycle()
+    val detailMediaMeta by viewModel.details.detailMediaMeta.collectAsStateWithLifecycle()
     val showTransfers by viewModel.showTransferSheet.collectAsStateWithLifecycle()
-    val activeInsightKind by viewModel.activeInsightKind.collectAsStateWithLifecycle()
-    val showAppearance by viewModel.showAppearanceScreen.collectAsStateWithLifecycle()
-    val editingSmb by viewModel.editingSmbSheet.collectAsStateWithLifecycle()
-    val activePreview by viewModel.activePreview.collectAsStateWithLifecycle()
+    val activeInsightKind by viewModel.dashboard.activeInsightKind.collectAsStateWithLifecycle()
+    val showAppearance by viewModel.settings.showAppearanceScreen.collectAsStateWithLifecycle()
+    val editingSmb by viewModel.connections.editingSmbSheet.collectAsStateWithLifecycle()
+    val activePreview by viewModel.previews.activePreview.collectAsStateWithLifecycle()
     val banners by viewModel.banners.collectAsStateWithLifecycle()
 
     OrigamiTheme(settings = prefs.themeSettings) {
@@ -103,7 +107,7 @@ fun OrigamiApp(
         val isWide = spacing.viewMode.isDesktop
         val hazeState = rememberHazeState()
         val pageBg = currentSurfaceColor(SurfaceLevel.PAGE)
-        val bottomInset = if (isWide) 16.dp else spacing.navBarHeight + spacing.navBarBottomPadding + 20.dp
+        val bottomInset = if (isWide) AppSpace.space16 else spacing.navBarHeight + spacing.navBarBottomPadding + AppSpace.space20
         val contentBottomPadding = PaddingValues(bottom = bottomInset)
         val rootPath = viewModel.storageRepository.primaryRootPath()
 
@@ -118,9 +122,9 @@ fun OrigamiApp(
             enabled = activePreview != null || editingSmb.first || showAppearance || destination != AppDestination.HOME || editMode,
         ) {
             when {
-                activePreview != null -> viewModel.closePreview()
-                editingSmb.first -> viewModel.closeSmbSheet()
-                showAppearance -> viewModel.closeAppearanceScreen()
+                activePreview != null -> viewModel.previews.closePreview()
+                editingSmb.first -> viewModel.connections.closeSmbSheet()
+                showAppearance -> viewModel.settings.closeAppearanceScreen()
                 destination == AppDestination.FILES -> viewModel.navigateUpOrHome()
                 destination == AppDestination.CATEGORIES -> viewModel.navigateTo(AppDestination.HOME)
                 destination == AppDestination.SETTINGS -> viewModel.navigateTo(AppDestination.HOME)
@@ -154,12 +158,12 @@ fun OrigamiApp(
                             targetState = destination to showAppearance,
                             transitionSpec = {
                                 if (prefs.themeSettings.tabAnimation == TabAnimation.FADE) {
-                                    fadeIn(tween(140, easing = AppEasing.easeInOut)) togetherWith
-                                        fadeOut(tween(110, easing = AppEasing.easeInOut))
+                                    fadeIn(tween(AppDurations.OVERLAY_EXIT_MS, easing = AppEasing.easeInOut)) togetherWith
+                                        fadeOut(tween(AppDurations.TAB_EXIT_MS, easing = AppEasing.easeInOut))
                                 } else {
                                     val forward = targetState.first.ordinal >= initialState.first.ordinal || targetState.second
-                                    (slideInHorizontally(tween(180, easing = AppEasing.emphasizedDecelerate)) { if (forward) it / 12 else -it / 12 } + fadeIn(tween(160))) togetherWith
-                                        (slideOutHorizontally(tween(150, easing = AppEasing.standardAccelerate)) { if (forward) -it / 16 else it / 16 } + fadeOut(tween(120)))
+                                    (slideInHorizontally(tween(AppDurations.OVERLAY_ENTER_MS, easing = AppEasing.emphasizedDecelerate)) { if (forward) it / 12 else -it / 12 } + fadeIn(tween(AppDurations.SHORT_MS))) togetherWith
+                                        (slideOutHorizontally(tween(AppDurations.PRESS_MS, easing = AppEasing.standardAccelerate)) { if (forward) -it / 16 else it / 16 } + fadeOut(tween(AppDurations.FAST_FADE_MS)))
                                 }
                             },
                             label = "mainContent",
@@ -167,15 +171,15 @@ fun OrigamiApp(
                             when {
                                 dest == AppDestination.SETTINGS && appearanceOpen -> AppearanceScreen(
                                     settings = prefs.themeSettings,
-                                    onUpdateTheme = viewModel::updateTheme,
-                                    onBack = viewModel::closeAppearanceScreen,
+                                    onUpdateTheme = viewModel.settings::updateTheme,
+                                    onBack = viewModel.settings::closeAppearanceScreen,
                                     bottomPadding = contentBottomPadding,
                                 )
                                 dest == AppDestination.HOME -> HomeScreen(
                                     volumes = volumes,
                                     categorySummaries = summaries,
                                     recentFiles = recentFiles,
-                                    transferTasks = transferTasks,
+                                    transferTasks = viewModel.transferTasks.collectAsStateWithLifecycle().value,
                                     scanResult = scanResult,
                                     isScanning = isScanning,
                                     showHiddenFiles = prefs.showHiddenFiles,
@@ -186,23 +190,23 @@ fun OrigamiApp(
                                     hiddenCards = prefs.hiddenCards,
                                     editMode = editMode,
                                     onToggleEditMode = viewModel::toggleHomeEditMode,
-                                    onMoveCard = viewModel::moveDashboardCard,
-                                    onToggleCardVisibility = viewModel::toggleCardVisibility,
+                                    onMoveCard = viewModel.settings::moveDashboardCard,
+                                    onToggleCardVisibility = viewModel.settings::toggleCardVisibility,
                                     onSearchClick = { viewModel.openCategory(null) },
-                                    onScanClick = viewModel::triggerStorageScan,
-                                    onOpenLargeFiles = { viewModel.openStorageInsight(StorageInsightKind.LARGE_FILES) },
-                                    onOpenCleanableFiles = { viewModel.openStorageInsight(StorageInsightKind.CLEANABLE) },
+                                    onScanClick = viewModel.dashboard::triggerStorageScan,
+                                    onOpenLargeFiles = { viewModel.dashboard.openStorageInsight(StorageInsightKind.LARGE_FILES) },
+                                    onOpenCleanableFiles = { viewModel.dashboard.openStorageInsight(StorageInsightKind.CLEANABLE) },
                                     onCategoryClick = { viewModel.openCategory(it) },
                                     onVolumeClick = { viewModel.openDirectory(it.rootPath, fromHome = true) },
                                     onOpenPath = { path -> viewModel.openDirectory(path, fromHome = true) },
-                                    onRecentClick = { viewModel.openFileItem(it, recentFiles) },
+                                    onRecentClick = { viewModel.previews.openFileItem(it, recentFiles) },
                                     onShowAllRecent = { viewModel.openCategory(null) },
-                                    onToggleHidden = viewModel::setShowHiddenFiles,
-                                    onToggleFtp = viewModel::setFtpQuickToggle,
+                                    onToggleHidden = viewModel.settings::setShowHiddenFiles,
+                                    onToggleFtp = viewModel.settings::setFtpQuickToggle,
                                     onToggleRoot = viewModel::setRootModeEnabled,
                                     onOpenSmb = { cfg -> viewModel.openSmbConnection(cfg, "", fromHome = true) },
-                                    onEditSmb = viewModel::openEditSmbSheet,
-                                    onAddSmb = viewModel::openAddSmbSheet,
+                                    onEditSmb = viewModel.connections::openEditSmbSheet,
+                                    onAddSmb = viewModel.connections::openAddSmbSheet,
                                     onOpenTransfers = viewModel::openTransferSheet,
                                     hasAllFilesAccess = hasAccess,
                                     onRequestPermission = onRequestStoragePermission,
@@ -223,22 +227,22 @@ fun OrigamiApp(
                                     onSwitchSourceDirectory = { path -> viewModel.openDirectory(path, asSourceRoot = true) },
                                     onOpenZipEntry = viewModel::openZipArchive,
                                     onOpenSmb = viewModel::openSmbConnection,
-                                    onEditSmb = viewModel::openEditSmbSheet,
-                                    onAddSmb = viewModel::openAddSmbSheet,
+                                    onEditSmb = viewModel.connections::openEditSmbSheet,
+                                    onAddSmb = viewModel.connections::openAddSmbSheet,
                                     onRefresh = viewModel::refreshBrowser,
-                                    onToggleGridView = viewModel::toggleGridView,
-                                    onSetSort = viewModel::setSort,
-                                    onSearchActiveChange = viewModel::setBrowserSearchActive,
-                                    onSearchQueryChange = viewModel::setBrowserSearchQuery,
-                                    onOpenItem = viewModel::openFileItem,
-                                    onToggleSelect = viewModel::toggleSelection,
-                                    onSelectAll = viewModel::selectAll,
-                                    onClearSelection = viewModel::clearSelection,
-                                    onShowDetails = viewModel::showDetails,
+                                    onToggleGridView = viewModel.settings::toggleGridView,
+                                    onSetSort = viewModel.settings::setSort,
+                                    onSearchActiveChange = viewModel.directory::setBrowserSearchActive,
+                                    onSearchQueryChange = viewModel.directory::setBrowserSearchQuery,
+                                    onOpenItem = viewModel.previews::openFileItem,
+                                    onToggleSelect = viewModel.directory::toggleSelection,
+                                    onSelectAll = viewModel.directory::selectAll,
+                                    onClearSelection = viewModel.directory::clearSelection,
+                                    onShowDetails = viewModel.details::showDetails,
                                     onCreateFolder = viewModel::createFolder,
                                     onCreateTextFile = viewModel::createTextFile,
                                     onRenameItem = viewModel::renameItem,
-                                    onDownloadSmbItem = viewModel::downloadSmbFile,
+                                    onDownloadSmbItem = viewModel.connections::downloadSmbFile,
                                     onCopySelected = { viewModel.copyToClipboard(it, ClipboardMode.COPY) },
                                     onMoveSelected = { viewModel.copyToClipboard(it, ClipboardMode.MOVE) },
                                     onShareSelected = viewModel::sharePaths,
@@ -260,23 +264,23 @@ fun OrigamiApp(
                                     sortField = prefs.sortField,
                                     sortAscending = prefs.sortAscending,
                                     onSelectCategory = viewModel::openCategory,
-                                    onSearchQueryChange = viewModel::setCategorySearchQuery,
-                                    onToggleGridView = viewModel::toggleGridView,
-                                    onSetSort = viewModel::setSort,
-                                    onOpenItem = viewModel::openFileItem,
-                                    onShowDetails = viewModel::showDetails,
+                                    onSearchQueryChange = viewModel.categories::setCategorySearchQuery,
+                                    onToggleGridView = viewModel.settings::toggleGridView,
+                                    onSetSort = viewModel.settings::setSort,
+                                    onOpenItem = viewModel.previews::openFileItem,
+                                    onShowDetails = viewModel.details::showDetails,
                                     bottomPadding = contentBottomPadding,
                                     listState = categoriesListState,
                                 )
                                 dest == AppDestination.SETTINGS -> SettingsScreen(
                                     preferences = prefs,
                                     hasAllFilesAccess = hasAccess,
-                                    onOpenAppearance = viewModel::openAppearanceScreen,
-                                    onToggleShowHidden = viewModel::setShowHiddenFiles,
-                                    onToggleGridView = viewModel::toggleGridView,
-                                    onToggleSmartNumericSort = viewModel::setSmartNumericSort,
+                                    onOpenAppearance = viewModel.settings::openAppearanceScreen,
+                                    onToggleShowHidden = viewModel.settings::setShowHiddenFiles,
+                                    onToggleGridView = viewModel.settings::toggleGridView,
+                                    onToggleSmartNumericSort = viewModel.settings::setSmartNumericSort,
                                     onToggleRootMode = viewModel::setRootModeEnabled,
-                                    onAddSmb = viewModel::openAddSmbSheet,
+                                    onAddSmb = viewModel.connections::openAddSmbSheet,
                                     onRequestStoragePermission = onRequestStoragePermission,
                                     onOpenTransfers = viewModel::openTransferSheet,
                                     bottomPadding = contentBottomPadding,
@@ -287,68 +291,13 @@ fun OrigamiApp(
                     }
                 }
 
-                // Global Floating Live Transfer Progress Pill
-                val activeTransfer = transferTasks.firstOrNull { it.status == TransferStatus.RUNNING }
-                AnimatedVisibility(
-                    visible = activeTransfer != null && !showTransfers && activePreview == null && !editingSmb.first,
-                    enter = slideInVertically(AppSprings.navLensTravel()) { it } + fadeIn(tween(180)),
-                    exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(
-                            horizontal = 20.dp,
-                            vertical = if (isWide) 18.dp else spacing.navBarHeight + spacing.navBarBottomPadding + 12.dp,
-                        ),
-                ) {
-                    activeTransfer?.let { task ->
-                        GlassSurface(
-                            shape = AppShapes.Xl,
-                            preset = GlassPreset.PILL,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { viewModel.openTransferSheet() },
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = "${task.type.label} · ${task.title}",
-                                        style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                        color = AppTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.MiddleEllipsis,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    Text(
-                                        text = "${task.progressPercent}% · ${FileFormatters.formatSpeed(task.speedBytesPerSec)}",
-                                        style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                        color = AppTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                    )
-                                }
-                                WavyMeter(
-                                    progress = task.progress,
-                                    amplitudeFraction = 0.8f,
-                                )
-                            }
-                        }
-                    }
-                }
+                LiveTransferPill(viewModel, visible = !showTransfers && activePreview == null && !editingSmb.first)
 
                 // Bottom Floating/Docked Nav (hidden during multi-select, fullscreen preview, or remote server editor)
                 AnimatedVisibility(
                     visible = !isWide && activePreview == null && !editingSmb.first && !(destination == AppDestination.FILES && browser.inSelectionMode),
-                    enter = slideInVertically(AppSprings.navLensTravel()) { it } + fadeIn(tween(180)),
-                    exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
+                    enter = slideInVertically(AppSprings.navLensTravel()) { it } + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
+                    exit = slideOutVertically(tween(AppDurations.OVERLAY_ENTER_MS)) { it } + fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
                     modifier = Modifier.align(Alignment.BottomCenter),
                 ) {
                     OrigamiBottomNav(
@@ -362,8 +311,8 @@ fun OrigamiApp(
                 AnimatedContent(
                     targetState = fullscreenPreview,
                     transitionSpec = {
-                        (fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.96f)) togetherWith
-                            (fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.98f))
+                        (fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)) + scaleIn(tween(AppDurations.OVERLAY_ENTER_MS), initialScale = 0.96f)) togetherWith
+                            (fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)) + scaleOut(tween(AppDurations.OVERLAY_EXIT_MS), targetScale = 0.98f))
                     },
                     label = "fullscreenPreview",
                 ) { preview ->
@@ -371,20 +320,33 @@ fun OrigamiApp(
                         is PreviewRequest.Image -> ImagePreviewScreen(
                             items = preview.items,
                             initialIndex = preview.initialIndex,
-                            onClose = viewModel::closePreview,
+                            onClose = viewModel.previews::closePreview,
                             onShare = { viewModel.sharePaths(listOf(it.path)) },
-                            onDownloadSmb = viewModel::downloadSmbFile,
-                            onShowDetails = viewModel::showDetails,
+                            onDownloadSmb = viewModel.connections::downloadSmbFile,
+                            onShowDetails = viewModel.details::showDetails,
+                        )
+                        is PreviewRequest.Video -> VideoPreviewScreen(
+                            initial = preview.item,
+                            library = preview.library,
+                            remoteFiles = viewModel.remoteFiles,
+                            onClose = viewModel.previews::closePreview,
+                            onExternal = { video ->
+                                if (video.isRemoteSmb) {
+                                    viewModel.previews.closePreview()
+                                    viewModel.previews.openRemoteViaTempCache(video, forceExternal = true)
+                                } else if (!viewModel.storageRepository.openWithExternalApp(video.path)) {
+                                    viewModel.showBanner("未找到外部播放器")
+                                }
+                            },
                         )
                         is PreviewRequest.Media -> MediaPreviewScreen(
                             item = preview.item,
-                            smbRepository = viewModel.smbRepository,
-                            ftpSftpRepository = viewModel.ftpSftpRepository,
-                            onClose = viewModel::closePreview,
+                            remoteFiles = viewModel.remoteFiles,
+                            onClose = viewModel.previews::closePreview,
                             onOpenExternal = {
                                 if (preview.item.isRemoteSmb) {
-                                    viewModel.closePreview()
-                                    viewModel.openRemoteViaTempCache(preview.item, forceExternal = true)
+                                    viewModel.previews.closePreview()
+                                    viewModel.previews.openRemoteViaTempCache(preview.item, forceExternal = true)
                                 } else {
                                     viewModel.storageRepository.openWithExternalApp(preview.item.path)
                                 }
@@ -392,15 +354,15 @@ fun OrigamiApp(
                         )
                         is PreviewRequest.Pdf -> PdfPreviewScreen(
                             item = preview.item,
-                            onClose = viewModel::closePreview,
+                            onClose = viewModel.previews::closePreview,
                         )
                         is PreviewRequest.TextCode -> CodeTextPreviewScreen(
                             item = preview.item,
-                            smbRepository = viewModel.smbRepository,
-                            ftpSftpRepository = viewModel.ftpSftpRepository,
+                            remoteFiles = viewModel.remoteFiles,
                             rootRepository = viewModel.rootRepository,
-                            onSaved = { viewModel.showBanner(it) },
-                            onClose = viewModel::closePreview,
+                            onSaved = { viewModel.onTextSaved(preview.item) },
+                            onError = { viewModel.showBanner(it, com.origami.files.data.BannerTone.ERROR) },
+                            onClose = viewModel.previews::closePreview,
                         )
                         else -> {}
                     }
@@ -412,7 +374,7 @@ fun OrigamiApp(
                         item = apkPreview.item,
                         metadata = apkPreview.metadata,
                         onInstall = { viewModel.storageRepository.installApk(apkPreview.item.path) },
-                        onDismiss = viewModel::closePreview,
+                        onDismiss = viewModel.previews::closePreview,
                     )
                 }
 
@@ -425,25 +387,25 @@ fun OrigamiApp(
                         md5Loading = detailMd5Loading,
                         exif = detailExif,
                         mediaMeta = detailMediaMeta,
-                        onOpen = { viewModel.openFileItem(item) },
+                        onOpen = { viewModel.previews.openFileItem(item) },
                         onShare = { viewModel.sharePaths(listOf(item.path)) },
                         onDownloadSmb = if (item.isRemoteSmb && !item.isDirectory) {
-                            { viewModel.downloadSmbFile(item) }
+                            { viewModel.connections.downloadSmbFile(item) }
                         } else null,
-                        onToggleFavorite = { viewModel.toggleFavorite(item.path) },
+                        onToggleFavorite = { viewModel.settings.toggleFavorite(item.path) },
                         onRename = { viewModel.renameItem(item, it) },
                         onDelete = { viewModel.deletePaths(listOf(item.path)) },
                         onExtractZip = { viewModel.extractZipItem(item) },
-                        onComputeMd5 = viewModel::computeDetailMd5,
+                        onComputeMd5 = viewModel.details::computeDetailMd5,
                         onCopyPath = { viewModel.copyTextToSystemClipboard("路径", item.path) },
-                        onDismiss = viewModel::dismissDetails,
+                        onDismiss = viewModel.details::dismissDetails,
                     )
                 }
 
                 // Transfer Tasks Sheet
                 if (showTransfers) {
                     TransferSheet(
-                        tasks = transferTasks,
+                        tasks = viewModel.transferTasks.collectAsStateWithLifecycle().value,
                         onCancelTask = viewModel.transferManager::cancelTask,
                         onClearFinished = viewModel.transferManager::clearFinished,
                         onDismiss = viewModel::closeTransferSheet,
@@ -462,26 +424,49 @@ fun OrigamiApp(
                         isScanning = isScanning,
                         isDeleting = isDeleting,
                         rootPath = rootPath,
-                        onRescan = viewModel::triggerStorageScan,
-                        onOpenItem = viewModel::openFileItem,
-                        onShowDetails = viewModel::showDetails,
+                        onRescan = viewModel.dashboard::triggerStorageScan,
+                        onOpenItem = viewModel.previews::openFileItem,
+                        onShowDetails = viewModel.details::showDetails,
                         onDeletePaths = viewModel::deletePaths,
-                        onDismiss = viewModel::closeStorageInsight,
+                        onDismiss = viewModel.dashboard::closeStorageInsight,
                     )
                 }
 
                 // Remote Server Add / Edit Full-Screen Page (zero sheet drag-scroll conflict)
                 AnimatedVisibility(
                     visible = editingSmb.first,
-                    enter = slideInVertically(AppSprings.openContainer()) { it / 6 } + fadeIn(tween(180)),
-                    exit = slideOutVertically(tween(180)) { it / 6 } + fadeOut(tween(140)),
+                    enter = slideInVertically(AppSprings.openContainer()) { it / 6 } + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
+                    exit = slideOutVertically(tween(AppDurations.OVERLAY_ENTER_MS)) { it / 6 } + fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
                 ) {
                     SmbConnectionSheet(
                         initial = editingSmb.second,
-                        onTest = viewModel::testSmbConnection,
-                        onSave = { cfg, openNow -> viewModel.saveSmbConnection(cfg, openNow) },
-                        onDelete = editingSmb.second?.let { { id -> viewModel.deleteSmbConnection(id) } },
-                        onDismiss = viewModel::closeSmbSheet,
+                        onTest = viewModel.connections::testSmbConnection,
+                        onSave = { cfg, openNow -> viewModel.connections.saveSmbConnection(cfg, openNow) },
+                        onDelete = editingSmb.second?.let { { id -> viewModel.connections.deleteSmbConnection(id) } },
+                        onDismiss = viewModel.connections::closeSmbSheet,
+                    )
+                }
+
+                val hostConfirmation by viewModel.remoteFiles.hostConfirmation.collectAsStateWithLifecycle()
+                hostConfirmation?.let { request ->
+                    AlertDialog(
+                        onDismissRequest = { request.answer(false) },
+                        shape = AppShapes.Alert,
+                        title = { Text(if (request.previous == null) "确认 SFTP 服务器" else "SFTP 主机密钥已改变") },
+                        text = {
+                            Text(buildString {
+                                appendLine(request.endpoint)
+                                request.previous?.let { appendLine("原指纹\n$it") }
+                                appendLine("当前指纹\n${request.fingerprint}")
+                                append("请通过可信渠道与服务器管理员核对指纹。无法确认时请取消连接。")
+                            })
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { request.answer(true) }) {
+                                Text(if (request.previous == null) "核对并信任" else "确认更换密钥")
+                            }
+                        },
+                        dismissButton = { TextButton(onClick = { request.answer(false) }) { Text("取消") } },
                     )
                 }
 
@@ -491,6 +476,69 @@ fun OrigamiApp(
                     onDismiss = viewModel::dismissBanner,
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.LiveTransferPill(viewModel: MainViewModel, visible: Boolean) {
+    val spacing = AppTheme.spacing
+    val isWide = spacing.viewMode.isDesktop
+    val transferTasks by viewModel.transferTasks.collectAsStateWithLifecycle()
+    // Global Floating Live Transfer Progress Pill
+    val activeTransfer = transferTasks.firstOrNull { it.status == TransferStatus.RUNNING }
+    AnimatedVisibility(
+        visible = activeTransfer != null && visible,
+        enter = slideInVertically(AppSprings.navLensTravel()) { it } + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
+        exit = slideOutVertically(tween(AppDurations.OVERLAY_ENTER_MS)) { it } + fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .navigationBarsPadding()
+            .padding(
+                horizontal = AppSpace.space20,
+                vertical = if (isWide) AppSpace.space18 else spacing.navBarHeight + spacing.navBarBottomPadding + AppSpace.space12,
+            ),
+    ) {
+        activeTransfer?.let { task ->
+            GlassSurface(
+                shape = AppShapes.Xl,
+                preset = GlassPreset.PILL,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { viewModel.openTransferSheet() },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AppSpace.space16, vertical = AppSpace.space10),
+                    verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "${task.type.label} · ${task.title}",
+                            style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = AppTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.MiddleEllipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "${task.progressPercent}% · ${FileFormatters.formatSpeed(task.speedBytesPerSec)}",
+                            style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = AppTheme.colorScheme.primary,
+                            maxLines = 1,
+                        )
+                    }
+                    WavyMeter(
+                        progress = task.progress,
+                        amplitudeFraction = 0.8f,
+                    )
+                }
             }
         }
     }

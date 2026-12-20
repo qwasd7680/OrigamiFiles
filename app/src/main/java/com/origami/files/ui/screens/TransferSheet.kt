@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -26,17 +26,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.TransferStatus
 import com.origami.files.data.TransferTask
 import com.origami.files.ui.components.EmptyStateView
 import com.origami.files.ui.components.FileTypeBadge
-import com.origami.files.ui.components.GroupedListSection
-import com.origami.files.ui.components.ListRowDivider
+import com.origami.files.ui.components.LazyGroupedRowContainer
 import com.origami.files.ui.components.WavyMeter
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.DashboardText
 import com.origami.files.ui.theme.ElevatedSurfaceTheme
@@ -62,12 +62,12 @@ fun TransferSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 28.dp),
+                    .padding(bottom = AppSpace.space28),
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                        .padding(horizontal = AppSpace.space20, vertical = AppSpace.space8),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -76,10 +76,10 @@ fun TransferSheet(
                         style = AppText.TITLE3.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurface,
                     )
-                    if (tasks.any { it.status != TransferStatus.RUNNING }) {
+                    if (tasks.any { !it.active }) {
                         TextButton(onClick = onClearFinished) {
-                            Icon(Icons.Rounded.DeleteSweep, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.size(4.dp))
+                            Icon(Icons.Rounded.DeleteSweep, null, modifier = Modifier.size(AppSpace.space18))
+                            Spacer(Modifier.size(AppSpace.space4))
                             Text("清除已完成")
                         }
                     }
@@ -93,12 +93,9 @@ fun TransferSheet(
                     )
                 } else {
                     LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                        item {
-                            GroupedListSection {
-                                tasks.forEachIndexed { idx, task ->
-                                    TransferTaskRow(task = task, onCancel = { onCancelTask(task.id) })
-                                    if (idx < tasks.lastIndex) ListRowDivider(startInset = 68.dp)
-                                }
+                        itemsIndexed(tasks, key = { _, task -> task.id }) { index, task ->
+                            LazyGroupedRowContainer(index, tasks.size, dividerStartInset = AppSizes.transferDividerInset) {
+                                TransferTaskRow(task = task, onCancel = { onCancelTask(task.id) })
                             }
                         }
                     }
@@ -117,15 +114,15 @@ private fun TransferTaskRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = AppSpace.space16, vertical = AppSpace.space12),
+        verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
         ) {
-            FileTypeBadge(category = task.category, size = 36.dp)
+            FileTypeBadge(category = task.category, size = AppSpace.space36)
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "${task.type.label} · ${task.title}",
@@ -135,6 +132,7 @@ private fun TransferTaskRow(
                     overflow = TextOverflow.MiddleEllipsis,
                 )
                 val statusText = when (task.status) {
+                    TransferStatus.QUEUED -> "等待传输"
                     TransferStatus.RUNNING ->
                         "${task.progressPercent}% · ${FileFormatters.formatBytes(task.bytesProcessed)} / ${FileFormatters.formatBytes(task.totalBytes)} · ${FileFormatters.formatSpeed(task.speedBytesPerSec)} · ${FileFormatters.formatEta(task.etaSeconds)}"
                     TransferStatus.COMPLETED -> "已完成 · ${FileFormatters.formatBytes(task.totalBytes)}"
@@ -153,7 +151,7 @@ private fun TransferTaskRow(
                 )
             }
             when (task.status) {
-                TransferStatus.RUNNING -> {
+                TransferStatus.QUEUED, TransferStatus.RUNNING -> {
                     IconButton(onClick = onCancel) {
                         Icon(Icons.Rounded.Cancel, "取消", tint = scheme.onSurfaceVariant)
                     }
