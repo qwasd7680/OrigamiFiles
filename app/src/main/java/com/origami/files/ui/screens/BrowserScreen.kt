@@ -2,6 +2,7 @@ package com.origami.files.ui.screens
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -16,6 +17,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -188,7 +191,7 @@ fun BrowserScreen(
 
     val subtitleText = buildString {
         when {
-            state.inSmbMode -> append("SMB · ${filteredItems.size} 项")
+            state.activeSmbConfig != null -> append("${state.activeSmbConfig.protocol.label} · ${filteredItems.size} 项")
             state.isRootBrowsing -> append("ROOT · ${filteredItems.size} 项")
             state.inZipMode -> append("ZIP · ${filteredItems.size} 项")
             else -> append("${filteredItems.size} 项")
@@ -1061,7 +1064,7 @@ private fun SourceSwitcherBar(
         item {
             SourceChip(
                 icon = Icons.Rounded.Add,
-                label = "SMB",
+                label = "远程",
                 selected = false,
                 onClick = onAddSmb,
             )
@@ -1079,21 +1082,42 @@ private fun SourceChip(
     onLongClick: (() -> Unit)? = null,
 ) {
     val scheme = AppTheme.colorScheme
-    val bg = when {
-        selected && tintOverride != null -> tintOverride.copy(alpha = 0.2f)
-        selected -> scheme.primary
-        else -> currentSurfaceColor(SurfaceLevel.CARD)
-    }
-    val fg = when {
-        selected && tintOverride != null -> tintOverride
-        selected -> scheme.onPrimary
-        else -> scheme.onSurface
-    }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = AppSprings.cardPress(),
+        label = "sourceChipScale",
+    )
+    val bg by animateColorAsState(
+        targetValue = when {
+            selected && tintOverride != null -> tintOverride.copy(alpha = 0.2f)
+            selected -> scheme.primary
+            else -> currentSurfaceColor(SurfaceLevel.CARD)
+        },
+        animationSpec = tween(160),
+        label = "sourceChipBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = when {
+            selected && tintOverride != null -> tintOverride
+            selected -> scheme.onPrimary
+            else -> scheme.onSurface
+        },
+        animationSpec = tween(160),
+        label = "sourceChipFg",
+    )
     Row(
         modifier = Modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(AppShapes.Full)
             .background(bg)
             .combinedClickable(
+                interactionSource = interactionSource,
+                indication = null,
                 onClick = onClick,
                 onLongClick = onLongClick,
             )
@@ -1128,7 +1152,8 @@ private fun BreadcrumbBar(
     val crumbs = buildList {
         if (state.activeSmbConfig != null) {
             val cfg = state.activeSmbConfig
-            add(Crumb("${cfg.displayLabel}/${cfg.shareName}") { onOpenSmb(cfg, "") })
+            val rootLabel = if (cfg.shareName.isNotBlank()) "${cfg.displayLabel}/${cfg.shareName}" else cfg.displayLabel
+            add(Crumb(rootLabel) { onOpenSmb(cfg, "") })
             SmbPathUtils.segments(state.smbPath).forEach { (part, rel) ->
                 add(Crumb(part) { onOpenSmb(cfg, rel) })
             }

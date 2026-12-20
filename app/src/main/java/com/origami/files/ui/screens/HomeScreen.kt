@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import com.origami.files.data.CategorySummary
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
+import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.StorageScanResult
 import com.origami.files.data.StorageVolumeInfo
@@ -178,14 +179,18 @@ fun HomeScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     AnimatedVisibility(
-                        visible = editMode,
+                        visible = editMode || primaryVolume != null,
                         enter = expandVertically(AppSprings.sortableMove()) + fadeIn(tween(180)),
                         exit = shrinkVertically(tween(160)) + fadeOut(tween(120)),
                     ) {
                         Text(
-                            text = "编辑仪表盘 · 调整顺序或显示状态",
+                            text = if (editMode) {
+                                "编辑仪表盘 · 调整顺序或显示状态"
+                            } else {
+                                "内部存储剩余 ${FileFormatters.formatBytes(primaryVolume?.freeBytes ?: 0L)}"
+                            },
                             style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
-                            color = scheme.primary,
+                            color = if (editMode) scheme.primary else scheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -563,8 +568,8 @@ private fun StorageHeroCard(
                     )
                 }
 
-                // Multi-segment storage proportion bar
-                val topSegments = listOf(
+                // Multi-segment storage proportion bar + compact legend
+                val categoryEntries = listOf(
                     FileCategory.IMAGE,
                     FileCategory.VIDEO,
                     FileCategory.AUDIO,
@@ -574,9 +579,36 @@ private fun StorageHeroCard(
                 ).map { cat ->
                     val bytes = categorySummaries.firstOrNull { it.category == cat }?.totalBytes ?: 0L
                     val color = FileTypeStyle.badgeColorsFor(cat, scheme, AppTheme.isDark, AppTheme.colors.colorStyle).plate
-                    ProportionSegment(value = bytes, color = color)
+                    cat to ProportionSegment(value = bytes, color = color)
                 }
-                ProportionBar(segments = topSegments)
+                ProportionBar(segments = categoryEntries.map { it.second })
+                val topLegend = categoryEntries.filter { it.second.value > 0L }.sortedByDescending { it.second.value }.take(4)
+                if (topLegend.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        topLegend.forEach { (cat, seg) ->
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .background(seg.color, AppShapes.Full),
+                                )
+                                Text(
+                                    text = cat.displayName,
+                                    style = DashboardText.label(AppTheme.fontFamily),
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -971,7 +1003,7 @@ private fun NetworkSmbCard(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             DashboardCardHeader(
-                title = "网络共享（SMB）",
+                title = "远程服务器",
                 icon = Icons.Rounded.Dns,
                 leading = { if (connections.isNotEmpty()) CountPill(connections.size) },
                 trailing = {
@@ -1003,13 +1035,18 @@ private fun NetworkSmbCard(
                         .padding(horizontal = 12.dp, vertical = 14.dp),
                 ) {
                     Text(
-                        text = "连接 NAS / 电脑 SMB2·3 共享，图片免下载直连滑动预览",
+                        text = "添加 SMB / FTP / SFTP 服务器，图片免下载直连滑动预览",
                         style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurfaceVariant,
                     )
                 }
             } else {
                 connections.forEach { cfg ->
+                    val badgeColor = when (cfg.protocol) {
+                        RemoteProtocol.SMB -> androidx.compose.ui.graphics.Color(0xFF007AFF)
+                        RemoteProtocol.FTP -> androidx.compose.ui.graphics.Color(0xFF34C759)
+                        RemoteProtocol.SFTP -> androidx.compose.ui.graphics.Color(0xFF8B5CF6)
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -1020,7 +1057,11 @@ private fun NetworkSmbCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        LetterAvatar(text = "SB", size = 34.dp)
+                        LetterAvatar(
+                            text = cfg.protocol.shortBadge,
+                            size = 34.dp,
+                            color = badgeColor,
+                        )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = cfg.displayLabel,

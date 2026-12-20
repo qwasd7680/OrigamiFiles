@@ -179,7 +179,7 @@ fun SettingsScreen(
                 )
                 ListRowDivider()
                 PrismListRow(
-                    title = "SMB 网络共享",
+                    title = "远程服务器（SMB / FTP / SFTP）",
                     subtitle = "已配置 ${preferences.smbConnections.size} 个连接，支持图片免下载滑动预览",
                     value = "添加",
                     leadingIcon = Icons.Rounded.Dns,

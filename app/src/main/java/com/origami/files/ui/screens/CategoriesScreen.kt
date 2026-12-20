@@ -121,7 +121,7 @@ fun CategoriesScreen(
                 }
             },
             singleLine = true,
-            shape = AppShapes.Md,
+            shape = AppShapes.Full,
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = insetColor,
                 unfocusedContainerColor = insetColor,

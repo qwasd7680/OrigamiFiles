@@ -357,9 +357,10 @@ fun LetterAvatar(
     text: String,
     modifier: Modifier = Modifier,
     size: androidx.compose.ui.unit.Dp = 36.dp,
+    color: androidx.compose.ui.graphics.Color? = null,
 ) {
-    val bg = currentSurfaceColor(SurfaceLevel.INSET)
-    val fg = AppTheme.colorScheme.onSurfaceVariant
+    val bg = color?.copy(alpha = if (AppTheme.isDark) 0.22f else 0.14f) ?: currentSurfaceColor(SurfaceLevel.INSET)
+    val fg = color ?: AppTheme.colorScheme.onSurfaceVariant
     Box(
         modifier = modifier
             .size(size)

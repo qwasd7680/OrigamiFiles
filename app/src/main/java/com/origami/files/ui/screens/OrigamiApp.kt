@@ -100,10 +100,11 @@ fun OrigamiApp(
         val settingsListState = rememberLazyListState()
 
         BackHandler(
-            enabled = activePreview != null || showAppearance || destination != AppDestination.HOME || editMode,
+            enabled = activePreview != null || editingSmb.first || showAppearance || destination != AppDestination.HOME || editMode,
         ) {
             when {
                 activePreview != null -> viewModel.closePreview()
+                editingSmb.first -> viewModel.closeSmbSheet()
                 showAppearance -> viewModel.closeAppearanceScreen()
                 destination == AppDestination.FILES -> viewModel.navigateUpOrHome()
                 destination == AppDestination.CATEGORIES -> viewModel.navigateTo(AppDestination.HOME)
@@ -267,9 +268,9 @@ fun OrigamiApp(
                     }
                 }
 
-                // Bottom Floating/Docked Nav (hidden during multi-select or fullscreen preview)
+                // Bottom Floating/Docked Nav (hidden during multi-select, fullscreen preview, or remote server editor)
                 AnimatedVisibility(
-                    visible = !isWide && activePreview == null && !(destination == AppDestination.FILES && browser.inSelectionMode),
+                    visible = !isWide && activePreview == null && !editingSmb.first && !(destination == AppDestination.FILES && browser.inSelectionMode),
                     enter = slideInVertically(AppSprings.navLensTravel()) { it } + fadeIn(tween(180)),
                     exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
                     modifier = Modifier.align(Alignment.BottomCenter),
@@ -310,6 +311,7 @@ fun OrigamiApp(
                         is PreviewRequest.TextCode -> CodeTextPreviewScreen(
                             item = preview.item,
                             smbRepository = viewModel.smbRepository,
+                            ftpSftpRepository = viewModel.ftpSftpRepository,
                             rootRepository = viewModel.rootRepository,
                             onSaved = { viewModel.showBanner(it) },
                             onClose = viewModel::closePreview,
@@ -382,8 +384,12 @@ fun OrigamiApp(
                     )
                 }
 
-                // SMB Add / Edit Sheet
-                if (editingSmb.first) {
+                // Remote Server Add / Edit Full-Screen Page (zero sheet drag-scroll conflict)
+                AnimatedVisibility(
+                    visible = editingSmb.first,
+                    enter = slideInVertically(AppSprings.openContainer()) { it / 6 } + fadeIn(tween(180)),
+                    exit = slideOutVertically(tween(180)) { it / 6 } + fadeOut(tween(140)),
+                ) {
                     SmbConnectionSheet(
                         initial = editingSmb.second,
                         onTest = viewModel::testSmbConnection,
