@@ -53,6 +53,7 @@ import com.origami.files.data.FileItem
 import com.origami.files.data.MultiFormatThumbRequest
 import com.origami.files.data.RootImageRequest
 import com.origami.files.data.SmbImageRequest
+import com.origami.files.data.SmbReadPriority
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
@@ -139,18 +140,38 @@ fun FileThumbnail(
 
     val model: Any = remember(item.path, item.lastModifiedMs, item.isRemoteSmb, item.isRootProtected, item.category) {
         when {
-            isSmbImage -> ImageRequest.Builder(context)
-                .data(SmbImageRequest(item.smbConnectionId!!, item.smbRelativePath!!, maxDimensionPx = 360))
-                .diskCachePolicy(CachePolicy.DISABLED)
-                .memoryCachePolicy(CachePolicy.ENABLED)
-                .build()
-            isRootImage -> ImageRequest.Builder(context)
-                .data(RootImageRequest(item.path, maxDimensionPx = 360))
-                .diskCachePolicy(CachePolicy.DISABLED)
-                .memoryCachePolicy(CachePolicy.ENABLED)
-                .build()
+            isSmbImage -> {
+                val req = SmbImageRequest(
+                    connectionId = item.smbConnectionId,
+                    remotePath = item.smbRelativePath,
+                    maxDimensionPx = SmbImageRequest.THUMB_MAX_DIM_PX,
+                    lastModifiedMs = item.lastModifiedMs,
+                    isThumbnail = true,
+                    priority = SmbReadPriority.THUMBNAIL,
+                )
+                ImageRequest.Builder(context)
+                    .data(req)
+                    .memoryCacheKey(req.cacheKey())
+                    .diskCachePolicy(CachePolicy.DISABLED)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .build()
+            }
+            isRootImage -> {
+                val req = RootImageRequest(
+                    path = item.path,
+                    maxDimensionPx = SmbImageRequest.THUMB_MAX_DIM_PX,
+                    lastModifiedMs = item.lastModifiedMs,
+                    isThumbnail = true,
+                )
+                ImageRequest.Builder(context)
+                    .data(req)
+                    .memoryCacheKey(req.cacheKey())
+                    .diskCachePolicy(CachePolicy.DISABLED)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .build()
+            }
             item.category == FileCategory.IMAGE -> item.path
-            else -> MultiFormatThumbRequest(item.path, item.category)
+            else -> MultiFormatThumbRequest(item.path, item.category, item.lastModifiedMs)
         }
     }
 

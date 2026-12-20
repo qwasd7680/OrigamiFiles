@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -51,6 +52,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -61,12 +63,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import coil3.SingletonImageLoader
 import coil3.compose.SubcomposeAsyncImage
+import coil3.memory.MemoryCache
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import coil3.toBitmap
 import com.origami.files.data.FileItem
 import com.origami.files.data.RootImageRequest
 import com.origami.files.data.SmbImageRequest
+import com.origami.files.data.SmbReadPriority
 import com.origami.files.ui.components.GlassCircleButton
 import com.origami.files.ui.components.GlassPreset
 import com.origami.files.ui.components.GlassSurface
@@ -147,23 +153,65 @@ fun ImagePreviewScreen(
                 )
             }
 
-            val model: Any = remember(item.path, item.isRemoteSmb, item.isRootProtected) {
+            val isCurrentPage = page == pagerState.currentPage
+            val priority = if (isCurrentPage) SmbReadPriority.HIGH else SmbReadPriority.PREFETCH
+            val model: Any = remember(item.path, item.lastModifiedMs, item.isRemoteSmb, item.isRootProtected, priority) {
                 when {
                     item.isRemoteSmb && item.smbConnectionId != null && item.smbRelativePath != null -> {
+                        val req = SmbImageRequest(
+                            connectionId = item.smbConnectionId,
+                            remotePath = item.smbRelativePath,
+                            maxDimensionPx = SmbImageRequest.PREVIEW_MAX_DIM_PX,
+                            lastModifiedMs = item.lastModifiedMs,
+                            isThumbnail = false,
+                            priority = priority,
+                        )
                         ImageRequest.Builder(context)
-                            .data(SmbImageRequest(item.smbConnectionId, item.smbRelativePath, maxDimensionPx = 2560))
+                            .data(req)
+                            .memoryCacheKey(req.cacheKey())
                             .diskCachePolicy(CachePolicy.DISABLED)
                             .memoryCachePolicy(CachePolicy.ENABLED)
                             .build()
                     }
                     item.isRootProtected -> {
+                        val req = RootImageRequest(
+                            path = item.path,
+                            maxDimensionPx = SmbImageRequest.PREVIEW_MAX_DIM_PX,
+                            lastModifiedMs = item.lastModifiedMs,
+                            isThumbnail = false,
+                        )
                         ImageRequest.Builder(context)
-                            .data(RootImageRequest(item.path, maxDimensionPx = 2560))
+                            .data(req)
+                            .memoryCacheKey(req.cacheKey())
                             .diskCachePolicy(CachePolicy.DISABLED)
                             .memoryCachePolicy(CachePolicy.ENABLED)
                             .build()
                     }
                     else -> item.path
+                }
+            }
+            val cachedThumbBitmap = remember(item.path, item.lastModifiedMs, item.isRemoteSmb, item.isRootProtected) {
+                val thumbKey = when {
+                    item.isRemoteSmb && item.smbConnectionId != null && item.smbRelativePath != null ->
+                        SmbImageRequest.thumbCacheKey(item.smbConnectionId, item.smbRelativePath, item.lastModifiedMs)
+                    item.isRootProtected ->
+                        RootImageRequest(
+                            path = item.path,
+                            maxDimensionPx = SmbImageRequest.THUMB_MAX_DIM_PX,
+                            lastModifiedMs = item.lastModifiedMs,
+                            isThumbnail = true,
+                        ).cacheKey()
+                    else -> null
+                }
+                if (thumbKey != null) {
+                    runCatching {
+                        SingletonImageLoader.get(context).memoryCache
+                            ?.get(MemoryCache.Key(thumbKey))
+                            ?.image
+                            ?.toBitmap()
+                    }.getOrNull()
+                } else {
+                    null
                 }
             }
 
@@ -247,15 +295,44 @@ fun ImagePreviewScreen(
                         },
                     loading = {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                LoadingIndicator()
-                                if (item.isRemoteSmb) {
-                                    Spacer(Modifier.height(10.dp))
-                                    Text(
-                                        text = "SMB 内存直连加载中…",
-                                        style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                                        color = Color.White.copy(alpha = 0.8f),
+                            if (cachedThumbBitmap != null) {
+                                Image(
+                                    bitmap = cachedThumbBitmap.asImageBitmap(),
+                                    contentDescription = item.name,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .navigationBarsPadding()
+                                        .padding(bottom = 84.dp)
+                                        .background(Color.Black.copy(alpha = 0.55f), AppShapes.Full)
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    LoadingIndicator(
+                                        modifier = Modifier.size(14.dp),
+                                        color = Color.White,
                                     )
+                                    Text(
+                                        text = "正在加载高清图…",
+                                        style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
+                                        color = Color.White.copy(alpha = 0.9f),
+                                    )
+                                }
+                            } else {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    LoadingIndicator()
+                                    if (item.isRemoteSmb) {
+                                        Spacer(Modifier.height(10.dp))
+                                        Text(
+                                            text = "SMB 内存直连加载中…",
+                                            style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                                            color = Color.White.copy(alpha = 0.8f),
+                                        )
+                                    }
                                 }
                             }
                         }

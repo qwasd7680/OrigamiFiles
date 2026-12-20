@@ -18,6 +18,8 @@ import coil3.decode.DataSource
 import coil3.fetch.FetchResult
 import coil3.fetch.Fetcher
 import coil3.fetch.ImageFetchResult
+import coil3.key.Keyer
+import coil3.memory.MemoryCache
 import coil3.request.Options
 import com.origami.files.ui.theme.FileCategory
 import java.io.ByteArrayInputStream
@@ -26,46 +28,79 @@ import java.io.File
 data class MultiFormatThumbRequest(
     val path: String,
     val category: FileCategory,
-)
+    val lastModifiedMs: Long = 0L,
+) {
+    fun cacheKey(): String = "thumb:${category.name}:$path:$lastModifiedMs"
+}
 
 data class SmbImageRequest(
     val connectionId: String,
     val remotePath: String,
-    val maxDimensionPx: Int = 2560,
-)
+    val maxDimensionPx: Int = PREVIEW_MAX_DIM_PX,
+    val lastModifiedMs: Long = 0L,
+    val isThumbnail: Boolean = false,
+    val priority: SmbReadPriority = SmbReadPriority.HIGH,
+) {
+    // Exclude priority so a prefetched image immediately hits RAM cache when promoted to HIGH
+    fun cacheKey(): String = "smb:$connectionId:$remotePath:$maxDimensionPx:$lastModifiedMs"
+
+    companion object {
+        const val THUMB_MAX_DIM_PX = 240
+        const val PREVIEW_MAX_DIM_PX = 2048
+
+        fun thumbCacheKey(
+            connectionId: String,
+            remotePath: String,
+            lastModifiedMs: Long,
+        ): String = "smb:$connectionId:$remotePath:$THUMB_MAX_DIM_PX:$lastModifiedMs"
+    }
+}
 
 data class RootImageRequest(
     val path: String,
-    val maxDimensionPx: Int = 2560,
-)
+    val maxDimensionPx: Int = SmbImageRequest.PREVIEW_MAX_DIM_PX,
+    val lastModifiedMs: Long = 0L,
+    val isThumbnail: Boolean = false,
+) {
+    fun cacheKey(): String = "root:$path:$maxDimensionPx:$lastModifiedMs"
+}
 
-internal fun decodeSampledBitmapWithExif(
-    bytes: ByteArray,
+class SmbImageKeyer : Keyer<SmbImageRequest> {
+    override fun key(data: SmbImageRequest, options: Options): String = data.cacheKey()
+}
+
+class RootImageKeyer : Keyer<RootImageRequest> {
+    override fun key(data: RootImageRequest, options: Options): String = data.cacheKey()
+}
+
+class MultiFormatThumbKeyer : Keyer<MultiFormatThumbRequest> {
+    override fun key(data: MultiFormatThumbRequest, options: Options): String = data.cacheKey()
+}
+
+internal fun isJpegHeader(bytes: ByteArray): Boolean =
+    bytes.size >= 3 &&
+        bytes[0] == 0xFF.toByte() &&
+        bytes[1] == 0xD8.toByte() &&
+        bytes[2] == 0xFF.toByte()
+
+internal fun calculateInSampleSize(
+    srcWidth: Int,
+    srcHeight: Int,
     maxDimensionPx: Int,
-): Bitmap? {
-    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-
+): Int {
+    if (srcWidth <= 0 || srcHeight <= 0 || maxDimensionPx <= 0) return 1
     var sampleSize = 1
-    while (
-        bounds.outWidth / sampleSize > maxDimensionPx * 2 ||
-        bounds.outHeight / sampleSize > maxDimensionPx * 2
-    ) {
+    val maxSrc = maxOf(srcWidth, srcHeight)
+    while (maxSrc / (sampleSize * 2) >= maxDimensionPx) {
         sampleSize *= 2
     }
-
-    val decodeOpts = BitmapFactory.Options().apply {
-        inSampleSize = sampleSize
-        inPreferredConfig = Bitmap.Config.ARGB_8888
+    if (maxSrc / sampleSize > (maxDimensionPx * 3) / 2) {
+        sampleSize *= 2
     }
-    val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) ?: return null
+    return sampleSize
+}
 
-    val orientation = runCatching {
-        ExifInterface(ByteArrayInputStream(bytes))
-            .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
-    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
-
+private fun applyExifOrientation(raw: Bitmap, orientation: Int): Bitmap {
     val matrix = Matrix()
     when (orientation) {
         ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
@@ -80,17 +115,88 @@ internal fun decodeSampledBitmapWithExif(
     }.getOrDefault(raw)
 }
 
+internal fun decodeExifEmbeddedThumbnail(headerBytes: ByteArray): Bitmap? {
+    if (!isJpegHeader(headerBytes)) return null
+    return runCatching {
+        val exif = ExifInterface(ByteArrayInputStream(headerBytes))
+        val thumbBytes = exif.thumbnailBytes ?: return@runCatching null
+        if (thumbBytes.isEmpty()) return@runCatching null
+        val opts = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        val bmp = BitmapFactory.decodeByteArray(thumbBytes, 0, thumbBytes.size, opts)
+            ?: return@runCatching null
+        if (bmp.width < 64 || bmp.height < 64) {
+            bmp.recycle()
+            return@runCatching null
+        }
+        val orientation = exif.getAttributeInt(
+            ExifInterface.TAG_ORIENTATION,
+            ExifInterface.ORIENTATION_NORMAL,
+        )
+        applyExifOrientation(bmp, orientation)
+    }.getOrNull()
+}
+
+internal fun decodeSampledBitmapWithExif(
+    bytes: ByteArray,
+    maxDimensionPx: Int,
+    preferRgb565: Boolean = false,
+): Bitmap? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+    val sampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, maxDimensionPx)
+    val useRgb565 = preferRgb565 && isJpegHeader(bytes)
+    val decodeOpts = BitmapFactory.Options().apply {
+        inSampleSize = sampleSize
+        inPreferredConfig = if (useRgb565) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+    }
+    val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts) ?: return null
+
+    val orientation = runCatching {
+        ExifInterface(ByteArrayInputStream(bytes))
+            .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    }.getOrDefault(ExifInterface.ORIENTATION_NORMAL)
+
+    return applyExifOrientation(raw, orientation)
+}
+
 class SmbImageFetcher(
     private val smbRepository: SmbRepository,
     private val data: SmbImageRequest,
 ) : Fetcher {
     override suspend fun fetch(): FetchResult? {
-        val bytes = smbRepository.readFileBytesInMemory(
-            connectionId = data.connectionId,
-            remotePath = data.remotePath,
-            maxBytes = if (data.maxDimensionPx <= 512) 24 * 1024 * 1024 else 64 * 1024 * 1024,
-        ).getOrNull() ?: return null
-        val bmp = decodeSampledBitmapWithExif(bytes, data.maxDimensionPx) ?: return null
+        val bmp = if (data.isThumbnail) {
+            smbRepository.readImageThumbnailOrFull(
+                connectionId = data.connectionId,
+                remotePath = data.remotePath,
+                maxHeaderBytes = 64 * 1024,
+                maxFullBytes = 16 * 1024 * 1024,
+                tryDecodeHeader = { headerBytes -> decodeExifEmbeddedThumbnail(headerBytes) },
+                decodeFull = { fullBytes ->
+                    decodeSampledBitmapWithExif(
+                        bytes = fullBytes,
+                        maxDimensionPx = data.maxDimensionPx,
+                        preferRgb565 = true,
+                    )
+                },
+            ).getOrNull()
+        } else {
+            val bytes = smbRepository.readFileBytesInMemory(
+                connectionId = data.connectionId,
+                remotePath = data.remotePath,
+                maxBytes = 64 * 1024 * 1024,
+                priority = data.priority,
+            ).getOrNull() ?: return null
+            decodeSampledBitmapWithExif(
+                bytes = bytes,
+                maxDimensionPx = data.maxDimensionPx,
+                preferRgb565 = false,
+            )
+        } ?: return null
+
         return ImageFetchResult(
             image = bmp.asImage(),
             isSampled = true,
@@ -114,9 +220,13 @@ class RootImageFetcher(
     override suspend fun fetch(): FetchResult? {
         val bytes = rootRepository.readFileBytes(
             path = data.path,
-            maxBytes = if (data.maxDimensionPx <= 512) 24 * 1024 * 1024 else 64 * 1024 * 1024,
+            maxBytes = if (data.isThumbnail || data.maxDimensionPx <= 512) 24 * 1024 * 1024 else 64 * 1024 * 1024,
         ).getOrNull() ?: return null
-        val bmp = decodeSampledBitmapWithExif(bytes, data.maxDimensionPx) ?: return null
+        val bmp = decodeSampledBitmapWithExif(
+            bytes = bytes,
+            maxDimensionPx = data.maxDimensionPx,
+            preferRgb565 = data.isThumbnail,
+        ) ?: return null
         return ImageFetchResult(
             image = bmp.asImage(),
             isSampled = true,
@@ -234,7 +344,15 @@ object OrigamiImageLoader {
         smbRepository: SmbRepository,
         rootRepository: RootRepository,
     ): ImageLoader = ImageLoader.Builder(context)
+        .memoryCache {
+            MemoryCache.Builder()
+                .maxSizePercent(context, 0.25)
+                .build()
+        }
         .components {
+            add(SmbImageKeyer())
+            add(RootImageKeyer())
+            add(MultiFormatThumbKeyer())
             add(SmbImageFetcher.Factory(smbRepository))
             add(RootImageFetcher.Factory(rootRepository))
             add(MultiFormatThumbnailFetcher.Factory(context))

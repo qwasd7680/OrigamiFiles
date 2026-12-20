@@ -13,8 +13,14 @@ import com.hierynomus.smbj.session.Session
 import com.hierynomus.smbj.share.DiskShare
 import com.origami.files.ui.theme.FileCategory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
@@ -26,6 +32,13 @@ import java.net.UnknownHostException
 import java.util.EnumSet
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+enum class SmbReadPriority {
+    HIGH,
+    PREFETCH,
+    THUMBNAIL,
+}
 
 class SmbRepository {
     companion object {
@@ -55,10 +68,53 @@ class SmbRepository {
     private val client: SMBClient by lazy {
         val config = SmbConfig.builder()
             .withSecurityProvider(BCSecurityProvider())
+            .withMultiProtocolNegotiate(true)
+            .withReadBufferSize(1024 * 1024)
+            .withWriteBufferSize(1024 * 1024)
+            .withDfsEnabled(false)
             .withTimeout(15, TimeUnit.SECONDS)
             .withSoTimeout(30, TimeUnit.SECONDS)
             .build()
         SMBClient(config)
+    }
+
+    private val highPriorityActive = AtomicInteger(0)
+    private val highPriorityState = MutableStateFlow(0)
+    private val thumbnailSemaphore = Semaphore(3)
+    private val prefetchSemaphore = Semaphore(2)
+
+    private suspend fun awaitNoHighPriority() {
+        if (highPriorityActive.get() > 0) {
+            highPriorityState.first { it == 0 }
+        }
+    }
+
+    private suspend fun <T> withReadPriority(
+        priority: SmbReadPriority,
+        block: suspend () -> T,
+    ): T = when (priority) {
+        SmbReadPriority.HIGH -> {
+            highPriorityState.value = highPriorityActive.incrementAndGet()
+            try {
+                block()
+            } finally {
+                highPriorityState.value = highPriorityActive.decrementAndGet().coerceAtLeast(0)
+            }
+        }
+        SmbReadPriority.PREFETCH -> {
+            awaitNoHighPriority()
+            prefetchSemaphore.withPermit {
+                awaitNoHighPriority()
+                block()
+            }
+        }
+        SmbReadPriority.THUMBNAIL -> {
+            awaitNoHighPriority()
+            thumbnailSemaphore.withPermit {
+                awaitNoHighPriority()
+                block()
+            }
+        }
     }
 
     private data class ActiveSession(
@@ -218,7 +274,7 @@ class SmbRepository {
             ).use { remoteFile ->
                 remoteFile.inputStream.use { input ->
                     BufferedOutputStream(FileOutputStream(destFile)).use { output ->
-                        val buf = ByteArray(64 * 1024)
+                        val buf = ByteArray(256 * 1024)
                         while (!isCancelled()) {
                             val read = input.read(buf)
                             if (read <= 0) break
@@ -233,37 +289,131 @@ class SmbRepository {
     }
 
     /**
+     * Reads at most [maxHeaderBytes] first to attempt instant embedded EXIF thumbnail decoding
+     * before falling back to reading the remainder of the file on the same open handle.
+     */
+    suspend fun <T : Any> readImageThumbnailOrFull(
+        connectionId: String,
+        remotePath: String,
+        maxHeaderBytes: Int = 64 * 1024,
+        maxFullBytes: Int = 16 * 1024 * 1024,
+        tryDecodeHeader: (ByteArray) -> T?,
+        decodeFull: (ByteArray) -> T?,
+    ): Result<T> = withContext(Dispatchers.IO) {
+        withReadPriority(SmbReadPriority.THUMBNAIL) {
+            runCatching {
+                val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
+                val share = getOrOpenShare(config)
+                val smbPath = SmbPathUtils.toSmbPath(remotePath)
+                share.openFile(
+                    smbPath,
+                    EnumSet.of(AccessMask.GENERIC_READ),
+                    null,
+                    SMB2ShareAccess.ALL,
+                    SMB2CreateDisposition.FILE_OPEN,
+                    null,
+                ).use { remoteFile ->
+                    remoteFile.inputStream.use { input ->
+                        // 1. Fast path: read only header (<= 64 KB) for embedded EXIF thumbnail
+                        val headerOut = ByteArrayOutputStream(maxHeaderBytes)
+                        val headerChunk = ByteArray(16 * 1024)
+                        while (headerOut.size() < maxHeaderBytes) {
+                            currentCoroutineContext().ensureActive()
+                            val toRead = minOf(headerChunk.size, maxHeaderBytes - headerOut.size())
+                            val read = input.read(headerChunk, 0, toRead)
+                            if (read <= 0) break
+                            headerOut.write(headerChunk, 0, read)
+                        }
+                        val headerBytes = headerOut.toByteArray()
+                        currentCoroutineContext().ensureActive()
+                        val headerThumb = tryDecodeHeader(headerBytes)
+                        if (headerThumb != null) {
+                            return@runCatching headerThumb
+                        }
+
+                        // 2. Fallback: stream the rest of the file from the same open handle
+                        val expectedSize = runCatching {
+                            remoteFile.fileInformation.standardInformation.endOfFile
+                        }.getOrDefault(0L)
+                        if (expectedSize > maxFullBytes) {
+                            error("缩略图原图过大（${expectedSize / (1024 * 1024)} MB）")
+                        }
+                        val initialCap = if (expectedSize > 0L) {
+                            expectedSize.coerceAtMost(maxFullBytes.toLong()).toInt()
+                        } else {
+                            maxOf(headerBytes.size, 256 * 1024)
+                        }
+                        val out = ByteArrayOutputStream(initialCap)
+                        out.write(headerBytes)
+                        val buf = ByteArray(256 * 1024)
+                        var total = headerBytes.size
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            awaitNoHighPriority()
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            total += read
+                            if (total > maxFullBytes) error("文件超过缩略图预览上限（${maxFullBytes / (1024 * 1024)} MB）")
+                            out.write(buf, 0, read)
+                        }
+                        currentCoroutineContext().ensureActive()
+                        decodeFull(out.toByteArray()) ?: error("无法解码缩略图")
+                    }
+                }
+            }
+        }
+    }
+
+    /**
      * Reads a remote SMB file directly into RAM (zero local disk download).
      */
     suspend fun readFileBytesInMemory(
         connectionId: String,
         remotePath: String,
         maxBytes: Int = 64 * 1024 * 1024,
+        priority: SmbReadPriority = SmbReadPriority.HIGH,
     ): Result<ByteArray> = withContext(Dispatchers.IO) {
-        runCatching {
-            val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
-            val share = getOrOpenShare(config)
-            val smbPath = SmbPathUtils.toSmbPath(remotePath)
-            share.openFile(
-                smbPath,
-                EnumSet.of(AccessMask.GENERIC_READ),
-                null,
-                SMB2ShareAccess.ALL,
-                SMB2CreateDisposition.FILE_OPEN,
-                null,
-            ).use { remoteFile ->
-                remoteFile.inputStream.use { input ->
-                    val out = ByteArrayOutputStream()
-                    val buf = ByteArray(64 * 1024)
-                    var total = 0
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read <= 0) break
-                        total += read
-                        if (total > maxBytes) error("文件超过内存预览上限（${maxBytes / (1024 * 1024)} MB）")
-                        out.write(buf, 0, read)
+        withReadPriority(priority) {
+            runCatching {
+                val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
+                val share = getOrOpenShare(config)
+                val smbPath = SmbPathUtils.toSmbPath(remotePath)
+                share.openFile(
+                    smbPath,
+                    EnumSet.of(AccessMask.GENERIC_READ),
+                    null,
+                    SMB2ShareAccess.ALL,
+                    SMB2CreateDisposition.FILE_OPEN,
+                    null,
+                ).use { remoteFile ->
+                    val expectedSize = runCatching {
+                        remoteFile.fileInformation.standardInformation.endOfFile
+                    }.getOrDefault(0L)
+                    if (expectedSize > maxBytes) {
+                        error("文件超过内存预览上限（${maxBytes / (1024 * 1024)} MB）")
                     }
-                    out.toByteArray()
+                    val initialCap = if (expectedSize > 0L) {
+                        expectedSize.coerceAtMost(maxBytes.toLong()).toInt()
+                    } else {
+                        256 * 1024
+                    }
+                    remoteFile.inputStream.use { input ->
+                        val out = ByteArrayOutputStream(initialCap)
+                        val buf = ByteArray(256 * 1024)
+                        var total = 0
+                        while (true) {
+                            currentCoroutineContext().ensureActive()
+                            if (priority != SmbReadPriority.HIGH) {
+                                awaitNoHighPriority()
+                            }
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            total += read
+                            if (total > maxBytes) error("文件超过内存预览上限（${maxBytes / (1024 * 1024)} MB）")
+                            out.write(buf, 0, read)
+                        }
+                        out.toByteArray()
+                    }
                 }
             }
         }
