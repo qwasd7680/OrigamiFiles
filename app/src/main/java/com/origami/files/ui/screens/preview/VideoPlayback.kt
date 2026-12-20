@@ -12,10 +12,12 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
+import androidx.media3.extractor.DefaultExtractorsFactory
 import com.origami.files.data.FileItem
 import com.origami.files.data.RemoteFiles
 import com.origami.files.data.RemoteMediaDataSource
@@ -26,11 +28,30 @@ import java.io.File
 import java.util.Locale
 
 @OptIn(UnstableApi::class)
-internal fun newMediaPlayer(context: Context): ExoPlayer {
+internal fun newMediaPlayer(
+    context: Context,
+    preferExtensionDecoders: Boolean = false,
+): ExoPlayer {
     val renderers = DefaultRenderersFactory(context)
         .setEnableDecoderFallback(true)
-        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+        .setExtensionRendererMode(
+            if (preferExtensionDecoders) {
+                DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+            } else {
+                DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+            },
+        )
+    val loadControl = DefaultLoadControl.Builder()
+        .setBufferDurationsMs(
+            /* minBufferMs = */ 20_000,
+            /* maxBufferMs = */ 60_000,
+            /* bufferForPlaybackMs = */ 1_500,
+            /* bufferForPlaybackAfterRebufferMs = */ 3_000,
+        )
+        .setPrioritizeTimeOverSizeThresholds(true)
+        .build()
     return ExoPlayer.Builder(context, renderers)
+        .setLoadControl(loadControl)
         .setAudioAttributes(AudioAttributes.DEFAULT, true)
         .setHandleAudioBecomingNoisy(true)
         .setSeekBackIncrementMs(10_000)
@@ -68,10 +89,11 @@ internal fun mediaSource(
     }
     val media = MediaItem.Builder().setMediaId(item.path).setUri(item.mediaUri())
         .setSubtitleConfigurations(configs).build()
+    val extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
     val factory = if (item.isRemoteSmb) {
         val remote = remoteFiles[item.remoteProtocol ?: RemoteProtocol.SMB]
-        DefaultMediaSourceFactory(RemoteMediaDataSource.Factory(remote, item, sidecars))
-    } else DefaultMediaSourceFactory(context)
+        DefaultMediaSourceFactory(RemoteMediaDataSource.Factory(remote, item, sidecars), extractors)
+    } else DefaultMediaSourceFactory(context, extractors)
     return factory.createMediaSource(media)
 }
 
@@ -98,6 +120,16 @@ internal fun codecLabel(mime: String?, codecs: String? = null): String = when (m
     "video/av01" -> "AV1"
     "audio/vnd.dts" -> "DTS"
     "audio/vnd.dts.hd" -> "DTS-HD"
+    "audio/alac" -> "ALAC"
+    "audio/flac" -> "FLAC"
+    "audio/opus" -> "Opus"
+    "audio/vorbis" -> "Vorbis"
+    "audio/raw" -> "PCM"
+    "audio/mlp" -> "MLP"
+    "audio/3gpp" -> "AMR-NB"
+    "audio/amr-wb" -> "AMR-WB"
+    "audio/alaw" -> "PCM A-law"
+    "audio/mlaw" -> "PCM μ-law"
     "audio/mp4a-latm" -> "AAC"
     "audio/mpeg" -> "MP3"
     "application/x-subrip" -> "SRT"

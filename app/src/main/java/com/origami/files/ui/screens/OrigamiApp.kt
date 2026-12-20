@@ -369,15 +369,16 @@ fun OrigamiApp(
                             },
                         )
                         is PreviewRequest.Media -> MediaPreviewScreen(
-                            item = preview.item,
+                            initial = preview.item,
+                            library = preview.library,
                             remoteFiles = viewModel.remoteFiles,
                             onClose = viewModel.previews::closePreview,
-                            onOpenExternal = {
-                                if (preview.item.isRemoteSmb) {
+                            onOpenExternal = { audio ->
+                                if (audio.isRemoteSmb) {
                                     viewModel.previews.closePreview()
-                                    viewModel.previews.openRemoteViaTempCache(preview.item, forceExternal = true)
+                                    viewModel.previews.openRemoteViaTempCache(audio, forceExternal = true)
                                 } else {
-                                    viewModel.storageRepository.openWithExternalApp(preview.item.path)
+                                    viewModel.storageRepository.openWithExternalApp(audio.path)
                                 }
                             },
                         )

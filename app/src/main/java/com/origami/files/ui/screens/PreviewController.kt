@@ -1,6 +1,7 @@
 package com.origami.files.ui.screens
 
 import com.origami.files.data.ApkMetadata
+import com.origami.files.data.AudioLibrary
 import com.origami.files.data.BannerTone
 import com.origami.files.data.FileItem
 import com.origami.files.data.RemoteFiles
@@ -24,7 +25,7 @@ import kotlinx.coroutines.launch
 
 sealed interface PreviewRequest {
     data class Image(val items: List<FileItem>, val initialIndex: Int) : PreviewRequest
-    data class Media(val item: FileItem) : PreviewRequest
+    data class Media(val item: FileItem, val library: AudioLibrary) : PreviewRequest
     data class Video(val item: FileItem, val library: VideoLibrary) : PreviewRequest
     data class Pdf(val item: FileItem) : PreviewRequest
     data class TextCode(val item: FileItem) : PreviewRequest
@@ -161,10 +162,7 @@ internal class PreviewController(
                     _activePreview.value = PreviewRequest.Image(list, idx)
                 }
                 FileCategory.VIDEO -> openVideo(item, siblings)
-                FileCategory.AUDIO -> {
-                    closeInsight()
-                    _activePreview.value = PreviewRequest.Media(item)
-                }
+                FileCategory.AUDIO -> openAudio(item, siblings)
                 FileCategory.CODE -> {
                     closeInsight()
                     _activePreview.value = PreviewRequest.TextCode(item)
@@ -265,6 +263,29 @@ internal class PreviewController(
         }
     }
 
+    private fun openAudio(item: FileItem, siblings: List<FileItem>) {
+        closeInsight()
+        val folder = browser.value
+        previewJob = scope.launch {
+            val library = withContext(Dispatchers.IO) {
+                val parent = File(item.path).parent
+                val contents = when {
+                    item.zipContainerPath != null -> siblings
+                    folder.items.any { it.path == item.path } -> folder.items
+                    item.isRemoteSmb || parent == null -> siblings
+                    else -> {
+                        val prefs = preferencesRepository.currentSettings()
+                        storageRepository.listDirectory(
+                            parent, prefs.showHiddenFiles, prefs.sortField, prefs.sortAscending, prefs.smartNumericSort,
+                        ).getOrNull() ?: siblings
+                    }
+                }
+                AudioLibrary.from(item, contents)
+            }
+            _activePreview.value = PreviewRequest.Media(item, library)
+        }
+    }
+
     private fun launchPreviewForRealFile(item: FileItem, siblings: List<FileItem>) {
         when (item.category) {
             FileCategory.IMAGE -> {
@@ -275,10 +296,7 @@ internal class PreviewController(
                 _activePreview.value = PreviewRequest.Image(list, idx)
             }
             FileCategory.VIDEO -> openVideo(item, siblings)
-            FileCategory.AUDIO -> {
-                closeInsight()
-                _activePreview.value = PreviewRequest.Media(item)
-            }
+            FileCategory.AUDIO -> openAudio(item, siblings)
             FileCategory.PDF -> {
                 closeInsight()
                 _activePreview.value = PreviewRequest.Pdf(item)

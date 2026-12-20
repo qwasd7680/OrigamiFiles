@@ -154,9 +154,13 @@ enum class FileCategory(
             "webm" to VIDEO, "flv" to VIDEO, "m4v" to VIDEO, "3gp" to VIDEO,
             "ts" to VIDEO, "m2ts" to VIDEO, "wmv" to VIDEO, "rmvb" to VIDEO,
             // Audio
-            "mp3" to AUDIO, "flac" to AUDIO, "wav" to AUDIO, "aac" to AUDIO,
-            "ogg" to AUDIO, "m4a" to AUDIO, "opus" to AUDIO, "wma" to AUDIO,
-            "ape" to AUDIO, "mid" to AUDIO,
+            "mp3" to AUDIO, "flac" to AUDIO, "alac" to AUDIO, "wav" to AUDIO,
+            "aac" to AUDIO, "ogg" to AUDIO, "oga" to AUDIO, "m4a" to AUDIO,
+            "m4b" to AUDIO, "m4r" to AUDIO, "opus" to AUDIO, "wma" to AUDIO,
+            "ape" to AUDIO, "wv" to AUDIO, "aiff" to AUDIO, "aif" to AUDIO,
+            "aifc" to AUDIO, "caf" to AUDIO, "mka" to AUDIO, "ac3" to AUDIO,
+            "eac3" to AUDIO, "dts" to AUDIO, "mlp" to AUDIO, "weba" to AUDIO,
+            "amr" to AUDIO, "awb" to AUDIO, "mid" to AUDIO,
             // PDF
             "pdf" to PDF,
             // Documents
