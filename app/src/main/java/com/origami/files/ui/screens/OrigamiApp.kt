@@ -41,6 +41,7 @@ import com.origami.files.data.ClipboardMode
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.StorageInsightKind
 import com.origami.files.data.TransferStatus
+import com.origami.files.media.PlaybackBridge
 import com.origami.files.ui.components.AppDestination
 import com.origami.files.ui.components.BannerHost
 import com.origami.files.ui.components.GlassPreset
@@ -114,6 +115,7 @@ fun OrigamiApp(
     val editingSmb by viewModel.connections.editingSmbSheet.collectAsStateWithLifecycle()
     val activePreview by viewModel.previews.activePreview.collectAsStateWithLifecycle()
     val banners by viewModel.banners.collectAsStateWithLifecycle()
+    val inPip by PlaybackBridge.isInPipMode.collectAsStateWithLifecycle()
 
     OrigamiTheme(settings = prefs.themeSettings) {
         val spacing = AppTheme.spacing
@@ -154,7 +156,7 @@ fun OrigamiApp(
                     .background(pageBg),
             ) {
                 Row(modifier = Modifier.fillMaxSize()) {
-                    if (isWide && activePreview == null) {
+                    if (isWide && activePreview == null && !inPip) {
                         OrigamiNavRail(
                             current = destination,
                             onSelect = viewModel::navigateTo,
@@ -320,11 +322,11 @@ fun OrigamiApp(
                     }
                 }
 
-                LiveTransferPill(viewModel, visible = !showTransfers && activePreview == null && !editingSmb.first)
+                LiveTransferPill(viewModel, visible = !inPip && !showTransfers && activePreview == null && !editingSmb.first)
 
-                // Bottom Floating/Docked Nav (hidden during multi-select, fullscreen preview, or remote server editor)
+                // Bottom Floating/Docked Nav (hidden during multi-select, fullscreen preview, remote server editor, or PiP)
                 AnimatedVisibility(
-                    visible = !isWide && activePreview == null && !editingSmb.first && !(destination == AppDestination.FILES && browser.inSelectionMode),
+                    visible = !inPip && !isWide && activePreview == null && !editingSmb.first && !(destination == AppDestination.FILES && browser.inSelectionMode),
                     enter = slideInVertically(AppSprings.navLensTravel()) { it } + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
                     exit = slideOutVertically(tween(AppDurations.OVERLAY_ENTER_MS)) { it } + fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
                     modifier = Modifier.align(Alignment.BottomCenter),
@@ -500,12 +502,14 @@ fun OrigamiApp(
                     )
                 }
 
-                // Top Glass Notification Banners
-                BannerHost(
-                    banners = banners,
-                    onDismiss = viewModel::dismissBanner,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
+                // Top Glass Notification Banners (hidden inside PiP window)
+                if (!inPip) {
+                    BannerHost(
+                        banners = banners,
+                        onDismiss = viewModel::dismissBanner,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                }
             }
         }
     }

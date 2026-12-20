@@ -37,6 +37,9 @@ internal fun VideoDetails(
     index: Int,
     autoNext: Boolean,
     onAutoNext: (Boolean) -> Unit,
+    backgroundPlay: Boolean,
+    onToggleBackgroundPlay: () -> Unit,
+    onEnterPip: () -> Unit,
     onPick: (Int) -> Unit,
 ) {
     val scheme = AppTheme.colorScheme
@@ -85,8 +88,10 @@ internal fun VideoDetails(
                         state.choose(VideoMenu.CAPTIONS)
                     }
                     ActionPill(Icons.Rounded.Speed, "倍速", speedLabel(state.speed)) { state.choose(VideoMenu.SPEED) }
+                    ActionPill(Icons.Rounded.PictureInPictureAlt, "小窗", null, onEnterPip)
+                    ActionPill(Icons.Rounded.Headphones, "后台", if (backgroundPlay) "开" else null, onToggleBackgroundPlay)
                 }
-                if (audio.isNotEmpty() && audio.none { it.supported }) {
+                if (state.audioDecoderName == null && audio.isNotEmpty() && audio.none { it.supported }) {
                     Text("没有可解码的音轨，可使用外部播放器", color = AppTheme.status.warning,
                         style = AppText.FOOTNOTE.style(fontFamily = font),
                         modifier = Modifier.padding(start = margin, top = AppSpace.space8))

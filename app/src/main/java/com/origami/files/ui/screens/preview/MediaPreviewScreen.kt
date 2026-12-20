@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -58,7 +59,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.origami.files.media.ActivePlaybackNotification
+import com.origami.files.media.PipSpec
+import com.origami.files.media.PlaybackBridge
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -148,6 +154,7 @@ fun MediaPreviewScreen(
     var loopMode by remember { mutableStateOf(AudioLoopMode.LIST) }
     var showLyricsFull by remember { mutableStateOf(false) }
     var showPlaylistSheet by remember { mutableStateOf(false) }
+    val inPip by PlaybackBridge.isInPipMode.collectAsStateWithLifecycle()
 
     var audioFormatSummary by remember { mutableStateOf<String?>(null) }
     var decoderLabel by remember { mutableStateOf<String?>(null) }
@@ -272,10 +279,25 @@ fun MediaPreviewScreen(
         player.addListener(listener)
         player.addAnalyticsListener(analytics)
         onDispose {
+            PlaybackBridge.syncBackgroundService(context, null)
+            PlaybackBridge.clearControls()
             player.removeAnalyticsListener(analytics)
             player.removeListener(listener)
             player.release()
         }
+    }
+
+    SideEffect {
+        PlaybackBridge.registerControls(
+            onToggle = { if (player.isPlaying) player.pause() else player.play() },
+            onPrev = if (tracks.size > 1) ::previousTrack else null,
+            onNext = if (tracks.size > 1) ({ advanceTrack(manual = true) }) else null,
+            onStop = {
+                PlaybackBridge.syncBackgroundService(context, null)
+                player.pause()
+                onClose()
+            },
+        )
     }
 
     // Load media source whenever active track changes
@@ -356,6 +378,33 @@ fun MediaPreviewScreen(
         animationSpec = tween(durationMillis = 520),
         label = "audioAmbientColor",
     )
+
+    // Keep background foreground service + notification controls synced while audio player is open
+    LaunchedEffect(displayTitle, displaySubtitle, isPlaying, tracks.size) {
+        PlaybackBridge.syncBackgroundService(
+            context,
+            ActivePlaybackNotification(
+                title = displayTitle,
+                subtitle = displaySubtitle,
+                isPlaying = isPlaying,
+                hasPrev = tracks.size > 1,
+                hasNext = tracks.size > 1,
+                isVideo = false,
+            ),
+        )
+        PlaybackBridge.updatePipSpec(
+            PipSpec(
+                enabled = true,
+                autoEnterOnLeave = false, // Home defaults to seamless background audio; tap PiP button for mini-lyrics window
+                aspectWidth = 4,
+                aspectHeight = 3,
+                isPlaying = isPlaying,
+                hasPrev = tracks.size > 1,
+                hasNext = tracks.size > 1,
+            ),
+        )
+    }
+
     val backdropBrush = remember(animatedAmbient, baseBg, isDark) {
         Brush.verticalGradient(
             colors = listOf(
@@ -364,6 +413,23 @@ fun MediaPreviewScreen(
                 baseBg,
             ),
         )
+    }
+
+    if (inPip) {
+        val currentLine = when {
+            lyrics.lines.isEmpty() -> null
+            lyrics.isSynced && activeLyricIndex in lyrics.lines.indices -> lyrics.lines[activeLyricIndex]
+            else -> lyrics.lines.firstOrNull()
+        }
+        AudioPipMiniContent(
+            bitmap = resolvedMeta.artworkBitmap,
+            title = displayTitle,
+            subtitle = displaySubtitle,
+            lyricText = currentLine?.text,
+            lyricTranslation = currentLine?.translation,
+            backdropBrush = backdropBrush,
+        )
+        return
     }
 
     Box(
@@ -420,6 +486,12 @@ fun MediaPreviewScreen(
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GlassCircleButton(
+                        icon = Icons.Rounded.PictureInPictureAlt,
+                        contentDescription = "小窗播放",
+                        onClick = { PlaybackBridge.requestEnterPip() },
+                        useLiveBlur = false,
+                    )
                     if (onOpenExternal != null) {
                         GlassCircleButton(
                             icon = Icons.AutoMirrored.Rounded.OpenInNew,
@@ -672,6 +744,83 @@ fun MediaPreviewScreen(
             },
             onDismiss = { showPlaylistSheet = false },
         )
+    }
+}
+
+@Composable
+private fun AudioPipMiniContent(
+    bitmap: Bitmap?,
+    title: String,
+    subtitle: String,
+    lyricText: String?,
+    lyricTranslation: String?,
+    backdropBrush: Brush,
+) {
+    val scheme = AppTheme.colorScheme
+    val baseBg = currentSurfaceColor(SurfaceLevel.PAGE)
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(baseBg)
+            .background(backdropBrush)
+            .padding(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(AppShapes.Md)
+                    .background(currentSurfaceColor(SurfaceLevel.CARD)),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (bitmap != null) {
+                    val img = remember(bitmap) { bitmap.asImageBitmap() }
+                    Image(
+                        bitmap = img,
+                        contentDescription = title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    FileTypeBadge(category = FileCategory.AUDIO, size = 40.dp)
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = lyricText?.takeIf { it.isNotBlank() } ?: subtitle,
+                    style = AppText.CAPTION1.style(
+                        emphasized = !lyricText.isNullOrBlank(),
+                        fontFamily = AppTheme.fontFamily,
+                    ),
+                    color = if (!lyricText.isNullOrBlank()) scheme.primary else scheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (!lyricTranslation.isNullOrBlank()) {
+                    Text(
+                        text = lyricTranslation,
+                        style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
     }
 }
 

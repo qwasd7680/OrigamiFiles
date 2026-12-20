@@ -1,28 +1,80 @@
 package com.origami.files
 
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.Configuration
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.origami.files.media.PipSpec
+import com.origami.files.media.PlaybackBridge
+import com.origami.files.media.PlaybackDisplayPolicy
 import com.origami.files.ui.screens.MainViewModel
 import com.origami.files.ui.screens.OrigamiApp
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        private const val ACTION_PIP_TOGGLE = "com.origami.files.action.PIP_TOGGLE"
+        private const val ACTION_PIP_PREV = "com.origami.files.action.PIP_PREV"
+        private const val ACTION_PIP_NEXT = "com.origami.files.action.PIP_NEXT"
+    }
+
     private val viewModel: MainViewModel by viewModels()
 
     private val legacyAccess = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         viewModel.onResumeCheckPermission()
     }
 
+    private val pipActionReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                ACTION_PIP_TOGGLE -> PlaybackBridge.dispatchToggle()
+                ACTION_PIP_PREV -> PlaybackBridge.dispatchPrev()
+                ACTION_PIP_NEXT -> PlaybackBridge.dispatchNext()
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        val filter = IntentFilter().apply {
+            addAction(ACTION_PIP_TOGGLE)
+            addAction(ACTION_PIP_PREV)
+            addAction(ACTION_PIP_NEXT)
+        }
+        ContextCompat.registerReceiver(
+            this,
+            pipActionReceiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+
+        PlaybackBridge.bindPipRequester(::tryEnterPipMode)
+
+        lifecycleScope.launch {
+            PlaybackBridge.pipSpec.collectLatest { spec ->
+                updatePipParams(spec)
+            }
+        }
+
         setContent {
             OrigamiApp(
                 viewModel = viewModel,
@@ -33,16 +85,95 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        PlaybackBridge.setInPipMode(isInPictureInPictureMode)
         viewModel.onResumeCheckPermission()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            val spec = PlaybackBridge.pipSpec.value
+            if (spec.enabled && spec.autoEnterOnLeave) {
+                tryEnterPipMode()
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        PlaybackBridge.setInPipMode(isInPictureInPictureMode)
+    }
+
+    override fun onDestroy() {
+        PlaybackBridge.bindPipRequester(null)
+        runCatching { unregisterReceiver(pipActionReceiver) }
+        super.onDestroy()
+    }
+
+    private fun buildPipParams(spec: PipSpec): PictureInPictureParams {
+        val actions = buildList {
+            if (spec.hasPrev) {
+                add(pipRemoteAction(android.R.drawable.ic_media_previous, "上一首", ACTION_PIP_PREV, 201))
+            }
+            add(
+                pipRemoteAction(
+                    if (spec.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                    if (spec.isPlaying) "暂停" else "播放",
+                    ACTION_PIP_TOGGLE,
+                    202,
+                ),
+            )
+            if (spec.hasNext) {
+                add(pipRemoteAction(android.R.drawable.ic_media_next, "下一首", ACTION_PIP_NEXT, 203))
+            }
+        }
+        val builder = PictureInPictureParams.Builder()
+            .setAspectRatio(PlaybackDisplayPolicy.clampPipRational(spec.aspectWidth, spec.aspectHeight))
+            .setActions(actions)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(spec.enabled && spec.autoEnterOnLeave)
+            builder.setSeamlessResizeEnabled(true)
+        }
+        return builder.build()
+    }
+
+    private fun updatePipParams(spec: PipSpec) {
+        runCatching {
+            setPictureInPictureParams(buildPipParams(spec))
+        }
+    }
+
+    private fun tryEnterPipMode(): Boolean {
+        val spec = PlaybackBridge.pipSpec.value
+        if (!spec.enabled) return false
+        return runCatching {
+            enterPictureInPictureMode(buildPipParams(spec))
+        }.getOrDefault(false)
+    }
+
+    private fun pipRemoteAction(iconRes: Int, title: String, action: String, reqCode: Int): RemoteAction {
+        val intent = Intent(action).setPackage(packageName)
+        val pi = PendingIntent.getBroadcast(
+            this,
+            reqCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return RemoteAction(Icon.createWithResource(this, iconRes), title, title, pi)
     }
 
     private fun requestAllFilesAccess() {
         if (viewModel.storageRepository.hasAllFilesAccess()) return
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            legacyAccess.launch(arrayOf(
-                android.Manifest.permission.READ_EXTERNAL_STORAGE,
-                android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
-            ))
+            legacyAccess.launch(
+                arrayOf(
+                    android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                    android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                ),
+            )
         } else {
             runCatching {
                 val intent = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION).apply {

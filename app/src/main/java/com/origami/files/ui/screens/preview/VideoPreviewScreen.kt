@@ -34,10 +34,12 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.ui.PlayerView
@@ -45,6 +47,10 @@ import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
 import com.origami.files.data.RemoteFiles
 import com.origami.files.data.VideoLibrary
+import com.origami.files.media.ActivePlaybackNotification
+import com.origami.files.media.PipSpec
+import com.origami.files.media.PlaybackBridge
+import com.origami.files.media.PlaybackDisplayPolicy
 import com.origami.files.ui.theme.*
 import kotlinx.coroutines.delay
 
@@ -56,6 +62,9 @@ internal enum class VideoMenu(val title: String) {
 internal class VideoState(val player: ExoPlayer) : Player.Listener {
     var videoDecoderName by mutableStateOf<String?>(null)
     var audioDecoderName by mutableStateOf<String?>(null)
+    var firstFrameRendered by mutableStateOf(false)
+    var videoWidth by mutableIntStateOf(0)
+    var videoHeight by mutableIntStateOf(0)
     val analytics = object : AnalyticsListener {
         override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String,
             initializedTimestampMs: Long, initializationDurationMs: Long) {
@@ -88,6 +97,17 @@ internal class VideoState(val player: ExoPlayer) : Player.Listener {
         tracks = player.currentTracks
         speed = player.playbackParameters.speed
         if (!player.playWhenReady || ended) controls = true
+    }
+
+    override fun onRenderedFirstFrame() {
+        firstFrameRendered = true
+    }
+
+    override fun onVideoSizeChanged(videoSize: VideoSize) {
+        if (videoSize.width > 0 && videoSize.height > 0) {
+            videoWidth = videoSize.width
+            videoHeight = videoSize.height
+        }
     }
 
     override fun onPlayerError(error: PlaybackException) {
@@ -133,33 +153,102 @@ internal fun VideoPreviewScreen(
     var index by remember { mutableIntStateOf(library.videos.indexOfFirst { it.path == initial.path }.coerceAtLeast(0)) }
     val item = library.videos[index]
     var autoNext by remember { mutableStateOf(false) }
+    var backgroundPlay by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
+    val inPip by PlaybackBridge.isInPipMode.collectAsStateWithLifecycle()
     val next = library.videos.getOrNull(index + 1)
+    val hasPrev = index > 0
     fun switchTo(position: Int) {
         if (position == index || position !in library.videos.indices) return
         state.ended = false
         state.withoutSidecars = false
         index = position
     }
+    fun enterPip() {
+        PlaybackBridge.updatePipSpec(
+            PipSpec(
+                enabled = true,
+                autoEnterOnLeave = state.playing && !backgroundPlay && state.error == null,
+                aspectWidth = state.videoWidth,
+                aspectHeight = state.videoHeight,
+                isPlaying = state.playing,
+                hasPrev = hasPrev,
+                hasNext = next != null,
+            ),
+        )
+        PlaybackBridge.requestEnterPip()
+    }
     DisposableEffect(state) {
         player.addListener(state)
         player.addAnalyticsListener(state.analytics)
         onDispose {
+            PlaybackBridge.syncBackgroundService(context, null)
+            PlaybackBridge.clearControls()
             player.removeAnalyticsListener(state.analytics)
             player.removeListener(state)
             player.release()
         }
     }
-    DisposableEffect(owner, state) {
+    DisposableEffect(owner, state, backgroundPlay) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) player.pause()
+            if (event == Lifecycle.Event.ON_STOP && !backgroundPlay && !PlaybackBridge.isInPipMode.value) {
+                player.pause()
+            }
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
+    SideEffect {
+        PlaybackBridge.registerControls(
+            onToggle = state::toggle,
+            onPrev = if (hasPrev) ({ switchTo(index - 1) }) else null,
+            onNext = if (next != null) ({ switchTo(index + 1) }) else null,
+            onStop = {
+                backgroundPlay = false
+                PlaybackBridge.syncBackgroundService(context, null)
+                player.pause()
+                onClose()
+            },
+        )
+    }
+    LaunchedEffect(state.playing, state.videoWidth, state.videoHeight, state.error, backgroundPlay, hasPrev, next != null) {
+        PlaybackBridge.updatePipSpec(
+            PipSpec(
+                enabled = true,
+                autoEnterOnLeave = state.playing && !backgroundPlay && state.error == null,
+                aspectWidth = state.videoWidth,
+                aspectHeight = state.videoHeight,
+                isPlaying = state.playing,
+                hasPrev = hasPrev,
+                hasNext = next != null,
+            ),
+        )
+    }
+    LaunchedEffect(backgroundPlay, item.name, state.playing, hasPrev, next != null) {
+        if (backgroundPlay) {
+            PlaybackBridge.syncBackgroundService(
+                context,
+                ActivePlaybackNotification(
+                    title = item.name,
+                    subtitle = "${index + 1} / ${library.videos.size}",
+                    isPlaying = state.playing,
+                    hasPrev = hasPrev,
+                    hasNext = next != null,
+                    isVideo = true,
+                ),
+            )
+        } else {
+            PlaybackBridge.syncBackgroundService(context, null)
+        }
+    }
     LaunchedEffect(item.path, retry) {
         state.tracks = Tracks.EMPTY
+        state.videoDecoderName = null
+        state.audioDecoderName = null
+        state.firstFrameRendered = false
+        state.videoWidth = 0
+        state.videoHeight = 0
         state.buffering = true
         state.error = null
         state.ended = false
@@ -190,33 +279,44 @@ internal fun VideoPreviewScreen(
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         val landscape = maxWidth > maxHeight
         var showListInLandscape by remember(landscape) { mutableStateOf(false) }
-        val theater = fullscreen || (landscape && !showListInLandscape)
+        val theater = !inPip && (fullscreen || (landscape && !showListInLandscape))
         fun leaveTheater() {
             fullscreen = false
             showListInLandscape = landscape
         }
         BackHandler(enabled = theater) { leaveTheater() }
-        FullscreenWindow(activity, theater, fullscreen)
+        FullscreenWindow(activity, theater, fullscreen && !inPip)
         val playerHeight = minOf(maxWidth * 9 / 16, maxHeight * 0.52f, AppSizes.playerMaxHeight)
-        Column(Modifier.fillMaxSize().then(if (theater) Modifier else Modifier
+        Column(Modifier.fillMaxSize().then(if (theater || inPip) Modifier else Modifier
             .background(currentSurfaceColor(SurfaceLevel.PAGE)).statusBarsPadding())) {
             VideoSurface(
-                state, item, theater, { if (theater) leaveTheater() else onClose() }, external,
+                state, item, theater, inPip, backgroundPlay,
+                { if (theater) leaveTheater() else onClose() }, external,
                 onFullscreen = { if (theater) leaveTheater() else fullscreen = true },
+                onEnterPip = ::enterPip,
+                onToggleBackgroundPlay = { backgroundPlay = !backgroundPlay },
                 onNext = if (next == null) null else ({ switchTo(index + 1) }),
                 onRetry = {
                     state.withoutSidecars = library.subtitlesFor(item).isNotEmpty()
                     retry++
                 },
-                modifier = if (theater) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(playerHeight),
+                modifier = if (theater || inPip) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(playerHeight),
             )
-            if (!theater) {
-                VideoDetails(state, item, library.videos, index, autoNext, { autoNext = it }, ::switchTo)
+            if (!theater && !inPip) {
+                VideoDetails(
+                    state, item, library.videos, index, autoNext, { autoNext = it },
+                    backgroundPlay = backgroundPlay,
+                    onToggleBackgroundPlay = { backgroundPlay = !backgroundPlay },
+                    onEnterPip = ::enterPip,
+                    onPick = ::switchTo,
+                )
             }
         }
     }
-    state.menu?.let { menu ->
-        VideoOptions(menu, state, item) { state.menu = null }
+    if (!inPip) {
+        state.menu?.let { menu ->
+            VideoOptions(menu, state, item) { state.menu = null }
+        }
     }
 }
 
@@ -244,17 +344,31 @@ private fun VideoSurface(
     state: VideoState,
     item: FileItem,
     theater: Boolean,
+    inPip: Boolean,
+    backgroundPlay: Boolean,
     back: () -> Unit,
     external: () -> Unit,
     onFullscreen: () -> Unit,
+    onEnterPip: () -> Unit,
+    onToggleBackgroundPlay: () -> Unit,
     onNext: (() -> Unit)?,
     onRetry: () -> Unit,
     modifier: Modifier,
 ) {
     val player = state.player
-    val unavailable = state.tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
-        .takeIf { it.isNotEmpty() }?.none { it.isSupported } == true
-    val error = state.error ?: if (unavailable) "视频编码不受支持，可尝试外部播放器" else null
+    val videoGroups = state.tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+    val showUnsupported = PlaybackDisplayPolicy.shouldShowUnsupportedVideoOverlay(
+        hasVideoTrackGroups = videoGroups.isNotEmpty(),
+        anyVideoGroupSupported = videoGroups.any { it.isSupported },
+        anyVideoGroupSelected = videoGroups.any { it.isSelected },
+        firstFrameRendered = state.firstFrameRendered,
+        videoDecoderName = state.videoDecoderName,
+        videoWidth = state.videoWidth,
+        videoHeight = state.videoHeight,
+        isBuffering = state.buffering,
+        explicitError = state.error,
+    )
+    val error = if (showUnsupported) (state.error ?: "视频编码不受支持，可尝试外部播放器") else null
     Box(modifier.background(Color.Black)) {
         AndroidView(
             factory = { ctx ->
@@ -273,11 +387,12 @@ private fun VideoSurface(
                     2 -> 0.08f
                     else -> 0.062f
                 })
-                view.subtitleView?.setBottomPaddingFraction(if (state.controls) 0.24f else 0.08f)
+                view.subtitleView?.setBottomPaddingFraction(if (!inPip && state.controls) 0.24f else 0.08f)
             },
             onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize(),
         )
+        if (!inPip) Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().pointerInput(state) {
             detectTapGestures(
                 onTap = { state.controls = !state.controls },
@@ -323,6 +438,16 @@ private fun VideoSurface(
                         IconButton(onClick = { state.choose(VideoMenu.CAPTIONS) }) { Icon(Icons.Rounded.Subtitles, "字幕", tint = Color.White) }
                         TextButton(onClick = { state.choose(VideoMenu.SPEED) }) { Text(speedLabel(state.speed), color = Color.White) }
                     }
+                    IconButton(onClick = onToggleBackgroundPlay) {
+                        Icon(
+                            Icons.Rounded.Headphones,
+                            if (backgroundPlay) "关闭后台播放" else "开启后台播放",
+                            tint = if (backgroundPlay) AppTheme.colorScheme.primary else Color.White,
+                        )
+                    }
+                    IconButton(onClick = onEnterPip) {
+                        Icon(Icons.Rounded.PictureInPictureAlt, "小窗播放", tint = Color.White)
+                    }
                     IconButton(onClick = external) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, "外部播放器打开", tint = Color.White) }
                 }
                 if (error == null) {
@@ -339,6 +464,7 @@ private fun VideoSurface(
                     VideoTransport(state, theater, onNext, onFullscreen, Modifier.align(Alignment.BottomCenter))
                 }
             }
+        }
         }
     }
 }
