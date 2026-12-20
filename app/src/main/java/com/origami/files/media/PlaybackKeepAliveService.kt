@@ -35,8 +35,21 @@ data class PipSpec(
     val hasNext: Boolean = false,
 )
 
+enum class VideoAspectMode(
+    val title: String,
+    val shortLabel: String,
+    val description: String,
+) {
+    ADAPTIVE("自适应", "自适应", "参考主流视频网站，按画面比例自动适配"),
+    FILL_CROP("铺满裁剪", "铺满", "等比放大铺满画面，消除黑边"),
+    RATIO_16_9("16:9", "16:9", "强制以 16:9 宽屏比例显示"),
+    RATIO_4_3("4:3", "4:3", "强制以 4:3 经典比例显示"),
+    STRETCH("拉伸铺满", "拉伸", "拉伸画面填满整个播放区域"),
+    ORIGINAL("原始比例", "原始", "保持视频原始比例完整显示"),
+}
+
 /**
- * Pure helper functions for PiP aspect clamping and video error gating (unit-tested on JVM).
+ * Pure helper functions for PiP aspect clamping, adaptive sizing, speed boost, and video error gating (unit-tested on JVM).
  */
 object PlaybackDisplayPolicy {
     private const val MIN_PIP_RATIO = 0.42f // Android enforces >= 1/2.39 (~0.4184)
@@ -81,6 +94,60 @@ object PlaybackDisplayPolicy {
         if (hasVideoOutput) return false
         if (isBuffering) return false
         return !anyVideoGroupSupported && !anyVideoGroupSelected
+    }
+
+    /**
+     * Computes portrait player container height (dp) following mainstream video platforms (Bilibili / YouTube):
+     * - Fixed 16:9 / 4:3 modes use the chosen ratio clamped to max 52% screen height.
+     * - ADAPTIVE smoothly fits landscape ratios (1.33..2.15) to avoid wasted letterbox bars, and expands
+     *   vertical videos slightly taller (up to 60% height) while keeping episode/track details visible.
+     */
+    fun computeAdaptivePlayerHeightDp(
+        containerWidthDp: Float,
+        containerHeightDp: Float,
+        videoWidth: Int,
+        videoHeight: Int,
+        mode: VideoAspectMode,
+    ): Float {
+        if (containerWidthDp <= 0f || containerHeightDp <= 0f) return 220f
+        val default16x9 = minOf(containerWidthDp * 9f / 16f, containerHeightDp * 0.52f)
+        return when (mode) {
+            VideoAspectMode.RATIO_16_9 -> minOf(containerWidthDp * 9f / 16f, containerHeightDp * 0.52f)
+            VideoAspectMode.RATIO_4_3 -> minOf(containerWidthDp * 3f / 4f, containerHeightDp * 0.56f)
+            VideoAspectMode.FILL_CROP, VideoAspectMode.STRETCH -> default16x9
+            VideoAspectMode.ORIGINAL -> {
+                if (videoWidth <= 0 || videoHeight <= 0) default16x9
+                else minOf(containerWidthDp * videoHeight.toFloat() / videoWidth.toFloat(), containerHeightDp * 0.56f)
+            }
+            VideoAspectMode.ADAPTIVE -> {
+                if (videoWidth <= 0 || videoHeight <= 0) return default16x9
+                val ratio = videoWidth.toFloat() / videoHeight.toFloat()
+                if (ratio < 1f) {
+                    val targetRatio = ratio.coerceAtLeast(0.68f)
+                    val desired = containerWidthDp / targetRatio
+                    minOf(desired, containerHeightDp * 0.60f).coerceAtLeast(default16x9)
+                } else {
+                    val targetRatio = ratio.coerceIn(1.33f, 2.15f)
+                    val desired = containerWidthDp / targetRatio
+                    val minHeight = containerWidthDp / 2.15f
+                    val maxHeight = minOf(containerHeightDp * 0.50f, 360f)
+                    desired.coerceIn(minOf(minHeight, maxHeight), maxHeight)
+                }
+            }
+        }
+    }
+
+    /**
+     * Resolves the temporary speed when long-pressing the video surface.
+     * Boosts to [preferredBoost] (default 2×), or steps up to 3× if already at or above [preferredBoost].
+     */
+    fun resolveLongPressBoostSpeed(
+        currentSpeed: Float,
+        preferredBoost: Float = 2f,
+    ): Float = when {
+        currentSpeed < preferredBoost - 0.01f -> preferredBoost
+        currentSpeed < 2.99f -> 3f
+        else -> currentSpeed
     }
 }
 

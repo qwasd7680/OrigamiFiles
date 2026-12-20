@@ -7,6 +7,7 @@ import android.content.pm.ActivityInfo
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -23,10 +24,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -42,6 +46,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
@@ -51,11 +56,12 @@ import com.origami.files.media.ActivePlaybackNotification
 import com.origami.files.media.PipSpec
 import com.origami.files.media.PlaybackBridge
 import com.origami.files.media.PlaybackDisplayPolicy
+import com.origami.files.media.VideoAspectMode
 import com.origami.files.ui.theme.*
 import kotlinx.coroutines.delay
 
 internal enum class VideoMenu(val title: String) {
-    AUDIO("音轨"), CAPTIONS("字幕"), SPEED("倍速"), INFO("播放信息")
+    AUDIO("音轨"), CAPTIONS("字幕"), SPEED("倍速"), ASPECT("画面比例"), INFO("播放信息")
 }
 
 @Stable
@@ -82,6 +88,11 @@ internal class VideoState(val player: ExoPlayer) : Player.Listener {
     var error by mutableStateOf<String?>(null)
     var tracks by mutableStateOf(Tracks.EMPTY)
     var speed by mutableFloatStateOf(1f)
+    var aspectMode by mutableStateOf(VideoAspectMode.ADAPTIVE)
+    var longPressSpeed by mutableFloatStateOf(2f)
+    var longPressBoosting by mutableStateOf(false)
+    var activeBoostSpeed by mutableFloatStateOf(2f)
+    var savedSpeedBeforeBoost by mutableFloatStateOf(1f)
     var subtitleSize by mutableIntStateOf(1)
     var mutedCaptions by mutableStateOf(false)
     var controls by mutableStateOf(true)
@@ -135,6 +146,23 @@ internal class VideoState(val player: ExoPlayer) : Player.Listener {
         this.menu = menu
         touch++
     }
+
+    fun startLongPressBoost() {
+        if (longPressBoosting || ended || error != null) return
+        val current = player.playbackParameters.speed
+        val boost = PlaybackDisplayPolicy.resolveLongPressBoostSpeed(current, longPressSpeed)
+        savedSpeedBeforeBoost = current
+        activeBoostSpeed = boost
+        longPressBoosting = true
+        player.setPlaybackSpeed(boost)
+        if (!player.playWhenReady) player.play()
+    }
+
+    fun stopLongPressBoost() {
+        if (!longPressBoosting) return
+        longPressBoosting = false
+        player.setPlaybackSpeed(savedSpeedBeforeBoost)
+    }
 }
 
 @Composable
@@ -183,6 +211,7 @@ internal fun VideoPreviewScreen(
         player.addListener(state)
         player.addAnalyticsListener(state.analytics)
         onDispose {
+            state.stopLongPressBoost()
             PlaybackBridge.syncBackgroundService(context, null)
             PlaybackBridge.clearControls()
             player.removeAnalyticsListener(state.analytics)
@@ -243,6 +272,7 @@ internal fun VideoPreviewScreen(
         }
     }
     LaunchedEffect(item.path, retry) {
+        state.stopLongPressBoost()
         state.tracks = Tracks.EMPTY
         state.videoDecoderName = null
         state.audioDecoderName = null
@@ -286,7 +316,18 @@ internal fun VideoPreviewScreen(
         }
         BackHandler(enabled = theater) { leaveTheater() }
         FullscreenWindow(activity, theater, fullscreen && !inPip)
-        val playerHeight = minOf(maxWidth * 9 / 16, maxHeight * 0.52f, AppSizes.playerMaxHeight)
+        val targetHeightDp = PlaybackDisplayPolicy.computeAdaptivePlayerHeightDp(
+            containerWidthDp = maxWidth.value,
+            containerHeightDp = maxHeight.value,
+            videoWidth = state.videoWidth,
+            videoHeight = state.videoHeight,
+            mode = state.aspectMode,
+        )
+        val playerHeight by animateDpAsState(
+            targetValue = targetHeightDp.dp,
+            animationSpec = tween(220),
+            label = "adaptiveVideoHeight",
+        )
         Column(Modifier.fillMaxSize().then(if (theater || inPip) Modifier else Modifier
             .background(currentSurfaceColor(SurfaceLevel.PAGE)).statusBarsPadding())) {
             VideoSurface(
@@ -356,6 +397,7 @@ private fun VideoSurface(
     modifier: Modifier,
 ) {
     val player = state.player
+    val haptics = LocalHapticFeedback.current
     val videoGroups = state.tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
     val showUnsupported = PlaybackDisplayPolicy.shouldShowUnsupportedVideoOverlay(
         hasVideoTrackGroups = videoGroups.isNotEmpty(),
@@ -369,7 +411,24 @@ private fun VideoSurface(
         explicitError = state.error,
     )
     val error = if (showUnsupported) (state.error ?: "视频编码不受支持，可尝试外部播放器") else null
+    val playerResizeMode = when (state.aspectMode) {
+        VideoAspectMode.FILL_CROP -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+        VideoAspectMode.STRETCH,
+        VideoAspectMode.RATIO_16_9,
+        VideoAspectMode.RATIO_4_3,
+        -> AspectRatioFrameLayout.RESIZE_MODE_FILL
+        VideoAspectMode.ADAPTIVE,
+        VideoAspectMode.ORIGINAL,
+        -> AspectRatioFrameLayout.RESIZE_MODE_FIT
+    }
     Box(modifier.background(Color.Black)) {
+        val viewModifier = if (inPip) {
+            Modifier.fillMaxSize()
+        } else when (state.aspectMode) {
+            VideoAspectMode.RATIO_16_9 -> Modifier.align(Alignment.Center).aspectRatio(16f / 9f)
+            VideoAspectMode.RATIO_4_3 -> Modifier.align(Alignment.Center).aspectRatio(4f / 3f)
+            else -> Modifier.fillMaxSize()
+        }
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
@@ -380,6 +439,7 @@ private fun VideoSurface(
             },
             update = { view ->
                 view.player = player
+                view.resizeMode = playerResizeMode
                 view.keepScreenOn = state.playing
                 view.subtitleView?.setApplyEmbeddedFontSizes(state.subtitleSize == 1)
                 view.subtitleView?.setFractionalTextSize(when (state.subtitleSize) {
@@ -390,7 +450,7 @@ private fun VideoSurface(
                 view.subtitleView?.setBottomPaddingFraction(if (!inPip && state.controls) 0.24f else 0.08f)
             },
             onRelease = { it.player = null },
-            modifier = Modifier.fillMaxSize(),
+            modifier = viewModifier,
         )
         if (!inPip) Box(Modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().pointerInput(state) {
@@ -405,8 +465,50 @@ private fun VideoSurface(
                     state.controls = true
                     state.touch++
                 },
+                onLongPress = {
+                    if (error == null) {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        state.startLongPressBoost()
+                    }
+                },
+                onPress = {
+                    try {
+                        tryAwaitRelease()
+                    } finally {
+                        state.stopLongPressBoost()
+                    }
+                },
             )
         })
+        androidx.compose.animation.AnimatedVisibility(
+            visible = state.longPressBoosting,
+            enter = fadeIn(tween(120)),
+            exit = fadeOut(tween(160)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .then(if (theater) Modifier.safeDrawingPadding() else Modifier)
+                .padding(top = AppSpace.space16),
+        ) {
+            Row(
+                modifier = Modifier
+                    .background(Color.Black.copy(alpha = 0.70f), AppShapes.Full)
+                    .padding(horizontal = AppSpace.space14, vertical = AppSpace.space6),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
+            ) {
+                Icon(
+                    Icons.Rounded.FastForward,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(AppSpace.space18),
+                )
+                Text(
+                    text = "${speedLabel(state.activeBoostSpeed)} 倍速快进中",
+                    style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    color = Color.White,
+                )
+            }
+        }
         if (state.buffering && error == null) LoadingIndicator(Modifier.align(Alignment.Center))
         if (error != null) {
             Column(
@@ -436,6 +538,7 @@ private fun VideoSurface(
                     if (theater) {
                         IconButton(onClick = { state.choose(VideoMenu.AUDIO) }) { Icon(Icons.Rounded.Audiotrack, "音轨", tint = Color.White) }
                         IconButton(onClick = { state.choose(VideoMenu.CAPTIONS) }) { Icon(Icons.Rounded.Subtitles, "字幕", tint = Color.White) }
+                        IconButton(onClick = { state.choose(VideoMenu.ASPECT) }) { Icon(Icons.Rounded.AspectRatio, "画面比例", tint = Color.White) }
                         TextButton(onClick = { state.choose(VideoMenu.SPEED) }) { Text(speedLabel(state.speed), color = Color.White) }
                     }
                     IconButton(onClick = onToggleBackgroundPlay) {

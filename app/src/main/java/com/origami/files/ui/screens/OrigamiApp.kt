@@ -338,7 +338,9 @@ fun OrigamiApp(
                 }
 
                 // Fullscreen Multi-Format Preview Overlays
+                // Clear LocalHazeState so fullscreen previews never sample the underlying tab's file list through glass pills
                 val fullscreenPreview = activePreview?.takeUnless { it is PreviewRequest.Apk }
+                CompositionLocalProvider(LocalHazeState provides null) {
                 AnimatedContent(
                     targetState = fullscreenPreview,
                     transitionSpec = {
@@ -398,6 +400,7 @@ fun OrigamiApp(
                         )
                         else -> {}
                     }
+                }
                 }
 
                 // APK Preview Sheet rendered directly as ModalBottomSheet

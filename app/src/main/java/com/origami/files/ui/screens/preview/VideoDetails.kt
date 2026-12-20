@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.media3.common.C
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
+import com.origami.files.media.VideoAspectMode
 import com.origami.files.ui.components.FileThumbnail
 import com.origami.files.ui.components.LazyGroupedRowContainer
 import com.origami.files.ui.theme.*
@@ -88,6 +89,7 @@ internal fun VideoDetails(
                         state.choose(VideoMenu.CAPTIONS)
                     }
                     ActionPill(Icons.Rounded.Speed, "倍速", speedLabel(state.speed)) { state.choose(VideoMenu.SPEED) }
+                    ActionPill(Icons.Rounded.AspectRatio, "比例", state.aspectMode.shortLabel) { state.choose(VideoMenu.ASPECT) }
                     ActionPill(Icons.Rounded.PictureInPictureAlt, "小窗", null, onEnterPip)
                     ActionPill(Icons.Rounded.Headphones, "后台", if (backgroundPlay) "开" else null, onToggleBackgroundPlay)
                 }
@@ -193,9 +195,38 @@ internal fun VideoOptions(menu: VideoMenu, state: VideoState, video: FileItem, d
                     color = scheme.onSurface, modifier = Modifier.padding(start = AppSpace.space12, bottom = AppSpace.space12))
             }
             when (menu) {
-                VideoMenu.SPEED -> itemsIndexed(listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)) { _, rate ->
-                    OptionRow(speedLabel(rate), if (rate == 1f) "正常速度" else "", state.speed == rate) {
-                        player.setPlaybackSpeed(rate)
+                VideoMenu.SPEED -> {
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = AppSpace.space12, vertical = AppSpace.space6),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                        ) {
+                            Text(
+                                "长按倍速",
+                                style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                                modifier = Modifier.weight(1f),
+                            )
+                            listOf(2f, 2.5f, 3f).forEach { boost ->
+                                FilterChip(
+                                    selected = state.longPressSpeed == boost,
+                                    onClick = { state.longPressSpeed = boost },
+                                    label = { Text(speedLabel(boost)) },
+                                    shape = AppShapes.Full,
+                                )
+                            }
+                        }
+                    }
+                    itemsIndexed(listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 3f)) { _, rate ->
+                        OptionRow(speedLabel(rate), if (rate == 1f) "正常速度" else "", state.speed == rate) {
+                            player.setPlaybackSpeed(rate)
+                            dismiss()
+                        }
+                    }
+                }
+                VideoMenu.ASPECT -> itemsIndexed(VideoAspectMode.entries) { _, mode ->
+                    OptionRow(mode.title, mode.description, state.aspectMode == mode) {
+                        state.aspectMode = mode
                         dismiss()
                     }
                 }

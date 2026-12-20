@@ -611,7 +611,7 @@ fun MediaPreviewScreen(
 
                 Spacer(Modifier.height(AppSpace.space14))
 
-                GlassSurface(shape = AppShapes.Full, preset = GlassPreset.PILL) {
+                GlassSurface(shape = AppShapes.Full, preset = GlassPreset.PILL, useLiveBlur = false) {
                     Row(
                         modifier = Modifier.padding(horizontal = AppSpace.space12, vertical = AppSpace.space8),
                         verticalAlignment = Alignment.CenterVertically,
@@ -677,7 +677,7 @@ fun MediaPreviewScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
-                GlassSurface(shape = AppShapes.Xl, preset = GlassPreset.PILL) {
+                GlassSurface(shape = AppShapes.Xl, preset = GlassPreset.PILL, useLiveBlur = false) {
                     Row(
                         modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
