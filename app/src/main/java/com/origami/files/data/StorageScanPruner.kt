@@ -1,7 +1,5 @@
 package com.origami.files.data
 
-import java.io.File
-
 object StorageScanPruner {
 
     private const val PRIMARY_STORAGE_ALIAS = "/sdcard"
@@ -65,7 +63,9 @@ object StorageScanPruner {
 
     fun renameInScan(result: StorageScanResult, oldPath: String, newName: String): StorageScanResult {
         val normOld = normalizePath(oldPath)
-        val parent = File(oldPath).parent ?: return result
+        val trimmed = normOld.trimEnd('/')
+        if ('/' !in trimmed) return result
+        val parent = trimmed.substringBeforeLast('/').ifEmpty { "/" }
         val newPath = if (parent == "/") "/$newName" else "$parent/$newName"
 
         fun remap(list: List<FileItem>): List<FileItem> = list.map { item ->
