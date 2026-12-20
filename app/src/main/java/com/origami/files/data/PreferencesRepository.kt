@@ -30,6 +30,7 @@ data class AppPreferences(
     val gridViewEnabled: Boolean = false,
     val sortField: SortField = SortField.NAME,
     val sortAscending: Boolean = true,
+    val smartNumericSort: Boolean = true,
     val dashboardOrder: List<DashboardCardId> = DefaultDashboardCardOrder,
     val hiddenCards: Set<DashboardCardId> = emptySet(),
     val favorites: Set<String> = emptySet(),
@@ -56,6 +57,7 @@ class PreferencesRepository(private val context: Context) {
         val GRID_VIEW = booleanPreferencesKey("grid_view")
         val SORT_FIELD = stringPreferencesKey("sort_field")
         val SORT_ASC = booleanPreferencesKey("sort_asc")
+        val SMART_NUMERIC_SORT = booleanPreferencesKey("smart_numeric_sort")
         val DASHBOARD_ORDER = stringPreferencesKey("dashboard_order")
         val HIDDEN_CARDS = stringSetPreferencesKey("hidden_cards")
         val FAVORITES = stringSetPreferencesKey("favorites")
@@ -96,6 +98,7 @@ class PreferencesRepository(private val context: Context) {
             gridViewEnabled = prefs[Keys.GRID_VIEW] ?: false,
             sortField = prefs[Keys.SORT_FIELD].toEnumOrDefault(SortField.NAME),
             sortAscending = prefs[Keys.SORT_ASC] ?: true,
+            smartNumericSort = prefs[Keys.SMART_NUMERIC_SORT] ?: true,
             dashboardOrder = rawOrder + missing,
             hiddenCards = hiddenCards,
             favorites = prefs[Keys.FAVORITES] ?: emptySet(),
@@ -152,6 +155,10 @@ class PreferencesRepository(private val context: Context) {
             it[Keys.SORT_FIELD] = field.name
             it[Keys.SORT_ASC] = ascending
         }
+    }
+
+    suspend fun setSmartNumericSort(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SMART_NUMERIC_SORT] = enabled }
     }
 
     suspend fun setDashboardOrder(order: List<DashboardCardId>) {

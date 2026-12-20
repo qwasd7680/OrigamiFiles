@@ -173,11 +173,16 @@ fun BrowserScreen(
     var renameTarget by remember { mutableStateOf<FileItem?>(null) }
     var deleteSingleTarget by remember { mutableStateOf<FileItem?>(null) }
 
-    val subtitleText = when {
-        state.inSmbMode -> "SMB · ${filteredItems.size} 项"
-        state.isRootBrowsing -> "ROOT · ${filteredItems.size} 项"
-        state.inZipMode -> "ZIP · ${filteredItems.size} 项"
-        else -> "${filteredItems.size} 项"
+    val subtitleText = buildString {
+        when {
+            state.inSmbMode -> append("SMB · ${filteredItems.size} 项")
+            state.isRootBrowsing -> append("ROOT · ${filteredItems.size} 项")
+            state.inZipMode -> append("ZIP · ${filteredItems.size} 项")
+            else -> append("${filteredItems.size} 项")
+        }
+        if (state.isNumericSortActive) {
+            append(" · 序号排序")
+        }
     }
 
     Box(

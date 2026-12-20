@@ -246,6 +246,7 @@ fun OrigamiApp(
                                     onOpenAppearance = viewModel::openAppearanceScreen,
                                     onToggleShowHidden = viewModel::setShowHiddenFiles,
                                     onToggleGridView = viewModel::toggleGridView,
+                                    onToggleSmartNumericSort = viewModel::setSmartNumericSort,
                                     onToggleRootMode = viewModel::setRootModeEnabled,
                                     onAddSmb = viewModel::openAddSmbSheet,
                                     onRequestStoragePermission = onRequestStoragePermission,

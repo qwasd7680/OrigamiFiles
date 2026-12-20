@@ -154,6 +154,7 @@ class StorageRepository(private val context: Context) {
         showHidden: Boolean,
         sortField: SortField,
         sortAscending: Boolean,
+        smartNumericSort: Boolean = true,
     ): Result<List<FileItem>> = withContext(Dispatchers.IO) {
         runCatching {
             val dir = File(path)
@@ -176,7 +177,7 @@ class StorageRepository(private val context: Context) {
                         mimeType = if (isDir) null else guessMimeType(file.name),
                     )
                 }
-            sortItems(mapped, sortField, sortAscending)
+            FileSorter.sort(mapped, sortField, sortAscending, smartNumericSort).items
         }
     }
 
@@ -185,6 +186,7 @@ class StorageRepository(private val context: Context) {
         innerPrefix: String = "",
         sortField: SortField = SortField.NAME,
         sortAscending: Boolean = true,
+        smartNumericSort: Boolean = true,
     ): Result<List<FileItem>> = withContext(Dispatchers.IO) {
         runCatching {
             val zipFile = File(zipPath)
@@ -239,7 +241,7 @@ class StorageRepository(private val context: Context) {
                     zipEntryPath = fullEntry,
                 )
             }
-            sortItems(folderItems + files, sortField, sortAscending)
+            FileSorter.sort(folderItems + files, sortField, sortAscending, smartNumericSort).items
         }
     }
 
@@ -794,21 +796,5 @@ class StorageRepository(private val context: Context) {
             "epub" -> "application/epub+zip"
             else -> "*/*"
         }
-    }
-
-    private fun sortItems(
-        items: List<FileItem>,
-        field: SortField,
-        ascending: Boolean,
-    ): List<FileItem> {
-        val comparator = compareBy<FileItem> { !it.isDirectory }.then(
-            when (field) {
-                SortField.NAME -> if (ascending) compareBy(String.CASE_INSENSITIVE_ORDER) { it.name } else compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.name }
-                SortField.DATE -> if (ascending) compareBy { it.lastModifiedMs } else compareByDescending { it.lastModifiedMs }
-                SortField.SIZE -> if (ascending) compareBy { it.sizeBytes } else compareByDescending { it.sizeBytes }
-                SortField.TYPE -> if (ascending) compareBy({ it.extension }, { it.name.lowercase() }) else compareByDescending<FileItem> { it.extension }.thenBy { it.name.lowercase() }
-            },
-        )
-        return items.sortedWith(comparator)
     }
 }

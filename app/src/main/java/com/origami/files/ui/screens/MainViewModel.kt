@@ -16,6 +16,7 @@ import com.origami.files.data.ClipboardMode
 import com.origami.files.data.ClipboardState
 import com.origami.files.data.ExifMetadata
 import com.origami.files.data.FileItem
+import com.origami.files.data.FileSorter
 import com.origami.files.data.PreferencesRepository
 import com.origami.files.data.RootRepository
 import com.origami.files.data.SmbConnectionConfig
@@ -59,6 +60,7 @@ data class BrowserState(
     val activeSmbConfig: SmbConnectionConfig? = null,
     val smbPath: String = "",
     val isRootBrowsing: Boolean = false,
+    val isNumericSortActive: Boolean = false,
     val items: List<FileItem> = emptyList(),
     val isLoading: Boolean = false,
     val error: String? = null,
@@ -378,6 +380,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setSmartNumericSort(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setSmartNumericSort(enabled)
+            refreshBrowser()
+        }
+    }
+
     fun refreshAll() {
         _hasAllFilesAccess.value = storageRepository.hasAllFilesAccess()
         _volumes.value = storageRepository.getStorageVolumes()
@@ -501,10 +510,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     showHidden = prefs.showHiddenFiles,
                     sortField = prefs.sortField,
                     sortAscending = prefs.sortAscending,
+                    smartNumericSort = prefs.smartNumericSort,
                 ).onSuccess { items ->
-                    _browser.update { it.copy(items = items, isLoading = false, isRootBrowsing = false, error = null) }
+                    val numericActive = prefs.smartNumericSort &&
+                        prefs.sortField != SortField.SIZE &&
+                        FileSorter.hasNumericNamedGroup(items)
+                    _browser.update {
+                        it.copy(
+                            items = items,
+                            isLoading = false,
+                            isRootBrowsing = false,
+                            isNumericSortActive = numericActive,
+                            error = null,
+                        )
+                    }
                 }.onFailure { err ->
-                    _browser.update { it.copy(items = emptyList(), isLoading = false, isRootBrowsing = false, error = err.message ?: "无法连接 SMB 共享") }
+                    _browser.update { it.copy(items = emptyList(), isLoading = false, isRootBrowsing = false, isNumericSortActive = false, error = err.message ?: "无法连接 SMB 共享") }
                 }
                 return@launch
             }
@@ -515,8 +536,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     innerPrefix = state.zipInnerPrefix,
                     sortField = prefs.sortField,
                     sortAscending = prefs.sortAscending,
+                    smartNumericSort = prefs.smartNumericSort,
                 ).onSuccess { items ->
-                    _browser.update { it.copy(items = items, isLoading = false, isRootBrowsing = false, error = null) }
+                    val numericActive = prefs.smartNumericSort &&
+                        prefs.sortField != SortField.SIZE &&
+                        FileSorter.hasNumericNamedGroup(items)
+                    _browser.update { it.copy(items = items, isLoading = false, isRootBrowsing = false, isNumericSortActive = numericActive, error = null) }
                 }.onFailure { err ->
                     _browser.update { it.copy(isLoading = false, error = err.message ?: "无法读取压缩包") }
                 }
@@ -530,10 +555,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     showHidden = prefs.showHiddenFiles,
                     sortField = prefs.sortField,
                     sortAscending = prefs.sortAscending,
+                    smartNumericSort = prefs.smartNumericSort,
                 ).onSuccess { items ->
-                    _browser.update { it.copy(items = items, isLoading = false, isRootBrowsing = true, error = null) }
+                    val numericActive = prefs.smartNumericSort &&
+                        prefs.sortField != SortField.SIZE &&
+                        FileSorter.hasNumericNamedGroup(items)
+                    _browser.update { it.copy(items = items, isLoading = false, isRootBrowsing = true, isNumericSortActive = numericActive, error = null) }
                 }.onFailure { err ->
-                    _browser.update { it.copy(isLoading = false, isRootBrowsing = true, error = err.message ?: "ROOT 读取目录失败") }
+                    _browser.update { it.copy(isLoading = false, isRootBrowsing = true, isNumericSortActive = false, error = err.message ?: "ROOT 读取目录失败") }
                 }
                 return@launch
             }
@@ -543,18 +572,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 showHidden = prefs.showHiddenFiles,
                 sortField = prefs.sortField,
                 sortAscending = prefs.sortAscending,
+                smartNumericSort = prefs.smartNumericSort,
             ).onSuccess { items ->
                 if (items.isEmpty() && prefs.rootModeEnabled) {
-                    val rootResult = rootRepository.listDirectory(path, prefs.showHiddenFiles, prefs.sortField, prefs.sortAscending)
+                    val rootResult = rootRepository.listDirectory(path, prefs.showHiddenFiles, prefs.sortField, prefs.sortAscending, prefs.smartNumericSort)
                     val rootItems = rootResult.getOrNull()
                     if (!rootItems.isNullOrEmpty()) {
-                        _browser.update { it.copy(items = rootItems, isLoading = false, isRootBrowsing = true, error = null) }
+                        val numericActive = prefs.smartNumericSort &&
+                            prefs.sortField != SortField.SIZE &&
+                            FileSorter.hasNumericNamedGroup(rootItems)
+                        _browser.update { it.copy(items = rootItems, isLoading = false, isRootBrowsing = true, isNumericSortActive = numericActive, error = null) }
                         return@onSuccess
                     }
                 }
-                _browser.update { it.copy(items = items, isLoading = false, isRootBrowsing = false, error = null) }
+                val numericActive = prefs.smartNumericSort &&
+                    prefs.sortField != SortField.SIZE &&
+                    FileSorter.hasNumericNamedGroup(items)
+                _browser.update { it.copy(items = items, isLoading = false, isRootBrowsing = false, isNumericSortActive = numericActive, error = null) }
             }.onFailure { err ->
-                _browser.update { it.copy(isLoading = false, isRootBrowsing = false, error = err.message ?: "无法读取目录") }
+                _browser.update { it.copy(isLoading = false, isRootBrowsing = false, isNumericSortActive = false, error = err.message ?: "无法读取目录") }
             }
         }
     }

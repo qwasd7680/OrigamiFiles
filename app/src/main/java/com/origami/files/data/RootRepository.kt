@@ -137,12 +137,13 @@ class RootRepository {
         showHidden: Boolean,
         sortField: SortField,
         sortAscending: Boolean,
+        smartNumericSort: Boolean = true,
     ): Result<List<FileItem>> = withContext(Dispatchers.IO) {
         val quoted = shellQuote(path)
         val outResult = execSuText("ls -la --full-time $quoted 2>/dev/null || ls -la $quoted")
         outResult.map { out ->
             val items = parseLsOutput(out, path, showHidden)
-            sortItems(items, sortField, sortAscending)
+            FileSorter.sort(items, sortField, sortAscending, smartNumericSort).items
         }
     }
 
@@ -255,21 +256,5 @@ class RootRepository {
 
     suspend fun chmod(path: String, mode: String): Result<Unit> = withContext(Dispatchers.IO) {
         execSuText("chmod ${shellQuote(mode)} ${shellQuote(path)}").map { }
-    }
-
-    private fun sortItems(
-        items: List<FileItem>,
-        field: SortField,
-        ascending: Boolean,
-    ): List<FileItem> {
-        val comparator = compareBy<FileItem> { !it.isDirectory }.then(
-            when (field) {
-                SortField.NAME -> if (ascending) compareBy(String.CASE_INSENSITIVE_ORDER) { it.name } else compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.name }
-                SortField.DATE -> if (ascending) compareBy { it.lastModifiedMs } else compareByDescending { it.lastModifiedMs }
-                SortField.SIZE -> if (ascending) compareBy { it.sizeBytes } else compareByDescending { it.sizeBytes }
-                SortField.TYPE -> if (ascending) compareBy({ it.extension }, { it.name.lowercase() }) else compareByDescending<FileItem> { it.extension }.thenBy { it.name.lowercase() }
-            },
-        )
-        return items.sortedWith(comparator)
     }
 }

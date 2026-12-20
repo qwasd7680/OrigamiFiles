@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.FolderShared
+import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Security
@@ -44,6 +45,7 @@ fun SettingsScreen(
     onOpenAppearance: () -> Unit,
     onToggleShowHidden: (Boolean) -> Unit,
     onToggleGridView: () -> Unit,
+    onToggleSmartNumericSort: (Boolean) -> Unit,
     onToggleRootMode: (Boolean) -> Unit,
     onAddSmb: () -> Unit,
     onRequestStoragePermission: () -> Unit,
@@ -122,6 +124,20 @@ fun SettingsScreen(
                         )
                     },
                     onClick = onToggleGridView,
+                )
+                ListRowDivider()
+                PrismListRow(
+                    title = "数字文件名按序号排序",
+                    subtitle = "自动识别 1.jpg、2.jpg、10.jpg 按数值顺序排列",
+                    leadingIcon = Icons.Rounded.FormatListNumbered,
+                    leadingPlateColor = Color(0xFF00C7BE),
+                    trailing = {
+                        Switch(
+                            checked = preferences.smartNumericSort,
+                            onCheckedChange = onToggleSmartNumericSort,
+                        )
+                    },
+                    onClick = { onToggleSmartNumericSort(!preferences.smartNumericSort) },
                 )
                 ListRowDivider()
                 PrismListRow(

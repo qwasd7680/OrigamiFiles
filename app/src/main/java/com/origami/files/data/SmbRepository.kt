@@ -165,6 +165,7 @@ class SmbRepository {
         showHidden: Boolean,
         sortField: SortField,
         sortAscending: Boolean,
+        smartNumericSort: Boolean = true,
     ): Result<List<FileItem>> = withContext(Dispatchers.IO) {
         runCatching {
             val normalized = SmbPathUtils.normalize(remotePath)
@@ -192,7 +193,7 @@ class SmbRepository {
                         smbRelativePath = relPath,
                     )
                 }
-            sortItems(items, sortField, sortAscending)
+            FileSorter.sort(items, sortField, sortAscending, smartNumericSort).items
         }.recoverCatching { throw IllegalStateException(friendlySmbError(it), it) }
     }
 
@@ -418,21 +419,5 @@ class SmbRepository {
         sessions.values.forEach { it.closeQuietly() }
         sessions.clear()
         runCatching { client.close() }
-    }
-
-    private fun sortItems(
-        items: List<FileItem>,
-        field: SortField,
-        ascending: Boolean,
-    ): List<FileItem> {
-        val comparator = compareBy<FileItem> { !it.isDirectory }.then(
-            when (field) {
-                SortField.NAME -> if (ascending) compareBy(String.CASE_INSENSITIVE_ORDER) { it.name } else compareByDescending(String.CASE_INSENSITIVE_ORDER) { it.name }
-                SortField.DATE -> if (ascending) compareBy { it.lastModifiedMs } else compareByDescending { it.lastModifiedMs }
-                SortField.SIZE -> if (ascending) compareBy { it.sizeBytes } else compareByDescending { it.sizeBytes }
-                SortField.TYPE -> if (ascending) compareBy({ it.extension }, { it.name.lowercase() }) else compareByDescending<FileItem> { it.extension }.thenBy { it.name.lowercase() }
-            },
-        )
-        return items.sortedWith(comparator)
     }
 }
