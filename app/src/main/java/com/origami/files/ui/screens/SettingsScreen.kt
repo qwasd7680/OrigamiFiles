@@ -21,12 +21,15 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.origami.files.BuildConfig
 import com.origami.files.data.AppPreferences
+import com.origami.files.data.AppUpdateState
 import com.origami.files.ui.components.GroupedListSection
 import com.origami.files.ui.components.ListRowDivider
 import com.origami.files.ui.components.ListSectionHeader
@@ -42,6 +45,7 @@ import com.origami.files.ui.theme.currentSurfaceColor
 fun SettingsScreen(
     preferences: AppPreferences,
     hasAllFilesAccess: Boolean,
+    updateState: AppUpdateState,
     onOpenAppearance: () -> Unit,
     onToggleShowHidden: (Boolean) -> Unit,
     onToggleGridView: () -> Unit,
@@ -50,6 +54,8 @@ fun SettingsScreen(
     onAddSmb: () -> Unit,
     onRequestStoragePermission: () -> Unit,
     onOpenTransfers: () -> Unit,
+    onOpenAbout: () -> Unit,
+    onCheckUpdate: () -> Unit,
     bottomPadding: PaddingValues,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
@@ -196,9 +202,54 @@ fun SettingsScreen(
                 PrismListRow(
                     title = "Origami Files",
                     subtitle = "Material You + M3 Expressive · 多格式文件管理器",
-                    value = "v1.0.0",
+                    value = "v${BuildConfig.VERSION_NAME}",
                     leadingIcon = Icons.Rounded.Info,
                     leadingPlateColor = AppAccents.gray,
+                    showChevron = true,
+                    onClick = onOpenAbout,
+                )
+                ListRowDivider()
+                val updateSubtitle = when (updateState) {
+                    AppUpdateState.Idle -> "从 GitHub Releases 检查最新版本"
+                    AppUpdateState.Checking -> "正在检查更新…"
+                    is AppUpdateState.UpToDate -> "已是最新版本（${updateState.latestTag ?: "v${updateState.currentVersion}"}）"
+                    is AppUpdateState.NoReleaseYet -> "仓库暂未发布 Release"
+                    is AppUpdateState.UpdateAvailable -> "发现新版本 ${updateState.release.tagName}，点击查看更新日志"
+                    is AppUpdateState.Downloading -> "正在下载更新包 ${(updateState.progress * 100).toInt()}%"
+                    is AppUpdateState.ReadyToInstall -> "更新包已就绪（${updateState.release.tagName}）"
+                    is AppUpdateState.Error -> updateState.message
+                }
+                val updateValue = when (updateState) {
+                    AppUpdateState.Idle -> "检查"
+                    AppUpdateState.Checking -> "检查中"
+                    is AppUpdateState.UpToDate -> "最新"
+                    is AppUpdateState.NoReleaseYet -> "无发布"
+                    is AppUpdateState.UpdateAvailable -> updateState.release.tagName
+                    is AppUpdateState.Downloading -> "${(updateState.progress * 100).toInt()}%"
+                    is AppUpdateState.ReadyToInstall -> "安装"
+                    is AppUpdateState.Error -> "重试"
+                }
+                val updateTint = when (updateState) {
+                    is AppUpdateState.UpdateAvailable, is AppUpdateState.ReadyToInstall -> AppTheme.status.success
+                    is AppUpdateState.Error -> AppTheme.status.warning
+                    else -> scheme.primary
+                }
+                PrismListRow(
+                    title = "检查更新",
+                    subtitle = updateSubtitle,
+                    value = updateValue,
+                    leadingIcon = Icons.Rounded.SystemUpdate,
+                    leadingPlateColor = updateTint,
+                    showChevron = true,
+                    onClick = {
+                        when (updateState) {
+                            is AppUpdateState.UpdateAvailable,
+                            is AppUpdateState.Downloading,
+                            is AppUpdateState.ReadyToInstall,
+                            -> onOpenAbout()
+                            else -> onCheckUpdate()
+                        }
+                    },
                 )
             }
             Spacer(Modifier.height(AppSpace.space16))

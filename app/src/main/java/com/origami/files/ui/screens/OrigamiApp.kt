@@ -69,6 +69,12 @@ import com.origami.files.ui.theme.currentSurfaceColor
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 
+private enum class SettingsSubPage {
+    NONE,
+    APPEARANCE,
+    ABOUT,
+}
+
 @Composable
 fun OrigamiApp(
     viewModel: MainViewModel,
@@ -98,6 +104,13 @@ fun OrigamiApp(
     val showTransfers by viewModel.showTransferSheet.collectAsStateWithLifecycle()
     val activeInsightKind by viewModel.dashboard.activeInsightKind.collectAsStateWithLifecycle()
     val showAppearance by viewModel.settings.showAppearanceScreen.collectAsStateWithLifecycle()
+    val showAbout by viewModel.settings.showAboutScreen.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val settingsSubPage = when {
+        showAppearance -> SettingsSubPage.APPEARANCE
+        showAbout -> SettingsSubPage.ABOUT
+        else -> SettingsSubPage.NONE
+    }
     val editingSmb by viewModel.connections.editingSmbSheet.collectAsStateWithLifecycle()
     val activePreview by viewModel.previews.activePreview.collectAsStateWithLifecycle()
     val banners by viewModel.banners.collectAsStateWithLifecycle()
@@ -119,12 +132,13 @@ fun OrigamiApp(
         val settingsListState = rememberLazyListState()
 
         BackHandler(
-            enabled = activePreview != null || editingSmb.first || showAppearance || destination != AppDestination.HOME || editMode,
+            enabled = activePreview != null || editingSmb.first || showAppearance || showAbout || destination != AppDestination.HOME || editMode,
         ) {
             when {
                 activePreview != null -> viewModel.previews.closePreview()
                 editingSmb.first -> viewModel.connections.closeSmbSheet()
                 showAppearance -> viewModel.settings.closeAppearanceScreen()
+                showAbout -> viewModel.settings.closeAboutScreen()
                 destination == AppDestination.FILES -> viewModel.navigateUpOrHome()
                 destination == AppDestination.CATEGORIES -> viewModel.navigateTo(AppDestination.HOME)
                 destination == AppDestination.SETTINGS -> viewModel.navigateTo(AppDestination.HOME)
@@ -155,24 +169,36 @@ fun OrigamiApp(
                             .hazeSource(hazeState),
                     ) {
                         AnimatedContent(
-                            targetState = destination to showAppearance,
+                            targetState = destination to settingsSubPage,
                             transitionSpec = {
                                 if (prefs.themeSettings.tabAnimation == TabAnimation.FADE) {
                                     fadeIn(tween(AppDurations.OVERLAY_EXIT_MS, easing = AppEasing.easeInOut)) togetherWith
                                         fadeOut(tween(AppDurations.TAB_EXIT_MS, easing = AppEasing.easeInOut))
                                 } else {
-                                    val forward = targetState.first.ordinal >= initialState.first.ordinal || targetState.second
+                                    val forward = targetState.first.ordinal > initialState.first.ordinal ||
+                                        (targetState.first == initialState.first && targetState.second != SettingsSubPage.NONE && initialState.second == SettingsSubPage.NONE)
                                     (slideInHorizontally(tween(AppDurations.OVERLAY_ENTER_MS, easing = AppEasing.emphasizedDecelerate)) { if (forward) it / 12 else -it / 12 } + fadeIn(tween(AppDurations.SHORT_MS))) togetherWith
                                         (slideOutHorizontally(tween(AppDurations.PRESS_MS, easing = AppEasing.standardAccelerate)) { if (forward) -it / 16 else it / 16 } + fadeOut(tween(AppDurations.FAST_FADE_MS)))
                                 }
                             },
                             label = "mainContent",
-                        ) { (dest, appearanceOpen) ->
+                        ) { (dest, subPage) ->
                             when {
-                                dest == AppDestination.SETTINGS && appearanceOpen -> AppearanceScreen(
+                                dest == AppDestination.SETTINGS && subPage == SettingsSubPage.APPEARANCE -> AppearanceScreen(
                                     settings = prefs.themeSettings,
                                     onUpdateTheme = viewModel.settings::updateTheme,
                                     onBack = viewModel.settings::closeAppearanceScreen,
+                                    bottomPadding = contentBottomPadding,
+                                )
+                                dest == AppDestination.SETTINGS && subPage == SettingsSubPage.ABOUT -> AboutScreen(
+                                    updateState = updateState,
+                                    onBack = viewModel.settings::closeAboutScreen,
+                                    onCheckUpdate = { viewModel.checkForUpdates(openAboutIfAvailable = false) },
+                                    onDownloadUpdate = viewModel::downloadAndInstallUpdate,
+                                    onCancelDownload = viewModel::cancelUpdateDownload,
+                                    onInstallUpdate = viewModel::installDownloadedUpdate,
+                                    onOpenUrl = viewModel::openExternalUrl,
+                                    onCopyText = viewModel::copyTextToSystemClipboard,
                                     bottomPadding = contentBottomPadding,
                                 )
                                 dest == AppDestination.HOME -> HomeScreen(
@@ -275,6 +301,7 @@ fun OrigamiApp(
                                 dest == AppDestination.SETTINGS -> SettingsScreen(
                                     preferences = prefs,
                                     hasAllFilesAccess = hasAccess,
+                                    updateState = updateState,
                                     onOpenAppearance = viewModel.settings::openAppearanceScreen,
                                     onToggleShowHidden = viewModel.settings::setShowHiddenFiles,
                                     onToggleGridView = viewModel.settings::toggleGridView,
@@ -283,6 +310,8 @@ fun OrigamiApp(
                                     onAddSmb = viewModel.connections::openAddSmbSheet,
                                     onRequestStoragePermission = onRequestStoragePermission,
                                     onOpenTransfers = viewModel::openTransferSheet,
+                                    onOpenAbout = viewModel.settings::openAboutScreen,
+                                    onCheckUpdate = { viewModel.checkForUpdates(openAboutIfAvailable = true) },
                                     bottomPadding = contentBottomPadding,
                                     listState = settingsListState,
                                 )

@@ -23,8 +23,22 @@ internal class SettingsController(
     private val _showAppearanceScreen = MutableStateFlow(false)
     val showAppearanceScreen: StateFlow<Boolean> = _showAppearanceScreen.asStateFlow()
 
-    fun openAppearanceScreen() { _showAppearanceScreen.value = true }
+    private val _showAboutScreen = MutableStateFlow(false)
+    val showAboutScreen: StateFlow<Boolean> = _showAboutScreen.asStateFlow()
+
+    fun openAppearanceScreen() {
+        _showAboutScreen.value = false
+        _showAppearanceScreen.value = true
+    }
+
     fun closeAppearanceScreen() { _showAppearanceScreen.value = false }
+
+    fun openAboutScreen() {
+        _showAppearanceScreen.value = false
+        _showAboutScreen.value = true
+    }
+
+    fun closeAboutScreen() { _showAboutScreen.value = false }
     fun moveDashboardCard(id: DashboardCardId, delta: Int) {
         scope.launch {
             val current = preferences.value.dashboardOrder.toMutableList()
