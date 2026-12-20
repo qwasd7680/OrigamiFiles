@@ -5,11 +5,13 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.pdf.PdfRenderer
 import android.media.MediaMetadataRetriever
+import android.os.Build
 import android.os.ParcelFileDescriptor
 import androidx.exifinterface.media.ExifInterface
 import coil3.ImageLoader
@@ -24,6 +26,7 @@ import coil3.request.Options
 import com.origami.files.ui.theme.FileCategory
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.nio.ByteBuffer
 
 data class MultiFormatThumbRequest(
     val path: String,
@@ -113,8 +116,38 @@ private fun applyExifOrientation(raw: Bitmap, orientation: Int): Bitmap {
         else -> return raw
     }
     return runCatching {
-        Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
+        val rotated = Bitmap.createBitmap(raw, 0, 0, raw.width, raw.height, matrix, true)
+        if (rotated !== raw) raw.recycle()
+        rotated
     }.getOrDefault(raw)
+}
+
+/**
+ * Single-pass hardware-backed ImageDecoder (API 28+): decodes, downscales via IDCT,
+ * and applies EXIF orientation natively with no intermediate full-size Bitmap copy.
+ */
+private fun decodeWithImageDecoder(
+    bytes: ByteArray,
+    maxDimensionPx: Int,
+): Bitmap? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+    return runCatching {
+        val source = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            val w = info.size.width
+            val h = info.size.height
+            val maxSide = maxOf(w, h)
+            if (maxSide > maxDimensionPx && maxSide > 0) {
+                val scale = maxDimensionPx.toFloat() / maxSide.toFloat()
+                decoder.setTargetSize(
+                    (w * scale).toInt().coerceAtLeast(1),
+                    (h * scale).toInt().coerceAtLeast(1),
+                )
+            }
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.isMutableRequired = false
+        }
+    }.getOrNull()
 }
 
 internal fun decodeExifEmbeddedThumbnail(headerBytes: ByteArray): Bitmap? {
@@ -145,6 +178,11 @@ internal fun decodeSampledBitmapWithExif(
     maxDimensionPx: Int,
     preferRgb565: Boolean = false,
 ): Bitmap? {
+    // Prefer native single-pass ImageDecoder (API 28+) for HD previews and non-RGB565 formats
+    if (!preferRgb565 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        decodeWithImageDecoder(bytes, maxDimensionPx)?.let { return it }
+    }
+
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null

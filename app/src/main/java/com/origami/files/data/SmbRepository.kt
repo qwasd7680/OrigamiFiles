@@ -1,5 +1,6 @@
 package com.origami.files.data
 
+import android.util.LruCache
 import com.hierynomus.msdtyp.AccessMask
 import com.hierynomus.msfscc.FileAttributes
 import com.hierynomus.mssmb2.SMB2CreateDisposition
@@ -13,6 +14,9 @@ import com.hierynomus.smbj.session.Session
 import com.hierynomus.smbj.share.DiskShare
 import com.origami.files.ui.theme.FileCategory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -136,8 +140,30 @@ class SmbRepository {
     private val configRegistry = ConcurrentHashMap<String, SmbConnectionConfig>()
     private val sessions = ConcurrentHashMap<String, ActiveSession>()
     private val mutexes = ConcurrentHashMap<String, Mutex>()
+    // Dedicated 2nd SMB connection for HIGH priority previews so thumbnails never head-of-line block
+    private val previewSessions = ConcurrentHashMap<String, ActiveSession>()
+    private val previewMutexes = ConcurrentHashMap<String, Mutex>()
+
+    // Bounded 24 MB in-memory raw-byte LRU cache for fallback full downloads (files <= 8 MB)
+    private val rawBytesCache = object : LruCache<String, ByteArray>(24 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ByteArray): Int = value.size
+    }
+
+    private fun rawCacheKey(connectionId: String, remotePath: String): String =
+        "$connectionId:${SmbPathUtils.normalize(remotePath)}"
+
+    private fun evictRawCache(connectionId: String, remotePath: String? = null) {
+        if (remotePath == null) {
+            val prefix = "$connectionId:"
+            val snapshot = rawBytesCache.snapshot().keys
+            snapshot.forEach { k -> if (k.startsWith(prefix)) rawBytesCache.remove(k) }
+        } else {
+            rawBytesCache.remove(rawCacheKey(connectionId, remotePath))
+        }
+    }
 
     private fun mutexFor(id: String): Mutex = mutexes.computeIfAbsent(id) { Mutex() }
+    private fun previewMutexFor(id: String): Mutex = previewMutexes.computeIfAbsent(id) { Mutex() }
 
     fun registerConfigs(configs: List<SmbConnectionConfig>) {
         val validIds = configs.mapTo(mutableSetOf()) { it.id }
@@ -162,18 +188,22 @@ class SmbRepository {
         )
     }
 
-    private suspend fun getOrOpenShare(config: SmbConnectionConfig): DiskShare {
-        val existing = sessions[config.id]
+    private suspend fun getOrOpenShareFromPool(
+        config: SmbConnectionConfig,
+        pool: ConcurrentHashMap<String, ActiveSession>,
+        mutex: Mutex,
+    ): DiskShare {
+        val existing = pool[config.id]
         if (existing != null && existing.isAlive && existing.config == config) {
             return existing.share
         }
-        return mutexFor(config.id).withLock {
-            val recheck = sessions[config.id]
+        return mutex.withLock {
+            val recheck = pool[config.id]
             if (recheck != null && recheck.isAlive && recheck.config == config) {
                 return@withLock recheck.share
             }
             recheck?.closeQuietly()
-            sessions.remove(config.id)
+            pool.remove(config.id)
 
             val connection = client.connect(config.host.trim(), config.port)
             val session = try {
@@ -192,10 +222,16 @@ class SmbRepository {
                 throw e
             }
             val active = ActiveSession(config, connection, session, share)
-            sessions[config.id] = active
+            pool[config.id] = active
             share
         }
     }
+
+    private suspend fun getOrOpenShare(config: SmbConnectionConfig): DiskShare =
+        getOrOpenShareFromPool(config, sessions, mutexFor(config.id))
+
+    private suspend fun getOrOpenPreviewShare(config: SmbConnectionConfig): DiskShare =
+        getOrOpenShareFromPool(config, previewSessions, previewMutexFor(config.id))
 
     suspend fun testConnection(config: SmbConnectionConfig): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
@@ -358,7 +394,11 @@ class SmbRepository {
                             out.write(buf, 0, read)
                         }
                         currentCoroutineContext().ensureActive()
-                        decodeFull(out.toByteArray()) ?: error("无法解码缩略图")
+                        val fullBytes = out.toByteArray()
+                        if (fullBytes.size <= 8 * 1024 * 1024) {
+                            rawBytesCache.put(rawCacheKey(connectionId, remotePath), fullBytes)
+                        }
+                        decodeFull(fullBytes) ?: error("无法解码缩略图")
                     }
                 }
             }
@@ -367,6 +407,8 @@ class SmbRepository {
 
     /**
      * Reads a remote SMB file directly into RAM (zero local disk download).
+     * Uses a dedicated preview SMB connection for HIGH priority, checks the in-memory raw LRU cache,
+     * and performs 4-way parallel offset-slice reads into a single ByteArray for files >= 1 MB.
      */
     suspend fun readFileBytesInMemory(
         connectionId: String,
@@ -374,10 +416,23 @@ class SmbRepository {
         maxBytes: Int = 64 * 1024 * 1024,
         priority: SmbReadPriority = SmbReadPriority.HIGH,
     ): Result<ByteArray> = withContext(Dispatchers.IO) {
+        val cacheKey = rawCacheKey(connectionId, remotePath)
+        rawBytesCache.get(cacheKey)?.let { cached ->
+            if (cached.size <= maxBytes) {
+                return@withContext Result.success(cached)
+            }
+        }
         withReadPriority(priority) {
             runCatching {
+                rawBytesCache.get(cacheKey)?.let { cached ->
+                    if (cached.size <= maxBytes) return@runCatching cached
+                }
                 val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
-                val share = getOrOpenShare(config)
+                val share = if (priority == SmbReadPriority.HIGH) {
+                    getOrOpenPreviewShare(config)
+                } else {
+                    getOrOpenShare(config)
+                }
                 val smbPath = SmbPathUtils.toSmbPath(remotePath)
                 share.openFile(
                     smbPath,
@@ -387,34 +442,66 @@ class SmbRepository {
                     SMB2CreateDisposition.FILE_OPEN,
                     null,
                 ).use { remoteFile ->
-                    val expectedSize = runCatching {
-                        remoteFile.fileInformation.standardInformation.endOfFile
-                    }.getOrDefault(0L)
-                    if (expectedSize > maxBytes) {
+                    val fileLength = runCatching { remoteFile.length }.getOrDefault(0L)
+                    if (fileLength > maxBytes) {
                         error("文件超过内存预览上限（${maxBytes / (1024 * 1024)} MB）")
                     }
-                    val initialCap = if (expectedSize > 0L) {
-                        expectedSize.coerceAtMost(maxBytes.toLong()).toInt()
-                    } else {
-                        256 * 1024
-                    }
-                    remoteFile.inputStream.use { input ->
-                        val out = ByteArrayOutputStream(initialCap)
-                        val buf = ByteArray(256 * 1024)
-                        var total = 0
-                        while (true) {
-                            currentCoroutineContext().ensureActive()
-                            if (priority != SmbReadPriority.HIGH) {
-                                awaitNoHighPriority()
-                            }
-                            val read = input.read(buf)
-                            if (read <= 0) break
-                            total += read
-                            if (total > maxBytes) error("文件超过内存预览上限（${maxBytes / (1024 * 1024)} MB）")
-                            out.write(buf, 0, read)
+
+                    val data: ByteArray = if (fileLength in (1024L * 1024L)..maxBytes.toLong()) {
+                        // 4-way parallel SMB2 offset-slice read into single exact-size ByteArray
+                        val totalLen = fileLength.toInt()
+                        val result = ByteArray(totalLen)
+                        val sliceSize = 512 * 1024
+                        val nextOffset = AtomicInteger(0)
+                        val workers = minOf(4, (totalLen + sliceSize - 1) / sliceSize)
+                        coroutineScope {
+                            (0 until workers).map {
+                                async(Dispatchers.IO) {
+                                    while (true) {
+                                        currentCoroutineContext().ensureActive()
+                                        if (priority != SmbReadPriority.HIGH) {
+                                            awaitNoHighPriority()
+                                        }
+                                        val start = nextOffset.getAndAdd(sliceSize)
+                                        if (start >= totalLen) break
+                                        val end = minOf(start + sliceSize, totalLen)
+                                        var pos = start
+                                        while (pos < end) {
+                                            currentCoroutineContext().ensureActive()
+                                            val read = remoteFile.read(result, pos.toLong(), pos, end - pos)
+                                            if (read <= 0) break
+                                            pos += read
+                                        }
+                                    }
+                                }
+                            }.awaitAll()
                         }
-                        out.toByteArray()
+                        result
+                    } else {
+                        val initialCap = if (fileLength > 0L) fileLength.toInt() else 256 * 1024
+                        remoteFile.inputStream.use { input ->
+                            val out = ByteArrayOutputStream(initialCap)
+                            val buf = ByteArray(256 * 1024)
+                            var total = 0
+                            while (true) {
+                                currentCoroutineContext().ensureActive()
+                                if (priority != SmbReadPriority.HIGH) {
+                                    awaitNoHighPriority()
+                                }
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                total += read
+                                if (total > maxBytes) error("文件超过内存预览上限（${maxBytes / (1024 * 1024)} MB）")
+                                out.write(buf, 0, read)
+                            }
+                            out.toByteArray()
+                        }
                     }
+
+                    if (data.size <= 8 * 1024 * 1024) {
+                        rawBytesCache.put(cacheKey, data)
+                    }
+                    data
                 }
             }
         }
@@ -476,6 +563,7 @@ class SmbRepository {
                     output.write(content.toByteArray(Charsets.UTF_8))
                 }
             }
+            evictRawCache(connectionId, remotePath)
         }
     }
 
@@ -543,6 +631,7 @@ class SmbRepository {
                     null,
                 ).use { file -> file.rename(newSmb, false) }
             }
+            evictRawCache(config.id, oldRelativePath)
         }
     }
 
@@ -556,19 +645,26 @@ class SmbRepository {
             val smbPath = SmbPathUtils.toSmbPath(relativePath)
             if (isDirectory) {
                 share.rmdir(smbPath, true)
+                evictRawCache(config.id)
             } else {
                 share.rm(smbPath)
+                evictRawCache(config.id, relativePath)
             }
         }
     }
 
     fun closeConnection(connectionId: String) {
         sessions.remove(connectionId)?.closeQuietly()
+        previewSessions.remove(connectionId)?.closeQuietly()
+        evictRawCache(connectionId)
     }
 
     fun closeAll() {
         sessions.values.forEach { it.closeQuietly() }
         sessions.clear()
+        previewSessions.values.forEach { it.closeQuietly() }
+        previewSessions.clear()
+        rawBytesCache.evictAll()
         runCatching { client.close() }
     }
 }

@@ -5,7 +5,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -52,7 +51,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
@@ -65,10 +63,8 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil3.SingletonImageLoader
 import coil3.compose.SubcomposeAsyncImage
-import coil3.memory.MemoryCache
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
-import coil3.toBitmap
 import com.origami.files.data.FileItem
 import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.RootImageRequest
@@ -109,6 +105,36 @@ fun ImagePreviewScreen(
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
     val bgAlpha = (1f - abs(dragOffsetY) / 900f).coerceIn(0.2f, 1f)
     val currentItem = items.getOrNull(pagerState.currentPage)
+
+    // Proactively prefetch ±2 neighbor remote images into RAM MemoryCache for instant swiping
+    LaunchedEffect(pagerState.currentPage, items) {
+        val loader = SingletonImageLoader.get(context)
+        val cur = pagerState.currentPage
+        listOf(cur + 1, cur - 1, cur + 2, cur - 2)
+            .filter { it in items.indices }
+            .forEach { idx ->
+                val neighbor = items[idx]
+                if (neighbor.isRemoteSmb && neighbor.smbConnectionId != null && neighbor.smbRelativePath != null) {
+                    val req = SmbImageRequest(
+                        connectionId = neighbor.smbConnectionId,
+                        remotePath = neighbor.smbRelativePath,
+                        maxDimensionPx = SmbImageRequest.PREVIEW_MAX_DIM_PX,
+                        lastModifiedMs = neighbor.lastModifiedMs,
+                        isThumbnail = false,
+                        priority = SmbReadPriority.PREFETCH,
+                        protocol = neighbor.remoteProtocol ?: RemoteProtocol.SMB,
+                    )
+                    loader.enqueue(
+                        ImageRequest.Builder(context)
+                            .data(req)
+                            .memoryCacheKey(req.cacheKey())
+                            .diskCachePolicy(CachePolicy.DISABLED)
+                            .memoryCachePolicy(CachePolicy.ENABLED)
+                            .build(),
+                    )
+                }
+            }
+    }
 
     Box(
         modifier = Modifier
@@ -192,35 +218,6 @@ fun ImagePreviewScreen(
                     else -> item.path
                 }
             }
-            val cachedThumbBitmap = remember(item.path, item.lastModifiedMs, item.isRemoteSmb, item.isRootProtected) {
-                val thumbKey = when {
-                    item.isRemoteSmb && item.smbConnectionId != null && item.smbRelativePath != null ->
-                        SmbImageRequest.thumbCacheKey(
-                            connectionId = item.smbConnectionId,
-                            remotePath = item.smbRelativePath,
-                            lastModifiedMs = item.lastModifiedMs,
-                            protocol = item.remoteProtocol ?: RemoteProtocol.SMB,
-                        )
-                    item.isRootProtected ->
-                        RootImageRequest(
-                            path = item.path,
-                            maxDimensionPx = SmbImageRequest.THUMB_MAX_DIM_PX,
-                            lastModifiedMs = item.lastModifiedMs,
-                            isThumbnail = true,
-                        ).cacheKey()
-                    else -> null
-                }
-                if (thumbKey != null) {
-                    runCatching {
-                        SingletonImageLoader.get(context).memoryCache
-                            ?.get(MemoryCache.Key(thumbKey))
-                            ?.image
-                            ?.toBitmap()
-                    }.getOrNull()
-                } else {
-                    null
-                }
-            }
 
             Box(
                 modifier = Modifier
@@ -302,45 +299,16 @@ fun ImagePreviewScreen(
                         },
                     loading = {
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            if (cachedThumbBitmap != null) {
-                                Image(
-                                    bitmap = cachedThumbBitmap.asImageBitmap(),
-                                    contentDescription = item.name,
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .navigationBarsPadding()
-                                        .padding(bottom = 84.dp)
-                                        .background(Color.Black.copy(alpha = 0.55f), AppShapes.Full)
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    LoadingIndicator(
-                                        modifier = Modifier.size(14.dp),
-                                        color = Color.White,
-                                    )
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                LoadingIndicator()
+                                if (item.isRemoteSmb) {
+                                    val protoLabel = (item.remoteProtocol ?: RemoteProtocol.SMB).label
+                                    Spacer(Modifier.height(10.dp))
                                     Text(
-                                        text = "正在加载高清图…",
-                                        style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
-                                        color = Color.White.copy(alpha = 0.9f),
+                                        text = "$protoLabel 高速直连加载中…",
+                                        style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                                        color = Color.White.copy(alpha = 0.8f),
                                     )
-                                }
-                            } else {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    LoadingIndicator()
-                                    if (item.isRemoteSmb) {
-                                        val protoLabel = (item.remoteProtocol ?: RemoteProtocol.SMB).label
-                                        Spacer(Modifier.height(10.dp))
-                                        Text(
-                                            text = "$protoLabel 内存直连加载中…",
-                                            style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                                            color = Color.White.copy(alpha = 0.8f),
-                                        )
-                                    }
                                 }
                             }
                         }
