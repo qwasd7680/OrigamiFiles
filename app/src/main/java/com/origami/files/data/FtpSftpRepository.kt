@@ -550,10 +550,12 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
     }
 
     class RemoteInputStreamHandle(
-        val inputStream: java.io.InputStream,
+        rawStream: java.io.InputStream,
         override val totalLength: Long,
         private val onClose: () -> Unit,
     ) : RemoteStream {
+        private val inputStream = java.io.BufferedInputStream(rawStream, 256 * 1024)
+
         override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
             inputStream.read(buffer, offset, length)
 

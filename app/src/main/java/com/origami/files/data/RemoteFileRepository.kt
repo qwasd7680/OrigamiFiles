@@ -11,6 +11,14 @@ interface RemoteFileRepository {
     /** Called only from the Media3 loader thread. */
     fun openBlockingStreamAt(connectionId: String, remotePath: String, offset: Long): RemoteStream
 
+    /** Optional overload accepting a session-scoped chunk cache for zero-latency seek bursts. */
+    fun openBlockingStreamAt(
+        connectionId: String,
+        remotePath: String,
+        offset: Long,
+        chunkCache: ChunkBlockCache?,
+    ): RemoteStream = openBlockingStreamAt(connectionId, remotePath, offset)
+
     suspend fun testConnection(config: SmbConnectionConfig): Result<Int>
 
     suspend fun listDirectory(

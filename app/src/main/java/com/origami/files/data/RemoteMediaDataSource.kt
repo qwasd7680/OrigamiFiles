@@ -18,6 +18,7 @@ class RemoteMediaDataSource(
     private val repository: RemoteFileRepository,
     private val item: FileItem,
     private val sidecars: Map<Uri, FileItem>,
+    private val chunkCache: ChunkBlockCache,
 ) : BaseDataSource(/* isNetwork = */ true) {
 
     private var currentUri: Uri? = null
@@ -34,7 +35,7 @@ class RemoteMediaDataSource(
         transferInitializing(dataSpec)
 
         try {
-            val handle = repository.openBlockingStreamAt(connId, relPath, dataSpec.position)
+            val handle = repository.openBlockingStreamAt(connId, relPath, dataSpec.position, chunkCache)
             streamHandle = handle
             val totalLength = handle.totalLength
             bytesRemaining = when {
@@ -99,8 +100,9 @@ class RemoteMediaDataSource(
         private val repository: RemoteFileRepository,
         private val item: FileItem,
         private val sidecars: Map<Uri, FileItem> = emptyMap(),
+        private val chunkCache: ChunkBlockCache = ChunkBlockCache(maxChunks = 8),
     ) : DataSource.Factory {
         override fun createDataSource(): DataSource =
-            RemoteMediaDataSource(repository, item, sidecars)
+            RemoteMediaDataSource(repository, item, sidecars, chunkCache)
     }
 }

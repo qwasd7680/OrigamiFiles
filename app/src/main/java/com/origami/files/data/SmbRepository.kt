@@ -77,8 +77,8 @@ class SmbRepository : RemoteFileRepository {
             .withReadBufferSize(1024 * 1024)
             .withWriteBufferSize(1024 * 1024)
             .withDfsEnabled(false)
-            .withTimeout(15, TimeUnit.SECONDS)
-            .withSoTimeout(30, TimeUnit.SECONDS)
+            .withTimeout(30, TimeUnit.SECONDS)
+            .withSoTimeout(60, TimeUnit.SECONDS)
             .build()
         SMBClient(config)
     }
@@ -144,6 +144,9 @@ class SmbRepository : RemoteFileRepository {
     // Dedicated 2nd SMB connection for HIGH priority previews so thumbnails never head-of-line block
     private val previewSessions = ConcurrentHashMap<String, ActiveSession>()
     private val previewMutexes = ConcurrentHashMap<String, Mutex>()
+    // Dedicated 3rd SMB connection for large video/audio media streaming so playback never stalls
+    private val streamSessions = ConcurrentHashMap<String, ActiveSession>()
+    private val streamMutexes = ConcurrentHashMap<String, Mutex>()
 
     // Bounded 24 MB in-memory raw-byte LRU cache for fallback full downloads (files <= 8 MB)
     private val rawBytesCache = object : LruCache<String, ByteArray>(24 * 1024 * 1024) {
@@ -160,6 +163,7 @@ class SmbRepository : RemoteFileRepository {
 
     private fun mutexFor(id: String): Mutex = mutexes.computeIfAbsent(id) { Mutex() }
     private fun previewMutexFor(id: String): Mutex = previewMutexes.computeIfAbsent(id) { Mutex() }
+    private fun streamMutexFor(id: String): Mutex = streamMutexes.computeIfAbsent(id) { Mutex() }
 
     fun registerConfigs(configs: List<SmbConnectionConfig>) {
         val validIds = configs.mapTo(mutableSetOf()) { it.id }
@@ -229,6 +233,9 @@ class SmbRepository : RemoteFileRepository {
 
     private suspend fun getOrOpenPreviewShare(config: SmbConnectionConfig): DiskShare =
         getOrOpenShareFromPool(config, previewSessions, previewMutexFor(config.id))
+
+    private suspend fun getOrOpenStreamShare(config: SmbConnectionConfig): DiskShare =
+        getOrOpenShareFromPool(config, streamSessions, streamMutexFor(config.id))
 
     override suspend fun testConnection(config: SmbConnectionConfig): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
@@ -524,22 +531,64 @@ class SmbRepository : RemoteFileRepository {
     }
 
     /**
-     * Opens a blocking random-access handle for Media3 DataSource (called on ExoPlayer loader thread).
+     * Opens a high-throughput pipelined random-access stream for Media3 DataSource
+     * (called on ExoPlayer loader thread). Uses a dedicated SMB stream connection,
+     * reconnects once if a stale share fails, and prefetches 1 MB chunks in parallel.
      */
-    override fun openBlockingStreamAt(connectionId: String, remotePath: String, offset: Long): RemoteStream {
+    override fun openBlockingStreamAt(connectionId: String, remotePath: String, offset: Long): RemoteStream =
+        openBlockingStreamAt(connectionId, remotePath, offset, chunkCache = null)
+
+    override fun openBlockingStreamAt(
+        connectionId: String,
+        remotePath: String,
+        offset: Long,
+        chunkCache: ChunkBlockCache?,
+    ): RemoteStream {
         val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
-        val share = runBlocking { getOrOpenPreviewShare(config) }
         val smbPath = SmbPathUtils.toSmbPath(remotePath)
-        val remoteFile = share.openFile(
-            smbPath,
-            EnumSet.of(AccessMask.GENERIC_READ),
-            null,
-            SMB2ShareAccess.ALL,
-            SMB2CreateDisposition.FILE_OPEN,
-            null,
-        )
+
+        fun openHandle(): com.hierynomus.smbj.share.File {
+            val share = runBlocking { getOrOpenStreamShare(config) }
+            return share.openFile(
+                smbPath,
+                EnumSet.of(AccessMask.GENERIC_READ),
+                null,
+                SMB2ShareAccess.ALL,
+                SMB2CreateDisposition.FILE_OPEN,
+                null,
+            )
+        }
+
+        val remoteFile = try {
+            openHandle()
+        } catch (_: Throwable) {
+            // Reconnect once if the cached stream session went stale after NAS idle timeout
+            streamSessions.remove(config.id)?.closeQuietly()
+            openHandle()
+        }
+
         val length = runCatching { remoteFile.length }.getOrDefault(-1L)
-        return SmbStreamHandle(remoteFile, length, offset)
+        val cacheKey = "$connectionId:${SmbPathUtils.normalize(remotePath)}:$length"
+        return PipelinedChunkStream(
+            totalLength = length,
+            initialPosition = offset,
+            cacheKey = cacheKey,
+            chunkCache = chunkCache,
+            readAt = { fileOffset, dest, destOffset, readLen ->
+                try {
+                    val count = remoteFile.read(dest, fileOffset, destOffset, readLen)
+                    if (count < 0) 0 else count
+                } catch (t: Throwable) {
+                    val msg = t.message.orEmpty()
+                    if (msg.contains("STATUS_END_OF_FILE", ignoreCase = true)) {
+                        0
+                    } else {
+                        throw t
+                    }
+                }
+            },
+            onClose = { runCatching { remoteFile.close() } },
+        )
     }
 
     override suspend fun readTextInMemory(
@@ -680,6 +729,7 @@ class SmbRepository : RemoteFileRepository {
     fun closeConnection(connectionId: String) {
         sessions.remove(connectionId)?.closeQuietly()
         previewSessions.remove(connectionId)?.closeQuietly()
+        streamSessions.remove(connectionId)?.closeQuietly()
         evictRawCache(connectionId)
     }
 
@@ -688,6 +738,8 @@ class SmbRepository : RemoteFileRepository {
         sessions.clear()
         previewSessions.values.forEach { it.closeQuietly() }
         previewSessions.clear()
+        streamSessions.values.forEach { it.closeQuietly() }
+        streamSessions.clear()
         rawBytesCache.evictAll()
         runCatching { client.close() }
     }
