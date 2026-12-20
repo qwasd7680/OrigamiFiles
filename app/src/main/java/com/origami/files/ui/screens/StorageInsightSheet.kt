@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +66,7 @@ fun StorageInsightSheet(
     kind: StorageInsightKind,
     items: List<FileItem>,
     isScanning: Boolean,
+    isDeleting: Boolean = false,
     rootPath: String,
     onRescan: () -> Unit,
     onOpenItem: (FileItem, List<FileItem>) -> Unit,
@@ -73,8 +75,18 @@ fun StorageInsightSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var selectedPaths by remember(kind, items) { mutableStateOf(emptySet<String>()) }
+    var selectedPaths by remember(kind) { mutableStateOf(emptySet<String>()) }
     var showConfirmDelete by remember { mutableStateOf(false) }
+
+    LaunchedEffect(items) {
+        if (selectedPaths.isNotEmpty()) {
+            val validPaths = items.map { it.path }.toSet()
+            val intersected = selectedPaths.intersect(validPaths)
+            if (intersected.size != selectedPaths.size) {
+                selectedPaths = intersected
+            }
+        }
+    }
 
     val totalBytes = remember(items) { items.sumOf { it.sizeBytes } }
     val selectedBytes = remember(items, selectedPaths) {
@@ -119,6 +131,7 @@ fun StorageInsightSheet(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (items.isNotEmpty()) {
                             IconButton(
+                                enabled = !isDeleting,
                                 onClick = {
                                     selectedPaths = if (allSelected) emptySet() else items.map { it.path }.toSet()
                                 },
@@ -130,7 +143,7 @@ fun StorageInsightSheet(
                                 )
                             }
                         }
-                        IconButton(onClick = onRescan, enabled = !isScanning) {
+                        IconButton(onClick = onRescan, enabled = !isScanning && !isDeleting) {
                             Icon(
                                 Icons.Rounded.Refresh,
                                 contentDescription = "重新扫描",
@@ -253,10 +266,11 @@ fun StorageInsightSheet(
                             }
                         }
 
-                        if (selectedPaths.isNotEmpty()) {
+                        if (selectedPaths.isNotEmpty() || isDeleting) {
                             Spacer(Modifier.height(8.dp))
                             Button(
                                 onClick = { showConfirmDelete = true },
+                                enabled = !isDeleting && selectedPaths.isNotEmpty(),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = AppTheme.status.destructive,
                                     contentColor = Color.White,
@@ -267,9 +281,18 @@ fun StorageInsightSheet(
                                     .padding(horizontal = 20.dp)
                                     .height(50.dp),
                             ) {
-                                Icon(Icons.Rounded.Delete, null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("清理所选（${selectedPaths.size} 项 · ${FileFormatters.formatBytes(selectedBytes)}）")
+                                if (isDeleting) {
+                                    LoadingIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        color = Color.White,
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("正在清理…")
+                                } else {
+                                    Icon(Icons.Rounded.Delete, null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("清理所选（${selectedPaths.size} 项 · ${FileFormatters.formatBytes(selectedBytes)}）")
+                                }
                             }
                         }
                     }

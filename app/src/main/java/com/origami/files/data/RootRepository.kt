@@ -244,6 +244,39 @@ class RootRepository {
         }
     }
 
+    suspend fun deletePathsIndividually(paths: List<String>): Pair<List<String>, List<String>> =
+        withContext(Dispatchers.IO) {
+            if (paths.isEmpty()) return@withContext emptyList<String>() to emptyList()
+            val script = buildString {
+                paths.forEachIndexed { idx, p ->
+                    if (p == "/" || p.isBlank()) {
+                        append("echo FAIL:$idx\n")
+                    } else {
+                        val q = shellQuote(p)
+                        append("rm -rf $q 2>/dev/null; if [ ! -e $q ]; then echo OK:$idx; else echo FAIL:$idx; fi\n")
+                    }
+                }
+            }
+            val result = execSuText(script, timeoutSec = 30)
+            if (result.isFailure) {
+                return@withContext emptyList<String>() to paths
+            }
+            val output = result.getOrThrow()
+            val okIndices = mutableSetOf<Int>()
+            for (line in output.lineSequence()) {
+                val trimmed = line.trim()
+                if (trimmed.startsWith("OK:")) {
+                    trimmed.removePrefix("OK:").toIntOrNull()?.let { okIndices.add(it) }
+                }
+            }
+            val deleted = mutableListOf<String>()
+            val failed = mutableListOf<String>()
+            paths.forEachIndexed { idx, p ->
+                if (idx in okIndices) deleted.add(p) else failed.add(p)
+            }
+            deleted to failed
+        }
+
     suspend fun copyOrMove(paths: List<String>, destDir: String, isMove: Boolean): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {

@@ -56,6 +56,7 @@ fun OrigamiApp(
     val recentFiles by viewModel.recentFiles.collectAsStateWithLifecycle()
     val transferTasks by viewModel.transferTasks.collectAsStateWithLifecycle()
     val isScanning by viewModel.isScanning.collectAsStateWithLifecycle()
+    val isDeleting by viewModel.isDeleting.collectAsStateWithLifecycle()
     val scanResult by viewModel.scanResult.collectAsStateWithLifecycle()
     val editMode by viewModel.homeEditMode.collectAsStateWithLifecycle()
     val browser by viewModel.browser.collectAsStateWithLifecycle()
@@ -346,6 +347,7 @@ fun OrigamiApp(
                         kind = kind,
                         items = insightItems,
                         isScanning = isScanning,
+                        isDeleting = isDeleting,
                         rootPath = rootPath,
                         onRescan = viewModel::triggerStorageScan,
                         onOpenItem = viewModel::openFileItem,

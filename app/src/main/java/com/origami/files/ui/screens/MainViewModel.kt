@@ -25,6 +25,7 @@ import com.origami.files.data.SmbRepository
 import com.origami.files.data.SortField
 import com.origami.files.data.StorageInsightKind
 import com.origami.files.data.StorageRepository
+import com.origami.files.data.StorageScanPruner
 import com.origami.files.data.StorageScanResult
 import com.origami.files.data.StorageVolumeInfo
 import com.origami.files.data.TransferManager
@@ -33,6 +34,7 @@ import com.origami.files.ui.components.AppDestination
 import com.origami.files.ui.theme.DashboardCardId
 import com.origami.files.ui.theme.FileCategory
 import com.origami.files.ui.theme.ThemeSettings
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -42,7 +44,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicLong
 
 sealed interface PreviewRequest {
@@ -122,6 +126,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
+
+    private val _isDeleting = MutableStateFlow(false)
+    val isDeleting: StateFlow<Boolean> = _isDeleting.asStateFlow()
+
+    private val deletedPathsDuringScan = Collections.synchronizedSet(HashSet<String>())
 
     private val _scanResult = MutableStateFlow<StorageScanResult?>(null)
     val scanResult: StateFlow<StorageScanResult?> = _scanResult.asStateFlow()
@@ -223,8 +232,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openStorageInsight(kind: StorageInsightKind) {
         _activeInsightKind.value = kind
-        if (_scanResult.value == null && !_isScanning.value) {
+        val cached = _scanResult.value
+        if (cached == null && !_isScanning.value) {
             triggerStorageScan()
+        } else if (cached != null && !_isScanning.value) {
+            viewModelScope.launch {
+                val missing = withContext(Dispatchers.IO) {
+                    (cached.largeFiles + cached.cleanableFiles)
+                        .asSequence()
+                        .map { it.path }
+                        .distinct()
+                        .filter { !File(it).exists() }
+                        .toList()
+                }
+                if (missing.isNotEmpty()) {
+                    pruneDeletedFromState(missing)
+                    _volumes.value = withContext(Dispatchers.IO) { storageRepository.getStorageVolumes() }
+                }
+            }
         }
     }
 
@@ -387,12 +412,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun pruneDeletedFromState(deleted: List<String>) {
+        if (deleted.isEmpty()) return
+        val deletedNorm = StorageScanPruner.normalizeSet(deleted)
+        _scanResult.update { current -> current?.let { StorageScanPruner.prune(it, deleted) } }
+        _recentFiles.update { current -> StorageScanPruner.pruneItems(current, deleted) }
+        _categoryFiles.update { current -> StorageScanPruner.pruneItems(current, deleted) }
+        _browser.update { state ->
+            state.copy(
+                items = StorageScanPruner.pruneItems(state.items, deleted),
+                selectedPaths = state.selectedPaths.filterNot { StorageScanPruner.matchesDeleted(it, deletedNorm) }.toSet(),
+            )
+        }
+        _detailItem.update { current ->
+            if (current != null && StorageScanPruner.matchesDeleted(current.path, deletedNorm)) null else current
+        }
+    }
+
     fun refreshAll() {
         _hasAllFilesAccess.value = storageRepository.hasAllFilesAccess()
-        _volumes.value = storageRepository.getStorageVolumes()
         viewModelScope.launch {
-            _categorySummaries.value = storageRepository.loadCategorySummaries()
-            _recentFiles.value = storageRepository.loadRecentFiles(10)
+            launch {
+                _volumes.value = withContext(Dispatchers.IO) { storageRepository.getStorageVolumes() }
+            }
+            launch {
+                _categorySummaries.value = storageRepository.loadCategorySummaries()
+            }
+            launch {
+                _recentFiles.value = storageRepository.loadRecentFiles(10)
+            }
             refreshBrowser()
             if (_currentDestination.value == AppDestination.CATEGORIES) {
                 loadCategoryFiles()
@@ -403,9 +451,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun triggerStorageScan() {
         if (_isScanning.value) return
         viewModelScope.launch {
+            deletedPathsDuringScan.clear()
             _isScanning.value = true
             val started = System.currentTimeMillis()
-            val result = storageRepository.runQuickScan()
+            val rawResult = storageRepository.runQuickScan()
+            val deletedSnapshot = synchronized(deletedPathsDuringScan) { deletedPathsDuringScan.toList() }
+            val result = if (deletedSnapshot.isNotEmpty()) {
+                StorageScanPruner.prune(rawResult, deletedSnapshot)
+            } else {
+                rawResult
+            }
             val elapsed = System.currentTimeMillis() - started
             if (elapsed < 900L) delay(900L - elapsed)
             _scanResult.value = result
@@ -727,6 +782,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             res.onSuccess {
+                if (!item.isRemoteSmb && !item.isVirtualZipEntry) {
+                    _scanResult.update { current -> current?.let { StorageScanPruner.renameInScan(it, item.path, newName) } }
+                }
                 showBanner("已重命名为 $newName", BannerTone.SUCCESS)
                 refreshAll()
             }.onFailure { showBanner(it.message ?: "重命名失败", BannerTone.ERROR) }
@@ -738,93 +796,85 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val state = _browser.value
         val rootEnabled = preferences.value.rootModeEnabled
         viewModelScope.launch {
-            // Only route to SMB when paths are actually SMB URIs (never for local items opened from Home/Categories)
-            val isSmbBatch = paths.all { it.startsWith("smb://") }
-            if (isSmbBatch) {
-                val smbCfg = state.activeSmbConfig
-                if (smbCfg == null) {
-                    showBanner("SMB 连接已失效，请重新打开共享", BannerTone.ERROR)
+            _isDeleting.value = true
+            try {
+                // Only route to SMB when paths are actually SMB URIs (never for local items opened from Home/Categories)
+                val isSmbBatch = paths.all { it.startsWith("smb://") }
+                if (isSmbBatch) {
+                    val smbCfg = state.activeSmbConfig
+                    if (smbCfg == null) {
+                        showBanner("SMB 连接已失效，请重新打开共享", BannerTone.ERROR)
+                        return@launch
+                    }
+                    runCatching {
+                        val deletedSmb = mutableListOf<String>()
+                        for (p in paths) {
+                            val item = state.items.firstOrNull { it.path == p } ?: continue
+                            val rel = item.smbRelativePath ?: continue
+                            smbRepository.delete(smbCfg, rel, item.isDirectory).getOrThrow()
+                            deletedSmb.add(p)
+                        }
+                        deletedSmb
+                    }.onSuccess { deletedSmb ->
+                        clearSelection()
+                        pruneDeletedFromState(deletedSmb)
+                        showBanner("已删除 ${deletedSmb.size} 项", BannerTone.SUCCESS)
+                        refreshAll()
+                    }.onFailure { showBanner(it.message ?: "删除失败", BannerTone.ERROR) }
                     return@launch
                 }
-                runCatching {
-                    var count = 0
-                    for (p in paths) {
-                        val item = state.items.firstOrNull { it.path == p } ?: continue
-                        val rel = item.smbRelativePath ?: continue
-                        smbRepository.delete(smbCfg, rel, item.isDirectory).getOrThrow()
-                        count++
-                    }
-                    count
-                }.onSuccess { count ->
-                    clearSelection()
-                    showBanner("已删除 $count 项", BannerTone.SUCCESS)
-                    refreshAll()
-                }.onFailure { showBanner(it.message ?: "删除失败", BannerTone.ERROR) }
-                return@launch
-            }
 
-            val deleted = mutableListOf<String>()
-            val stillFailed = mutableListOf<String>()
+                val deleted = mutableListOf<String>()
+                val stillFailed = mutableListOf<String>()
 
-            if (state.isRootBrowsing && paths.all { it.startsWith(state.currentPath) }) {
-                for (p in paths) {
-                    val ok = rootRepository.deletePaths(listOf(p)).isSuccess
-                    if (ok) deleted.add(p) else stillFailed.add(p)
-                }
-            } else {
-                val localOutcome = storageRepository.deletePaths(paths)
-                deleted.addAll(localOutcome.deletedPaths)
-                if (localOutcome.failedPaths.isNotEmpty()) {
-                    if (rootEnabled) {
-                        for (p in localOutcome.failedPaths) {
-                            val ok = rootRepository.deletePaths(listOf(p)).isSuccess
-                            if (ok) deleted.add(p) else stillFailed.add(p)
+                if (state.isRootBrowsing && paths.all { it.startsWith(state.currentPath) }) {
+                    val (rootDeleted, rootFailed) = rootRepository.deletePathsIndividually(paths)
+                    deleted.addAll(rootDeleted)
+                    stillFailed.addAll(rootFailed)
+                } else {
+                    val localOutcome = storageRepository.deletePaths(paths)
+                    deleted.addAll(localOutcome.deletedPaths)
+                    if (localOutcome.failedPaths.isNotEmpty()) {
+                        if (rootEnabled) {
+                            val (rootDeleted, rootFailed) = rootRepository.deletePathsIndividually(localOutcome.failedPaths)
+                            deleted.addAll(rootDeleted)
+                            stillFailed.addAll(rootFailed)
+                        } else {
+                            stillFailed.addAll(localOutcome.failedPaths)
                         }
-                    } else {
-                        stillFailed.addAll(localOutcome.failedPaths)
                     }
                 }
-            }
 
-            if (deleted.isNotEmpty()) {
-                storageRepository.notifyMediaStoreDeleted(deleted)
-                clearSelection()
-                // Prune immediately from cached scan result if present
-                val deletedSet = deleted.toSet()
-                _scanResult.update { current ->
-                    current?.let {
-                        val newLarge = it.largeFiles.filterNot { f -> f.path in deletedSet }
-                        val newClean = it.cleanableFiles.filterNot { f -> f.path in deletedSet }
-                        val tempItems = newClean.filterNot { f -> f.extension == "apk" }
-                        val apkItems = newClean.filter { f -> f.extension == "apk" }
-                        it.copy(
-                            largeFiles = newLarge,
-                            largeFilesCount = newLarge.size,
-                            largeFilesBytes = newLarge.sumOf { f -> f.sizeBytes },
-                            cleanableFiles = newClean,
-                            tempFilesCount = tempItems.size,
-                            tempFilesBytes = tempItems.sumOf { f -> f.sizeBytes },
-                            apkCount = apkItems.size,
-                            apkBytes = apkItems.sumOf { f -> f.sizeBytes },
-                        )
+                if (deleted.isNotEmpty()) {
+                    if (_isScanning.value) {
+                        deletedPathsDuringScan.addAll(deleted)
+                    }
+                    clearSelection()
+                    // Update UI state immediately before slower MediaStore cleanup & full refresh
+                    pruneDeletedFromState(deleted)
+                    _volumes.value = withContext(Dispatchers.IO) { storageRepository.getStorageVolumes() }
+                    viewModelScope.launch {
+                        storageRepository.notifyMediaStoreDeleted(deleted)
+                        refreshAll()
                     }
                 }
-                refreshAll()
-            }
 
-            when {
-                stillFailed.isEmpty() -> {
-                    showBanner("已删除 ${deleted.size} 项", BannerTone.SUCCESS)
+                when {
+                    stillFailed.isEmpty() -> {
+                        showBanner("已删除 ${deleted.size} 项", BannerTone.SUCCESS)
+                    }
+                    deleted.isNotEmpty() -> {
+                        showBanner("已删除 ${deleted.size} 项，${stillFailed.size} 项删除失败（可能受系统保护）", BannerTone.WARNING)
+                    }
+                    !rootEnabled -> {
+                        showBanner("无法删除：权限不足，请授予所有文件权限或开启 ROOT 模式", BannerTone.ERROR)
+                    }
+                    else -> {
+                        showBanner("ROOT 删除失败：目标可能只读或被占用", BannerTone.ERROR)
+                    }
                 }
-                deleted.isNotEmpty() -> {
-                    showBanner("已删除 ${deleted.size} 项，${stillFailed.size} 项删除失败（可能受系统保护）", BannerTone.WARNING)
-                }
-                !rootEnabled -> {
-                    showBanner("无法删除：权限不足，请授予所有文件权限或开启 ROOT 模式", BannerTone.ERROR)
-                }
-                else -> {
-                    showBanner("ROOT 删除失败：目标可能只读或被占用", BannerTone.ERROR)
-                }
+            } finally {
+                _isDeleting.value = false
             }
         }
     }
