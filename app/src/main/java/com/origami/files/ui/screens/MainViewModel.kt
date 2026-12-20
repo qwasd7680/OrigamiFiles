@@ -11,6 +11,9 @@ import com.origami.files.data.ApkMetadata
 import com.origami.files.data.AppBannerMessage
 import com.origami.files.data.AppPreferences
 import com.origami.files.data.BannerTone
+import com.origami.files.data.BrowserBackAction
+import com.origami.files.data.BrowserLocation
+import com.origami.files.data.BrowserNavigationPolicy
 import com.origami.files.data.CategorySummary
 import com.origami.files.data.ClipboardMode
 import com.origami.files.data.ClipboardState
@@ -75,10 +78,26 @@ data class BrowserState(
     val selectedPaths: Set<String> = emptySet(),
     val openedFromHome: Boolean = false,
     val entryRootPath: String? = null,
+    val zipReturnDestination: AppDestination? = null,
+    val zipReturnSmbConfig: SmbConnectionConfig? = null,
+    val zipReturnSmbPath: String = "",
 ) {
     val inSelectionMode: Boolean get() = selectedPaths.isNotEmpty()
     val inZipMode: Boolean get() = activeZipPath != null
     val inSmbMode: Boolean get() = activeSmbConfig != null
+    val hasZipReturnOrigin: Boolean get() = zipReturnDestination != null || zipReturnSmbConfig != null
+    fun toLocation(): BrowserLocation = BrowserLocation(
+        currentPath = currentPath,
+        inSelectionMode = inSelectionMode,
+        searchActive = searchActive,
+        inSmbMode = inSmbMode,
+        smbPath = smbPath,
+        activeZipPath = activeZipPath,
+        zipInnerPrefix = zipInnerPrefix,
+        hasZipReturnOrigin = hasZipReturnOrigin,
+        openedFromHome = openedFromHome,
+        entryRootPath = entryRootPath,
+    )
     val displayTitle: String
         get() = when {
             activeSmbConfig != null && smbPath.isEmpty() -> activeSmbConfig.displayLabel
@@ -224,7 +243,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val prev = _currentDestination.value
         _currentDestination.value = dest
         if (dest == AppDestination.FILES && prev != AppDestination.FILES) {
-            _browser.update { it.copy(openedFromHome = false, entryRootPath = null) }
+            _browser.update {
+                it.copy(
+                    openedFromHome = false,
+                    entryRootPath = null,
+                    zipReturnDestination = null,
+                    zipReturnSmbConfig = null,
+                    zipReturnSmbPath = "",
+                )
+            }
         }
         if (dest != AppDestination.SETTINGS) {
             _showAppearanceScreen.value = false
@@ -279,7 +306,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ftpSftpRepository.registerConfigs(list)
             showBanner("已保存 ${config.protocol.label} 连接：${config.displayLabel}", BannerTone.SUCCESS)
             if (openAfterSave) {
-                openSmbConnection(config, "", fromHome = false)
+                openSmbConnection(config, "", fromHome = (_currentDestination.value == AppDestination.HOME))
             }
         }
     }
@@ -343,13 +370,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val normalized = SmbPathUtils.normalize(remotePath)
         _browser.update {
+            val keepsHomeOrigin = it.openedFromHome && (it.activeSmbConfig?.id == config.id || normalized.isEmpty())
             val nextFromHome = when {
                 fromHome -> true
                 preserveEntryOrigin -> it.openedFromHome
+                keepsHomeOrigin -> true
                 else -> false
             }
             val nextEntryRoot = when {
-                fromHome -> ""
+                nextFromHome -> ""
                 preserveEntryOrigin -> it.entryRootPath
                 else -> null
             }
@@ -358,6 +387,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 smbPath = normalized,
                 activeZipPath = null,
                 zipInnerPrefix = "",
+                zipReturnDestination = null,
+                zipReturnSmbConfig = null,
+                zipReturnSmbPath = "",
                 isRootBrowsing = false,
                 selectedPaths = emptySet(),
                 searchQuery = "",
@@ -521,6 +553,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         path: String,
         fromHome: Boolean = false,
         preserveEntryOrigin: Boolean = false,
+        asSourceRoot: Boolean = false,
     ) {
         val normPath = StorageScanPruner.normalizePath(path)
         _browser.update {
@@ -530,12 +563,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 (normPath == it.entryRootPath || normPath.startsWith("${it.entryRootPath.trimEnd('/')}/"))
             val nextFromHome = when {
                 fromHome -> true
+                asSourceRoot -> it.openedFromHome
                 preserveEntryOrigin -> it.openedFromHome
                 staysUnderEntry -> true
                 else -> false
             }
             val nextEntryRoot = when {
                 fromHome -> normPath
+                asSourceRoot -> normPath
                 preserveEntryOrigin -> it.entryRootPath
                 staysUnderEntry -> it.entryRootPath
                 else -> null
@@ -544,6 +579,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 currentPath = path,
                 activeZipPath = null,
                 zipInnerPrefix = "",
+                zipReturnDestination = null,
+                zipReturnSmbConfig = null,
+                zipReturnSmbPath = "",
                 activeSmbConfig = null,
                 smbPath = "",
                 selectedPaths = emptySet(),
@@ -558,13 +596,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openZipArchive(zipPath: String, innerPrefix: String = "") {
+        _activeInsightKind.value = null
+        val currentDest = _currentDestination.value
         _browser.update {
+            val enteringNewZip = innerPrefix.isEmpty() && it.activeZipPath != zipPath
+            val originDest = if (enteringNewZip) currentDest.takeIf { d -> d != AppDestination.FILES } else it.zipReturnDestination
+            val originSmbCfg = if (enteringNewZip) {
+                if (currentDest == AppDestination.FILES) it.activeSmbConfig else null
+            } else {
+                it.zipReturnSmbConfig
+            }
+            val originSmbPath = if (enteringNewZip) {
+                if (originSmbCfg != null) it.smbPath else ""
+            } else {
+                it.zipReturnSmbPath
+            }
             it.copy(
                 activeZipPath = zipPath,
                 zipInnerPrefix = innerPrefix,
+                zipReturnDestination = originDest,
+                zipReturnSmbConfig = originSmbCfg,
+                zipReturnSmbPath = originSmbPath,
                 activeSmbConfig = null,
                 smbPath = "",
                 selectedPaths = emptySet(),
+                searchQuery = "",
+                searchActive = false,
             )
         }
         _currentDestination.value = AppDestination.FILES
@@ -579,56 +636,78 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun navigateUp(): Boolean {
         val state = _browser.value
-        if (state.inSelectionMode) {
-            clearSelection()
-            return true
-        }
-        if (state.activeSmbConfig != null) {
-            if (state.smbPath.isNotEmpty()) {
-                openSmbConnection(
-                    state.activeSmbConfig,
-                    SmbPathUtils.parentPath(state.smbPath),
-                    preserveEntryOrigin = true,
-                )
-                return true
+        val action = BrowserNavigationPolicy.resolveBackAction(
+            loc = state.toLocation(),
+            primaryRoot = storageRepository.primaryRootPath(),
+            rootModeEnabled = preferences.value.rootModeEnabled,
+        )
+        return when (action) {
+            BrowserBackAction.ClearSelection -> {
+                clearSelection()
+                true
             }
-            if (state.openedFromHome) {
-                return false
+            BrowserBackAction.CloseSearch -> {
+                setBrowserSearchActive(false)
+                true
             }
-            openDirectory(storageRepository.primaryRootPath())
-            return true
-        }
-        if (state.activeZipPath != null) {
-            if (state.zipInnerPrefix.isNotEmpty()) {
-                val trimmed = state.zipInnerPrefix.trimEnd('/')
-                val parent = if (trimmed.contains('/')) trimmed.substringBeforeLast('/') + "/" else ""
-                openZipArchive(state.activeZipPath, parent)
-            } else {
-                _browser.update { it.copy(activeZipPath = null, zipInnerPrefix = "") }
+            is BrowserBackAction.NavigateSmbParent -> {
+                val cfg = state.activeSmbConfig ?: return false
+                openSmbConnection(cfg, action.parentPath, preserveEntryOrigin = true)
+                true
+            }
+            is BrowserBackAction.NavigateZipParent -> {
+                val zip = state.activeZipPath ?: return false
+                openZipArchive(zip, action.parentPrefix)
+                true
+            }
+            BrowserBackAction.ExitZipToOrigin -> {
+                val originDest = state.zipReturnDestination
+                val originSmbCfg = state.zipReturnSmbConfig
+                val originSmbPath = state.zipReturnSmbPath
+                when {
+                    originDest != null -> {
+                        _browser.update {
+                            it.copy(
+                                activeZipPath = null,
+                                zipInnerPrefix = "",
+                                zipReturnDestination = null,
+                                zipReturnSmbConfig = null,
+                                zipReturnSmbPath = "",
+                            )
+                        }
+                        navigateTo(originDest)
+                        true
+                    }
+                    originSmbCfg != null -> {
+                        openSmbConnection(originSmbCfg, originSmbPath, preserveEntryOrigin = true)
+                        true
+                    }
+                    else -> {
+                        _browser.update { it.copy(activeZipPath = null, zipInnerPrefix = "") }
+                        refreshBrowser()
+                        true
+                    }
+                }
+            }
+            BrowserBackAction.ExitZipToBrowser -> {
+                _browser.update {
+                    it.copy(
+                        activeZipPath = null,
+                        zipInnerPrefix = "",
+                        zipReturnDestination = null,
+                        zipReturnSmbConfig = null,
+                        zipReturnSmbPath = "",
+                    )
+                }
                 refreshBrowser()
+                true
             }
-            return true
-        }
-        val rootEnabled = preferences.value.rootModeEnabled
-        val primaryRoot = storageRepository.primaryRootPath()
-        val currentNorm = StorageScanPruner.normalizePath(state.currentPath)
-        val primaryNorm = StorageScanPruner.normalizePath(primaryRoot)
-        val entryNorm = state.entryRootPath?.takeIf { it.isNotEmpty() }?.let(StorageScanPruner::normalizePath)
-
-        if (state.openedFromHome && entryNorm != null && currentNorm == entryNorm) {
-            return false
-        }
-        if (currentNorm == primaryNorm) {
-            return false
-        }
-        if (currentNorm.isNotEmpty() && currentNorm != "/") {
-            val parent = File(state.currentPath).parentFile?.absolutePath ?: if (rootEnabled) "/" else primaryRoot
-            if (rootEnabled || parent.startsWith(primaryRoot) || storageRepository.hasAllFilesAccess()) {
-                openDirectory(parent, preserveEntryOrigin = true)
-                return true
+            is BrowserBackAction.NavigateLocalParent -> {
+                openDirectory(action.parentPath, preserveEntryOrigin = true)
+                true
             }
+            BrowserBackAction.ReturnToHome -> false
         }
-        return false
     }
 
     private fun shouldUseRoot(path: String, rootEnabled: Boolean): Boolean {
@@ -1153,18 +1232,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val images = siblings.filter { it.category == FileCategory.IMAGE && it.isRemoteSmb }
                     val list = images.ifEmpty { listOf(item) }
                     val idx = list.indexOfFirst { it.path == item.path }.coerceAtLeast(0)
+                    _activeInsightKind.value = null
                     _activePreview.value = PreviewRequest.Image(list, idx)
                 }
                 FileCategory.VIDEO, FileCategory.AUDIO -> {
+                    _activeInsightKind.value = null
                     _activePreview.value = PreviewRequest.Media(item)
                 }
                 FileCategory.CODE -> {
+                    _activeInsightKind.value = null
                     _activePreview.value = PreviewRequest.TextCode(item)
                 }
                 FileCategory.DOCUMENT -> {
                     if (item.extension in binaryDocExts) {
                         openRemoteViaTempCache(item, smbCfg)
                     } else {
+                        _activeInsightKind.value = null
                         _activePreview.value = PreviewRequest.TextCode(item)
                     }
                 }
@@ -1185,13 +1268,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val images = siblings.filter { it.category == FileCategory.IMAGE && it.isRootProtected }
                     val list = images.ifEmpty { listOf(item) }
                     val idx = list.indexOfFirst { it.path == item.path }.coerceAtLeast(0)
+                    _activeInsightKind.value = null
                     _activePreview.value = PreviewRequest.Image(list, idx)
                 }
                 FileCategory.CODE -> {
+                    _activeInsightKind.value = null
                     _activePreview.value = PreviewRequest.TextCode(item)
                 }
                 FileCategory.DOCUMENT -> {
                     if (item.extension !in binaryDocExts) {
+                        _activeInsightKind.value = null
                         _activePreview.value = PreviewRequest.TextCode(item)
                     } else {
                         openRootViaTempCache(item)
@@ -1236,21 +1322,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val images = siblings.filter { it.category == FileCategory.IMAGE && !it.isVirtualZipEntry && !it.isRemoteSmb && !it.isRootProtected }
                 val list = images.ifEmpty { listOf(item) }
                 val idx = list.indexOfFirst { it.path == item.path }.coerceAtLeast(0)
+                _activeInsightKind.value = null
                 _activePreview.value = PreviewRequest.Image(list, idx)
             }
-            FileCategory.VIDEO, FileCategory.AUDIO -> _activePreview.value = PreviewRequest.Media(item)
-            FileCategory.PDF -> _activePreview.value = PreviewRequest.Pdf(item)
+            FileCategory.VIDEO, FileCategory.AUDIO -> {
+                _activeInsightKind.value = null
+                _activePreview.value = PreviewRequest.Media(item)
+            }
+            FileCategory.PDF -> {
+                _activeInsightKind.value = null
+                _activePreview.value = PreviewRequest.Pdf(item)
+            }
             FileCategory.CODE, FileCategory.DOCUMENT -> {
                 if (item.extension in setOf("doc", "docx", "odt", "rtf")) {
                     val opened = storageRepository.openWithExternalApp(item.path)
                     if (!opened) showBanner("未找到可打开此文档的应用", BannerTone.WARNING)
                 } else {
+                    _activeInsightKind.value = null
                     _activePreview.value = PreviewRequest.TextCode(item)
                 }
             }
             FileCategory.APK -> {
                 viewModelScope.launch {
                     val meta = storageRepository.readApkInfo(item.path)
+                    _activeInsightKind.value = null
                     _activePreview.value = PreviewRequest.Apk(item, meta)
                 }
             }

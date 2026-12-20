@@ -98,6 +98,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.origami.files.data.BrowserNavigationPolicy
 import com.origami.files.data.ClipboardMode
 import com.origami.files.data.ClipboardState
 import com.origami.files.data.FileFormatters
@@ -139,6 +140,7 @@ fun BrowserScreen(
     clipboard: ClipboardState?,
     onNavigateUp: () -> Unit,
     onOpenDirectory: (String) -> Unit,
+    onSwitchSourceDirectory: (String) -> Unit = onOpenDirectory,
     onOpenZipEntry: (String, String) -> Unit,
     onOpenSmb: (SmbConnectionConfig, String) -> Unit,
     onEditSmb: (SmbConnectionConfig) -> Unit,
@@ -265,18 +267,20 @@ fun BrowserScreen(
                             val currentNorm = StorageScanPruner.normalizePath(state.currentPath)
                             val rootNorm = StorageScanPruner.normalizePath(rootPath)
                             val entryNorm = state.entryRootPath?.takeIf { it.isNotEmpty() }?.let(StorageScanPruner::normalizePath)
-                            val atEntryRoot = state.openedFromHome && !state.inZipMode && (
-                                (state.inSmbMode && state.smbPath.isEmpty()) ||
-                                    (!state.inSmbMode && entryNorm != null && currentNorm == entryNorm)
-                                )
+                            val atHomeRoot = BrowserNavigationPolicy.isAtReturnToHomeRoot(
+                                loc = state.toLocation(),
+                                primaryRoot = rootPath,
+                                rootModeEnabled = rootModeEnabled,
+                            )
                             val showBackButton = state.openedFromHome ||
                                 state.inZipMode ||
-                                state.inSmbMode ||
-                                (currentNorm.isNotEmpty() && currentNorm != rootNorm && currentNorm != "/")
+                                (state.inSmbMode && state.smbPath.isNotEmpty()) ||
+                                state.hasZipReturnOrigin ||
+                                (currentNorm.isNotEmpty() && currentNorm != rootNorm && currentNorm != "/" && currentNorm != entryNorm)
                             if (showBackButton) {
                                 GlassCircleButton(
                                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = if (atEntryRoot) "返回主页" else "返回上一级",
+                                    contentDescription = if (atHomeRoot) "返回主页" else "返回上一级",
                                     onClick = onNavigateUp,
                                 )
                             }
@@ -379,8 +383,8 @@ fun BrowserScreen(
                     rootPath = rootPath,
                     rootModeEnabled = rootModeEnabled,
                     smbConnections = smbConnections,
-                    onOpenLocal = { onOpenDirectory(rootPath) },
-                    onOpenRoot = { onOpenDirectory("/") },
+                    onOpenLocal = { onSwitchSourceDirectory(rootPath) },
+                    onOpenRoot = { onSwitchSourceDirectory("/") },
                     onOpenSmb = { cfg -> onOpenSmb(cfg, "") },
                     onEditSmb = onEditSmb,
                     onAddSmb = onAddSmb,

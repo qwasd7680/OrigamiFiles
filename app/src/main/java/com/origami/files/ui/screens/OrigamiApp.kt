@@ -220,6 +220,7 @@ fun OrigamiApp(
                                     clipboard = clipboard,
                                     onNavigateUp = { viewModel.navigateUpOrHome() },
                                     onOpenDirectory = { path -> viewModel.openDirectory(path) },
+                                    onSwitchSourceDirectory = { path -> viewModel.openDirectory(path, asSourceRoot = true) },
                                     onOpenZipEntry = viewModel::openZipArchive,
                                     onOpenSmb = viewModel::openSmbConnection,
                                     onEditSmb = viewModel::openEditSmbSheet,
