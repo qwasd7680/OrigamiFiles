@@ -29,11 +29,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.ViewList
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,10 +46,15 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.origami.files.data.FileItem
+import com.origami.files.data.SortField
 import com.origami.files.ui.components.EmptyStateView
 import com.origami.files.ui.components.FileGridCell
 import com.origami.files.ui.components.FileRow
@@ -66,9 +75,12 @@ fun CategoriesScreen(
     files: List<FileItem>,
     isLoading: Boolean,
     gridView: Boolean,
+    sortField: SortField,
+    sortAscending: Boolean,
     onSelectCategory: (FileCategory?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onToggleGridView: () -> Unit,
+    onSetSort: (SortField, Boolean) -> Unit,
     onOpenItem: (FileItem, List<FileItem>) -> Unit,
     onShowDetails: (FileItem) -> Unit,
     bottomPadding: PaddingValues,
@@ -78,6 +90,7 @@ fun CategoriesScreen(
     val spacing = AppTheme.spacing
     val scheme = AppTheme.colorScheme
     val insetColor = currentSurfaceColor(SurfaceLevel.INSET)
+    var showSortMenu by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -92,16 +105,56 @@ fun CategoriesScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(
-                text = selectedCategory?.displayName ?: "分类",
-                style = AppText.LARGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                color = scheme.onSurface,
-            )
-            GlassCircleButton(
-                icon = if (gridView) Icons.Rounded.ViewList else Icons.Rounded.GridView,
-                contentDescription = "切换视图",
-                onClick = onToggleGridView,
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = selectedCategory?.displayName ?: "分类",
+                    style = AppText.LARGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    color = scheme.onSurface,
+                )
+                Text(
+                    text = "共 ${files.size} 项 · ${sortField.label}（${if (sortAscending) "升序" else "降序"}）",
+                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassCircleButton(
+                    icon = if (gridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                    contentDescription = "切换视图",
+                    onClick = onToggleGridView,
+                )
+                Box {
+                    GlassCircleButton(
+                        icon = Icons.AutoMirrored.Rounded.Sort,
+                        contentDescription = "排序",
+                        onClick = { showSortMenu = true },
+                    )
+                    DropdownMenu(
+                        expanded = showSortMenu,
+                        onDismissRequest = { showSortMenu = false },
+                        shape = AppShapes.Xl,
+                    ) {
+                        SortField.entries.forEach { field ->
+                            val selected = sortField == field
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (selected) "${field.label}（${if (sortAscending) "升序" else "降序"}）" else field.label,
+                                    )
+                                },
+                                leadingIcon = {
+                                    if (selected) Icon(Icons.Rounded.Check, null)
+                                },
+                                onClick = {
+                                    val nextAsc = if (selected) !sortAscending else true
+                                    onSetSort(field, nextAsc)
+                                    showSortMenu = false
+                                },
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         // Search field

@@ -14,33 +14,48 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.origami.files.data.ClipboardMode
+import com.origami.files.data.FileFormatters
 import com.origami.files.data.StorageInsightKind
+import com.origami.files.data.TransferStatus
 import com.origami.files.ui.components.AppDestination
 import com.origami.files.ui.components.BannerHost
+import com.origami.files.ui.components.GlassPreset
+import com.origami.files.ui.components.GlassSurface
 import com.origami.files.ui.components.LocalHazeState
 import com.origami.files.ui.components.OrigamiBottomNav
 import com.origami.files.ui.components.OrigamiNavRail
+import com.origami.files.ui.components.WavyMeter
 import com.origami.files.ui.screens.preview.ApkPreviewSheet
 import com.origami.files.ui.screens.preview.CodeTextPreviewScreen
 import com.origami.files.ui.screens.preview.ImagePreviewScreen
 import com.origami.files.ui.screens.preview.MediaPreviewScreen
 import com.origami.files.ui.screens.preview.PdfPreviewScreen
 import com.origami.files.ui.theme.AppEasing
+import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSprings
+import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.OrigamiTheme
 import com.origami.files.ui.theme.SurfaceLevel
@@ -241,9 +256,12 @@ fun OrigamiApp(
                                     files = categoryFiles,
                                     isLoading = categoryLoading,
                                     gridView = prefs.gridViewEnabled,
+                                    sortField = prefs.sortField,
+                                    sortAscending = prefs.sortAscending,
                                     onSelectCategory = viewModel::openCategory,
                                     onSearchQueryChange = viewModel::setCategorySearchQuery,
                                     onToggleGridView = viewModel::toggleGridView,
+                                    onSetSort = viewModel::setSort,
                                     onOpenItem = viewModel::openFileItem,
                                     onShowDetails = viewModel::showDetails,
                                     bottomPadding = contentBottomPadding,
@@ -262,6 +280,63 @@ fun OrigamiApp(
                                     onOpenTransfers = viewModel::openTransferSheet,
                                     bottomPadding = contentBottomPadding,
                                     listState = settingsListState,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Global Floating Live Transfer Progress Pill
+                val activeTransfer = transferTasks.firstOrNull { it.status == TransferStatus.RUNNING }
+                AnimatedVisibility(
+                    visible = activeTransfer != null && !showTransfers && activePreview == null && !editingSmb.first,
+                    enter = slideInVertically(AppSprings.navLensTravel()) { it } + fadeIn(tween(180)),
+                    exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(
+                            horizontal = 20.dp,
+                            vertical = if (isWide) 18.dp else spacing.navBarHeight + spacing.navBarBottomPadding + 12.dp,
+                        ),
+                ) {
+                    activeTransfer?.let { task ->
+                        GlassSurface(
+                            shape = AppShapes.Xl,
+                            preset = GlassPreset.PILL,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { viewModel.openTransferSheet() },
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = "${task.type.label} · ${task.title}",
+                                        style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                        color = AppTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.MiddleEllipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = "${task.progressPercent}% · ${FileFormatters.formatSpeed(task.speedBytesPerSec)}",
+                                        style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                        color = AppTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                    )
+                                }
+                                WavyMeter(
+                                    progress = task.progress,
+                                    amplitudeFraction = 0.8f,
                                 )
                             }
                         }

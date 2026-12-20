@@ -293,27 +293,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             showBanner("暂不支持直接下载整个远程文件夹", BannerTone.WARNING)
             return
         }
-        viewModelScope.launch {
-            val dlDir = File(
-                android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
-                "Origami Files",
-            )
-            dlDir.mkdirs()
-            val target = storageRepository.uniqueTarget(dlDir, item.name)
-            showBanner("正在下载：${item.name}", BannerTone.INFO)
-            val result = if (smbCfg.protocol == RemoteProtocol.SMB) {
-                smbRepository.downloadToLocal(smbCfg, relPath, target)
+        val dlDir = File(
+            android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),
+            "Origami Files",
+        ).apply { mkdirs() }
+        val target = storageRepository.uniqueTarget(dlDir, item.name)
+        transferManager.downloadRemote(
+            title = item.name,
+            category = item.category,
+            totalBytes = item.sizeBytes,
+            destFile = target,
+        ) { onBytes, isCancelled ->
+            if (smbCfg.protocol == RemoteProtocol.SMB) {
+                smbRepository.downloadToLocal(smbCfg, relPath, target, onBytes = onBytes, isCancelled = isCancelled)
             } else {
-                ftpSftpRepository.downloadToLocal(smbCfg, relPath, target)
+                ftpSftpRepository.downloadToLocal(smbCfg, relPath, target, onBytes = onBytes, isCancelled = isCancelled)
             }
-            result
-                .onSuccess { file ->
-                    showBanner("已下载到 Download/Origami Files/${file.name}", BannerTone.SUCCESS)
-                }
-                .onFailure { err ->
-                    showBanner("下载失败：${err.message ?: "未知错误"}", BannerTone.ERROR)
-                }
         }
+        showBanner("已加入下载队列：${item.name}", BannerTone.INFO)
     }
 
     fun deleteSmbConnection(id: String) {
@@ -440,6 +437,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSort(field: SortField, ascending: Boolean) {
+        _categoryFiles.update { current ->
+            FileSorter.sort(current, field, ascending, preferences.value.smartNumericSort).items
+        }
         viewModelScope.launch {
             preferencesRepository.setSort(field, ascending)
             refreshBrowser()
@@ -447,6 +447,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setSmartNumericSort(enabled: Boolean) {
+        val prefs = preferences.value
+        _categoryFiles.update { current ->
+            FileSorter.sort(current, prefs.sortField, prefs.sortAscending, enabled).items
+        }
         viewModelScope.launch {
             preferencesRepository.setSmartNumericSort(enabled)
             refreshBrowser()
@@ -771,10 +775,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun loadCategoryFiles() {
         viewModelScope.launch {
             _categoryLoading.value = true
-            _categoryFiles.value = storageRepository.loadFilesByCategory(
+            val prefs = preferences.first()
+            val raw = storageRepository.loadFilesByCategory(
                 category = _selectedCategory.value,
                 query = _categorySearchQuery.value,
             )
+            _categoryFiles.value = FileSorter.sort(
+                raw,
+                prefs.sortField,
+                prefs.sortAscending,
+                prefs.smartNumericSort,
+            ).items
             _categoryLoading.value = false
         }
     }
