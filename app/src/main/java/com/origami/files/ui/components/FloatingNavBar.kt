@@ -1,11 +1,13 @@
 package com.origami.files.ui.components
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,13 +38,26 @@ import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +70,10 @@ import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.NavBarStyle
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.sign
 
 enum class AppDestination(
     val label: String,
@@ -66,6 +84,21 @@ enum class AppDestination(
     FILES("文件", Icons.Rounded.Folder, Icons.Outlined.Folder),
     CATEGORIES("分类", Icons.Rounded.Category, Icons.Outlined.Category),
     SETTINGS("设置", Icons.Rounded.Settings, Icons.Outlined.Settings),
+}
+
+private fun rubberBand(overshoot: Float, limit: Float = 0.28f): Float {
+    if (overshoot == 0f || limit <= 0f) return 0f
+    val pull = 1f - 1f / (abs(overshoot) * 0.55f / limit + 1f)
+    return limit * pull * sign(overshoot)
+}
+
+private fun applyBoundsWithRubberBand(rawPos: Float, lastIndex: Int): Float {
+    val maxPos = lastIndex.toFloat()
+    return when {
+        rawPos < 0f -> rubberBand(rawPos)
+        rawPos > maxPos -> maxPos + rubberBand(rawPos - maxPos)
+        else -> rawPos
+    }
 }
 
 @Composable
@@ -90,8 +123,46 @@ private fun FloatingNavDock(
 ) {
     val spacing = AppTheme.spacing
     val scheme = AppTheme.colorScheme
+    val isDark = AppTheme.isDark
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+
     val destinations = AppDestination.entries
+    val lastIndex = destinations.lastIndex
     val selectedIndex = destinations.indexOf(current).coerceAtLeast(0)
+    val latestSelectedIndex by rememberUpdatedState(selectedIndex)
+    val latestOnSelect by rememberUpdatedState(onSelect)
+
+    val lensPos = remember { Animatable(selectedIndex.toFloat()) }
+    var isPressed by remember { mutableStateOf(false) }
+    var isDragging by remember { mutableStateOf(false) }
+    var hoveredIndex by remember { mutableIntStateOf(selectedIndex) }
+    var stretchTarget by remember { mutableFloatStateOf(0f) }
+
+    val liftProgress by animateFloatAsState(
+        targetValue = when {
+            isDragging -> 1f
+            isPressed -> 0.55f
+            else -> 0f
+        },
+        animationSpec = AppSprings.navLensLift(),
+        label = "navLift",
+    )
+    val jellyStretch by animateFloatAsState(
+        targetValue = stretchTarget,
+        animationSpec = AppSprings.navLensJelly(),
+        label = "navJelly",
+    )
+
+    LaunchedEffect(selectedIndex) {
+        if (!isDragging) {
+            hoveredIndex = selectedIndex
+            lensPos.animateTo(selectedIndex.toFloat(), AppSprings.navLensTravel())
+        }
+    }
+
+    val activeVisualIndex = if (isDragging) hoveredIndex else selectedIndex
 
     Box(
         modifier = modifier
@@ -114,66 +185,165 @@ private fun FloatingNavDock(
                     .padding(spacing.navBarPadding),
             ) {
                 val cellWidth = maxWidth / destinations.size
-                val lensOffset by animateDpAsState(
-                    targetValue = cellWidth * selectedIndex,
-                    animationSpec = AppSprings.navLensTravel(),
-                    label = "lensOffset",
-                )
-                val lensColor = if (AppTheme.isDark) {
-                    Color.White.copy(alpha = 0.14f)
+                val cellWidthPx = with(density) { cellWidth.toPx() }.coerceAtLeast(1f)
+
+                val lensBaseAlpha = if (isDark) 0.14f else 0.12f
+                val lensColor = if (isDark) {
+                    Color.White.copy(alpha = lensBaseAlpha + 0.08f * liftProgress)
                 } else {
-                    scheme.primary.copy(alpha = 0.12f)
+                    scheme.primary.copy(alpha = lensBaseAlpha + 0.06f * liftProgress)
+                }
+                val lensRimColor = if (isDark) {
+                    Color.White.copy(alpha = 0.18f + 0.30f * liftProgress)
+                } else {
+                    Color.White.copy(alpha = 0.30f + 0.40f * liftProgress)
                 }
 
-                // Sliding lens capsule
                 Box(
                     modifier = Modifier
-                        .offset(x = lensOffset)
-                        .width(cellWidth)
-                        .fillMaxHeight()
-                        .clip(AppShapes.Full)
-                        .background(lensColor),
-                )
+                        .fillMaxSize()
+                        .pointerInput(destinations.size, cellWidthPx) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                val startX = down.position.x
+                                var prevX = startX
+                                val downIndex = (startX / cellWidthPx).toInt().coerceIn(0, lastIndex)
+                                var lastRawPos = downIndex.toFloat()
 
-                Row(modifier = Modifier.fillMaxSize()) {
-                    destinations.forEach { dest ->
-                        val selected = dest == current
-                        val tint by animateColorAsState(
-                            targetValue = if (selected) scheme.primary else scheme.onSurfaceVariant,
-                            animationSpec = tween(AppDurations.MID_MS, easing = AppEasing.standard),
-                            label = "navTint",
-                        )
-                        val interaction = remember { MutableInteractionSource() }
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .clip(AppShapes.Full)
-                                .clickable(
-                                    interactionSource = interaction,
-                                    indication = null,
-                                    onClick = { onSelect(dest) },
-                                ),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                contentDescription = dest.label,
-                                tint = tint,
-                                modifier = Modifier.size(spacing.navBarIconSize),
+                                isPressed = true
+                                isDragging = false
+                                hoveredIndex = downIndex
+                                stretchTarget = 0f
+
+                                val velocityTracker = VelocityTracker()
+                                velocityTracker.addPosition(down.uptimeMillis, down.position)
+
+                                val dragSlop = viewConfiguration.touchSlop * 0.45f
+                                val pointerId = down.id
+
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                    if (!change.pressed) break
+
+                                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                    val curX = change.position.x
+                                    if (!isDragging && abs(curX - startX) > dragSlop) {
+                                        isDragging = true
+                                    }
+
+                                    if (isDragging) {
+                                        change.consume()
+                                        val rawPos = (curX - cellWidthPx / 2f) / cellWidthPx
+                                        lastRawPos = rawPos
+                                        val boundedPos = applyBoundsWithRubberBand(rawPos, lastIndex)
+                                        scope.launch { lensPos.snapTo(boundedPos) }
+
+                                        val deltaRatio = (curX - prevX) / cellWidthPx
+                                        stretchTarget = (deltaRatio * 0.65f).coerceIn(-0.14f, 0.14f)
+
+                                        val targetHover = rawPos.roundToInt().coerceIn(0, lastIndex)
+                                        if (targetHover != hoveredIndex) {
+                                            hoveredIndex = targetHover
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                    }
+                                    prevX = curX
+                                }
+
+                                val wasDragging = isDragging
+                                isPressed = false
+                                isDragging = false
+                                stretchTarget = 0f
+
+                                val targetIndex = if (!wasDragging) {
+                                    downIndex
+                                } else {
+                                    val vx = velocityTracker.calculateVelocity().x
+                                    (lastRawPos + (vx * 0.09f) / cellWidthPx)
+                                        .roundToInt()
+                                        .coerceIn(0, lastIndex)
+                                }
+
+                                hoveredIndex = targetIndex
+                                if (targetIndex != latestSelectedIndex) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    latestOnSelect(destinations[targetIndex])
+                                }
+                                scope.launch {
+                                    lensPos.animateTo(
+                                        targetValue = targetIndex.toFloat(),
+                                        animationSpec = if (wasDragging) AppSprings.navLensSettle() else AppSprings.navLensTravel(),
+                                    )
+                                }
+                            }
+                        },
+                ) {
+                    // Sliding liquid-glass lens capsule (GPU-only translation & scale)
+                    Box(
+                        modifier = Modifier
+                            .width(cellWidth)
+                            .fillMaxHeight()
+                            .graphicsLayer {
+                                val absStretch = abs(jellyStretch)
+                                translationX = lensPos.value * cellWidthPx
+                                scaleX = (1f + 0.055f * liftProgress) * (1f + absStretch)
+                                scaleY = (1f + 0.055f * liftProgress) * (1f - absStretch * 0.45f)
+                            }
+                            .clip(AppShapes.Full)
+                            .background(lensColor)
+                            .then(
+                                if (liftProgress > 0.02f) {
+                                    Modifier.border(0.75.dp, lensRimColor, AppShapes.Full)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    )
+
+                    Row(modifier = Modifier.fillMaxSize()) {
+                        destinations.forEachIndexed { index, dest ->
+                            val selected = index == activeVisualIndex
+                            val tint by animateColorAsState(
+                                targetValue = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                                animationSpec = tween(AppDurations.MID_MS, easing = AppEasing.standard),
+                                label = "navTint",
                             )
-                            Spacer(Modifier.height(1.dp))
-                            Text(
-                                text = dest.label,
-                                style = AppText.CAPTION2.style(
-                                    emphasized = selected,
-                                    fontFamily = AppTheme.fontFamily,
-                                ).copy(fontSize = 10.sp, lineHeight = 12.sp),
-                                color = tint,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                            val iconScale by animateFloatAsState(
+                                targetValue = if (selected) 1.08f else 1f,
+                                animationSpec = AppSprings.cardPress(),
+                                label = "navIconScale",
                             )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                    contentDescription = dest.label,
+                                    tint = tint,
+                                    modifier = Modifier
+                                        .size(spacing.navBarIconSize)
+                                        .graphicsLayer {
+                                            scaleX = iconScale
+                                            scaleY = iconScale
+                                        },
+                                )
+                                Spacer(Modifier.height(1.dp))
+                                Text(
+                                    text = dest.label,
+                                    style = AppText.CAPTION2.style(
+                                        emphasized = selected,
+                                        fontFamily = AppTheme.fontFamily,
+                                    ).copy(fontSize = 10.sp, lineHeight = 12.sp),
+                                    color = tint,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }
@@ -190,6 +360,29 @@ private fun DockedBottomNav(
 ) {
     val scheme = AppTheme.colorScheme
     val bg = currentSurfaceColor(SurfaceLevel.CARD)
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
+
+    val destinations = AppDestination.entries
+    val lastIndex = destinations.lastIndex
+    val selectedIndex = destinations.indexOf(current).coerceAtLeast(0)
+    val latestSelectedIndex by rememberUpdatedState(selectedIndex)
+    val latestOnSelect by rememberUpdatedState(onSelect)
+
+    val indicatorPos = remember { Animatable(selectedIndex.toFloat()) }
+    var isDragging by remember { mutableStateOf(false) }
+    var hoveredIndex by remember { mutableIntStateOf(selectedIndex) }
+
+    LaunchedEffect(selectedIndex) {
+        if (!isDragging) {
+            hoveredIndex = selectedIndex
+            indicatorPos.animateTo(selectedIndex.toFloat(), AppSprings.navLensTravel())
+        }
+    }
+
+    val activeVisualIndex = if (isDragging) hoveredIndex else selectedIndex
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -197,43 +390,140 @@ private fun DockedBottomNav(
             .navigationBarsPadding(),
     ) {
         HorizontalDivider(thickness = 0.5.dp, color = scheme.outlineVariant)
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(AppTheme.spacing.navBarHeight),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
-            AppDestination.entries.forEach { dest ->
-                val selected = dest == current
-                val tint by animateColorAsState(
-                    targetValue = if (selected) scheme.primary else scheme.onSurfaceVariant,
-                    animationSpec = tween(AppDurations.MID_MS, easing = AppEasing.standard),
-                    label = "dockTint",
-                )
-                Column(
+            val cellWidth = maxWidth / destinations.size
+            val cellWidthPx = with(density) { cellWidth.toPx() }.coerceAtLeast(1f)
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(destinations.size, cellWidthPx) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val startX = down.position.x
+                            val downIndex = (startX / cellWidthPx).toInt().coerceIn(0, lastIndex)
+                            var lastRawPos = downIndex.toFloat()
+
+                            isDragging = false
+                            hoveredIndex = downIndex
+
+                            val velocityTracker = VelocityTracker()
+                            velocityTracker.addPosition(down.uptimeMillis, down.position)
+                            val dragSlop = viewConfiguration.touchSlop * 0.45f
+                            val pointerId = down.id
+
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                                if (!change.pressed) break
+
+                                velocityTracker.addPosition(change.uptimeMillis, change.position)
+                                val curX = change.position.x
+                                if (!isDragging && abs(curX - startX) > dragSlop) {
+                                    isDragging = true
+                                }
+                                if (isDragging) {
+                                    change.consume()
+                                    val rawPos = (curX - cellWidthPx / 2f) / cellWidthPx
+                                    lastRawPos = rawPos
+                                    val boundedPos = applyBoundsWithRubberBand(rawPos, lastIndex)
+                                    scope.launch { indicatorPos.snapTo(boundedPos) }
+
+                                    val targetHover = rawPos.roundToInt().coerceIn(0, lastIndex)
+                                    if (targetHover != hoveredIndex) {
+                                        hoveredIndex = targetHover
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                }
+                            }
+
+                            val wasDragging = isDragging
+                            isDragging = false
+
+                            val targetIndex = if (!wasDragging) {
+                                downIndex
+                            } else {
+                                val vx = velocityTracker.calculateVelocity().x
+                                (lastRawPos + (vx * 0.09f) / cellWidthPx)
+                                    .roundToInt()
+                                    .coerceIn(0, lastIndex)
+                            }
+
+                            hoveredIndex = targetIndex
+                            if (targetIndex != latestSelectedIndex) {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                latestOnSelect(destinations[targetIndex])
+                            }
+                            scope.launch {
+                                indicatorPos.animateTo(
+                                    targetValue = targetIndex.toFloat(),
+                                    animationSpec = if (wasDragging) AppSprings.navLensSettle() else AppSprings.navLensTravel(),
+                                )
+                            }
+                        }
+                    },
+            ) {
+                // Sliding top indicator pill
+                Box(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable { onSelect(dest) },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                        .width(cellWidth)
+                        .height(3.dp)
+                        .graphicsLayer { translationX = indicatorPos.value * cellWidthPx }
+                        .padding(horizontal = cellWidth * 0.28f)
+                        .clip(AppShapes.Full)
+                        .background(scheme.primary),
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                        contentDescription = dest.label,
-                        tint = tint,
-                        modifier = Modifier.size(24.dp),
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = dest.label,
-                        style = AppText.CAPTION2.style(
-                            emphasized = selected,
-                            fontFamily = AppTheme.fontFamily,
-                        ).copy(fontSize = 10.sp, lineHeight = 12.sp),
-                        color = tint,
-                        maxLines = 1,
-                    )
+                    destinations.forEachIndexed { index, dest ->
+                        val selected = index == activeVisualIndex
+                        val tint by animateColorAsState(
+                            targetValue = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                            animationSpec = tween(AppDurations.MID_MS, easing = AppEasing.standard),
+                            label = "dockTint",
+                        )
+                        val iconScale by animateFloatAsState(
+                            targetValue = if (selected) 1.08f else 1f,
+                            animationSpec = AppSprings.cardPress(),
+                            label = "dockIconScale",
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                contentDescription = dest.label,
+                                tint = tint,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .graphicsLayer {
+                                        scaleX = iconScale
+                                        scaleY = iconScale
+                                    },
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = dest.label,
+                                style = AppText.CAPTION2.style(
+                                    emphasized = selected,
+                                    fontFamily = AppTheme.fontFamily,
+                                ).copy(fontSize = 10.sp, lineHeight = 12.sp),
+                                color = tint,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -246,7 +536,6 @@ fun OrigamiNavRail(
     onSelect: (AppDestination) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scheme = AppTheme.colorScheme
     NavigationRail(
         modifier = modifier,
         containerColor = currentSurfaceColor(SurfaceLevel.PAGE),

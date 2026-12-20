@@ -53,6 +53,8 @@ object AppSprings {
     fun <T> sheetSnap(): SpringSpec<T> = fromDurationAndBounce(AppDurations.SHEET_MS, bounce = 0f)
     fun <T> navLensTravel(): SpringSpec<T> = fromDurationAndBounce(400, bounce = 0.15f)
     fun <T> navLensSettle(): SpringSpec<T> = fromDurationAndBounce(500, bounce = 0.32f)
+    fun <T> navLensLift(): SpringSpec<T> = spring(dampingRatio = 0.75f, stiffness = 500f)
+    fun <T> navLensJelly(): SpringSpec<T> = spring(dampingRatio = 0.48f, stiffness = 140f)
     fun <T> dragBackFollow(): SpringSpec<T> = fromDurationAndBounce(80, bounce = 0f)
     fun <T> dragBackRelease(): SpringSpec<T> = fromDurationAndBounce(300, bounce = 0f)
     fun <T> sortableMove(): SpringSpec<T> = fromDurationAndBounce(350, bounce = 0f)
