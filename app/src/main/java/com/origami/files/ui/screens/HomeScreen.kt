@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.AdminPanelSettings
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Done
@@ -102,6 +103,8 @@ fun HomeScreen(
     onToggleCardVisibility: (DashboardCardId) -> Unit,
     onSearchClick: () -> Unit,
     onScanClick: () -> Unit,
+    onOpenLargeFiles: () -> Unit,
+    onOpenCleanableFiles: () -> Unit,
     onCategoryClick: (FileCategory) -> Unit,
     onVolumeClick: (StorageVolumeInfo) -> Unit,
     onOpenPath: (String) -> Unit,
@@ -258,6 +261,8 @@ fun HomeScreen(
                                 isDimmed = editMode && isHidden,
                                 wigglePhase = (rowIndex * 2 + colIndex).toFloat(),
                                 onScanClick = onScanClick,
+                                onOpenLargeFiles = onOpenLargeFiles,
+                                onOpenCleanableFiles = onOpenCleanableFiles,
                                 onCategoryClick = onCategoryClick,
                                 onVolumeClick = onVolumeClick,
                                 onOpenPath = onOpenPath,
@@ -336,6 +341,8 @@ private fun RenderDashboardCard(
     isDimmed: Boolean,
     wigglePhase: Float,
     onScanClick: () -> Unit,
+    onOpenLargeFiles: () -> Unit,
+    onOpenCleanableFiles: () -> Unit,
     onCategoryClick: (FileCategory) -> Unit,
     onVolumeClick: (StorageVolumeInfo) -> Unit,
     onOpenPath: (String) -> Unit,
@@ -367,6 +374,8 @@ private fun RenderDashboardCard(
             isDimmed = isDimmed,
             wigglePhase = wigglePhase,
             onScanClick = onScanClick,
+            onOpenLargeFiles = onOpenLargeFiles,
+            onOpenCleanableFiles = onOpenCleanableFiles,
         )
         DashboardCardId.CATEGORIES -> CategoriesGridCard(
             summaries = categorySummaries,
@@ -533,6 +542,8 @@ private fun StorageInsightsCard(
     isDimmed: Boolean,
     wigglePhase: Float,
     onScanClick: () -> Unit,
+    onOpenLargeFiles: () -> Unit,
+    onOpenCleanableFiles: () -> Unit,
 ) {
     val spacing = AppTheme.spacing
     val scheme = AppTheme.colorScheme
@@ -543,18 +554,25 @@ private fun StorageInsightsCard(
         editMode = editMode,
         isDimmed = isDimmed,
         wigglePhase = wigglePhase,
-        onClick = onScanClick,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             DashboardCardHeader(
                 title = "存储分析",
                 icon = Icons.Rounded.Insights,
                 trailing = {
-                    Text(
-                        text = if (isScanning) "扫描中…" else if (scanResult == null) "点击扫描" else "重新扫描",
-                        style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                        color = scheme.primary,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(AppShapes.Full)
+                            .background(scheme.primaryContainer.copy(alpha = 0.7f))
+                            .clickable(enabled = !isScanning, onClick = onScanClick)
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = if (isScanning) "扫描中…" else if (scanResult == null) "扫描" else "重新扫描",
+                            style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = scheme.onPrimaryContainer,
+                        )
+                    }
                 },
             )
             Row(
@@ -567,18 +585,20 @@ private fun StorageInsightsCard(
                     title = "大文件 (>50MB)",
                     number = if (scanResult == null) "—" else largeSplit.number,
                     unit = if (scanResult == null) "" else largeSplit.unit,
-                    footer = if (scanResult == null) "等待扫描" else "${scanResult.largeFilesCount} 个文件",
+                    footer = if (scanResult == null) "点击查看并扫描" else "${scanResult.largeFilesCount} 个文件",
                     shape = blockShape,
                     bgColor = blockColor,
+                    onClick = onOpenLargeFiles,
                     modifier = Modifier.weight(1f),
                 )
                 InsightSubBlock(
                     title = "可清理 / APK",
                     number = if (scanResult == null) "—" else cleanSplit.number,
                     unit = if (scanResult == null) "" else cleanSplit.unit,
-                    footer = if (scanResult == null) "临时与安装包" else "${scanResult.tempFilesCount + scanResult.apkCount} 项",
+                    footer = if (scanResult == null) "点击查看并扫描" else "${scanResult.tempFilesCount + scanResult.apkCount} 项",
                     shape = blockShape,
                     bgColor = blockColor,
+                    onClick = onOpenCleanableFiles,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -594,22 +614,38 @@ private fun InsightSubBlock(
     footer: String,
     shape: androidx.compose.ui.graphics.Shape,
     bgColor: androidx.compose.ui.graphics.Color,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = AppTheme.colorScheme
     Column(
         modifier = modifier
+            .clip(shape)
             .background(bgColor, shape)
+            .clickable(onClick = onClick)
             .padding(AppTheme.spacing.smallCardPadding),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            text = title,
-            style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-            color = scheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = title,
+                style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = scheme.onSurfaceVariant.copy(alpha = 0.65f),
+                modifier = Modifier.size(16.dp),
+            )
+        }
         FigureText(
             value = number,
             unit = unit.takeIf { it.isNotEmpty() },

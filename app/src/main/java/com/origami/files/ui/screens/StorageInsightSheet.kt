@@ -1,0 +1,307 @@
+package com.origami.files.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.InsertDriveFile
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SelectAll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.origami.files.data.FileFormatters
+import com.origami.files.data.FileItem
+import com.origami.files.data.StorageInsightKind
+import com.origami.files.ui.components.EmptyStateView
+import com.origami.files.ui.components.FileThumbnail
+import com.origami.files.ui.components.LazyGroupedRowContainer
+import com.origami.files.ui.theme.AppShapes
+import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppTheme
+import com.origami.files.ui.theme.DashboardText
+import com.origami.files.ui.theme.ElevatedSurfaceTheme
+import com.origami.files.ui.theme.SurfaceLevel
+import com.origami.files.ui.theme.currentSurfaceColor
+
+@Composable
+fun StorageInsightSheet(
+    kind: StorageInsightKind,
+    items: List<FileItem>,
+    isScanning: Boolean,
+    rootPath: String,
+    onRescan: () -> Unit,
+    onOpenItem: (FileItem, List<FileItem>) -> Unit,
+    onShowDetails: (FileItem) -> Unit,
+    onDeletePaths: (List<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var selectedPaths by remember(kind, items) { mutableStateOf(emptySet<String>()) }
+    var showConfirmDelete by remember { mutableStateOf(false) }
+
+    val totalBytes = remember(items) { items.sumOf { it.sizeBytes } }
+    val selectedBytes = remember(items, selectedPaths) {
+        items.filter { it.path in selectedPaths }.sumOf { it.sizeBytes }
+    }
+    val allSelected = items.isNotEmpty() && selectedPaths.size == items.size
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        shape = AppShapes.SheetTop,
+        containerColor = currentSurfaceColor(SurfaceLevel.PAGE),
+    ) {
+        ElevatedSurfaceTheme {
+            val scheme = AppTheme.colorScheme
+            val spacing = AppTheme.spacing
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 640.dp)
+                    .padding(bottom = 24.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = kind.title,
+                            style = AppText.TITLE3.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = scheme.onSurface,
+                        )
+                        Text(
+                            text = if (isScanning) "正在扫描存储…" else "共 ${items.size} 项 · ${FileFormatters.formatBytes(totalBytes)}",
+                            style = DashboardText.label(AppTheme.fontFamily),
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (items.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    selectedPaths = if (allSelected) emptySet() else items.map { it.path }.toSet()
+                                },
+                            ) {
+                                Icon(
+                                    Icons.Rounded.SelectAll,
+                                    contentDescription = if (allSelected) "取消全选" else "全选",
+                                    tint = if (allSelected) scheme.primary else scheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        IconButton(onClick = onRescan, enabled = !isScanning) {
+                            Icon(
+                                Icons.Rounded.Refresh,
+                                contentDescription = "重新扫描",
+                                tint = scheme.primary,
+                            )
+                        }
+                    }
+                }
+
+                when {
+                    isScanning && items.isEmpty() -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(240.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                LoadingIndicator()
+                                Text(
+                                    text = "正在扫描设备存储…",
+                                    style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                    items.isEmpty() -> {
+                        EmptyStateView(
+                            icon = if (kind == StorageInsightKind.LARGE_FILES) Icons.Rounded.InsertDriveFile else Icons.Rounded.CleaningServices,
+                            title = if (kind == StorageInsightKind.LARGE_FILES) "没有发现大文件" else "空间很干净",
+                            description = if (kind == StorageInsightKind.LARGE_FILES) "未找到大于 50 MB 的文件" else "未发现临时文件或 APK 安装包",
+                            actionLabel = "重新扫描",
+                            onAction = onRescan,
+                        )
+                    }
+                    else -> {
+                        val dividerInset = spacing.listInsets.leading + 76.dp
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f, fill = false),
+                            contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp),
+                        ) {
+                            itemsIndexed(
+                                items = items,
+                                key = { _, item -> item.path },
+                                contentType = { _, _ -> "insight_file" },
+                            ) { idx, item ->
+                                val selected = item.path in selectedPaths
+                                val relPath = item.path
+                                    .removePrefix(rootPath)
+                                    .trimStart('/')
+                                    .substringBeforeLast('/', "")
+                                    .ifBlank { "内部存储" }
+
+                                LazyGroupedRowContainer(
+                                    index = idx,
+                                    count = items.size,
+                                    dividerStartInset = dividerInset,
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(if (selected) scheme.primary.copy(alpha = 0.08f) else Color.Transparent)
+                                            .clickable { onOpenItem(item, items) }
+                                            .padding(horizontal = spacing.listInsets.leading, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(AppShapes.Full)
+                                                .clickable {
+                                                    selectedPaths = if (selected) selectedPaths - item.path else selectedPaths + item.path
+                                                },
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            Icon(
+                                                imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                                                contentDescription = if (selected) "已选中" else "未选中",
+                                                tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                                                modifier = Modifier.size(22.dp),
+                                            )
+                                        }
+                                        Spacer(Modifier.width(6.dp))
+                                        FileThumbnail(item = item, size = 40.dp, shape = AppShapes.Sm)
+                                        Spacer(Modifier.width(10.dp))
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                        ) {
+                                            Text(
+                                                text = item.name,
+                                                style = AppText.BODY.style(fontFamily = AppTheme.fontFamily),
+                                                color = scheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.MiddleEllipsis,
+                                            )
+                                            Text(
+                                                text = "${FileFormatters.formatBytes(item.sizeBytes)} · $relPath · ${FileFormatters.formatRelativeDate(item.lastModifiedMs)}",
+                                                style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                                                color = scheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        IconButton(onClick = { onShowDetails(item) }) {
+                                            Icon(
+                                                Icons.Rounded.MoreHoriz,
+                                                contentDescription = "详情",
+                                                tint = scheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (selectedPaths.isNotEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            Button(
+                                onClick = { showConfirmDelete = true },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = AppTheme.status.destructive,
+                                    contentColor = Color.White,
+                                ),
+                                shape = AppShapes.Full,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 20.dp)
+                                    .height(50.dp),
+                            ) {
+                                Icon(Icons.Rounded.Delete, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("清理所选（${selectedPaths.size} 项 · ${FileFormatters.formatBytes(selectedBytes)}）")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showConfirmDelete) {
+        AlertDialog(
+            onDismissRequest = { showConfirmDelete = false },
+            shape = AppShapes.Alert,
+            title = { Text("清理所选 ${selectedPaths.size} 项？") },
+            text = { Text("共释放约 ${FileFormatters.formatBytes(selectedBytes)}，删除后无法撤销。") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val toDelete = selectedPaths.toList()
+                        selectedPaths = emptySet()
+                        showConfirmDelete = false
+                        onDeletePaths(toDelete)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AppTheme.status.destructive,
+                        contentColor = Color.White,
+                    ),
+                    shape = AppShapes.Full,
+                ) { Text("清理") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showConfirmDelete = false }) { Text("取消") }
+            },
+        )
+    }
+}

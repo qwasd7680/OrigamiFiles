@@ -22,6 +22,7 @@ import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.SmbPathUtils
 import com.origami.files.data.SmbRepository
 import com.origami.files.data.SortField
+import com.origami.files.data.StorageInsightKind
 import com.origami.files.data.StorageRepository
 import com.origami.files.data.StorageScanResult
 import com.origami.files.data.StorageVolumeInfo
@@ -162,6 +163,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _showTransferSheet = MutableStateFlow(false)
     val showTransferSheet: StateFlow<Boolean> = _showTransferSheet.asStateFlow()
 
+    private val _activeInsightKind = MutableStateFlow<StorageInsightKind?>(null)
+    val activeInsightKind: StateFlow<StorageInsightKind?> = _activeInsightKind.asStateFlow()
+
     private val _showAppearanceScreen = MutableStateFlow(false)
     val showAppearanceScreen: StateFlow<Boolean> = _showAppearanceScreen.asStateFlow()
 
@@ -214,6 +218,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openTransferSheet() { _showTransferSheet.value = true }
     fun closeTransferSheet() { _showTransferSheet.value = false }
     fun toggleHomeEditMode() { _homeEditMode.update { !it } }
+
+    fun openStorageInsight(kind: StorageInsightKind) {
+        _activeInsightKind.value = kind
+        if (_scanResult.value == null && !_isScanning.value) {
+            triggerStorageScan()
+        }
+    }
+
+    fun closeStorageInsight() { _activeInsightKind.value = null }
 
     fun openAddSmbSheet() { _editingSmbSheet.value = true to null }
     fun openEditSmbSheet(config: SmbConnectionConfig) { _editingSmbSheet.value = true to config }

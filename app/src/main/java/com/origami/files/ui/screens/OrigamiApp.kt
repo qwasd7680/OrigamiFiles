@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.origami.files.data.ClipboardMode
+import com.origami.files.data.StorageInsightKind
 import com.origami.files.ui.components.AppDestination
 import com.origami.files.ui.components.BannerHost
 import com.origami.files.ui.components.LocalHazeState
@@ -69,6 +70,7 @@ fun OrigamiApp(
     val detailExif by viewModel.detailExif.collectAsStateWithLifecycle()
     val detailMediaMeta by viewModel.detailMediaMeta.collectAsStateWithLifecycle()
     val showTransfers by viewModel.showTransferSheet.collectAsStateWithLifecycle()
+    val activeInsightKind by viewModel.activeInsightKind.collectAsStateWithLifecycle()
     val showAppearance by viewModel.showAppearanceScreen.collectAsStateWithLifecycle()
     val editingSmb by viewModel.editingSmbSheet.collectAsStateWithLifecycle()
     val activePreview by viewModel.activePreview.collectAsStateWithLifecycle()
@@ -164,6 +166,8 @@ fun OrigamiApp(
                                     onToggleCardVisibility = viewModel::toggleCardVisibility,
                                     onSearchClick = { viewModel.openCategory(null) },
                                     onScanClick = viewModel::triggerStorageScan,
+                                    onOpenLargeFiles = { viewModel.openStorageInsight(StorageInsightKind.LARGE_FILES) },
+                                    onOpenCleanableFiles = { viewModel.openStorageInsight(StorageInsightKind.CLEANABLE) },
                                     onCategoryClick = { viewModel.openCategory(it) },
                                     onVolumeClick = { viewModel.openDirectory(it.rootPath) },
                                     onOpenPath = viewModel::openDirectory,
@@ -328,6 +332,25 @@ fun OrigamiApp(
                         onCancelTask = viewModel.transferManager::cancelTask,
                         onClearFinished = viewModel.transferManager::clearFinished,
                         onDismiss = viewModel::closeTransferSheet,
+                    )
+                }
+
+                // Storage Insights Sheet (Large Files / Cleanable & APK)
+                activeInsightKind?.let { kind ->
+                    val insightItems = when (kind) {
+                        StorageInsightKind.LARGE_FILES -> scanResult?.largeFiles.orEmpty()
+                        StorageInsightKind.CLEANABLE -> scanResult?.cleanableFiles.orEmpty()
+                    }
+                    StorageInsightSheet(
+                        kind = kind,
+                        items = insightItems,
+                        isScanning = isScanning,
+                        rootPath = rootPath,
+                        onRescan = viewModel::triggerStorageScan,
+                        onOpenItem = viewModel::openFileItem,
+                        onShowDetails = viewModel::showDetails,
+                        onDeletePaths = viewModel::deletePaths,
+                        onDismiss = viewModel::closeStorageInsight,
                     )
                 }
 
