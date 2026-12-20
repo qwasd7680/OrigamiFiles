@@ -6,10 +6,14 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.origami.files.BuildConfig
 import com.origami.files.OrigamiApplication
 import com.origami.files.data.ApkMetadata
 import com.origami.files.data.AppBannerMessage
 import com.origami.files.data.AppPreferences
+import com.origami.files.data.AppReleaseInfo
+import com.origami.files.data.AppUpdateRepository
+import com.origami.files.data.AppUpdateState
 import com.origami.files.data.BannerTone
 import com.origami.files.data.BrowserBackAction
 import com.origami.files.data.BrowserLocation
@@ -117,6 +121,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val smbRepository: SmbRepository = origamiApp.smbRepository
     val ftpSftpRepository: FtpSftpRepository = origamiApp.ftpSftpRepository
     val rootRepository: RootRepository = origamiApp.rootRepository
+    val appUpdateRepository = AppUpdateRepository(application)
 
     private val bannerIdGen = AtomicLong(1L)
     private val _banners = MutableStateFlow<List<AppBannerMessage>>(emptyList())
@@ -204,6 +209,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _showAppearanceScreen = MutableStateFlow(false)
     val showAppearanceScreen: StateFlow<Boolean> = _showAppearanceScreen.asStateFlow()
 
+    private val _showAboutScreen = MutableStateFlow(false)
+    val showAboutScreen: StateFlow<Boolean> = _showAboutScreen.asStateFlow()
+
+    private val _updateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
+    val updateState: StateFlow<AppUpdateState> = _updateState.asStateFlow()
+
+    private var updateJob: kotlinx.coroutines.Job? = null
+    @Volatile
+    private var updateDownloadCancelled: Boolean = false
+
     private val _editingSmbSheet = MutableStateFlow<Pair<Boolean, SmbConnectionConfig?>>(false to null)
     val editingSmbSheet: StateFlow<Pair<Boolean, SmbConnectionConfig?>> = _editingSmbSheet.asStateFlow()
 
@@ -255,14 +270,118 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (dest != AppDestination.SETTINGS) {
             _showAppearanceScreen.value = false
+            _showAboutScreen.value = false
         }
         if (dest == AppDestination.CATEGORIES && _categoryFiles.value.isEmpty()) {
             loadCategoryFiles()
         }
     }
 
-    fun openAppearanceScreen() { _showAppearanceScreen.value = true }
+    fun openAppearanceScreen() {
+        _showAboutScreen.value = false
+        _showAppearanceScreen.value = true
+    }
+
     fun closeAppearanceScreen() { _showAppearanceScreen.value = false }
+
+    fun openAboutScreen() {
+        _showAppearanceScreen.value = false
+        _showAboutScreen.value = true
+    }
+
+    fun closeAboutScreen() { _showAboutScreen.value = false }
+
+    fun checkForUpdates(openAboutIfAvailable: Boolean = false) {
+        val current = _updateState.value
+        if (current is AppUpdateState.Checking || current is AppUpdateState.Downloading) return
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            _updateState.value = AppUpdateState.Checking
+            val result = appUpdateRepository.checkLatestRelease(BuildConfig.VERSION_NAME)
+            _updateState.value = result
+            when (result) {
+                is AppUpdateState.UpdateAvailable -> {
+                    showBanner(
+                        message = "发现新版本 ${result.release.tagName}",
+                        tone = BannerTone.SUCCESS,
+                        actionLabel = "查看",
+                        onAction = { openAboutScreen() },
+                    )
+                    if (openAboutIfAvailable) openAboutScreen()
+                }
+                is AppUpdateState.UpToDate -> {
+                    showBanner("当前已是最新版本 v${result.currentVersion}", BannerTone.INFO)
+                }
+                is AppUpdateState.NoReleaseYet -> {
+                    showBanner("仓库暂未发布 Release 版本", BannerTone.INFO)
+                }
+                is AppUpdateState.Error -> {
+                    showBanner(result.message, BannerTone.WARNING)
+                }
+                else -> {}
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate(release: AppReleaseInfo) {
+        val current = _updateState.value
+        if (current is AppUpdateState.Downloading) return
+        updateDownloadCancelled = false
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            val totalHint = release.apkAsset?.sizeBytes ?: 0L
+            _updateState.value = AppUpdateState.Downloading(
+                release = release,
+                progress = 0f,
+                downloadedBytes = 0L,
+                totalBytes = totalHint,
+            )
+            val result = appUpdateRepository.downloadApk(
+                release = release,
+                onProgress = { progress, downloaded, total ->
+                    if (!updateDownloadCancelled) {
+                        _updateState.value = AppUpdateState.Downloading(
+                            release = release,
+                            progress = progress,
+                            downloadedBytes = downloaded,
+                            totalBytes = total,
+                        )
+                    }
+                },
+                isCancelled = { updateDownloadCancelled },
+            )
+            result.onSuccess { file ->
+                _updateState.value = AppUpdateState.ReadyToInstall(release, file.absolutePath)
+                showBanner("更新包下载完成，正在调起安装器", BannerTone.SUCCESS)
+                installDownloadedUpdate(file.absolutePath)
+            }.onFailure { err ->
+                if (updateDownloadCancelled) {
+                    _updateState.value = AppUpdateState.UpdateAvailable(release)
+                    showBanner("已取消更新下载", BannerTone.INFO)
+                } else {
+                    _updateState.value = AppUpdateState.Error(err.message ?: "下载更新包失败")
+                    showBanner(err.message ?: "下载更新包失败", BannerTone.ERROR)
+                }
+            }
+        }
+    }
+
+    fun installDownloadedUpdate(apkPath: String) {
+        if (!storageRepository.installApk(apkPath)) {
+            showBanner("无法调起系统安装器，请检查安装未知应用权限", BannerTone.WARNING)
+        }
+    }
+
+    fun cancelUpdateDownload() {
+        updateDownloadCancelled = true
+        updateJob?.cancel()
+    }
+
+    fun openExternalUrl(url: String) {
+        if (!appUpdateRepository.openUrl(url)) {
+            showBanner("无法打开浏览器，请复制链接手动访问", BannerTone.WARNING)
+        }
+    }
     fun openTransferSheet() { _showTransferSheet.value = true }
     fun closeTransferSheet() { _showTransferSheet.value = false }
     fun toggleHomeEditMode() { _homeEditMode.update { !it } }

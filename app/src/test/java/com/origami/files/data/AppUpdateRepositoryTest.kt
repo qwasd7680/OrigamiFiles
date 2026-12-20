@@ -1,0 +1,145 @@
+package com.origami.files.data
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AppUpdateRepositoryTest {
+
+    @Test
+    fun repositoryConstantsPointToConfiguredGitHubRemote() {
+        assertEquals("qwasd7680", AppUpdateRepository.REPO_OWNER)
+        assertEquals("OrigamiFiles", AppUpdateRepository.REPO_NAME)
+        assertEquals("https://github.com/qwasd7680/OrigamiFiles", AppUpdateRepository.REPO_URL)
+        assertEquals("https://github.com/qwasd7680/OrigamiFiles/releases", AppUpdateRepository.RELEASES_URL)
+        assertEquals("https://github.com/qwasd7680/OrigamiFiles/issues", AppUpdateRepository.ISSUES_URL)
+        assertEquals(
+            "https://api.github.com/repos/qwasd7680/OrigamiFiles/releases/latest",
+            AppUpdateRepository.LATEST_RELEASE_API,
+        )
+        assertEquals(
+            "https://api.github.com/repos/qwasd7680/OrigamiFiles/releases?per_page=5",
+            AppUpdateRepository.RELEASES_LIST_API,
+        )
+    }
+
+    @Test
+    fun versionComparatorHandlesCoreAndPrereleaseOrdering() {
+        assertTrue(AppVersionComparator.isNewer("v1.0.1", "1.0.0"))
+        assertTrue(AppVersionComparator.isNewer("1.10.0", "1.2.0"))
+        assertEquals(0, AppVersionComparator.compare("1.0.0", "v1.0.0"))
+        assertTrue(AppVersionComparator.compare("1.0.0", "1.0.0-beta.1") > 0)
+        assertTrue(AppVersionComparator.isNewer("1.1.0-beta.1", "1.0.0"))
+        assertTrue(AppVersionComparator.compare("1.1.0-rc.2", "1.1.0-rc.1") > 0)
+        assertTrue(AppVersionComparator.compare("1.1.0-beta.10", "1.1.0-beta.2") > 0)
+        assertFalse(AppVersionComparator.isNewer("0.9.9", "1.0.0"))
+        assertFalse(AppVersionComparator.isNewer("V1.0.0", "1.0.0"))
+    }
+
+    @Test
+    fun parseReleaseObjectHandlesEscapedBodyAndSelectsBestApk() {
+        val json = """
+            {
+              "tag_name": "v1.2.0",
+              "name": "Origami Files v1.2.0",
+              "body": "Line 1\n- Added \"About\" page\n- \u66f4\u65b0\u68c0\u67e5",
+              "html_url": "https://github.com/qwasd7680/OrigamiFiles/releases/tag/v1.2.0",
+              "published_at": "2026-12-21T00:00:00Z",
+              "prerelease": false,
+              "draft": false,
+              "assets": [
+                {
+                  "name": "checksums.sha256",
+                  "browser_download_url": "https://example.com/checksums.sha256",
+                  "size": 128
+                },
+                {
+                  "name": "origami-armeabi-v7a.apk",
+                  "browser_download_url": "https://example.com/armv7.apk",
+                  "size": 7000000
+                },
+                {
+                  "name": "origami-arm64-v8a.apk",
+                  "browser_download_url": "https://example.com/arm64.apk",
+                  "size": 8000000
+                }
+              ]
+            }
+        """.trimIndent()
+
+        val release = AppUpdateRepository.parseReleaseObject(json, supportedAbis = listOf("arm64-v8a"))
+        assertNotNull(release)
+        assertEquals("v1.2.0", release!!.tagName)
+        assertEquals("Origami Files v1.2.0", release.releaseName)
+        assertEquals("Line 1\n- Added \"About\" page\n- 更新检查", release.body)
+        assertEquals("origami-arm64-v8a.apk", release.apkAsset?.name)
+        assertEquals(8000000L, release.apkAsset?.sizeBytes)
+        assertFalse(release.isPrerelease)
+    }
+
+    @Test
+    fun parseReleaseListFiltersDraftsAndHandlesEmptyArray() {
+        assertTrue(AppUpdateRepository.parseReleaseList("[]").isEmpty())
+
+        val json = """
+            [
+              {
+                "tag_name": "v2.0.0-draft",
+                "draft": true,
+                "assets": []
+              },
+              {
+                "tag_name": "v1.1.0-beta.1",
+                "name": "Beta 1",
+                "prerelease": true,
+                "draft": false,
+                "assets": []
+              }
+            ]
+        """.trimIndent()
+
+        val releases = AppUpdateRepository.parseReleaseList(json)
+        assertEquals(1, releases.size)
+        assertEquals("v1.1.0-beta.1", releases.first().tagName)
+        assertTrue(releases.first().isPrerelease)
+        assertNull(releases.first().apkAsset)
+    }
+
+    @Test
+    fun selectBestApkAssetFallsBackToUniversalOrFirstApkAndIgnoresNonApk() {
+        val nonApkOnly = listOf(
+            AppReleaseAsset("source.zip", "https://example.com/s.zip", 100L),
+            AppReleaseAsset("notes.txt", "https://example.com/n.txt", 10L),
+        )
+        assertNull(AppUpdateRepository.selectBestApkAsset(nonApkOnly, listOf("arm64-v8a")))
+
+        val withUniversal = listOf(
+            AppReleaseAsset("app-x86_64.apk", "https://example.com/x86.apk", 100L),
+            AppReleaseAsset("app-universal.apk", "https://example.com/uni.apk", 200L),
+            AppReleaseAsset("app.sha256", "https://example.com/sha", 64L),
+        )
+        assertEquals(
+            "app-universal.apk",
+            AppUpdateRepository.selectBestApkAsset(withUniversal, listOf("arm64-v8a"))?.name,
+        )
+
+        val singleGeneric = listOf(
+            AppReleaseAsset("OrigamiFiles-v1.0.1.apk", "https://example.com/app.apk", 300L),
+        )
+        assertEquals(
+            "OrigamiFiles-v1.0.1.apk",
+            AppUpdateRepository.selectBestApkAsset(singleGeneric, listOf("arm64-v8a"))?.name,
+        )
+
+        val abiMismatchFallback = listOf(
+            AppReleaseAsset("app-armeabi-v7a.apk", "https://example.com/armv7.apk", 150L),
+        )
+        assertEquals(
+            "app-armeabi-v7a.apk",
+            AppUpdateRepository.selectBestApkAsset(abiMismatchFallback, listOf("arm64-v8a"))?.name,
+        )
+    }
+}
