@@ -57,6 +57,7 @@ import com.origami.files.ui.screens.preview.ApkPreviewSheet
 import com.origami.files.ui.screens.preview.CodeTextPreviewScreen
 import com.origami.files.ui.screens.preview.ImagePreviewScreen
 import com.origami.files.ui.screens.preview.MediaPreviewScreen
+import com.origami.files.ui.screens.preview.OfficePreviewScreen
 import com.origami.files.ui.screens.preview.VideoPreviewScreen
 import com.origami.files.ui.screens.preview.PdfPreviewScreen
 import com.origami.files.ui.theme.AppEasing
@@ -410,6 +411,20 @@ fun OrigamiApp(
                                 is PreviewRequest.Pdf -> PdfPreviewScreen(
                                     item = preview.item,
                                     onClose = viewModel.previews::closePreview,
+                                    onOpenExternal = { pdf ->
+                                        if (!viewModel.storageRepository.openWithExternalApp(pdf.path)) {
+                                            viewModel.showBanner("未找到可打开 PDF 的外部应用")
+                                        }
+                                    },
+                                )
+                                is PreviewRequest.Office -> OfficePreviewScreen(
+                                    item = preview.item,
+                                    onClose = viewModel.previews::closePreview,
+                                    onOpenExternal = { doc ->
+                                        if (!viewModel.storageRepository.openWithExternalApp(doc.path)) {
+                                            viewModel.showBanner("未找到可打开此文档的外部应用")
+                                        }
+                                    },
                                 )
                                 is PreviewRequest.TextCode -> CodeTextPreviewScreen(
                                     item = preview.item,

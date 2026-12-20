@@ -11,6 +11,7 @@ import com.origami.files.data.StorageRepository
 import com.origami.files.data.TransferManager
 import com.origami.files.data.VideoLibrary
 import com.origami.files.data.PreferencesRepository
+import com.origami.files.data.office.OfficeFormats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.origami.files.ui.theme.FileCategory
@@ -28,6 +29,7 @@ sealed interface PreviewRequest {
     data class Media(val item: FileItem, val library: AudioLibrary) : PreviewRequest
     data class Video(val item: FileItem, val library: VideoLibrary) : PreviewRequest
     data class Pdf(val item: FileItem) : PreviewRequest
+    data class Office(val item: FileItem) : PreviewRequest
     data class TextCode(val item: FileItem) : PreviewRequest
     data class Apk(val item: FileItem, val metadata: ApkMetadata?) : PreviewRequest
 }
@@ -143,7 +145,6 @@ internal class PreviewController(
 
     fun openFileItem(item: FileItem, siblings: List<FileItem> = browser.value.items) {
         invalidatePending()
-        val binaryDocExts = setOf("doc", "docx", "odt", "rtf", "pages")
         if (item.isRemoteSmb) {
             val smbCfg = browser.value.activeSmbConfig
                 ?: item.smbConnectionId?.let { id -> remoteFiles.config(id) }
@@ -168,7 +169,7 @@ internal class PreviewController(
                     _activePreview.value = PreviewRequest.TextCode(item)
                 }
                 FileCategory.DOCUMENT -> {
-                    if (item.extension in binaryDocExts) {
+                    if (OfficeFormats.isPreviewable(item.extension) || item.extension == "pages") {
                         openRemoteViaTempCache(item, smbCfg)
                     } else {
                         closeInsight()
@@ -200,7 +201,7 @@ internal class PreviewController(
                     _activePreview.value = PreviewRequest.TextCode(item)
                 }
                 FileCategory.DOCUMENT -> {
-                    if (item.extension !in binaryDocExts) {
+                    if (!OfficeFormats.isPreviewable(item.extension) && item.extension != "pages") {
                         closeInsight()
                         _activePreview.value = PreviewRequest.TextCode(item)
                     } else {
@@ -301,8 +302,20 @@ internal class PreviewController(
                 closeInsight()
                 _activePreview.value = PreviewRequest.Pdf(item)
             }
+            FileCategory.SPREADSHEET, FileCategory.PRESENTATION -> {
+                if (OfficeFormats.isPreviewable(item.extension)) {
+                    closeInsight()
+                    _activePreview.value = PreviewRequest.Office(item)
+                } else {
+                    val opened = storageRepository.openWithExternalApp(item.path)
+                    if (!opened) showBanner("未找到可打开此文档的应用", BannerTone.WARNING)
+                }
+            }
             FileCategory.CODE, FileCategory.DOCUMENT -> {
-                if (item.extension in setOf("doc", "docx", "odt", "rtf")) {
+                if (OfficeFormats.isPreviewable(item.extension)) {
+                    closeInsight()
+                    _activePreview.value = PreviewRequest.Office(item)
+                } else if (item.extension == "pages") {
                     val opened = storageRepository.openWithExternalApp(item.path)
                     if (!opened) showBanner("未找到可打开此文档的应用", BannerTone.WARNING)
                 } else {

@@ -6,22 +6,28 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
@@ -43,8 +49,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import com.origami.files.data.FileItem
 import com.origami.files.ui.components.EmptyStateView
 import com.origami.files.ui.components.GlassCircleButton
@@ -64,6 +74,7 @@ import java.io.File
 fun PdfPreviewScreen(
     item: FileItem,
     onClose: () -> Unit,
+    onOpenExternal: ((FileItem) -> Unit)? = null,
 ) {
     var pageCount by remember(item.path) { mutableIntStateOf(0) }
     var pageIndex by remember(item.path) { mutableIntStateOf(0) }
@@ -116,6 +127,8 @@ fun PdfPreviewScreen(
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (_: SecurityException) {
+            error = "此 PDF 已加密，请用外部应用输入密码打开"
         } catch (e: Exception) {
             error = e.message ?: "无法打开 PDF 文件"
         }
@@ -124,16 +137,35 @@ fun PdfPreviewScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .semantics(mergeDescendants = false) { isTraversalGroup = true }
+            .pointerInput(Unit) {}
             .background(currentSurfaceColor(SurfaceLevel.PAGE)),
     ) {
         when {
             error != null -> {
-                EmptyStateView(
-                    icon = Icons.Rounded.PictureAsPdf,
-                    title = "无法预览 PDF",
-                    description = error!!,
-                    modifier = Modifier.align(Alignment.Center),
-                )
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(horizontal = AppSpace.space24),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(AppSpace.space14),
+                ) {
+                    EmptyStateView(
+                        icon = Icons.Rounded.PictureAsPdf,
+                        title = "无法预览 PDF",
+                        description = error!!,
+                    )
+                    if (onOpenExternal != null) {
+                        Button(
+                            onClick = { onOpenExternal(item) },
+                            shape = AppShapes.Full,
+                        ) {
+                            Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("用外部应用打开")
+                        }
+                    }
+                }
             }
             pageBitmap == null -> {
                 LoadingIndicator(modifier = Modifier.align(Alignment.Center))
@@ -146,6 +178,18 @@ fun PdfPreviewScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(vertical = AppSpace.space72, horizontal = AppSpace.space12)
+                        .pointerInput(pageIndex) {
+                            detectTapGestures(
+                                onDoubleTap = {
+                                    if (scale > 1.15f) {
+                                        scale = 1f
+                                        offset = Offset.Zero
+                                    } else {
+                                        scale = 2.2f
+                                    }
+                                },
+                            )
+                        }
                         .graphicsLayer {
                             scaleX = scale
                             scaleY = scale
@@ -170,10 +214,12 @@ fun PdfPreviewScreen(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
                 contentDescription = "返回",
                 onClick = onClose,
+                useLiveBlur = false,
             )
             GlassSurface(
                 shape = AppShapes.Full,
                 preset = GlassPreset.PILL,
+                useLiveBlur = false,
                 modifier = Modifier.weight(1f),
             ) {
                 Text(
@@ -186,7 +232,7 @@ fun PdfPreviewScreen(
                 )
             }
             if (pageCount > 0) {
-                GlassSurface(shape = AppShapes.Full, preset = GlassPreset.PILL) {
+                GlassSurface(shape = AppShapes.Full, preset = GlassPreset.PILL, useLiveBlur = false) {
                     Text(
                         text = "${pageIndex + 1} / $pageCount",
                         style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
@@ -195,6 +241,14 @@ fun PdfPreviewScreen(
                     )
                 }
             }
+            if (onOpenExternal != null) {
+                GlassCircleButton(
+                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                    contentDescription = "外部应用打开",
+                    onClick = { onOpenExternal(item) },
+                    useLiveBlur = false,
+                )
+            }
         }
 
         // Bottom page scrubber
@@ -202,6 +256,7 @@ fun PdfPreviewScreen(
             GlassSurface(
                 shape = AppShapes.Full,
                 preset = GlassPreset.PILL,
+                useLiveBlur = false,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
