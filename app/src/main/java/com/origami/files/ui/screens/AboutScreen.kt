@@ -1,12 +1,16 @@
 package com.origami.files.ui.screens
 
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,7 +28,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -42,6 +49,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Smartphone
@@ -54,6 +62,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -79,6 +91,190 @@ import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
 
+private enum class OpenSourceCategory(val label: String) {
+    ALL("全部"),
+    UI("UI 与视觉"),
+    MEDIA("媒体与图像"),
+    NETWORK("网络与存储"),
+    DESIGN("设计参考"),
+}
+
+private data class OpenSourceComponent(
+    val name: String,
+    val version: String,
+    val license: String,
+    val category: OpenSourceCategory,
+    val description: String,
+    val url: String,
+    val accentColor: Color,
+)
+
+private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
+    OpenSourceComponent(
+        name = "Jetpack Compose",
+        version = "BOM 2026.11.01",
+        license = "Apache-2.0",
+        category = OpenSourceCategory.UI,
+        description = "Android 声明式 UI 工具包，驱动全部界面与手势动画。",
+        url = "https://developer.android.com/compose",
+        accentColor = Color(0xFF4285F4),
+    ),
+    OpenSourceComponent(
+        name = "Material 3 Expressive",
+        version = "1.5.0-alpha22",
+        license = "Apache-2.0",
+        category = OpenSourceCategory.UI,
+        description = "提供动态配色、弹簧动效、组件规范与形状系统。",
+        url = "https://m3.material.io",
+        accentColor = Color(0xFF6750A4),
+    ),
+    OpenSourceComponent(
+        name = "AndroidX Graphics Shapes",
+        version = "1.1.0",
+        license = "Apache-2.0",
+        category = OpenSourceCategory.UI,
+        description = "用于首页扫描装饰与动态多边形圆角变形。",
+        url = "https://developer.android.com/jetpack/androidx/releases/graphics",
+        accentColor = Color(0xFF00C7BE),
+    ),
+    OpenSourceComponent(
+        name = "Haze",
+        version = "2.2.0",
+        license = "Apache-2.0",
+        category = OpenSourceCategory.UI,
+        description = "实时背景毛玻璃模糊效果，用于浮动导航栏与玻璃胶囊。",
+        url = "https://github.com/chrisbanes/haze",
+        accentColor = Color(0xFF5856D6),
+    ),
+    OpenSourceComponent(
+        name = "Capsule",
+        version = "2.1.3",
+        license = "Apache-2.0",
+        category = OpenSourceCategory.UI,
+        description = "连续曲率圆角形状库，提供柔和的卡片与按钮轮廓。",
+        url = "https://github.com/Kyant0/Capsule",
+        accentColor = Color(0xFF007AFF),
+    ),
+    OpenSourceComponent(
+        name = "MaterialKolor",
+        version = "6.1.0",
+        license = "MIT",
+        category = OpenSourceCategory.UI,
+        description = "基于种子色的动态调色盘生成工具，支撑多套配色风格。",
+        url = "https://github.com/jordond/MaterialKolor",
+        accentColor = Color(0xFFAF52DE),
+    ),
+    OpenSourceComponent(
+        name = "Coil 3",
+        version = "3.7.0",
+        license = "Apache-2.0",
+        category = OpenSourceCategory.MEDIA,
+        description = "Kotlin 异步图片加载库，支持自定义远程内存直连解码。",
+        url = "https://github.com/coil-kt/coil",
+        accentColor = Color(0xFF34C759),
+    ),
+    OpenSourceComponent(
+        name = "AndroidX Media3",
+        version = "1.11.1",
+        license = "Apache-2.0",
+        category = OpenSourceCategory.MEDIA,
+        description = "ExoPlayer 音视频播放内核，支持多音轨、字幕与后台流式播放。",
+        url = "https://github.com/androidx/media",
+        accentColor = Color(0xFFFF2D55),
+    ),
+    OpenSourceComponent(
+        name = "Media3 FFmpeg Decoder",
+        version = "1.11.1+2",
+        license = "LGPL / Apache-2.0",
+        category = OpenSourceCategory.MEDIA,
+        description = "提供 ALAC、FLAC、AC-3、E-AC-3、TrueHD 等音频软解支持。",
+        url = "https://github.com/androidx/media",
+        accentColor = Color(0xFFFF6B00),
+    ),
+    OpenSourceComponent(
+        name = "AndroidX ExifInterface",
+        version = "1.3.7",
+        license = "Apache-2.0",
+        category = OpenSourceCategory.MEDIA,
+        description = "读取照片拍摄参数与方向信息，并用于快速提取缩略图。",
+        url = "https://developer.android.com/jetpack/androidx/releases/exifinterface",
+        accentColor = Color(0xFF30B158),
+    ),
+    OpenSourceComponent(
+        name = "SMBJ",
+        version = "0.15.0",
+        license = "Apache-2.0",
+        category = OpenSourceCategory.NETWORK,
+        description = "SMB2/SMB3 客户端库，支撑局域网 NAS 连接与高速分块流读。",
+        url = "https://github.com/hierynomus/smbj",
+        accentColor = Color(0xFF0A84FF),
+    ),
+    OpenSourceComponent(
+        name = "BouncyCastle",
+        version = "1.78.1",
+        license = "MIT",
+        category = OpenSourceCategory.NETWORK,
+        description = "加密算法提供者，用于 SMB/SFTP 安全握手与凭据保护。",
+        url = "https://github.com/bcgit/bc-java",
+        accentColor = Color(0xFF8E8E93),
+    ),
+    OpenSourceComponent(
+        name = "Apache Commons Net",
+        version = "3.11.1",
+        license = "Apache-2.0",
+        category = OpenSourceCategory.NETWORK,
+        description = "提供 FTP 协议连接、目录遍历与传输能力。",
+        url = "https://github.com/apache/commons-net",
+        accentColor = Color(0xFFFF8D28),
+    ),
+    OpenSourceComponent(
+        name = "JSch (mwiede fork)",
+        version = "0.2.26",
+        license = "BSD-3-Clause",
+        category = OpenSourceCategory.NETWORK,
+        description = "维护活跃的 SSH/SFTP 客户端，支持主机密钥指纹校验。",
+        url = "https://github.com/mwiede/jsch",
+        accentColor = Color(0xFF5AC8FA),
+    ),
+    OpenSourceComponent(
+        name = "AndroidX DataStore",
+        version = "1.1.1",
+        license = "Apache-2.0",
+        category = OpenSourceCategory.NETWORK,
+        description = "异步偏好设置存储，用于主题、排序、快捷栏与播放历史设置。",
+        url = "https://developer.android.com/topic/libraries/architecture/datastore",
+        accentColor = Color(0xFF64D2FF),
+    ),
+    OpenSourceComponent(
+        name = "Kotlin Coroutines",
+        version = "1.10.1",
+        license = "Apache-2.0",
+        category = OpenSourceCategory.NETWORK,
+        description = "结构化并发框架，驱动扫描、传输、流媒体与文档解析任务。",
+        url = "https://github.com/Kotlin/kotlinx.coroutines",
+        accentColor = Color(0xFF7F52FF),
+    ),
+    OpenSourceComponent(
+        name = "prism_ui",
+        version = "设计参考",
+        license = "开源参考",
+        category = OpenSourceCategory.DESIGN,
+        description = "视觉规范、圆角分层与列表留白体系参考。",
+        url = "https://github.com/chen08209/prism_ui",
+        accentColor = Color(0xFFAF52DE),
+    ),
+    ),
+    OpenSourceComponent(
+        name = "MG Aide",
+        version = "设计参考",
+        license = "开源参考",
+        category = OpenSourceCategory.DESIGN,
+        description = "音频播放器氛围背景与同步歌词交互参考。",
+        url = "https://github.com/Sennagi/mgaide",
+        accentColor = Color(0xFFFF9F0A),
+    ),
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AboutScreen(
@@ -93,27 +289,56 @@ fun AboutScreen(
     bottomPadding: PaddingValues,
     modifier: Modifier = Modifier,
 ) {
-    val spacing = AppTheme.spacing
-    val scheme = AppTheme.colorScheme
-    val primaryAbi = Build.SUPPORTED_ABIS?.firstOrNull().orEmpty().ifBlank { "未知" }
-    val diagnosticsSummary = buildString {
-        appendLine("Origami Files v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})")
-        appendLine("Package: ${BuildConfig.APPLICATION_ID}")
-        appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-        appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
-        appendLine("ABI: $primaryAbi")
-        append("Repo: ${AppUpdateRepository.REPO_URL}")
+    var showOpenSourcePage by remember { mutableStateOf(false) }
+
+    BackHandler(enabled = showOpenSourcePage) {
+        showOpenSourcePage = false
     }
 
-    LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .background(currentSurfaceColor(SurfaceLevel.PAGE)),
-        contentPadding = PaddingValues(
-            top = 8.dp,
-            bottom = bottomPadding.calculateBottomPadding() + 40.dp,
-        ),
-    ) {
+    AnimatedContent(
+        targetState = showOpenSourcePage,
+        transitionSpec = {
+            if (targetState) {
+                (slideInHorizontally(tween(220)) { it / 10 } + fadeIn(tween(180))) togetherWith
+                    (slideOutHorizontally(tween(180)) { -it / 14 } + fadeOut(tween(140)))
+            } else {
+                (slideInHorizontally(tween(220)) { -it / 10 } + fadeIn(tween(180))) togetherWith
+                    (slideOutHorizontally(tween(180)) { it / 14 } + fadeOut(tween(140)))
+            }
+        },
+        modifier = modifier,
+        label = "aboutSubPage",
+    ) { showingLicenses ->
+        if (showingLicenses) {
+            OpenSourceComponentsScreen(
+                onBack = { showOpenSourcePage = false },
+                onOpenUrl = onOpenUrl,
+                bottomPadding = bottomPadding,
+            )
+            return@AnimatedContent
+        }
+
+        val spacing = AppTheme.spacing
+        val scheme = AppTheme.colorScheme
+        val primaryAbi = Build.SUPPORTED_ABIS?.firstOrNull().orEmpty().ifBlank { "未知" }
+        val diagnosticsSummary = buildString {
+            appendLine("Origami Files v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})")
+            appendLine("Package: ${BuildConfig.APPLICATION_ID}")
+            appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+            appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
+            appendLine("ABI: $primaryAbi")
+            append("Repo: ${AppUpdateRepository.REPO_URL}")
+        }
+
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(currentSurfaceColor(SurfaceLevel.PAGE)),
+            contentPadding = PaddingValues(
+                top = 8.dp,
+                bottom = bottomPadding.calculateBottomPadding() + 40.dp,
+            ),
+        ) {
         // Header
         item {
             Row(
@@ -208,6 +433,67 @@ fun AboutScreen(
                             onInstallUpdate = onInstallUpdate,
                             onOpenUrl = onOpenUrl,
                         )
+                    }
+                }
+            }
+        }
+
+        // Developer Introduction
+        item {
+            ListSectionHeader(title = "开发者")
+            DashboardCard(
+                modifier = Modifier.padding(horizontal = spacing.listInsets.margin),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .background(scheme.primary),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "Q",
+                                style = AppText.TITLE2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                color = scheme.onPrimary,
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = AppUpdateRepository.REPO_OWNER,
+                                style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                color = scheme.onSurface,
+                            )
+                            Text(
+                                text = "独立开发者 · Android / Jetpack Compose",
+                                style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                                color = scheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    Text(
+                        text = "致力于打造美观、流畅且实用的本地与远程文件管理器，注重多格式直接预览、音视频体验与交互细节打磨。",
+                        style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = { onOpenUrl("https://github.com/${AppUpdateRepository.REPO_OWNER}") },
+                            shape = AppShapes.Full,
+                        ) {
+                            Icon(Icons.Rounded.Person, null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("GitHub 主页")
+                        }
+                        TextButton(
+                            onClick = { onOpenUrl(AppUpdateRepository.ISSUES_URL) },
+                        ) {
+                            Text("提交建议 / 反馈")
+                        }
                     }
                 }
             }
@@ -309,10 +595,13 @@ fun AboutScreen(
                 )
                 ListRowDivider()
                 PrismListRow(
-                    title = "核心开源组件",
-                    subtitle = "Jetpack Compose · Material 3 · Haze · Capsule · MaterialKolor · Coil 3 · Media3 · SMBJ · Commons Net · JSch",
+                    title = "核心开源组件与许可详情",
+                    subtitle = "共 ${CoreOpenSourceComponents.size} 个核心依赖与设计参考，点击查看详情",
+                    value = "查看",
                     leadingIcon = Icons.Rounded.Info,
-                    leadingPlateColor = Color(0xFF8E8E93),
+                    leadingPlateColor = scheme.primary,
+                    showChevron = true,
+                    onClick = { showOpenSourcePage = true },
                 )
             }
         }
@@ -350,6 +639,119 @@ fun AboutScreen(
                     leadingPlateColor = scheme.primary,
                     onClick = { onCopyText("诊断信息", diagnosticsSummary) },
                 )
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+        }
+    }
+}
+
+@Composable
+private fun OpenSourceComponentsScreen(
+    onBack: () -> Unit,
+    onOpenUrl: (String) -> Unit,
+    bottomPadding: PaddingValues,
+) {
+    val spacing = AppTheme.spacing
+    val scheme = AppTheme.colorScheme
+    var selectedCategory by remember { mutableStateOf(OpenSourceCategory.ALL) }
+    val filtered = remember(selectedCategory) {
+        if (selectedCategory == OpenSourceCategory.ALL) CoreOpenSourceComponents
+        else CoreOpenSourceComponents.filter { it.category == selectedCategory }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(currentSurfaceColor(SurfaceLevel.PAGE)),
+        contentPadding = PaddingValues(
+            top = 8.dp,
+            bottom = bottomPadding.calculateBottomPadding() + 40.dp,
+        ),
+    ) {
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = spacing.listInsets.margin, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                GlassCircleButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "返回关于页面",
+                    onClick = onBack,
+                )
+                Column {
+                    Text(
+                        text = "核心开源组件",
+                        style = AppText.PAGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurface,
+                    )
+                    Text(
+                        text = "共 ${CoreOpenSourceComponents.size} 项依赖与设计参考 · 点击可访问项目主页",
+                        style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        item {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = spacing.listInsets.margin),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(OpenSourceCategory.entries) { cat ->
+                    val active = cat == selectedCategory
+                    Box(
+                        modifier = Modifier
+                            .clip(AppShapes.Full)
+                            .background(if (active) scheme.primary else currentSurfaceColor(SurfaceLevel.CARD))
+                            .clickable { selectedCategory = cat }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            text = cat.label,
+                            style = AppText.CAPTION1.style(emphasized = active, fontFamily = AppTheme.fontFamily),
+                            color = if (active) scheme.onPrimary else scheme.onSurface,
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Spacer(Modifier.height(4.dp))
+            GroupedListSection {
+                filtered.forEachIndexed { idx, comp ->
+                    if (idx > 0) ListRowDivider()
+                    PrismListRow(
+                        title = "${comp.name}  ·  ${comp.version}",
+                        subtitle = "${comp.license} — ${comp.description}",
+                        leadingIcon = when (comp.category) {
+                            OpenSourceCategory.UI -> Icons.Rounded.Palette
+                            OpenSourceCategory.MEDIA -> Icons.Rounded.AutoAwesome
+                            OpenSourceCategory.NETWORK -> Icons.Rounded.CloudQueue
+                            OpenSourceCategory.DESIGN -> Icons.Rounded.Shield
+                            OpenSourceCategory.ALL -> Icons.Rounded.Code
+                        },
+                        leadingPlateColor = comp.accentColor,
+                        trailing = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = "打开链接",
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        onClick = { onOpenUrl(comp.url) },
+                    )
+                }
             }
             Spacer(Modifier.height(16.dp))
         }
