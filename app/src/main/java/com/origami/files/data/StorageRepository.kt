@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaMetadataRetriever
+import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
@@ -356,6 +357,8 @@ class StorageRepository(private val context: Context) {
                     if (name.startsWith(".")) continue
                     val cat = FileCategory.fromFileName(name, false)
                     if (category != null && cat != category) continue
+                    // Skip stale MediaStore ghost records whose backing file no longer exists
+                    if (hasAllFilesAccess() && !File(path).exists()) continue
                     val size = cursor.getLong(sizeCol)
                     val modified = cursor.getLong(modCol) * 1000L
                     val mime = cursor.getString(mimeCol) ?: guessMimeType(name)
@@ -378,7 +381,8 @@ class StorageRepository(private val context: Context) {
 
     suspend fun runQuickScan(): StorageScanResult = withContext(Dispatchers.IO) {
         val root = File(primaryRootPath())
-        var largeCount = 0
+        val largeList = mutableListOf<FileItem>()
+        val cleanableList = mutableListOf<FileItem>()
         var largeBytes = 0L
         var tempCount = 0
         var tempBytes = 0L
@@ -389,38 +393,58 @@ class StorageRepository(private val context: Context) {
 
         runCatching {
             root.walkTopDown().maxDepth(6).onEnter { dir ->
-                dir.name != "Android" || dir.parentFile == root
+                dir.canRead() && (dir.name != "Android" || dir.parentFile == root)
             }.forEach { file ->
                 if (file.isDirectory) {
-                    if (file != root && (file.list()?.isEmpty() == true)) {
+                    if (file != root && file.canRead() && (file.list()?.isEmpty() == true)) {
                         emptyFolders++
                     }
                 } else {
                     val len = file.length()
                     val lower = file.name.lowercase()
-                    if (len >= largeThreshold) {
-                        largeCount++
-                        largeBytes += len
-                    }
-                    if (lower.endsWith(".tmp") || lower.endsWith(".log") || lower.endsWith(".bak") || lower.endsWith(".cache")) {
-                        tempCount++
-                        tempBytes += len
-                    }
-                    if (lower.endsWith(".apk")) {
-                        apkCount++
-                        apkBytes += len
+                    val isLarge = len >= largeThreshold
+                    val isTemp = lower.endsWith(".tmp") || lower.endsWith(".log") || lower.endsWith(".bak") || lower.endsWith(".cache")
+                    val isApk = lower.endsWith(".apk")
+                    if (isLarge || isTemp || isApk) {
+                        val item = FileItem(
+                            path = file.absolutePath,
+                            name = file.name,
+                            isDirectory = false,
+                            sizeBytes = len,
+                            lastModifiedMs = file.lastModified(),
+                            category = FileCategory.fromFileName(file.name, false),
+                            mimeType = guessMimeType(file.name),
+                        )
+                        if (isLarge) {
+                            largeList.add(item)
+                            largeBytes += len
+                        }
+                        if (isTemp) {
+                            cleanableList.add(item)
+                            tempCount++
+                            tempBytes += len
+                        } else if (isApk) {
+                            cleanableList.add(item)
+                            apkCount++
+                            apkBytes += len
+                        }
                     }
                 }
             }
         }
+        largeList.sortByDescending { it.sizeBytes }
+        cleanableList.sortByDescending { it.sizeBytes }
+
         StorageScanResult(
-            largeFilesCount = largeCount,
+            largeFilesCount = largeList.size,
             largeFilesBytes = largeBytes,
             tempFilesCount = tempCount,
             tempFilesBytes = tempBytes,
             apkCount = apkCount,
             apkBytes = apkBytes,
             emptyFoldersCount = emptyFolders,
+            largeFiles = largeList,
+            cleanableFiles = cleanableList,
             scannedAtMs = System.currentTimeMillis(),
         )
     }
@@ -458,14 +482,49 @@ class StorageRepository(private val context: Context) {
         }
     }
 
-    suspend fun deletePaths(paths: List<String>): Result<Int> = withContext(Dispatchers.IO) {
-        runCatching {
-            var count = 0
-            for (p in paths) {
-                val f = File(p)
-                if (f.exists() && f.deleteRecursively()) count++
+    data class DeleteOutcome(
+        val deletedPaths: List<String>,
+        val failedPaths: List<String>,
+    )
+
+    suspend fun deletePaths(paths: List<String>): DeleteOutcome = withContext(Dispatchers.IO) {
+        val deleted = mutableListOf<String>()
+        val failed = mutableListOf<String>()
+        for (p in paths) {
+            val f = File(p)
+            if (!f.exists()) {
+                // Already absent on disk; still treat as deleted so stale MediaStore records get cleaned
+                deleted.add(p)
+            } else if (runCatching { f.deleteRecursively() }.getOrDefault(false) && !f.exists()) {
+                deleted.add(p)
+            } else {
+                failed.add(p)
             }
-            count
+        }
+        DeleteOutcome(deletedPaths = deleted, failedPaths = failed)
+    }
+
+    suspend fun notifyMediaStoreDeleted(paths: List<String>) = withContext(Dispatchers.IO) {
+        if (paths.isEmpty()) return@withContext
+        val uri = MediaStore.Files.getContentUri("external")
+        val parents = mutableSetOf<String>()
+        for (p in paths) {
+            runCatching {
+                context.contentResolver.delete(
+                    uri,
+                    "${MediaStore.Files.FileColumns.DATA} = ?",
+                    arrayOf(p),
+                )
+            }
+            File(p).parentFile?.absolutePath?.let { parents.add(it) }
+        }
+        runCatching {
+            MediaScannerConnection.scanFile(
+                context,
+                paths.toTypedArray(),
+                null,
+                null,
+            )
         }
     }
 

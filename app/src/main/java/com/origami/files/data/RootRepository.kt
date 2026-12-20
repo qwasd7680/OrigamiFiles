@@ -225,12 +225,18 @@ class RootRepository {
         execSuText("mv ${shellQuote(path)} ${shellQuote(dest)}").map { }
     }
 
+    suspend fun exists(path: String): Boolean = withContext(Dispatchers.IO) {
+        if (path.isBlank()) return@withContext false
+        execSuText("[ -e ${shellQuote(path)} ]").isSuccess
+    }
+
     suspend fun deletePaths(paths: List<String>): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             var count = 0
             for (p in paths) {
                 if (p == "/" || p.isBlank()) continue
-                execSuText("rm -rf ${shellQuote(p)}").getOrThrow()
+                val q = shellQuote(p)
+                execSuText("rm -rf $q && [ ! -e $q ]").getOrThrow()
                 count++
             }
             count

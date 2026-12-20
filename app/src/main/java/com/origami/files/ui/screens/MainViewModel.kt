@@ -628,11 +628,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun createFolder(name: String) {
         val state = _browser.value
+        val rootEnabled = preferences.value.rootModeEnabled
         viewModelScope.launch {
             val res = when {
                 state.activeSmbConfig != null -> smbRepository.createFolder(state.activeSmbConfig, state.smbPath, name)
                 state.isRootBrowsing -> rootRepository.createFolder(state.currentPath, name)
-                else -> storageRepository.createFolder(state.currentPath, name).map { }
+                else -> {
+                    val local = storageRepository.createFolder(state.currentPath, name).map { }
+                    if (local.isFailure && rootEnabled) rootRepository.createFolder(state.currentPath, name) else local
+                }
             }
             res.onSuccess {
                 showBanner("已创建文件夹：$name", BannerTone.SUCCESS)
@@ -643,11 +647,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun createTextFile(name: String) {
         val state = _browser.value
+        val rootEnabled = preferences.value.rootModeEnabled
         viewModelScope.launch {
             val res = when {
                 state.activeSmbConfig != null -> smbRepository.createTextFile(state.activeSmbConfig, state.smbPath, name)
                 state.isRootBrowsing -> rootRepository.createTextFile(state.currentPath, name)
-                else -> storageRepository.createTextFile(state.currentPath, name).map { }
+                else -> {
+                    val local = storageRepository.createTextFile(state.currentPath, name).map { }
+                    if (local.isFailure && rootEnabled) rootRepository.createTextFile(state.currentPath, name) else local
+                }
             }
             res.onSuccess {
                 showBanner("已创建文件：$name", BannerTone.SUCCESS)
@@ -657,13 +665,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun renameItem(item: FileItem, newName: String) {
-        val smbCfg = _browser.value.activeSmbConfig
+        val smbCfg = _browser.value.activeSmbConfig ?: item.smbConnectionId?.let(smbRepository::getConfig)
+        val rootEnabled = preferences.value.rootModeEnabled
         viewModelScope.launch {
             val res = when {
                 item.isRemoteSmb && smbCfg != null && item.smbRelativePath != null ->
                     smbRepository.rename(smbCfg, item.smbRelativePath, newName, item.isDirectory)
                 item.isRootProtected -> rootRepository.rename(item.path, newName)
-                else -> storageRepository.rename(item.path, newName).map { }
+                else -> {
+                    val local = storageRepository.rename(item.path, newName).map { }
+                    if (local.isFailure && rootEnabled) rootRepository.rename(item.path, newName) else local
+                }
             }
             res.onSuccess {
                 showBanner("已重命名为 $newName", BannerTone.SUCCESS)
@@ -675,26 +687,96 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun deletePaths(paths: List<String>) {
         if (paths.isEmpty()) return
         val state = _browser.value
+        val rootEnabled = preferences.value.rootModeEnabled
         viewModelScope.launch {
-            val res = when {
-                state.activeSmbConfig != null -> runCatching {
+            // Only route to SMB when paths are actually SMB URIs (never for local items opened from Home/Categories)
+            val isSmbBatch = paths.all { it.startsWith("smb://") }
+            if (isSmbBatch) {
+                val smbCfg = state.activeSmbConfig
+                if (smbCfg == null) {
+                    showBanner("SMB 连接已失效，请重新打开共享", BannerTone.ERROR)
+                    return@launch
+                }
+                runCatching {
                     var count = 0
                     for (p in paths) {
                         val item = state.items.firstOrNull { it.path == p } ?: continue
                         val rel = item.smbRelativePath ?: continue
-                        smbRepository.delete(state.activeSmbConfig, rel, item.isDirectory).getOrThrow()
+                        smbRepository.delete(smbCfg, rel, item.isDirectory).getOrThrow()
                         count++
                     }
                     count
-                }
-                state.isRootBrowsing -> rootRepository.deletePaths(paths)
-                else -> storageRepository.deletePaths(paths)
+                }.onSuccess { count ->
+                    clearSelection()
+                    showBanner("已删除 $count 项", BannerTone.SUCCESS)
+                    refreshAll()
+                }.onFailure { showBanner(it.message ?: "删除失败", BannerTone.ERROR) }
+                return@launch
             }
-            res.onSuccess { count ->
+
+            val deleted = mutableListOf<String>()
+            val stillFailed = mutableListOf<String>()
+
+            if (state.isRootBrowsing && paths.all { it.startsWith(state.currentPath) }) {
+                for (p in paths) {
+                    val ok = rootRepository.deletePaths(listOf(p)).isSuccess
+                    if (ok) deleted.add(p) else stillFailed.add(p)
+                }
+            } else {
+                val localOutcome = storageRepository.deletePaths(paths)
+                deleted.addAll(localOutcome.deletedPaths)
+                if (localOutcome.failedPaths.isNotEmpty()) {
+                    if (rootEnabled) {
+                        for (p in localOutcome.failedPaths) {
+                            val ok = rootRepository.deletePaths(listOf(p)).isSuccess
+                            if (ok) deleted.add(p) else stillFailed.add(p)
+                        }
+                    } else {
+                        stillFailed.addAll(localOutcome.failedPaths)
+                    }
+                }
+            }
+
+            if (deleted.isNotEmpty()) {
+                storageRepository.notifyMediaStoreDeleted(deleted)
                 clearSelection()
-                showBanner("已删除 $count 项", BannerTone.SUCCESS)
+                // Prune immediately from cached scan result if present
+                val deletedSet = deleted.toSet()
+                _scanResult.update { current ->
+                    current?.let {
+                        val newLarge = it.largeFiles.filterNot { f -> f.path in deletedSet }
+                        val newClean = it.cleanableFiles.filterNot { f -> f.path in deletedSet }
+                        val tempItems = newClean.filterNot { f -> f.extension == "apk" }
+                        val apkItems = newClean.filter { f -> f.extension == "apk" }
+                        it.copy(
+                            largeFiles = newLarge,
+                            largeFilesCount = newLarge.size,
+                            largeFilesBytes = newLarge.sumOf { f -> f.sizeBytes },
+                            cleanableFiles = newClean,
+                            tempFilesCount = tempItems.size,
+                            tempFilesBytes = tempItems.sumOf { f -> f.sizeBytes },
+                            apkCount = apkItems.size,
+                            apkBytes = apkItems.sumOf { f -> f.sizeBytes },
+                        )
+                    }
+                }
                 refreshAll()
-            }.onFailure { showBanner(it.message ?: "删除失败", BannerTone.ERROR) }
+            }
+
+            when {
+                stillFailed.isEmpty() -> {
+                    showBanner("已删除 ${deleted.size} 项", BannerTone.SUCCESS)
+                }
+                deleted.isNotEmpty() -> {
+                    showBanner("已删除 ${deleted.size} 项，${stillFailed.size} 项删除失败（可能受系统保护）", BannerTone.WARNING)
+                }
+                !rootEnabled -> {
+                    showBanner("无法删除：权限不足，请授予所有文件权限或开启 ROOT 模式", BannerTone.ERROR)
+                }
+                else -> {
+                    showBanner("ROOT 删除失败：目标可能只读或被占用", BannerTone.ERROR)
+                }
+            }
         }
     }
 

@@ -64,6 +64,11 @@ data class CategorySummary(
     val totalBytes: Long,
 )
 
+enum class StorageInsightKind(val title: String) {
+    LARGE_FILES("大文件 (>50MB)"),
+    CLEANABLE("可清理 / 安装包"),
+}
+
 @Immutable
 data class StorageScanResult(
     val largeFilesCount: Int = 0,
@@ -73,6 +78,8 @@ data class StorageScanResult(
     val apkCount: Int = 0,
     val apkBytes: Long = 0L,
     val emptyFoldersCount: Int = 0,
+    val largeFiles: List<FileItem> = emptyList(),
+    val cleanableFiles: List<FileItem> = emptyList(),
     val scannedAtMs: Long = 0L,
 ) {
     val reclaimableBytes: Long get() = tempFilesBytes + apkBytes
