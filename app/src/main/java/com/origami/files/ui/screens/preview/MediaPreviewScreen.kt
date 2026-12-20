@@ -4,6 +4,7 @@ package com.origami.files.ui.screens.preview
 
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -40,7 +41,6 @@ import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
@@ -61,9 +61,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.origami.files.media.ActivePlaybackNotification
-import com.origami.files.media.PipSpec
 import com.origami.files.media.PlaybackBridge
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -95,6 +97,8 @@ import com.origami.files.data.AudioMetadataLoader
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
 import com.origami.files.data.ParsedLyrics
+import com.origami.files.data.PlaybackHistoryRetention
+import com.origami.files.data.PlaybackHistoryStore
 import com.origami.files.data.RemoteFiles
 import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.ResolvedAudioMetadata
@@ -130,15 +134,22 @@ fun MediaPreviewScreen(
     initial: FileItem,
     library: AudioLibrary,
     remoteFiles: RemoteFiles,
+    historyStore: PlaybackHistoryStore,
+    historyEnabled: Boolean = true,
+    historyRetentionDays: Int = PlaybackHistoryRetention.DAYS_30.days,
     onClose: () -> Unit,
     onOpenExternal: ((FileItem) -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
     val tracks = remember(library) { library.tracks.ifEmpty { listOf(initial) } }
     var trackIndex by remember(initial.path) {
         mutableIntStateOf(tracks.indexOfFirst { it.path == initial.path }.coerceAtLeast(0))
     }
     val item = tracks[trackIndex.coerceIn(0, tracks.lastIndex)]
+    val latestItem by rememberUpdatedState(item)
+    val latestHistoryEnabled by rememberUpdatedState(historyEnabled)
+    val latestRetentionDays by rememberUpdatedState(historyRetentionDays)
 
     // Audio player prefers bundled FFmpeg extension decoders (ALAC, FLAC, Opus, Vorbis, AC-3, E-AC-3, TrueHD, DTS)
     val player = remember { newMediaPlayer(context, preferExtensionDecoders = true) }
@@ -150,11 +161,12 @@ fun MediaPreviewScreen(
     var durationMs by remember { mutableLongStateOf(0L) }
     var scrubbing by remember { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(0f) }
+    var seekSyncNonce by remember { mutableIntStateOf(0) }
+    var resumeBannerMs by remember(item.path) { mutableStateOf<Long?>(null) }
 
     var loopMode by remember { mutableStateOf(AudioLoopMode.LIST) }
     var showLyricsFull by remember { mutableStateOf(false) }
     var showPlaylistSheet by remember { mutableStateOf(false) }
-    val inPip by PlaybackBridge.isInPipMode.collectAsStateWithLifecycle()
 
     var audioFormatSummary by remember { mutableStateOf<String?>(null) }
     var decoderLabel by remember { mutableStateOf<String?>(null) }
@@ -177,17 +189,36 @@ fun MediaPreviewScreen(
         )
     }
 
+    fun flushProgress(targetItem: FileItem, posMs: Long, durMs: Long) {
+        if (!latestHistoryEnabled || durMs <= 0L) return
+        historyStore.recordProgressAsync(
+            mediaKey = PlaybackHistoryStore.mediaKeyFor(targetItem),
+            title = targetItem.name,
+            positionMs = posMs.coerceAtLeast(0L),
+            durationMs = durMs,
+            isVideo = false,
+            retentionDays = latestRetentionDays,
+        )
+    }
+
     fun selectTrack(nextIndex: Int) {
         if (tracks.isEmpty()) return
         val wrapped = ((nextIndex % tracks.size) + tracks.size) % tracks.size
+        if (wrapped != trackIndex) {
+            flushProgress(item, player.currentPosition, player.duration)
+        }
         trackIndex = wrapped
     }
 
     fun advanceTrack(manual: Boolean) {
+        if (!manual) {
+            historyStore.markCompletedAsync(PlaybackHistoryStore.mediaKeyFor(item))
+        }
         if (tracks.size <= 1) {
             if (!manual && loopMode == AudioLoopMode.SINGLE) {
                 player.seekTo(0L)
                 player.play()
+                seekSyncNonce++
             }
             return
         }
@@ -196,6 +227,7 @@ fun MediaPreviewScreen(
                 if (manual) selectTrack(trackIndex + 1) else {
                     player.seekTo(0L)
                     player.play()
+                    seekSyncNonce++
                 }
             }
             AudioLoopMode.SHUFFLE -> {
@@ -210,15 +242,25 @@ fun MediaPreviewScreen(
     fun previousTrack() {
         if (player.currentPosition > 3_500L || tracks.size <= 1) {
             player.seekTo(0L)
+            positionMs = 0L
+            seekSyncNonce++
         } else {
             selectTrack(trackIndex - 1)
         }
+    }
+
+    // Audio playback defaults to native background audio playback (no PiP window)
+    LaunchedEffect(Unit) {
+        PlaybackBridge.clearPipSpec()
     }
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+                if (!playing) {
+                    flushProgress(latestItem, player.currentPosition, player.duration)
+                }
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -279,6 +321,7 @@ fun MediaPreviewScreen(
         player.addListener(listener)
         player.addAnalyticsListener(analytics)
         onDispose {
+            flushProgress(latestItem, player.currentPosition, player.duration)
             PlaybackBridge.syncBackgroundService(context, null)
             PlaybackBridge.clearControls()
             player.removeAnalyticsListener(analytics)
@@ -287,12 +330,32 @@ fun MediaPreviewScreen(
         }
     }
 
+    // Flush playback history when app goes to background (do NOT pause audio)
+    DisposableEffect(owner, player) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                flushProgress(latestItem, player.currentPosition, player.duration)
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+
     SideEffect {
         PlaybackBridge.registerControls(
             onToggle = { if (player.isPlaying) player.pause() else player.play() },
+            onPlay = { player.play() },
+            onPause = { player.pause() },
             onPrev = if (tracks.size > 1) ::previousTrack else null,
             onNext = if (tracks.size > 1) ({ advanceTrack(manual = true) }) else null,
+            onSeekTo = { target ->
+                val clamped = if (durationMs > 0L) target.coerceIn(0L, durationMs) else target.coerceAtLeast(0L)
+                player.seekTo(clamped)
+                positionMs = clamped
+                seekSyncNonce++
+            },
             onStop = {
+                flushProgress(latestItem, player.currentPosition, player.duration)
                 PlaybackBridge.syncBackgroundService(context, null)
                 player.pause()
                 onClose()
@@ -300,12 +363,13 @@ fun MediaPreviewScreen(
         )
     }
 
-    // Load media source whenever active track changes
+    // Load media source (and auto-resume from saved history if enabled) whenever active track changes
     LaunchedEffect(item.path) {
         errorMessage = null
         isBuffering = item.isRemoteSmb
         positionMs = 0L
         durationMs = 0L
+        resumeBannerMs = null
         audioFormatSummary = null
         decoderLabel = null
         playerMetaTitle = null
@@ -313,9 +377,42 @@ fun MediaPreviewScreen(
         playerMetaAlbum = null
         playerArtworkBytes = null
 
-        player.setMediaSource(mediaSource(context, item, remoteFiles))
+        val mediaKey = PlaybackHistoryStore.mediaKeyFor(item)
+        val savedPosMs = if (historyEnabled) {
+            withContext(Dispatchers.IO) {
+                historyStore.loadResumePosition(mediaKey, historyRetentionDays)
+            }
+        } else {
+            null
+        }
+        val source = mediaSource(context, item, remoteFiles)
+        if (savedPosMs != null && savedPosMs >= PlaybackHistoryStore.MIN_SAVE_POSITION_MS) {
+            player.setMediaSource(source, savedPosMs)
+            positionMs = savedPosMs
+            resumeBannerMs = savedPosMs
+        } else {
+            player.setMediaSource(source)
+        }
         player.prepare()
         player.play()
+        seekSyncNonce++
+    }
+
+    // Auto-dismiss resume prompt banner
+    LaunchedEffect(resumeBannerMs) {
+        if (resumeBannerMs != null) {
+            delay(4_500L)
+            resumeBannerMs = null
+        }
+    }
+
+    // Periodically persist playback progress while playing
+    LaunchedEffect(item.path, isPlaying, historyEnabled, historyRetentionDays) {
+        if (!historyEnabled || !isPlaying) return@LaunchedEffect
+        while (true) {
+            delay(5_000L)
+            flushProgress(item, player.currentPosition, player.duration)
+        }
     }
 
     // Load embedded tags + same-folder lyrics & album cover asynchronously
@@ -379,8 +476,21 @@ fun MediaPreviewScreen(
         label = "audioAmbientColor",
     )
 
-    // Keep background foreground service + notification controls synced while audio player is open
-    LaunchedEffect(displayTitle, displaySubtitle, isPlaying, tracks.size) {
+    // Keep background MediaSession foreground service synced while audio player is open.
+    // Intentionally NOT keyed on positionMs (150ms ticker); Android MediaSession interpolates smoothly.
+    val hasDuration = durationMs > 0L
+    LaunchedEffect(
+        displayTitle,
+        displayArtist,
+        displayAlbum,
+        displaySubtitle,
+        resolvedMeta.artworkBitmap,
+        isPlaying,
+        hasDuration,
+        tracks.size,
+        seekSyncNonce,
+    ) {
+        PlaybackBridge.clearPipSpec()
         PlaybackBridge.syncBackgroundService(
             context,
             ActivePlaybackNotification(
@@ -390,17 +500,12 @@ fun MediaPreviewScreen(
                 hasPrev = tracks.size > 1,
                 hasNext = tracks.size > 1,
                 isVideo = false,
-            ),
-        )
-        PlaybackBridge.updatePipSpec(
-            PipSpec(
-                enabled = true,
-                autoEnterOnLeave = false, // Home defaults to seamless background audio; tap PiP button for mini-lyrics window
-                aspectWidth = 4,
-                aspectHeight = 3,
-                isPlaying = isPlaying,
-                hasPrev = tracks.size > 1,
-                hasNext = tracks.size > 1,
+                artist = displayArtist,
+                album = displayAlbum,
+                artwork = resolvedMeta.artworkBitmap,
+                positionMs = player.currentPosition.coerceAtLeast(0L),
+                durationMs = player.duration.coerceAtLeast(0L),
+                playbackSpeed = player.playbackParameters.speed,
             ),
         )
     }
@@ -413,23 +518,6 @@ fun MediaPreviewScreen(
                 baseBg,
             ),
         )
-    }
-
-    if (inPip) {
-        val currentLine = when {
-            lyrics.lines.isEmpty() -> null
-            lyrics.isSynced && activeLyricIndex in lyrics.lines.indices -> lyrics.lines[activeLyricIndex]
-            else -> lyrics.lines.firstOrNull()
-        }
-        AudioPipMiniContent(
-            bitmap = resolvedMeta.artworkBitmap,
-            title = displayTitle,
-            subtitle = displaySubtitle,
-            lyricText = currentLine?.text,
-            lyricTranslation = currentLine?.translation,
-            backdropBrush = backdropBrush,
-        )
-        return
     }
 
     Box(
@@ -485,24 +573,18 @@ fun MediaPreviewScreen(
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onOpenExternal != null) {
                     GlassCircleButton(
-                        icon = Icons.Rounded.PictureInPictureAlt,
-                        contentDescription = "小窗播放",
-                        onClick = { PlaybackBridge.requestEnterPip() },
+                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = "外部播放器打开",
+                        onClick = {
+                            player.pause()
+                            onOpenExternal(item)
+                        },
                         useLiveBlur = false,
                     )
-                    if (onOpenExternal != null) {
-                        GlassCircleButton(
-                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                            contentDescription = "外部播放器打开",
-                            onClick = {
-                                player.pause()
-                                onOpenExternal(item)
-                            },
-                            useLiveBlur = false,
-                        )
-                    }
+                } else {
+                    Spacer(Modifier.size(40.dp))
                 }
             }
 
@@ -541,6 +623,7 @@ fun MediaPreviewScreen(
                         onSeekTo = { targetMs ->
                             player.seekTo(targetMs)
                             positionMs = targetMs
+                            seekSyncNonce++
                             if (!player.isPlaying) player.play()
                         },
                     )
@@ -576,6 +659,7 @@ fun MediaPreviewScreen(
                             val target = (scrubFraction * durationMs).toLong().coerceIn(0L, durationMs)
                             player.seekTo(target)
                             positionMs = target
+                            seekSyncNonce++
                         }
                         scrubbing = false
                     },
@@ -671,6 +755,48 @@ fun MediaPreviewScreen(
             }
         }
 
+        // Auto-resume notification pill
+        AnimatedVisibility(
+            visible = resumeBannerMs != null && errorMessage == null,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(220)),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = 64.dp),
+        ) {
+            resumeBannerMs?.let { resumedAt ->
+                GlassSurface(shape = AppShapes.Full, preset = GlassPreset.PILL, useLiveBlur = false) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "已从 ${FileFormatters.formatDuration(resumedAt)} 自动续播",
+                            style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                            color = scheme.onSurface,
+                        )
+                        Text(
+                            text = "从头播放",
+                            style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = scheme.primary,
+                            modifier = Modifier
+                                .clip(AppShapes.Full)
+                                .clickable {
+                                    player.seekTo(0L)
+                                    positionMs = 0L
+                                    resumeBannerMs = null
+                                    seekSyncNonce++
+                                    historyStore.markCompletedAsync(PlaybackHistoryStore.mediaKeyFor(item))
+                                }
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         // Buffering overlay for remote streams
         if (isBuffering && errorMessage == null) {
             Box(
@@ -744,83 +870,6 @@ fun MediaPreviewScreen(
             },
             onDismiss = { showPlaylistSheet = false },
         )
-    }
-}
-
-@Composable
-private fun AudioPipMiniContent(
-    bitmap: Bitmap?,
-    title: String,
-    subtitle: String,
-    lyricText: String?,
-    lyricTranslation: String?,
-    backdropBrush: Brush,
-) {
-    val scheme = AppTheme.colorScheme
-    val baseBg = currentSurfaceColor(SurfaceLevel.PAGE)
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(baseBg)
-            .background(backdropBrush)
-            .padding(12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(AppShapes.Md)
-                    .background(currentSurfaceColor(SurfaceLevel.CARD)),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (bitmap != null) {
-                    val img = remember(bitmap) { bitmap.asImageBitmap() }
-                    Image(
-                        bitmap = img,
-                        contentDescription = title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    FileTypeBadge(category = FileCategory.AUDIO, size = 40.dp)
-                }
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = title,
-                    style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = lyricText?.takeIf { it.isNotBlank() } ?: subtitle,
-                    style = AppText.CAPTION1.style(
-                        emphasized = !lyricText.isNullOrBlank(),
-                        fontFamily = AppTheme.fontFamily,
-                    ),
-                    color = if (!lyricText.isNullOrBlank()) scheme.primary else scheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!lyricTranslation.isNullOrBlank()) {
-                    Text(
-                        text = lyricTranslation,
-                        style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
     }
 }
 

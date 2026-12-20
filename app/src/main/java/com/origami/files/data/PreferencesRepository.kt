@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -42,6 +43,8 @@ data class AppPreferences(
     val favorites: Set<String> = emptySet(),
     val ftpQuickToggle: Boolean = false,
     val rootModeEnabled: Boolean = false,
+    val playbackHistoryEnabled: Boolean = true,
+    val playbackHistoryRetentionDays: Int = PlaybackHistoryRetention.DAYS_30.days,
     val connectionStorageError: Boolean = false,
     val smbConnections: List<SmbConnectionConfig> = emptyList(),
 )
@@ -70,6 +73,8 @@ class PreferencesRepository(private val context: Context) {
         val FAVORITES = stringSetPreferencesKey("favorites")
         val FTP_TOGGLE = booleanPreferencesKey("ftp_toggle")
         val ROOT_MODE = booleanPreferencesKey("root_mode_enabled")
+        val PLAYBACK_HISTORY_ENABLED = booleanPreferencesKey("playback_history_enabled")
+        val PLAYBACK_HISTORY_RETENTION_DAYS = intPreferencesKey("playback_history_retention_days")
         val SMB_CONNECTIONS = stringPreferencesKey("smb_connections_json")
     }
 
@@ -111,6 +116,8 @@ class PreferencesRepository(private val context: Context) {
             favorites = prefs[Keys.FAVORITES] ?: emptySet(),
             ftpQuickToggle = prefs[Keys.FTP_TOGGLE] ?: false,
             rootModeEnabled = prefs[Keys.ROOT_MODE] ?: false,
+            playbackHistoryEnabled = prefs[Keys.PLAYBACK_HISTORY_ENABLED] ?: true,
+            playbackHistoryRetentionDays = prefs[Keys.PLAYBACK_HISTORY_RETENTION_DAYS] ?: PlaybackHistoryRetention.DAYS_30.days,
         )
     }
 
@@ -195,6 +202,14 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setRootModeEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.ROOT_MODE] = enabled }
+    }
+
+    suspend fun setPlaybackHistoryEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PLAYBACK_HISTORY_ENABLED] = enabled }
+    }
+
+    suspend fun setPlaybackHistoryRetentionDays(days: Int) {
+        context.dataStore.edit { it[Keys.PLAYBACK_HISTORY_RETENTION_DAYS] = days }
     }
 
     private val vault = ConnectionVault(context.noBackupFilesDir)

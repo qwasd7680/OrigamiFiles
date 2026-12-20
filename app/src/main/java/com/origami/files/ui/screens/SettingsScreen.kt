@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -13,43 +14,63 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ColorLens
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.origami.files.BuildConfig
 import com.origami.files.data.AppPreferences
 import com.origami.files.data.AppUpdateState
+import com.origami.files.data.PlaybackHistoryRetention
 import com.origami.files.ui.components.GroupedListSection
 import com.origami.files.ui.components.ListRowDivider
 import com.origami.files.ui.components.ListSectionHeader
 import com.origami.files.ui.components.PrismListRow
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppAccents
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     preferences: AppPreferences,
     hasAllFilesAccess: Boolean,
     updateState: AppUpdateState,
+    playbackHistoryCount: Int,
     onOpenAppearance: () -> Unit,
     onToggleShowHidden: (Boolean) -> Unit,
     onToggleGridView: () -> Unit,
     onToggleSmartNumericSort: (Boolean) -> Unit,
+    onTogglePlaybackHistory: (Boolean) -> Unit,
+    onSelectPlaybackHistoryRetention: (Int) -> Unit,
+    onClearPlaybackHistory: () -> Unit,
     onToggleRootMode: (Boolean) -> Unit,
     onAddSmb: () -> Unit,
     onRequestStoragePermission: () -> Unit,
@@ -62,6 +83,9 @@ fun SettingsScreen(
 ) {
     val spacing = AppTheme.spacing
     val scheme = AppTheme.colorScheme
+    var showRetentionSheet by remember { mutableStateOf(false) }
+    var showClearHistoryDialog by remember { mutableStateOf(false) }
+    val currentRetention = PlaybackHistoryRetention.fromDays(preferences.playbackHistoryRetentionDays)
 
     LazyColumn(
         state = listState,
@@ -153,6 +177,54 @@ fun SettingsScreen(
                     leadingPlateColor = AppAccents.orange,
                     showChevron = true,
                     onClick = onOpenTransfers,
+                )
+            }
+        }
+
+        item {
+            ListSectionHeader(title = "播放设置")
+            GroupedListSection {
+                PrismListRow(
+                    title = "播放历史与自动续播",
+                    subtitle = "记录本地与远程音视频进度，下次播放自动续播",
+                    leadingIcon = Icons.Rounded.History,
+                    leadingPlateColor = AppAccents.purple,
+                    trailing = {
+                        Switch(
+                            checked = preferences.playbackHistoryEnabled,
+                            onCheckedChange = onTogglePlaybackHistory,
+                        )
+                    },
+                    onClick = { onTogglePlaybackHistory(!preferences.playbackHistoryEnabled) },
+                )
+                ListRowDivider()
+                PrismListRow(
+                    title = "历史保存时间",
+                    subtitle = if (preferences.playbackHistoryEnabled) {
+                        "超出保存时间的记录将自动清理"
+                    } else {
+                        "已关闭自动记录，重新开启后生效"
+                    },
+                    value = currentRetention.label,
+                    leadingIcon = Icons.Rounded.Schedule,
+                    leadingPlateColor = AppAccents.teal,
+                    showChevron = true,
+                    onClick = { showRetentionSheet = true },
+                )
+                ListRowDivider()
+                PrismListRow(
+                    title = "清除播放历史",
+                    subtitle = if (playbackHistoryCount > 0) {
+                        "已保存 $playbackHistoryCount 条本地续播记录"
+                    } else {
+                        "暂无播放历史记录"
+                    },
+                    value = if (playbackHistoryCount > 0) "清除" else null,
+                    leadingIcon = Icons.Rounded.DeleteSweep,
+                    leadingPlateColor = if (playbackHistoryCount > 0) AppTheme.status.warning else AppAccents.gray,
+                    onClick = {
+                        if (playbackHistoryCount > 0) showClearHistoryDialog = true
+                    },
                 )
             }
         }
@@ -254,5 +326,77 @@ fun SettingsScreen(
             }
             Spacer(Modifier.height(AppSpace.space16))
         }
+    }
+
+    if (showRetentionSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showRetentionSheet = false },
+            containerColor = currentSurfaceColor(SurfaceLevel.CARD),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = AppSpace.space24),
+            ) {
+                Text(
+                    text = "历史保存时间",
+                    style = AppText.TITLE3.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    color = scheme.onSurface,
+                    modifier = Modifier.padding(horizontal = spacing.listInsets.margin, vertical = AppSpace.space12),
+                )
+                GroupedListSection {
+                    PlaybackHistoryRetention.entries.forEachIndexed { idx, option ->
+                        if (idx > 0) ListRowDivider()
+                        val selected = option == currentRetention
+                        PrismListRow(
+                            title = option.label,
+                            subtitle = when (option) {
+                                PlaybackHistoryRetention.FOREVER -> "除非手动清除，否则永久保留续播记录"
+                                else -> "自动清理超过 ${option.days} 天未播放的记录"
+                            },
+                            trailing = if (selected) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = "已选中",
+                                        tint = scheme.primary,
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                onSelectPlaybackHistoryRetention(option.days)
+                                showRetentionSheet = false
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showClearHistoryDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearHistoryDialog = false },
+            shape = AppShapes.Alert,
+            title = { Text("清除播放历史") },
+            text = { Text("确定要清除全部 $playbackHistoryCount 条本地播放进度记录吗？清除后音视频将从头播放。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearHistoryDialog = false
+                        onClearPlaybackHistory()
+                    },
+                ) {
+                    Text("清除", color = AppTheme.status.destructive)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearHistoryDialog = false }) {
+                    Text("取消")
+                }
+            },
+        )
     }
 }

@@ -6,11 +6,13 @@ import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import com.origami.files.data.FtpSftpRepository
 import com.origami.files.data.OrigamiImageLoader
+import com.origami.files.data.PlaybackHistoryStore
 import com.origami.files.data.PreferencesRepository
 import com.origami.files.data.RemoteFiles
 import com.origami.files.data.RootRepository
 import com.origami.files.data.SmbRepository
 import org.bouncycastle.jce.provider.BouncyCastleProvider
+import java.io.File
 import java.security.Security
 
 class OrigamiApplication : Application(), SingletonImageLoader.Factory {
@@ -20,6 +22,9 @@ class OrigamiApplication : Application(), SingletonImageLoader.Factory {
     val ftpSftpRepository: FtpSftpRepository by lazy { FtpSftpRepository(this) }
     val remoteFiles by lazy { RemoteFiles(smbRepository, ftpSftpRepository) }
     val rootRepository: RootRepository by lazy { RootRepository() }
+    val playbackHistoryStore: PlaybackHistoryStore by lazy {
+        PlaybackHistoryStore(File(filesDir, "playback_history.tsv"))
+    }
 
     override fun onCreate() {
         super.onCreate()

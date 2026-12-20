@@ -51,6 +51,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val storageRepository = StorageRepository(application)
     val remoteFiles = origamiApp.remoteFiles
     val rootRepository: RootRepository = origamiApp.rootRepository
+    val playbackHistoryStore = origamiApp.playbackHistoryStore
     val appUpdateRepository = AppUpdateRepository(application)
 
     private val bannerIdGen = AtomicLong(1L)
@@ -104,7 +105,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     internal val categories = CategoryController(viewModelScope, storageRepository, preferencesRepository, notify)
     internal val details = FileDetailsController(viewModelScope, storageRepository)
     internal val settings = SettingsController(
-        viewModelScope, preferencesRepository, preferences, ::refreshBrowser,
+        viewModelScope, preferencesRepository, preferences, playbackHistoryStore, ::refreshBrowser,
         onSortChanged = {
             if (_currentDestination.value == AppDestination.CATEGORIES) categories.reload()
             refreshBrowser()
@@ -125,7 +126,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
 
     init {
-        viewModelScope.launch(Dispatchers.IO) { runCatching { storageRepository.previewCache.trim() } }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { storageRepository.previewCache.trim() }
+            runCatching {
+                val retention = preferencesRepository.currentSettings().playbackHistoryRetentionDays
+                playbackHistoryStore.pruneExpired(retention)
+            }
+        }
         viewModelScope.launch {
             preferences.map { it.smbConnections to it.connectionStorageError }
                 .distinctUntilChanged()

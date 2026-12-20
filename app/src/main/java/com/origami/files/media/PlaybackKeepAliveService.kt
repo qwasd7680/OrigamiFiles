@@ -8,8 +8,14 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Rational
 import com.origami.files.MainActivity
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +29,12 @@ data class ActivePlaybackNotification(
     val hasPrev: Boolean = false,
     val hasNext: Boolean = false,
     val isVideo: Boolean = false,
+    val artist: String? = null,
+    val album: String? = null,
+    val artwork: Bitmap? = null,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val playbackSpeed: Float = 1f,
 )
 
 data class PipSpec(
@@ -166,8 +178,16 @@ object PlaybackBridge {
     var activeNotification: ActivePlaybackNotification? = null
         private set
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+
     @Volatile
     private var toggleAction: (() -> Unit)? = null
+
+    @Volatile
+    private var playAction: (() -> Unit)? = null
+
+    @Volatile
+    private var pauseAction: (() -> Unit)? = null
 
     @Volatile
     private var prevAction: (() -> Unit)? = null
@@ -176,10 +196,21 @@ object PlaybackBridge {
     private var nextAction: (() -> Unit)? = null
 
     @Volatile
+    private var seekToAction: ((Long) -> Unit)? = null
+
+    @Volatile
     private var stopAction: (() -> Unit)? = null
 
     @Volatile
     private var enterPipAction: (() -> Boolean)? = null
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
 
     fun setInPipMode(inPip: Boolean) {
         _isInPipMode.value = inPip
@@ -201,29 +232,51 @@ object PlaybackBridge {
 
     fun registerControls(
         onToggle: () -> Unit,
+        onPlay: (() -> Unit)? = null,
+        onPause: (() -> Unit)? = null,
         onPrev: (() -> Unit)? = null,
         onNext: (() -> Unit)? = null,
+        onSeekTo: ((Long) -> Unit)? = null,
         onStop: () -> Unit,
     ) {
         toggleAction = onToggle
+        playAction = onPlay
+        pauseAction = onPause
         prevAction = onPrev
         nextAction = onNext
+        seekToAction = onSeekTo
         stopAction = onStop
     }
 
     fun clearControls() {
         toggleAction = null
+        playAction = null
+        pauseAction = null
         prevAction = null
         nextAction = null
+        seekToAction = null
         stopAction = null
         activeNotification = null
         _pipSpec.value = PipSpec()
     }
 
-    fun dispatchToggle() { toggleAction?.invoke() }
-    fun dispatchPrev() { prevAction?.invoke() }
-    fun dispatchNext() { nextAction?.invoke() }
-    fun dispatchStop() { stopAction?.invoke() }
+    fun dispatchToggle() { runOnMain { toggleAction?.invoke() } }
+    fun dispatchPlay() {
+        runOnMain {
+            val action = playAction
+            if (action != null) action.invoke() else toggleAction?.invoke()
+        }
+    }
+    fun dispatchPause() {
+        runOnMain {
+            val action = pauseAction
+            if (action != null) action.invoke() else toggleAction?.invoke()
+        }
+    }
+    fun dispatchPrev() { runOnMain { prevAction?.invoke() } }
+    fun dispatchNext() { runOnMain { nextAction?.invoke() } }
+    fun dispatchSeekTo(positionMs: Long) { runOnMain { seekToAction?.invoke(positionMs) } }
+    fun dispatchStop() { runOnMain { stopAction?.invoke() } }
 
     fun syncBackgroundService(context: Context, state: ActivePlaybackNotification?) {
         activeNotification = state
@@ -259,11 +312,97 @@ class PlaybackKeepAliveService : Service() {
         const val ACTION_STOP = "com.origami.files.action.PLAYBACK_STOP"
     }
 
+    private var mediaSession: MediaSession? = null
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         ensureChannel()
+        initMediaSession()
+    }
+
+    private fun initMediaSession() {
+        if (mediaSession != null) return
+        val session = MediaSession(this, "OrigamiFilesPlayback").apply {
+            setCallback(object : MediaSession.Callback() {
+                override fun onPlay() {
+                    PlaybackBridge.dispatchPlay()
+                }
+
+                override fun onPause() {
+                    PlaybackBridge.dispatchPause()
+                }
+
+                override fun onSkipToPrevious() {
+                    PlaybackBridge.dispatchPrev()
+                }
+
+                override fun onSkipToNext() {
+                    PlaybackBridge.dispatchNext()
+                }
+
+                override fun onSeekTo(pos: Long) {
+                    PlaybackBridge.dispatchSeekTo(pos)
+                }
+
+                override fun onStop() {
+                    PlaybackBridge.dispatchStop()
+                    stopForegroundCompat()
+                    stopSelf()
+                }
+            })
+            val openIntent = Intent(this@PlaybackKeepAliveService, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val sessionPi = PendingIntent.getActivity(
+                this@PlaybackKeepAliveService,
+                105,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            setSessionActivity(sessionPi)
+            isActive = true
+        }
+        mediaSession = session
+    }
+
+    private fun updateMediaSession(info: ActivePlaybackNotification) {
+        val session = mediaSession ?: return
+        val metadataBuilder = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, info.title)
+            .putString(
+                MediaMetadata.METADATA_KEY_ARTIST,
+                info.artist?.takeIf { it.isNotBlank() } ?: info.subtitle,
+            )
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, info.album.orEmpty())
+        if (info.durationMs > 0L) {
+            metadataBuilder.putLong(MediaMetadata.METADATA_KEY_DURATION, info.durationMs)
+        }
+        if (info.artwork != null) {
+            metadataBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, info.artwork)
+        }
+        session.setMetadata(metadataBuilder.build())
+
+        var actions = PlaybackState.ACTION_PLAY or
+            PlaybackState.ACTION_PAUSE or
+            PlaybackState.ACTION_PLAY_PAUSE or
+            PlaybackState.ACTION_STOP
+        if (info.hasPrev) actions = actions or PlaybackState.ACTION_SKIP_TO_PREVIOUS
+        if (info.hasNext) actions = actions or PlaybackState.ACTION_SKIP_TO_NEXT
+        if (info.durationMs > 0L) actions = actions or PlaybackState.ACTION_SEEK_TO
+
+        val speed = if (info.isPlaying) info.playbackSpeed.coerceAtLeast(0.25f) else 0f
+        val playbackState = PlaybackState.Builder()
+            .setActions(actions)
+            .setState(
+                if (info.isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+                info.positionMs.coerceAtLeast(0L),
+                speed,
+            )
+            .build()
+        session.setPlaybackState(playbackState)
+        session.isActive = true
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -286,6 +425,7 @@ class PlaybackKeepAliveService : Service() {
             return START_NOT_STICKY
         }
 
+        updateMediaSession(info)
         val notification = buildNotification(info)
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -306,6 +446,11 @@ class PlaybackKeepAliveService : Service() {
     }
 
     override fun onDestroy() {
+        runCatching {
+            mediaSession?.isActive = false
+            mediaSession?.release()
+        }
+        mediaSession = null
         stopForegroundCompat()
         super.onDestroy()
     }
@@ -376,10 +521,16 @@ class PlaybackKeepAliveService : Service() {
             .setOnlyAlertOnce(true)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
 
+        info.artwork?.let { builder.setLargeIcon(it) }
+
+        val compactIndices = mutableListOf<Int>()
+        var actionIndex = 0
         if (info.hasPrev) {
             builder.addAction(
                 serviceAction(android.R.drawable.ic_media_previous, "上一首", ACTION_PREV, 101),
             )
+            compactIndices.add(actionIndex)
+            actionIndex++
         }
         builder.addAction(
             serviceAction(
@@ -389,14 +540,27 @@ class PlaybackKeepAliveService : Service() {
                 102,
             ),
         )
+        compactIndices.add(actionIndex)
+        actionIndex++
         if (info.hasNext) {
             builder.addAction(
                 serviceAction(android.R.drawable.ic_media_next, "下一首", ACTION_NEXT, 103),
             )
+            compactIndices.add(actionIndex)
+            actionIndex++
         }
         builder.addAction(
             serviceAction(android.R.drawable.ic_menu_close_clear_cancel, "关闭", ACTION_STOP, 104),
         )
+
+        mediaSession?.sessionToken?.let { token ->
+            val mediaStyle = Notification.MediaStyle()
+                .setMediaSession(token)
+            if (compactIndices.isNotEmpty()) {
+                mediaStyle.setShowActionsInCompactView(*compactIndices.take(3).toIntArray())
+            }
+            builder.setStyle(mediaStyle)
+        }
 
         return builder.build()
     }

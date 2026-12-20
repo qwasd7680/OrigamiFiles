@@ -107,6 +107,7 @@ fun OrigamiApp(
     val showAppearance by viewModel.settings.showAppearanceScreen.collectAsStateWithLifecycle()
     val showAbout by viewModel.settings.showAboutScreen.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+    val playbackHistoryCount by viewModel.settings.playbackHistoryCount.collectAsStateWithLifecycle()
     val settingsSubPage = when {
         showAppearance -> SettingsSubPage.APPEARANCE
         showAbout -> SettingsSubPage.ABOUT
@@ -304,10 +305,14 @@ fun OrigamiApp(
                                     preferences = prefs,
                                     hasAllFilesAccess = hasAccess,
                                     updateState = updateState,
+                                    playbackHistoryCount = playbackHistoryCount,
                                     onOpenAppearance = viewModel.settings::openAppearanceScreen,
                                     onToggleShowHidden = viewModel.settings::setShowHiddenFiles,
                                     onToggleGridView = viewModel.settings::toggleGridView,
                                     onToggleSmartNumericSort = viewModel.settings::setSmartNumericSort,
+                                    onTogglePlaybackHistory = viewModel.settings::setPlaybackHistoryEnabled,
+                                    onSelectPlaybackHistoryRetention = viewModel.settings::setPlaybackHistoryRetentionDays,
+                                    onClearPlaybackHistory = viewModel.settings::clearPlaybackHistory,
                                     onToggleRootMode = viewModel::setRootModeEnabled,
                                     onAddSmb = viewModel.connections::openAddSmbSheet,
                                     onRequestStoragePermission = onRequestStoragePermission,
@@ -362,6 +367,9 @@ fun OrigamiApp(
                             initial = preview.item,
                             library = preview.library,
                             remoteFiles = viewModel.remoteFiles,
+                            historyStore = viewModel.playbackHistoryStore,
+                            historyEnabled = prefs.playbackHistoryEnabled,
+                            historyRetentionDays = prefs.playbackHistoryRetentionDays,
                             onClose = viewModel.previews::closePreview,
                             onExternal = { video ->
                                 if (video.isRemoteSmb) {
@@ -376,6 +384,9 @@ fun OrigamiApp(
                             initial = preview.item,
                             library = preview.library,
                             remoteFiles = viewModel.remoteFiles,
+                            historyStore = viewModel.playbackHistoryStore,
+                            historyEnabled = prefs.playbackHistoryEnabled,
+                            historyRetentionDays = prefs.playbackHistoryRetentionDays,
                             onClose = viewModel.previews::closePreview,
                             onOpenExternal = { audio ->
                                 if (audio.isRemoteSmb) {

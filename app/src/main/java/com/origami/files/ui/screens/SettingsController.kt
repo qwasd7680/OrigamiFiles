@@ -2,11 +2,13 @@ package com.origami.files.ui.screens
 
 import com.origami.files.data.AppPreferences
 import com.origami.files.data.BannerTone
+import com.origami.files.data.PlaybackHistoryStore
 import com.origami.files.data.PreferencesRepository
 import com.origami.files.data.SortField
 import com.origami.files.ui.theme.DashboardCardId
 import com.origami.files.ui.theme.ThemeSettings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -16,10 +18,12 @@ internal class SettingsController(
     private val scope: CoroutineScope,
     private val preferencesRepository: PreferencesRepository,
     private val preferences: StateFlow<AppPreferences>,
+    private val playbackHistoryStore: PlaybackHistoryStore,
     private val refreshBrowser: () -> Unit,
     private val onSortChanged: () -> Unit,
     private val showBanner: (String, BannerTone) -> Unit,
 ) {
+    val playbackHistoryCount: StateFlow<Int> = playbackHistoryStore.entryCount
     private val _showAppearanceScreen = MutableStateFlow(false)
     val showAppearanceScreen: StateFlow<Boolean> = _showAppearanceScreen.asStateFlow()
 
@@ -99,5 +103,25 @@ internal class SettingsController(
 
     fun toggleFavorite(path: String) {
         scope.launch { preferencesRepository.toggleFavorite(path) }
+    }
+
+    fun setPlaybackHistoryEnabled(enabled: Boolean) {
+        scope.launch { preferencesRepository.setPlaybackHistoryEnabled(enabled) }
+    }
+
+    fun setPlaybackHistoryRetentionDays(days: Int) {
+        scope.launch {
+            preferencesRepository.setPlaybackHistoryRetentionDays(days)
+            launch(Dispatchers.IO) {
+                playbackHistoryStore.pruneExpired(days)
+            }
+        }
+    }
+
+    fun clearPlaybackHistory() {
+        scope.launch(Dispatchers.IO) {
+            playbackHistoryStore.clearAll()
+            showBanner("已清除本地播放历史记录", BannerTone.SUCCESS)
+        }
     }
 }

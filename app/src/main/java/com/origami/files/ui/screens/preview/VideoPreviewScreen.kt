@@ -50,6 +50,8 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
+import com.origami.files.data.PlaybackHistoryRetention
+import com.origami.files.data.PlaybackHistoryStore
 import com.origami.files.data.RemoteFiles
 import com.origami.files.data.VideoLibrary
 import com.origami.files.media.ActivePlaybackNotification
@@ -58,7 +60,9 @@ import com.origami.files.media.PlaybackBridge
 import com.origami.files.media.PlaybackDisplayPolicy
 import com.origami.files.media.VideoAspectMode
 import com.origami.files.ui.theme.*
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 internal enum class VideoMenu(val title: String) {
     AUDIO("音轨"), CAPTIONS("字幕"), SPEED("倍速"), ASPECT("画面比例"), INFO("播放信息")
@@ -100,6 +104,8 @@ internal class VideoState(val player: ExoPlayer) : Player.Listener {
     var scrubbing by mutableStateOf(false)
     var touch by mutableIntStateOf(0)
     var withoutSidecars by mutableStateOf(false)
+    var resumeBannerMs by mutableStateOf<Long?>(null)
+    var onRestartFromStart by mutableStateOf<(() -> Unit)?>(null)
 
     override fun onEvents(player: Player, events: Player.Events) {
         playing = player.isPlaying
@@ -170,6 +176,9 @@ internal fun VideoPreviewScreen(
     initial: FileItem,
     library: VideoLibrary,
     remoteFiles: RemoteFiles,
+    historyStore: PlaybackHistoryStore,
+    historyEnabled: Boolean = true,
+    historyRetentionDays: Int = PlaybackHistoryRetention.DAYS_30.days,
     onClose: () -> Unit,
     onExternal: (FileItem) -> Unit,
 ) {
@@ -180,17 +189,36 @@ internal fun VideoPreviewScreen(
     val player = state.player
     var index by remember { mutableIntStateOf(library.videos.indexOfFirst { it.path == initial.path }.coerceAtLeast(0)) }
     val item = library.videos[index]
+    val latestItem by rememberUpdatedState(item)
+    val latestHistoryEnabled by rememberUpdatedState(historyEnabled)
+    val latestRetentionDays by rememberUpdatedState(historyRetentionDays)
+    var lastKnownPosMs by remember { mutableLongStateOf(0L) }
     var autoNext by remember { mutableStateOf(false) }
     var backgroundPlay by remember { mutableStateOf(false) }
     var fullscreen by remember { mutableStateOf(false) }
     var retry by remember { mutableIntStateOf(0) }
+    var seekSyncNonce by remember { mutableIntStateOf(0) }
     val inPip by PlaybackBridge.isInPipMode.collectAsStateWithLifecycle()
     val next = library.videos.getOrNull(index + 1)
     val hasPrev = index > 0
+    fun flushProgress(targetItem: FileItem, posMs: Long, durMs: Long) {
+        if (!latestHistoryEnabled || durMs <= 0L) return
+        historyStore.recordProgressAsync(
+            mediaKey = PlaybackHistoryStore.mediaKeyFor(targetItem),
+            title = targetItem.name,
+            positionMs = posMs.coerceAtLeast(0L),
+            durationMs = durMs,
+            isVideo = true,
+            retentionDays = latestRetentionDays,
+        )
+    }
     fun switchTo(position: Int) {
         if (position == index || position !in library.videos.indices) return
+        flushProgress(item, player.currentPosition, player.duration)
         state.ended = false
         state.withoutSidecars = false
+        state.resumeBannerMs = null
+        lastKnownPosMs = 0L
         index = position
     }
     fun enterPip() {
@@ -211,6 +239,7 @@ internal fun VideoPreviewScreen(
         player.addListener(state)
         player.addAnalyticsListener(state.analytics)
         onDispose {
+            flushProgress(latestItem, player.currentPosition, player.duration)
             state.stopLongPressBoost()
             PlaybackBridge.syncBackgroundService(context, null)
             PlaybackBridge.clearControls()
@@ -221,19 +250,36 @@ internal fun VideoPreviewScreen(
     }
     DisposableEffect(owner, state, backgroundPlay) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP && !backgroundPlay && !PlaybackBridge.isInPipMode.value) {
-                player.pause()
+            if (event == Lifecycle.Event.ON_STOP) {
+                flushProgress(latestItem, player.currentPosition, player.duration)
+                if (!backgroundPlay && !PlaybackBridge.isInPipMode.value) {
+                    player.pause()
+                }
             }
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
     SideEffect {
+        state.onRestartFromStart = {
+            player.seekTo(0L)
+            lastKnownPosMs = 0L
+            state.resumeBannerMs = null
+            seekSyncNonce++
+            historyStore.markCompletedAsync(PlaybackHistoryStore.mediaKeyFor(item))
+        }
         PlaybackBridge.registerControls(
             onToggle = state::toggle,
+            onPlay = { player.play() },
+            onPause = { player.pause() },
             onPrev = if (hasPrev) ({ switchTo(index - 1) }) else null,
             onNext = if (next != null) ({ switchTo(index + 1) }) else null,
+            onSeekTo = { pos ->
+                player.seekTo(pos.coerceAtLeast(0L))
+                seekSyncNonce++
+            },
             onStop = {
+                flushProgress(latestItem, player.currentPosition, player.duration)
                 backgroundPlay = false
                 PlaybackBridge.syncBackgroundService(context, null)
                 player.pause()
@@ -254,7 +300,7 @@ internal fun VideoPreviewScreen(
             ),
         )
     }
-    LaunchedEffect(backgroundPlay, item.name, state.playing, hasPrev, next != null) {
+    LaunchedEffect(backgroundPlay, item.name, state.playing, hasPrev, next != null, seekSyncNonce) {
         if (backgroundPlay) {
             PlaybackBridge.syncBackgroundService(
                 context,
@@ -265,6 +311,9 @@ internal fun VideoPreviewScreen(
                     hasPrev = hasPrev,
                     hasNext = next != null,
                     isVideo = true,
+                    positionMs = player.currentPosition.coerceAtLeast(0L),
+                    durationMs = player.duration.coerceAtLeast(0L),
+                    playbackSpeed = state.speed,
                 ),
             )
         } else {
@@ -284,20 +333,65 @@ internal fun VideoPreviewScreen(
         state.ended = false
         state.controls = true
         state.scrubbing = false
+        state.resumeBannerMs = null
         state.touch++
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverrides()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, state.mutedCaptions)
             .setPreferredTextLanguages("zh", "zh-Hans", "zh-Hant")
             .build()
+        val mediaKey = PlaybackHistoryStore.mediaKeyFor(item)
+        val resumePosMs = if (retry > 0 && lastKnownPosMs >= PlaybackHistoryStore.MIN_SAVE_POSITION_MS) {
+            lastKnownPosMs
+        } else if (historyEnabled) {
+            withContext(Dispatchers.IO) {
+                historyStore.loadResumePosition(mediaKey, historyRetentionDays)
+            }
+        } else {
+            null
+        }
         val captions = if (state.withoutSidecars) null else library
         val source = mediaSource(context, item, remoteFiles, captions)
-        player.setMediaSource(source)
+        if (resumePosMs != null && resumePosMs >= PlaybackHistoryStore.MIN_SAVE_POSITION_MS) {
+            player.setMediaSource(source, resumePosMs)
+            lastKnownPosMs = resumePosMs
+            if (retry == 0) state.resumeBannerMs = resumePosMs
+        } else {
+            player.setMediaSource(source)
+            lastKnownPosMs = 0L
+        }
         player.prepare()
         player.play()
+        seekSyncNonce++
+    }
+    LaunchedEffect(state.resumeBannerMs) {
+        if (state.resumeBannerMs != null) {
+            delay(4_500L)
+            state.resumeBannerMs = null
+        }
+    }
+    LaunchedEffect(item.path, state.playing, historyEnabled, historyRetentionDays) {
+        if (!historyEnabled) return@LaunchedEffect
+        if (!state.playing) {
+            val pos = player.currentPosition.coerceAtLeast(0L)
+            lastKnownPosMs = pos
+            if (!state.ended) {
+                flushProgress(item, pos, player.duration)
+            }
+            return@LaunchedEffect
+        }
+        while (true) {
+            delay(5_000L)
+            val pos = player.currentPosition.coerceAtLeast(0L)
+            lastKnownPosMs = pos
+            flushProgress(item, pos, player.duration)
+        }
     }
     LaunchedEffect(state.ended, autoNext) {
-        if (state.ended && autoNext && next != null) switchTo(index + 1)
+        if (state.ended) {
+            historyStore.markCompletedAsync(PlaybackHistoryStore.mediaKeyFor(item))
+            if (autoNext && next != null) switchTo(index + 1)
+        }
     }
     LaunchedEffect(state.controls, state.playing, state.menu, state.scrubbing, state.touch) {
         if (state.controls && state.playing && state.menu == null && !state.scrubbing) {
@@ -507,6 +601,42 @@ private fun VideoSurface(
                     style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                     color = Color.White,
                 )
+            }
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = state.resumeBannerMs != null && !state.longPressBoosting && error == null,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(220)),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .then(if (theater) Modifier.safeDrawingPadding() else Modifier)
+                .padding(start = AppSpace.space12, bottom = if (state.controls) 56.dp else AppSpace.space12),
+        ) {
+            state.resumeBannerMs?.let { resumedAt ->
+                Row(
+                    modifier = Modifier
+                        .background(Color.Black.copy(alpha = 0.72f), AppShapes.Full)
+                        .padding(start = AppSpace.space12, end = AppSpace.space6, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
+                ) {
+                    Text(
+                        text = "已从 ${FileFormatters.formatDuration(resumedAt)} 续播",
+                        style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                        color = Color.White,
+                    )
+                    TextButton(
+                        onClick = { state.onRestartFromStart?.invoke() },
+                        contentPadding = PaddingValues(horizontal = AppSpace.space8, vertical = 0.dp),
+                        modifier = Modifier.height(28.dp),
+                    ) {
+                        Text(
+                            text = "从头播放",
+                            style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = AppTheme.colorScheme.primary,
+                        )
+                    }
+                }
             }
         }
         if (state.buffering && error == null) LoadingIndicator(Modifier.align(Alignment.Center))
