@@ -35,6 +35,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.origami.files.data.ClipboardMode
@@ -354,62 +357,71 @@ fun OrigamiApp(
                     },
                     label = "fullscreenPreview",
                 ) { preview ->
-                    when (preview) {
-                        is PreviewRequest.Image -> ImagePreviewScreen(
-                            items = preview.items,
-                            initialIndex = preview.initialIndex,
-                            onClose = viewModel.previews::closePreview,
-                            onShare = { viewModel.sharePaths(listOf(it.path)) },
-                            onDownloadSmb = viewModel.connections::downloadSmbFile,
-                            onShowDetails = viewModel.details::showDetails,
-                        )
-                        is PreviewRequest.Video -> VideoPreviewScreen(
-                            initial = preview.item,
-                            library = preview.library,
-                            remoteFiles = viewModel.remoteFiles,
-                            historyStore = viewModel.playbackHistoryStore,
-                            historyEnabled = prefs.playbackHistoryEnabled,
-                            historyRetentionDays = prefs.playbackHistoryRetentionDays,
-                            onClose = viewModel.previews::closePreview,
-                            onExternal = { video ->
-                                if (video.isRemoteSmb) {
-                                    viewModel.previews.closePreview()
-                                    viewModel.previews.openRemoteViaTempCache(video, forceExternal = true)
-                                } else if (!viewModel.storageRepository.openWithExternalApp(video.path)) {
-                                    viewModel.showBanner("未找到外部播放器")
-                                }
-                            },
-                        )
-                        is PreviewRequest.Media -> MediaPreviewScreen(
-                            initial = preview.item,
-                            library = preview.library,
-                            remoteFiles = viewModel.remoteFiles,
-                            historyStore = viewModel.playbackHistoryStore,
-                            historyEnabled = prefs.playbackHistoryEnabled,
-                            historyRetentionDays = prefs.playbackHistoryRetentionDays,
-                            onClose = viewModel.previews::closePreview,
-                            onOpenExternal = { audio ->
-                                if (audio.isRemoteSmb) {
-                                    viewModel.previews.closePreview()
-                                    viewModel.previews.openRemoteViaTempCache(audio, forceExternal = true)
-                                } else {
-                                    viewModel.storageRepository.openWithExternalApp(audio.path)
-                                }
-                            },
-                        )
-                        is PreviewRequest.Pdf -> PdfPreviewScreen(
-                            item = preview.item,
-                            onClose = viewModel.previews::closePreview,
-                        )
-                        is PreviewRequest.TextCode -> CodeTextPreviewScreen(
-                            item = preview.item,
-                            remoteFiles = viewModel.remoteFiles,
-                            rootRepository = viewModel.rootRepository,
-                            onSaved = { viewModel.onTextSaved(preview.item) },
-                            onError = { viewModel.showBanner(it, com.origami.files.data.BannerTone.ERROR) },
-                            onClose = viewModel.previews::closePreview,
-                        )
-                        else -> {}
+                    if (preview != null) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .semantics(mergeDescendants = false) { isTraversalGroup = true }
+                                .pointerInput(Unit) {},
+                        ) {
+                            when (preview) {
+                                is PreviewRequest.Image -> ImagePreviewScreen(
+                                    items = preview.items,
+                                    initialIndex = preview.initialIndex,
+                                    onClose = viewModel.previews::closePreview,
+                                    onShare = { viewModel.sharePaths(listOf(it.path)) },
+                                    onDownloadSmb = viewModel.connections::downloadSmbFile,
+                                    onShowDetails = viewModel.details::showDetails,
+                                )
+                                is PreviewRequest.Video -> VideoPreviewScreen(
+                                    initial = preview.item,
+                                    library = preview.library,
+                                    remoteFiles = viewModel.remoteFiles,
+                                    historyStore = viewModel.playbackHistoryStore,
+                                    historyEnabled = prefs.playbackHistoryEnabled,
+                                    historyRetentionDays = prefs.playbackHistoryRetentionDays,
+                                    onClose = viewModel.previews::closePreview,
+                                    onExternal = { video ->
+                                        if (video.isRemoteSmb) {
+                                            viewModel.previews.closePreview()
+                                            viewModel.previews.openRemoteViaTempCache(video, forceExternal = true)
+                                        } else if (!viewModel.storageRepository.openWithExternalApp(video.path)) {
+                                            viewModel.showBanner("未找到外部播放器")
+                                        }
+                                    },
+                                )
+                                is PreviewRequest.Media -> MediaPreviewScreen(
+                                    initial = preview.item,
+                                    library = preview.library,
+                                    remoteFiles = viewModel.remoteFiles,
+                                    historyStore = viewModel.playbackHistoryStore,
+                                    historyEnabled = prefs.playbackHistoryEnabled,
+                                    historyRetentionDays = prefs.playbackHistoryRetentionDays,
+                                    onClose = viewModel.previews::closePreview,
+                                    onOpenExternal = { audio ->
+                                        if (audio.isRemoteSmb) {
+                                            viewModel.previews.closePreview()
+                                            viewModel.previews.openRemoteViaTempCache(audio, forceExternal = true)
+                                        } else {
+                                            viewModel.storageRepository.openWithExternalApp(audio.path)
+                                        }
+                                    },
+                                )
+                                is PreviewRequest.Pdf -> PdfPreviewScreen(
+                                    item = preview.item,
+                                    onClose = viewModel.previews::closePreview,
+                                )
+                                is PreviewRequest.TextCode -> CodeTextPreviewScreen(
+                                    item = preview.item,
+                                    remoteFiles = viewModel.remoteFiles,
+                                    rootRepository = viewModel.rootRepository,
+                                    onSaved = { viewModel.onTextSaved(preview.item) },
+                                    onError = { viewModel.showBanner(it, com.origami.files.data.BannerTone.ERROR) },
+                                    onClose = viewModel.previews::closePreview,
+                                )
+                                else -> {}
+                            }
+                        }
                     }
                 }
                 }
@@ -484,13 +496,20 @@ fun OrigamiApp(
                     enter = slideInVertically(AppSprings.openContainer()) { it / 6 } + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
                     exit = slideOutVertically(tween(AppDurations.OVERLAY_ENTER_MS)) { it / 6 } + fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
                 ) {
-                    SmbConnectionSheet(
-                        initial = editingSmb.second,
-                        onTest = viewModel.connections::testSmbConnection,
-                        onSave = { cfg, openNow -> viewModel.connections.saveSmbConnection(cfg, openNow) },
-                        onDelete = editingSmb.second?.let { { id -> viewModel.connections.deleteSmbConnection(id) } },
-                        onDismiss = viewModel.connections::closeSmbSheet,
-                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .semantics(mergeDescendants = false) { isTraversalGroup = true }
+                            .pointerInput(Unit) {},
+                    ) {
+                        SmbConnectionSheet(
+                            initial = editingSmb.second,
+                            onTest = viewModel.connections::testSmbConnection,
+                            onSave = { cfg, openNow -> viewModel.connections.saveSmbConnection(cfg, openNow) },
+                            onDelete = editingSmb.second?.let { { id -> viewModel.connections.deleteSmbConnection(id) } },
+                            onDismiss = viewModel.connections::closeSmbSheet,
+                        )
+                    }
                 }
 
                 val hostConfirmation by viewModel.remoteFiles.hostConfirmation.collectAsStateWithLifecycle()
