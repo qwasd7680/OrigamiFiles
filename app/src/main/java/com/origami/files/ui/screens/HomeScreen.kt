@@ -1144,6 +1144,7 @@ private fun TransfersSummaryCard(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = task.title,
@@ -1154,13 +1155,27 @@ private fun TransfersSummaryCard(
                                 modifier = Modifier.weight(1f),
                             )
                             Text(
-                                text = if (task.status == TransferStatus.RUNNING) {
-                                    FileFormatters.formatSpeed(task.speedBytesPerSec)
-                                } else {
-                                    task.type.label + "完成"
+                                text = when (task.status) {
+                                    TransferStatus.RUNNING ->
+                                        "${task.progressPercent}% · ${FileFormatters.formatSpeed(task.speedBytesPerSec)}"
+                                    TransferStatus.COMPLETED -> "${task.type.label}完成"
+                                    TransferStatus.FAILED -> "${task.type.label}失败"
+                                    TransferStatus.CANCELLED -> "已取消"
                                 },
                                 style = DashboardText.label(AppTheme.fontFamily),
+                                color = when (task.status) {
+                                    TransferStatus.COMPLETED -> AppTheme.status.success
+                                    TransferStatus.FAILED -> AppTheme.status.destructive
+                                    else -> scheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                        if (task.status == TransferStatus.RUNNING) {
+                            Text(
+                                text = "${FileFormatters.formatBytes(task.bytesProcessed)} / ${FileFormatters.formatBytes(task.totalBytes)}",
+                                style = DashboardText.label(AppTheme.fontFamily),
                                 color = scheme.onSurfaceVariant,
+                                maxLines = 1,
                             )
                         }
                         WavyMeter(

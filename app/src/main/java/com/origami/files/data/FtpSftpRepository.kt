@@ -575,9 +575,38 @@ class FtpSftpRepository {
             destFile.parentFile?.mkdirs()
             when (config.protocol) {
                 RemoteProtocol.FTP -> withFtp(config) { ftp ->
-                    BufferedOutputStream(FileOutputStream(destFile)).use { output ->
-                        val ok = ftp.retrieveFile(absPath, output)
-                        check(ok) { "下载失败（${ftp.replyCode}）" }
+                    val stream = ftp.retrieveFileStream(absPath)
+                        ?: error("下载失败（${ftp.replyCode}）")
+                    var finishedCleanly = false
+                    try {
+                        stream.use { input ->
+                            BufferedOutputStream(FileOutputStream(destFile)).use { output ->
+                                val buf = ByteArray(256 * 1024)
+                                while (!isCancelled()) {
+                                    val read = input.read(buf)
+                                    if (read <= 0) break
+                                    output.write(buf, 0, read)
+                                    onBytes(read.toLong())
+                                }
+                            }
+                        }
+                        if (isCancelled()) {
+                            runCatching { ftp.abort() }
+                            if (!FTPReply.isPositiveCompletion(ftp.replyCode)) {
+                                disconnectFtpQuietly(ftp)
+                                ftpClients.remove(config.id)
+                            }
+                            finishedCleanly = true
+                        } else {
+                            check(ftp.completePendingCommand()) { "FTP 下载未正常完成" }
+                            finishedCleanly = true
+                        }
+                    } finally {
+                        if (!finishedCleanly) {
+                            runCatching { stream.close() }
+                            disconnectFtpQuietly(ftp)
+                            ftpClients.remove(config.id)
+                        }
                     }
                 }
                 RemoteProtocol.SFTP -> withSftpChannel(config) { ch ->

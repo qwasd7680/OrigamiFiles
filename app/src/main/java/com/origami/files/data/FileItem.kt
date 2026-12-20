@@ -102,6 +102,7 @@ enum class TransferType(val label: String) {
     MOVE("移动"),
     COMPRESS("压缩"),
     EXTRACT("解压"),
+    DOWNLOAD("下载"),
     DELETE("删除"),
 }
 
@@ -126,6 +127,8 @@ data class TransferTask(
 ) {
     val progress: Float
         get() = if (totalBytes > 0L) (bytesProcessed.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+    val progressPercent: Int
+        get() = (progress * 100f).toInt().coerceIn(0, 100)
     val etaSeconds: Long
         get() = if (speedBytesPerSec > 0L && totalBytes > bytesProcessed) {
             (totalBytes - bytesProcessed) / speedBytesPerSec

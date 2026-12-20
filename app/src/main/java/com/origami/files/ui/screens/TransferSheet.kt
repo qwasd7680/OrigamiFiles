@@ -136,7 +136,7 @@ private fun TransferTaskRow(
                 )
                 val statusText = when (task.status) {
                     TransferStatus.RUNNING ->
-                        "${FileFormatters.formatSpeed(task.speedBytesPerSec)} · ${FileFormatters.formatEta(task.etaSeconds)}"
+                        "${task.progressPercent}% · ${FileFormatters.formatBytes(task.bytesProcessed)} / ${FileFormatters.formatBytes(task.totalBytes)} · ${FileFormatters.formatSpeed(task.speedBytesPerSec)} · ${FileFormatters.formatEta(task.etaSeconds)}"
                     TransferStatus.COMPLETED -> "已完成 · ${FileFormatters.formatBytes(task.totalBytes)}"
                     TransferStatus.FAILED -> "失败：${task.errorMessage ?: "未知错误"}"
                     TransferStatus.CANCELLED -> "已取消"

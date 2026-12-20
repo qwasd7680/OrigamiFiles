@@ -2,6 +2,7 @@ package com.origami.files.data
 
 import com.origami.files.ui.theme.FileCategory
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,6 +12,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.zip.ZipFile
 
 class TransferManager(
     private val storageRepository: StorageRepository,
@@ -21,7 +24,27 @@ class TransferManager(
     private val _tasks = MutableStateFlow<List<TransferTask>>(emptyList())
     val tasks: StateFlow<List<TransferTask>> = _tasks.asStateFlow()
 
-    private val jobs = mutableMapOf<String, Job>()
+    private val jobs = ConcurrentHashMap<String, Job>()
+
+    private class ProgressThrottler(private val intervalMs: Long = 100L) {
+        private var lastEmitMs = 0L
+        fun shouldEmit(processed: Long, total: Long): Boolean {
+            val now = System.currentTimeMillis()
+            if (processed >= total || now - lastEmitMs >= intervalMs) {
+                lastEmitMs = now
+                return true
+            }
+            return false
+        }
+    }
+
+    private fun launchTracked(id: String, block: suspend () -> Unit) {
+        val job = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
+            block()
+        }
+        jobs[id] = job
+        job.start()
+    }
 
     fun copyOrMove(
         paths: List<String>,
@@ -33,7 +56,7 @@ class TransferManager(
         val firstName = File(paths.first()).name
         val title = if (paths.size == 1) firstName else "$firstName 等 ${paths.size} 项"
         val type = if (isMove) TransferType.MOVE else TransferType.COPY
-        val total = storageRepository.calculateTotalSize(paths)
+        val total = storageRepository.calculateTotalSize(paths).coerceAtLeast(1L)
 
         addTask(
             TransferTask(
@@ -41,12 +64,13 @@ class TransferManager(
                 title = title,
                 type = type,
                 category = FileCategory.fromFileName(firstName, File(paths.first()).isDirectory),
-                totalBytes = total.coerceAtLeast(1L),
+                totalBytes = total,
             ),
         )
 
-        val job = scope.launch(Dispatchers.IO) {
+        launchTracked(id) {
             val startMs = System.currentTimeMillis()
+            val throttler = ProgressThrottler()
             var processed = 0L
             runCatching {
                 val destParent = File(destinationDir)
@@ -64,7 +88,9 @@ class TransferManager(
                             dest = target,
                             onBytes = { delta ->
                                 processed += delta
-                                updateProgress(id, processed, startMs)
+                                if (throttler.shouldEmit(processed, total)) {
+                                    updateProgress(id, processed, startMs)
+                                }
                             },
                             isCancelled = { !isActiveJob(id) },
                         )
@@ -75,23 +101,24 @@ class TransferManager(
                 }
             }.onSuccess {
                 if (isActiveJob(id)) {
-                    finishTask(id, TransferStatus.COMPLETED, total)
+                    finishTask(id, TransferStatus.COMPLETED, maxOf(processed, total))
                     onBanner("${type.label}完成：$title", BannerTone.SUCCESS)
                     onCompleted()
                 }
             }.onFailure { err ->
-                finishTask(id, TransferStatus.FAILED, processed, err.message)
-                onBanner("${type.label}失败：${err.message ?: "未知错误"}", BannerTone.ERROR)
+                if (isActiveJob(id)) {
+                    finishTask(id, TransferStatus.FAILED, processed, err.message)
+                    onBanner("${type.label}失败：${err.message ?: "未知错误"}", BannerTone.ERROR)
+                }
             }
         }
-        jobs[id] = job
     }
 
     fun compress(paths: List<String>, outputZipPath: String) {
         if (paths.isEmpty()) return
         val id = UUID.randomUUID().toString()
         val zipFile = File(outputZipPath)
-        val total = storageRepository.calculateTotalSize(paths)
+        val total = storageRepository.calculateTotalSize(paths).coerceAtLeast(1L)
 
         addTask(
             TransferTask(
@@ -99,12 +126,13 @@ class TransferManager(
                 title = zipFile.name,
                 type = TransferType.COMPRESS,
                 category = FileCategory.ARCHIVE,
-                totalBytes = total.coerceAtLeast(1L),
+                totalBytes = total,
             ),
         )
 
-        val job = scope.launch(Dispatchers.IO) {
+        launchTracked(id) {
             val startMs = System.currentTimeMillis()
+            val throttler = ProgressThrottler()
             var processed = 0L
             runCatching {
                 storageRepository.compressPathsToZip(
@@ -112,28 +140,42 @@ class TransferManager(
                     outputZip = zipFile,
                     onBytes = { delta ->
                         processed += delta
-                        updateProgress(id, processed, startMs)
+                        if (throttler.shouldEmit(processed, total)) {
+                            updateProgress(id, processed, startMs)
+                        }
                     },
                     isCancelled = { !isActiveJob(id) },
                 )
             }.onSuccess {
                 if (isActiveJob(id)) {
-                    finishTask(id, TransferStatus.COMPLETED, total)
+                    finishTask(id, TransferStatus.COMPLETED, maxOf(processed, total))
                     onBanner("已创建压缩包：${zipFile.name}", BannerTone.SUCCESS)
                     onCompleted()
                 }
             }.onFailure { err ->
-                finishTask(id, TransferStatus.FAILED, processed, err.message)
-                onBanner("压缩失败：${err.message ?: "未知错误"}", BannerTone.ERROR)
+                if (isActiveJob(id)) {
+                    finishTask(id, TransferStatus.FAILED, processed, err.message)
+                    onBanner("压缩失败：${err.message ?: "未知错误"}", BannerTone.ERROR)
+                }
             }
         }
-        jobs[id] = job
     }
 
     fun extract(zipPath: String, destinationDir: String) {
         val id = UUID.randomUUID().toString()
         val zipFile = File(zipPath)
-        val total = zipFile.length().coerceAtLeast(1L)
+        val uncompressedTotal = runCatching {
+            ZipFile(zipFile).use { zf ->
+                var sum = 0L
+                val entries = zf.entries()
+                while (entries.hasMoreElements()) {
+                    val s = entries.nextElement().size
+                    if (s > 0L) sum += s
+                }
+                sum
+            }
+        }.getOrDefault(0L)
+        val total = uncompressedTotal.takeIf { it > 0L } ?: zipFile.length().coerceAtLeast(1L)
 
         addTask(
             TransferTask(
@@ -145,8 +187,9 @@ class TransferManager(
             ),
         )
 
-        val job = scope.launch(Dispatchers.IO) {
+        launchTracked(id) {
             val startMs = System.currentTimeMillis()
+            val throttler = ProgressThrottler()
             var processed = 0L
             runCatching {
                 storageRepository.extractZipArchive(
@@ -154,7 +197,9 @@ class TransferManager(
                     destDir = File(destinationDir),
                     onBytes = { delta ->
                         processed += delta
-                        updateProgress(id, processed, startMs)
+                        if (throttler.shouldEmit(processed, total)) {
+                            updateProgress(id, processed, startMs)
+                        }
                     },
                     isCancelled = { !isActiveJob(id) },
                 )
@@ -165,11 +210,61 @@ class TransferManager(
                     onCompleted()
                 }
             }.onFailure { err ->
-                finishTask(id, TransferStatus.FAILED, processed, err.message)
-                onBanner("解压失败：${err.message ?: "未知错误"}", BannerTone.ERROR)
+                if (isActiveJob(id)) {
+                    finishTask(id, TransferStatus.FAILED, processed, err.message)
+                    onBanner("解压失败：${err.message ?: "未知错误"}", BannerTone.ERROR)
+                }
             }
         }
-        jobs[id] = job
+    }
+
+    fun downloadRemote(
+        title: String,
+        category: FileCategory,
+        totalBytes: Long,
+        destFile: File,
+        runner: suspend (onBytes: (Long) -> Unit, isCancelled: () -> Boolean) -> Result<File>,
+    ) {
+        val id = UUID.randomUUID().toString()
+        val total = totalBytes.coerceAtLeast(1L)
+
+        addTask(
+            TransferTask(
+                id = id,
+                title = title,
+                type = TransferType.DOWNLOAD,
+                category = category,
+                totalBytes = total,
+            ),
+        )
+
+        launchTracked(id) {
+            val startMs = System.currentTimeMillis()
+            val throttler = ProgressThrottler()
+            var processed = 0L
+            val result = runner(
+                { delta ->
+                    processed += delta
+                    if (throttler.shouldEmit(processed, total)) {
+                        updateProgress(id, processed, startMs)
+                    }
+                },
+                { !isActiveJob(id) },
+            )
+            if (!isActiveJob(id)) {
+                runCatching { if (destFile.exists()) destFile.delete() }
+                return@launchTracked
+            }
+            result.onSuccess { file ->
+                finishTask(id, TransferStatus.COMPLETED, maxOf(processed, file.length()))
+                onBanner("已下载到 Download/Origami Files/${file.name}", BannerTone.SUCCESS)
+                onCompleted()
+            }.onFailure { err ->
+                runCatching { if (destFile.exists()) destFile.delete() }
+                finishTask(id, TransferStatus.FAILED, processed, err.message)
+                onBanner("下载失败：${err.message ?: "未知错误"}", BannerTone.ERROR)
+            }
+        }
     }
 
     fun cancelTask(id: String) {
@@ -210,9 +305,11 @@ class TransferManager(
         _tasks.update { list ->
             list.map {
                 if (it.id == id) {
+                    val finalTotal = maxOf(it.totalBytes, processed)
                     it.copy(
                         status = status,
-                        bytesProcessed = processed,
+                        bytesProcessed = if (status == TransferStatus.COMPLETED) finalTotal else processed,
+                        totalBytes = finalTotal,
                         errorMessage = error,
                     )
                 } else it
