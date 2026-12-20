@@ -1,14 +1,20 @@
 package com.origami.files.ui.components
 
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -17,10 +23,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.origami.files.ui.theme.AppShapes
+import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.LiquidGlassMode
 import com.origami.files.ui.theme.ShadowLevel
@@ -147,14 +155,33 @@ fun GlassCircleButton(
     active: Boolean = false,
     useLiveBlur: Boolean = false,
 ) {
-    val iconTint = if (active) AppTheme.colorScheme.primary else tint
+    val iconTint by animateColorAsState(
+        targetValue = if (active) AppTheme.colorScheme.primary else tint,
+        animationSpec = tween(180),
+        label = "glassBtnTint",
+    )
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = AppSprings.cardPress(),
+        label = "glassBtnScale",
+    )
     GlassSurface(
         shape = AppShapes.Full,
         useLiveBlur = useLiveBlur,
         modifier = modifier
             .size(size)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(AppShapes.Full)
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
     ) {
         Icon(
             imageVector = icon,

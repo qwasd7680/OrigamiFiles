@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppEasing
 import com.origami.files.ui.theme.AppShapes
+import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
@@ -88,10 +89,15 @@ fun ProportionBar(
                 horizontalArrangement = Arrangement.spacedBy(spacing.proportionBarGap),
             ) {
                 nonZero.forEach { segment ->
-                    val weight = (segment.value.toFloat() / total.toFloat()).coerceAtLeast(0.01f)
+                    val targetWeight = (segment.value.toFloat() / total.toFloat()).coerceAtLeast(0.01f)
+                    val animatedWeight by animateFloatAsState(
+                        targetValue = targetWeight,
+                        animationSpec = AppSprings.sortableMove(),
+                        label = "propWeight",
+                    )
                     Box(
                         modifier = Modifier
-                            .weight(weight)
+                            .weight(animatedWeight.coerceAtLeast(0.001f))
                             .fillMaxHeight()
                             .background(segment.color),
                     )

@@ -1,5 +1,15 @@
 package com.origami.files.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -22,11 +32,13 @@ import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -42,6 +54,7 @@ import com.origami.files.data.MultiFormatThumbRequest
 import com.origami.files.data.RootImageRequest
 import com.origami.files.data.SmbImageRequest
 import com.origami.files.ui.theme.AppShapes
+import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.FileCategory
@@ -195,7 +208,16 @@ fun FileRow(
 ) {
     val spacing = AppTheme.spacing
     val scheme = AppTheme.colorScheme
-    val bgColor = if (selected) scheme.primary.copy(alpha = 0.08f) else Color.Transparent
+    val bgColor by animateColorAsState(
+        targetValue = if (selected) scheme.primary.copy(alpha = 0.08f) else Color.Transparent,
+        animationSpec = tween(160),
+        label = "fileRowBg",
+    )
+    val checkScale by animateFloatAsState(
+        targetValue = if (selected) 1.06f else 0.94f,
+        animationSpec = AppSprings.cardPress(),
+        label = "fileRowCheckScale",
+    )
 
     Row(
         modifier = modifier
@@ -211,14 +233,25 @@ fun FileRow(
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (selectionMode) {
-            Icon(
-                imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                contentDescription = if (selected) "已选中" else "未选中",
-                tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
-                modifier = Modifier.size(24.dp),
-            )
-            Spacer(Modifier.width(12.dp))
+        AnimatedVisibility(
+            visible = selectionMode,
+            enter = expandHorizontally(AppSprings.sortableMove()) + fadeIn(tween(160)),
+            exit = shrinkHorizontally(tween(160)) + fadeOut(tween(120)),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
+                    contentDescription = if (selected) "已选中" else "未选中",
+                    tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .graphicsLayer {
+                            scaleX = checkScale
+                            scaleY = checkScale
+                        },
+                )
+                Spacer(Modifier.width(12.dp))
+            }
         }
         FileThumbnail(
             item = item,
@@ -287,10 +320,23 @@ fun FileGridCell(
 ) {
     val scheme = AppTheme.colorScheme
     val shape = AppShapes.Md
-    val bg = if (selected) scheme.primary.copy(alpha = 0.12f) else Color.Transparent
+    val bg by animateColorAsState(
+        targetValue = if (selected) scheme.primary.copy(alpha = 0.12f) else Color.Transparent,
+        animationSpec = tween(160),
+        label = "gridCellBg",
+    )
+    val cellScale by animateFloatAsState(
+        targetValue = if (selected) 0.96f else 1f,
+        animationSpec = AppSprings.cardPress(),
+        label = "gridCellScale",
+    )
 
     Column(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = cellScale
+                scaleY = cellScale
+            }
             .clip(shape)
             .background(bg)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
@@ -311,15 +357,19 @@ fun FileGridCell(
                 shape = shape,
                 modifier = Modifier.fillMaxSize(),
             )
-            if (selectionMode) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = selectionMode,
+                enter = scaleIn(AppSprings.dialog()) + fadeIn(tween(150)),
+                exit = scaleOut(tween(140)) + fadeOut(tween(120)),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp),
+            ) {
                 Icon(
                     imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                     contentDescription = if (selected) "已选中" else "未选中",
                     tint = if (selected) scheme.primary else Color.White,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .size(22.dp),
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }

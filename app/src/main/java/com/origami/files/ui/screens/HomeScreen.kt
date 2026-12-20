@@ -1,7 +1,18 @@
 package com.origami.files.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,9 +56,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.origami.files.data.CategorySummary
@@ -74,6 +88,7 @@ import com.origami.files.ui.components.ProportionSegment
 import com.origami.files.ui.components.StatusPill
 import com.origami.files.ui.components.WavyMeter
 import com.origami.files.ui.theme.AppShapes
+import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.DashboardCardId
@@ -162,7 +177,11 @@ fun HomeScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (editMode) {
+                    AnimatedVisibility(
+                        visible = editMode,
+                        enter = expandVertically(AppSprings.sortableMove()) + fadeIn(tween(180)),
+                        exit = shrinkVertically(tween(160)) + fadeOut(tween(120)),
+                    ) {
                         Text(
                             text = "编辑仪表盘 · 调整顺序或显示状态",
                             style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
@@ -238,7 +257,9 @@ fun HomeScreen(
         rows.forEachIndexed { rowIndex, rowIds ->
             item(key = "row_${rowIds.joinToString("_")}") {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateItem(placementSpec = AppSprings.sortableMove()),
                     horizontalArrangement = Arrangement.spacedBy(spacing.cardGap),
                 ) {
                     rowIds.forEachIndexed { colIndex, cardId ->
@@ -276,15 +297,19 @@ fun HomeScreen(
                                 onAddSmb = onAddSmb,
                                 onOpenTransfers = onOpenTransfers,
                             )
-                            if (editMode) {
+                            androidx.compose.animation.AnimatedVisibility(
+                                visible = editMode,
+                                enter = scaleIn(AppSprings.dialog()) + fadeIn(tween(160)),
+                                exit = scaleOut(tween(140)) + fadeOut(tween(120)),
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(10.dp),
+                            ) {
                                 Row(
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(10.dp)
-                                        .background(
-                                            currentSurfaceColor(SurfaceLevel.BLOCK),
-                                            AppShapes.Full,
-                                        ),
+                                    modifier = Modifier.background(
+                                        currentSurfaceColor(SurfaceLevel.BLOCK),
+                                        AppShapes.Full,
+                                    ),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     IconButton(
@@ -618,11 +643,26 @@ private fun InsightSubBlock(
     modifier: Modifier = Modifier,
 ) {
     val scheme = AppTheme.colorScheme
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = AppSprings.cardPress(),
+        label = "insightPressScale",
+    )
     Column(
         modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(shape)
             .background(bgColor, shape)
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
             .padding(AppTheme.spacing.smallCardPadding),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -691,11 +731,26 @@ private fun CategoriesGridCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     rowItems.forEach { summary ->
+                        val interactionSource = remember { MutableInteractionSource() }
+                        val pressed by interactionSource.collectIsPressedAsState()
+                        val tileScale by animateFloatAsState(
+                            targetValue = if (pressed) 0.93f else 1f,
+                            animationSpec = AppSprings.cardPress(),
+                            label = "catTileScale",
+                        )
                         Column(
                             modifier = Modifier
                                 .weight(1f)
+                                .graphicsLayer {
+                                    scaleX = tileScale
+                                    scaleY = tileScale
+                                }
                                 .clip(AppShapes.Md)
-                                .clickable { onCategoryClick(summary.category) }
+                                .clickable(
+                                    interactionSource = interactionSource,
+                                    indication = null,
+                                    onClick = { onCategoryClick(summary.category) },
+                                )
                                 .padding(vertical = 4.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(6.dp),

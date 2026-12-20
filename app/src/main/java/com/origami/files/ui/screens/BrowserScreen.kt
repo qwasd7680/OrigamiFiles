@@ -1,8 +1,18 @@
 package com.origami.files.ui.screens
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -81,6 +91,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -104,6 +115,7 @@ import com.origami.files.ui.components.ListRowDivider
 import com.origami.files.ui.components.ListSectionHeader
 import com.origami.files.ui.components.PrismListRow
 import com.origami.files.ui.theme.AppShapes
+import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.ElevatedSurfaceTheme
@@ -196,111 +208,120 @@ fun BrowserScreen(
                 .statusBarsPadding(),
         ) {
             // Top bar: Selection mode or regular header
-            if (state.inSelectionMode) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = spacing.listInsets.margin, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
+            AnimatedContent(
+                targetState = state.inSelectionMode,
+                transitionSpec = {
+                    (fadeIn(tween(180)) + slideInVertically(tween(180)) { if (targetState) -it / 4 else it / 4 }) togetherWith
+                        (fadeOut(tween(130)) + slideOutVertically(tween(130)) { if (targetState) it / 4 else -it / 4 })
+                },
+                label = "browserTopBar",
+            ) { inSelect ->
+                if (inSelect) {
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = spacing.listInsets.margin, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        GlassCircleButton(
-                            icon = Icons.Rounded.Close,
-                            contentDescription = "取消选择",
-                            onClick = onClearSelection,
-                        )
-                        Text(
-                            text = "已选 ${state.selectedPaths.size} 项",
-                            style = AppText.PAGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                            color = scheme.onSurface,
-                        )
-                    }
-                    GlassCircleButton(
-                        icon = Icons.Rounded.SelectAll,
-                        contentDescription = "全选",
-                        onClick = onSelectAll,
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = spacing.listInsets.margin, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        if (state.inZipMode || state.inSmbMode || (state.currentPath.isNotEmpty() && state.currentPath != (if (rootModeEnabled) "/" else rootPath))) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             GlassCircleButton(
-                                icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "返回上一级",
-                                onClick = onNavigateUp,
+                                icon = Icons.Rounded.Close,
+                                contentDescription = "取消选择",
+                                onClick = onClearSelection,
                             )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = state.displayTitle,
+                                text = "已选 ${state.selectedPaths.size} 项",
                                 style = AppText.PAGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                                 color = scheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                text = subtitleText,
-                                style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                                color = scheme.onSurfaceVariant,
-                                maxLines = 1,
                             )
                         }
+                        GlassCircleButton(
+                            icon = Icons.Rounded.SelectAll,
+                            contentDescription = "全选",
+                            onClick = onSelectAll,
+                        )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        GlassCircleButton(
-                            icon = Icons.Rounded.Search,
-                            contentDescription = "搜索",
-                            active = state.searchActive,
-                            onClick = { onSearchActiveChange(!state.searchActive) },
-                        )
-                        GlassCircleButton(
-                            icon = if (gridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                            contentDescription = "切换视图",
-                            onClick = onToggleGridView,
-                        )
-                        Box {
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = spacing.listInsets.margin, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            if (state.inZipMode || state.inSmbMode || (state.currentPath.isNotEmpty() && state.currentPath != (if (rootModeEnabled) "/" else rootPath))) {
+                                GlassCircleButton(
+                                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "返回上一级",
+                                    onClick = onNavigateUp,
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = state.displayTitle,
+                                    style = AppText.PAGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = subtitleText,
+                                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             GlassCircleButton(
-                                icon = Icons.AutoMirrored.Rounded.Sort,
-                                contentDescription = "排序",
-                                onClick = { showSortMenu = true },
+                                icon = Icons.Rounded.Search,
+                                contentDescription = "搜索",
+                                active = state.searchActive,
+                                onClick = { onSearchActiveChange(!state.searchActive) },
                             )
-                            DropdownMenu(
-                                expanded = showSortMenu,
-                                onDismissRequest = { showSortMenu = false },
-                                shape = AppShapes.Xl,
-                            ) {
-                                SortField.entries.forEach { field ->
-                                    val selected = sortField == field
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = if (selected) "${field.label}（${if (sortAscending) "升序" else "降序"}）" else field.label,
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            if (selected) Icon(Icons.Rounded.Check, null)
-                                        },
-                                        onClick = {
-                                            val nextAsc = if (selected) !sortAscending else true
-                                            onSetSort(field, nextAsc)
-                                            showSortMenu = false
-                                        },
-                                    )
+                            GlassCircleButton(
+                                icon = if (gridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                                contentDescription = "切换视图",
+                                onClick = onToggleGridView,
+                            )
+                            Box {
+                                GlassCircleButton(
+                                    icon = Icons.AutoMirrored.Rounded.Sort,
+                                    contentDescription = "排序",
+                                    onClick = { showSortMenu = true },
+                                )
+                                DropdownMenu(
+                                    expanded = showSortMenu,
+                                    onDismissRequest = { showSortMenu = false },
+                                    shape = AppShapes.Xl,
+                                ) {
+                                    SortField.entries.forEach { field ->
+                                        val selected = sortField == field
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = if (selected) "${field.label}（${if (sortAscending) "升序" else "降序"}）" else field.label,
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                if (selected) Icon(Icons.Rounded.Check, null)
+                                            },
+                                            onClick = {
+                                                val nextAsc = if (selected) !sortAscending else true
+                                                onSetSort(field, nextAsc)
+                                                showSortMenu = false
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -362,7 +383,11 @@ fun BrowserScreen(
             )
 
             // Virtual ZIP banner action
-            if (state.inZipMode) {
+            AnimatedVisibility(
+                visible = state.inZipMode,
+                enter = expandVertically(AppSprings.sortableMove()) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(140)),
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -387,7 +412,12 @@ fun BrowserScreen(
             }
 
             // Clipboard Paste Bar
-            if (clipboard != null && !state.inZipMode && !state.inSmbMode && !state.inSelectionMode) {
+            AnimatedVisibility(
+                visible = clipboard != null && !state.inZipMode && !state.inSmbMode && !state.inSelectionMode,
+                enter = expandVertically(AppSprings.sortableMove()) + fadeIn(tween(180)),
+                exit = shrinkVertically(tween(180)) + fadeOut(tween(140)),
+            ) {
+                val activeClipboard = clipboard ?: return@AnimatedVisibility
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -399,7 +429,7 @@ fun BrowserScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "待${if (clipboard.mode == ClipboardMode.COPY) "复制" else "移动"} ${clipboard.paths.size} 项",
+                        text = "待${if (activeClipboard.mode == ClipboardMode.COPY) "复制" else "移动"} ${activeClipboard.paths.size} 项",
                         style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                         color = scheme.onPrimaryContainer,
                     )
@@ -441,101 +471,126 @@ fun BrowserScreen(
                             description = if (state.searchQuery.isNotBlank()) "尝试缩短或更换搜索词" else "点击右下角 + 可以新建文件夹或文本文件",
                         )
                     }
-                    gridView -> {
-                        val cols = (spacing.screenWidth / spacing.gridMinCellWidth).toInt().coerceAtLeast(3)
-                        LazyVerticalGrid(
-                            state = gridState,
-                            columns = GridCells.Fixed(cols),
-                            contentPadding = PaddingValues(
-                                start = spacing.listInsets.margin,
-                                end = spacing.listInsets.margin,
-                                top = 8.dp,
-                                bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance + 72.dp,
-                            ),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            items(filteredItems, key = { it.path }, contentType = { if (it.isDirectory) "folder" else "file" }) { item ->
-                                FileGridCell(
-                                    item = item,
-                                    selectionMode = state.inSelectionMode,
-                                    selected = item.path in state.selectedPaths,
-                                    onClick = {
-                                        if (state.inSelectionMode) onToggleSelect(item.path)
-                                        else onOpenItem(item, filteredItems)
-                                    },
-                                    onLongClick = { onToggleSelect(item.path) },
-                                )
-                            }
-                        }
-                    }
                     else -> {
-                        val dividerInset = spacing.listInsets.leading + spacing.fileRowThumbSize + spacing.listBadgeTitleGap
-                        LazyColumn(
-                            state = listState,
-                            contentPadding = PaddingValues(
-                                top = 4.dp,
-                                bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance + 72.dp,
-                            ),
-                            modifier = Modifier.fillMaxSize(),
-                        ) {
-                            if (folders.isNotEmpty()) {
-                                item(key = "header_folders", contentType = "header") {
-                                    ListSectionHeader(title = "文件夹（${folders.size}）", topPadding = 10.dp)
-                                }
-                                itemsIndexed(
-                                    items = folders,
-                                    key = { _, item -> item.path },
-                                    contentType = { _, _ -> "folder" },
-                                ) { idx, item ->
-                                    LazyGroupedRowContainer(
-                                        index = idx,
-                                        count = folders.size,
-                                        dividerStartInset = dividerInset,
-                                    ) {
-                                        FileRow(
+                        AnimatedContent(
+                            targetState = gridView,
+                            transitionSpec = {
+                                (fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.97f)) togetherWith
+                                    fadeOut(tween(130))
+                            },
+                            label = "browserLayoutMode",
+                        ) { isGrid ->
+                            if (isGrid) {
+                                val cols = (spacing.screenWidth / spacing.gridMinCellWidth).toInt().coerceAtLeast(3)
+                                LazyVerticalGrid(
+                                    state = gridState,
+                                    columns = GridCells.Fixed(cols),
+                                    contentPadding = PaddingValues(
+                                        start = spacing.listInsets.margin,
+                                        end = spacing.listInsets.margin,
+                                        top = 8.dp,
+                                        bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance + 72.dp,
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    items(filteredItems, key = { it.path }, contentType = { if (it.isDirectory) "folder" else "file" }) { item ->
+                                        FileGridCell(
                                             item = item,
                                             selectionMode = state.inSelectionMode,
                                             selected = item.path in state.selectedPaths,
+                                            modifier = Modifier.animateItem(
+                                                fadeInSpec = tween(200),
+                                                placementSpec = AppSprings.sortableMove(),
+                                                fadeOutSpec = tween(160),
+                                            ),
                                             onClick = {
                                                 if (state.inSelectionMode) onToggleSelect(item.path)
                                                 else onOpenItem(item, filteredItems)
                                             },
-                                            onLongClick = { quickActionItem = item },
-                                            onMoreClick = { quickActionItem = item },
+                                            onLongClick = { onToggleSelect(item.path) },
                                         )
                                     }
                                 }
-                            }
-                            if (files.isNotEmpty()) {
-                                item(key = "header_files", contentType = "header") {
-                                    ListSectionHeader(
-                                        title = "文件（${files.size}）",
-                                        topPadding = if (folders.isEmpty()) 10.dp else 22.dp,
-                                    )
-                                }
-                                itemsIndexed(
-                                    items = files,
-                                    key = { _, item -> item.path },
-                                    contentType = { _, _ -> "file" },
-                                ) { idx, item ->
-                                    LazyGroupedRowContainer(
-                                        index = idx,
-                                        count = files.size,
-                                        dividerStartInset = dividerInset,
-                                    ) {
-                                        FileRow(
-                                            item = item,
-                                            selectionMode = state.inSelectionMode,
-                                            selected = item.path in state.selectedPaths,
-                                            onClick = {
-                                                if (state.inSelectionMode) onToggleSelect(item.path)
-                                                else onOpenItem(item, filteredItems)
-                                            },
-                                            onLongClick = { quickActionItem = item },
-                                            onMoreClick = { quickActionItem = item },
-                                        )
+                            } else {
+                                val dividerInset = spacing.listInsets.leading + spacing.fileRowThumbSize + spacing.listBadgeTitleGap
+                                LazyColumn(
+                                    state = listState,
+                                    contentPadding = PaddingValues(
+                                        top = 4.dp,
+                                        bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance + 72.dp,
+                                    ),
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    if (folders.isNotEmpty()) {
+                                        item(key = "header_folders", contentType = "header") {
+                                            ListSectionHeader(title = "文件夹（${folders.size}）", topPadding = 10.dp)
+                                        }
+                                        itemsIndexed(
+                                            items = folders,
+                                            key = { _, item -> item.path },
+                                            contentType = { _, _ -> "folder" },
+                                        ) { idx, item ->
+                                            LazyGroupedRowContainer(
+                                                index = idx,
+                                                count = folders.size,
+                                                modifier = Modifier.animateItem(
+                                                    fadeInSpec = tween(200),
+                                                    placementSpec = AppSprings.sortableMove(),
+                                                    fadeOutSpec = tween(160),
+                                                ),
+                                                dividerStartInset = dividerInset,
+                                            ) {
+                                                FileRow(
+                                                    item = item,
+                                                    selectionMode = state.inSelectionMode,
+                                                    selected = item.path in state.selectedPaths,
+                                                    onClick = {
+                                                        if (state.inSelectionMode) onToggleSelect(item.path)
+                                                        else onOpenItem(item, filteredItems)
+                                                    },
+                                                    onLongClick = { quickActionItem = item },
+                                                    onMoreClick = { quickActionItem = item },
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (files.isNotEmpty()) {
+                                        item(key = "header_files", contentType = "header") {
+                                            ListSectionHeader(
+                                                title = "文件（${files.size}）",
+                                                topPadding = if (folders.isEmpty()) 10.dp else 22.dp,
+                                            )
+                                        }
+                                        itemsIndexed(
+                                            items = files,
+                                            key = { _, item -> item.path },
+                                            contentType = { _, _ -> "file" },
+                                        ) { idx, item ->
+                                            LazyGroupedRowContainer(
+                                                index = idx,
+                                                count = files.size,
+                                                modifier = Modifier.animateItem(
+                                                    fadeInSpec = tween(200),
+                                                    placementSpec = AppSprings.sortableMove(),
+                                                    fadeOutSpec = tween(160),
+                                                ),
+                                                dividerStartInset = dividerInset,
+                                            ) {
+                                                FileRow(
+                                                    item = item,
+                                                    selectionMode = state.inSelectionMode,
+                                                    selected = item.path in state.selectedPaths,
+                                                    onClick = {
+                                                        if (state.inSelectionMode) onToggleSelect(item.path)
+                                                        else onOpenItem(item, filteredItems)
+                                                    },
+                                                    onLongClick = { quickActionItem = item },
+                                                    onMoreClick = { quickActionItem = item },
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -546,22 +601,34 @@ fun BrowserScreen(
         }
 
         // FAB for New Folder / New File
-        if (!state.inSelectionMode && !state.inZipMode) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(
-                        end = spacing.listInsets.margin,
-                        bottom = bottomPadding.calculateBottomPadding() + 16.dp,
-                    ),
-            ) {
+        val fabRotation by animateFloatAsState(
+            targetValue = if (showCreateMenu) 45f else 0f,
+            animationSpec = AppSprings.dialog(),
+            label = "fabRotate",
+        )
+        AnimatedVisibility(
+            visible = !state.inSelectionMode && !state.inZipMode,
+            enter = scaleIn(AppSprings.dialog()) + fadeIn(tween(180)),
+            exit = scaleOut(tween(150)) + fadeOut(tween(120)),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(
+                    end = spacing.listInsets.margin,
+                    bottom = bottomPadding.calculateBottomPadding() + 16.dp,
+                ),
+        ) {
+            Box {
                 FloatingActionButton(
                     onClick = { showCreateMenu = true },
                     shape = AppShapes.Xl,
                     containerColor = scheme.primary,
                     contentColor = scheme.onPrimary,
                 ) {
-                    Icon(Icons.Rounded.Add, contentDescription = "新建")
+                    Icon(
+                        Icons.Rounded.Add,
+                        contentDescription = "新建",
+                        modifier = Modifier.graphicsLayer { rotationZ = fabRotation },
+                    )
                 }
                 DropdownMenu(
                     expanded = showCreateMenu,
@@ -591,8 +658,8 @@ fun BrowserScreen(
         // Multi-Select Glass Action Toolbar
         AnimatedVisibility(
             visible = state.inSelectionMode,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = slideInVertically(AppSprings.navLensTravel()) { it } + fadeIn(tween(180)),
+            exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(horizontal = 16.dp, vertical = 14.dp),

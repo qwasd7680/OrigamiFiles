@@ -2,11 +2,16 @@ package com.origami.files.ui.screens
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -35,6 +40,7 @@ import com.origami.files.ui.screens.preview.ImagePreviewScreen
 import com.origami.files.ui.screens.preview.MediaPreviewScreen
 import com.origami.files.ui.screens.preview.PdfPreviewScreen
 import com.origami.files.ui.theme.AppEasing
+import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.OrigamiTheme
 import com.origami.files.ui.theme.SurfaceLevel
@@ -261,46 +267,64 @@ fun OrigamiApp(
                 }
 
                 // Bottom Floating/Docked Nav (hidden during multi-select or fullscreen preview)
-                if (!isWide && activePreview == null && !(destination == AppDestination.FILES && browser.inSelectionMode)) {
+                AnimatedVisibility(
+                    visible = !isWide && activePreview == null && !(destination == AppDestination.FILES && browser.inSelectionMode),
+                    enter = slideInVertically(AppSprings.navLensTravel()) { it } + fadeIn(tween(180)),
+                    exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140)),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                ) {
                     OrigamiBottomNav(
                         current = destination,
                         onSelect = viewModel::navigateTo,
-                        modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
 
                 // Fullscreen Multi-Format Preview Overlays
-                when (val preview = activePreview) {
-                    is PreviewRequest.Image -> ImagePreviewScreen(
-                        items = preview.items,
-                        initialIndex = preview.initialIndex,
-                        onClose = viewModel::closePreview,
-                        onShare = { viewModel.sharePaths(listOf(it.path)) },
-                        onDownloadSmb = viewModel::downloadSmbFile,
-                        onShowDetails = viewModel::showDetails,
-                    )
-                    is PreviewRequest.Media -> MediaPreviewScreen(
-                        item = preview.item,
-                        onClose = viewModel::closePreview,
-                    )
-                    is PreviewRequest.Pdf -> PdfPreviewScreen(
-                        item = preview.item,
-                        onClose = viewModel::closePreview,
-                    )
-                    is PreviewRequest.TextCode -> CodeTextPreviewScreen(
-                        item = preview.item,
-                        smbRepository = viewModel.smbRepository,
-                        rootRepository = viewModel.rootRepository,
-                        onSaved = { viewModel.showBanner(it) },
-                        onClose = viewModel::closePreview,
-                    )
-                    is PreviewRequest.Apk -> ApkPreviewSheet(
-                        item = preview.item,
-                        metadata = preview.metadata,
-                        onInstall = { viewModel.storageRepository.installApk(preview.item.path) },
+                val fullscreenPreview = activePreview?.takeUnless { it is PreviewRequest.Apk }
+                AnimatedContent(
+                    targetState = fullscreenPreview,
+                    transitionSpec = {
+                        (fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.96f)) togetherWith
+                            (fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.98f))
+                    },
+                    label = "fullscreenPreview",
+                ) { preview ->
+                    when (preview) {
+                        is PreviewRequest.Image -> ImagePreviewScreen(
+                            items = preview.items,
+                            initialIndex = preview.initialIndex,
+                            onClose = viewModel::closePreview,
+                            onShare = { viewModel.sharePaths(listOf(it.path)) },
+                            onDownloadSmb = viewModel::downloadSmbFile,
+                            onShowDetails = viewModel::showDetails,
+                        )
+                        is PreviewRequest.Media -> MediaPreviewScreen(
+                            item = preview.item,
+                            onClose = viewModel::closePreview,
+                        )
+                        is PreviewRequest.Pdf -> PdfPreviewScreen(
+                            item = preview.item,
+                            onClose = viewModel::closePreview,
+                        )
+                        is PreviewRequest.TextCode -> CodeTextPreviewScreen(
+                            item = preview.item,
+                            smbRepository = viewModel.smbRepository,
+                            rootRepository = viewModel.rootRepository,
+                            onSaved = { viewModel.showBanner(it) },
+                            onClose = viewModel::closePreview,
+                        )
+                        else -> {}
+                    }
+                }
+
+                // APK Preview Sheet rendered directly as ModalBottomSheet
+                (activePreview as? PreviewRequest.Apk)?.let { apkPreview ->
+                    ApkPreviewSheet(
+                        item = apkPreview.item,
+                        metadata = apkPreview.metadata,
+                        onInstall = { viewModel.storageRepository.installApk(apkPreview.item.path) },
                         onDismiss = viewModel::closePreview,
                     )
-                    null -> {}
                 }
 
                 // File Details Snap Sheet

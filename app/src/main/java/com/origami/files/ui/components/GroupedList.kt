@@ -155,6 +155,7 @@ fun groupedItemShape(index: Int, count: Int): Shape = when {
 fun LazyGroupedRowContainer(
     index: Int,
     count: Int,
+    modifier: Modifier = Modifier,
     horizontalMargin: Dp = AppTheme.spacing.listInsets.margin,
     dividerStartInset: Dp? = null,
     content: @Composable () -> Unit,
@@ -163,7 +164,7 @@ fun LazyGroupedRowContainer(
     val shape = groupedItemShape(index, count)
     SurfaceLevelScope(SurfaceLevel.CARD) {
         Column(
-            modifier = Modifier
+            modifier = modifier
                 .fillMaxWidth()
                 .padding(horizontal = horizontalMargin)
                 .clip(shape)

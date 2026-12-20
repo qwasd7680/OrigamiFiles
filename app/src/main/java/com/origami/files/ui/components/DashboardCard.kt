@@ -1,5 +1,8 @@
 package com.origami.files.ui.components
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -7,6 +10,11 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -201,21 +209,46 @@ fun StatusPill(
     val status = AppTheme.status
     val scheme = AppTheme.colorScheme
     val fontFamily = AppTheme.fontFamily
-    val bg = when {
-        isNeutral -> currentSurfaceColor(SurfaceLevel.INSET)
-        isWarning -> status.warningContainer
-        else -> status.successContainer
-    }
-    val fg = when {
-        isNeutral -> scheme.onSurfaceVariant
-        isWarning -> status.onWarningContainer
-        else -> status.onSuccessContainer
-    }
-    val dot = when {
-        isNeutral -> scheme.onSurfaceVariant
-        isWarning -> status.warning
-        else -> status.success
-    }
+    val bg by animateColorAsState(
+        targetValue = when {
+            isNeutral -> currentSurfaceColor(SurfaceLevel.INSET)
+            isWarning -> status.warningContainer
+            else -> status.successContainer
+        },
+        animationSpec = tween(220),
+        label = "statusBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = when {
+            isNeutral -> scheme.onSurfaceVariant
+            isWarning -> status.onWarningContainer
+            else -> status.onSuccessContainer
+        },
+        animationSpec = tween(220),
+        label = "statusFg",
+    )
+    val dot by animateColorAsState(
+        targetValue = when {
+            isNeutral -> scheme.onSurfaceVariant
+            isWarning -> status.warning
+            else -> status.success
+        },
+        animationSpec = tween(220),
+        label = "statusDot",
+    )
+    val dotAlpha = if (label == "扫描中") {
+        val pulseTransition = rememberInfiniteTransition(label = "statusPulse")
+        val a by pulseTransition.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(650, easing = com.origami.files.ui.theme.AppEasing.easeInOut),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "dotAlpha",
+        )
+        a
+    } else 1f
 
     Row(
         modifier = modifier
@@ -227,6 +260,7 @@ fun StatusPill(
         Box(
             modifier = Modifier
                 .size(6.dp)
+                .graphicsLayer { alpha = dotAlpha }
                 .background(dot, AppShapes.Full),
         )
         Text(
@@ -253,11 +287,21 @@ fun CountPill(
             .padding(horizontal = 8.dp, vertical = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = count.toString(),
-            style = DashboardText.label(AppTheme.fontFamily),
-            color = scheme.onSurfaceVariant,
-        )
+        AnimatedContent(
+            targetState = count,
+            transitionSpec = {
+                (slideInVertically(tween(200, easing = com.origami.files.ui.theme.AppEasing.emphasizedDecelerate)) { it / 2 } + fadeIn(tween(160))) togetherWith
+                    (slideOutVertically(tween(150)) { -it / 2 } + fadeOut(tween(120))) using
+                    SizeTransform(clip = false)
+            },
+            label = "countPill",
+        ) { value ->
+            Text(
+                text = value.toString(),
+                style = DashboardText.label(AppTheme.fontFamily),
+                color = scheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -277,15 +321,25 @@ fun FigureText(
         verticalAlignment = Alignment.Bottom,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(
-            text = value,
-            style = DashboardText.figure(valueToken, fontFamily),
-            color = valueColor,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
+        AnimatedContent(
+            targetState = value,
+            transitionSpec = {
+                (slideInVertically(tween(220, easing = com.origami.files.ui.theme.AppEasing.emphasizedDecelerate)) { it / 3 } + fadeIn(tween(180))) togetherWith
+                    (slideOutVertically(tween(160)) { -it / 3 } + fadeOut(tween(140))) using
+                    SizeTransform(clip = false)
+            },
             modifier = Modifier.alignByBaseline(),
-        )
+            label = "figureValue",
+        ) { targetVal ->
+            Text(
+                text = targetVal,
+                style = DashboardText.figure(valueToken, fontFamily),
+                color = valueColor,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         if (!unit.isNullOrBlank()) {
             Text(
                 text = unit,

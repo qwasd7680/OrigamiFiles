@@ -1,5 +1,15 @@
 package com.origami.files.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.origami.files.data.FileFormatters
@@ -54,6 +65,7 @@ import com.origami.files.ui.components.EmptyStateView
 import com.origami.files.ui.components.FileThumbnail
 import com.origami.files.ui.components.LazyGroupedRowContainer
 import com.origami.files.ui.theme.AppShapes
+import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.DashboardText
@@ -203,15 +215,31 @@ fun StorageInsightSheet(
                                     .substringBeforeLast('/', "")
                                     .ifBlank { "内部存储" }
 
+                                val rowBg by animateColorAsState(
+                                    targetValue = if (selected) scheme.primary.copy(alpha = 0.08f) else Color.Transparent,
+                                    animationSpec = tween(160),
+                                    label = "insightRowBg",
+                                )
+                                val checkScale by animateFloatAsState(
+                                    targetValue = if (selected) 1.08f else 0.94f,
+                                    animationSpec = AppSprings.cardPress(),
+                                    label = "insightCheckScale",
+                                )
+
                                 LazyGroupedRowContainer(
                                     index = idx,
                                     count = items.size,
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(220),
+                                        placementSpec = AppSprings.sortableMove(),
+                                        fadeOutSpec = tween(180),
+                                    ),
                                     dividerStartInset = dividerInset,
                                 ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .background(if (selected) scheme.primary.copy(alpha = 0.08f) else Color.Transparent)
+                                            .background(rowBg)
                                             .clickable { onOpenItem(item, items) }
                                             .padding(horizontal = spacing.listInsets.leading, vertical = 10.dp),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -229,7 +257,12 @@ fun StorageInsightSheet(
                                                 imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                                                 contentDescription = if (selected) "已选中" else "未选中",
                                                 tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
-                                                modifier = Modifier.size(22.dp),
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .graphicsLayer {
+                                                        scaleX = checkScale
+                                                        scaleY = checkScale
+                                                    },
                                             )
                                         }
                                         Spacer(Modifier.width(6.dp))
@@ -266,32 +299,38 @@ fun StorageInsightSheet(
                             }
                         }
 
-                        if (selectedPaths.isNotEmpty() || isDeleting) {
-                            Spacer(Modifier.height(8.dp))
-                            Button(
-                                onClick = { showConfirmDelete = true },
-                                enabled = !isDeleting && selectedPaths.isNotEmpty(),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = AppTheme.status.destructive,
-                                    contentColor = Color.White,
-                                ),
-                                shape = AppShapes.Full,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 20.dp)
-                                    .height(50.dp),
-                            ) {
-                                if (isDeleting) {
-                                    LoadingIndicator(
-                                        modifier = Modifier.size(18.dp),
-                                        color = Color.White,
-                                    )
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("正在清理…")
-                                } else {
-                                    Icon(Icons.Rounded.Delete, null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("清理所选（${selectedPaths.size} 项 · ${FileFormatters.formatBytes(selectedBytes)}）")
+                        AnimatedVisibility(
+                            visible = selectedPaths.isNotEmpty() || isDeleting,
+                            enter = slideInVertically(AppSprings.navLensTravel()) { it / 2 } + fadeIn(tween(180)) + expandVertically(),
+                            exit = slideOutVertically(tween(180)) { it / 2 } + fadeOut(tween(140)) + shrinkVertically(),
+                        ) {
+                            Column {
+                                Spacer(Modifier.height(8.dp))
+                                Button(
+                                    onClick = { showConfirmDelete = true },
+                                    enabled = !isDeleting && selectedPaths.isNotEmpty(),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AppTheme.status.destructive,
+                                        contentColor = Color.White,
+                                    ),
+                                    shape = AppShapes.Full,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 20.dp)
+                                        .height(50.dp),
+                                ) {
+                                    if (isDeleting) {
+                                        LoadingIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            color = Color.White,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("正在清理…")
+                                    } else {
+                                        Icon(Icons.Rounded.Delete, null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("清理所选（${selectedPaths.size} 项 · ${FileFormatters.formatBytes(selectedBytes)}）")
+                                    }
                                 }
                             }
                         }
