@@ -7,6 +7,21 @@ enum class DocAlign {
     JUSTIFY,
 }
 
+enum class DocVerticalAlign {
+    TOP,
+    CENTER,
+    BOTTOM,
+}
+
+data class DocPageLayout(
+    val widthPt: Float = 595.3f, // A4 portrait
+    val heightPt: Float = 841.9f,
+    val marginTopPt: Float = 56f,
+    val marginRightPt: Float = 56f,
+    val marginBottomPt: Float = 56f,
+    val marginLeftPt: Float = 56f,
+)
+
 data class DocRun(
     val text: String,
     val bold: Boolean = false,
@@ -16,12 +31,20 @@ data class DocRun(
     val colorArgb: Int? = null,
     val highlightArgb: Int? = null,
     val fontSizeSp: Float? = null,
+    val fontFamily: String? = null,
+    val isSuperscript: Boolean = false,
+    val isSubscript: Boolean = false,
 )
 
 data class DocTableCell(
     val blocks: List<DocBlock>,
     val backgroundArgb: Int? = null,
     val colSpan: Int = 1,
+    val rowSpan: Int = 1,
+    val widthPt: Float? = null,
+    val borderColorArgb: Int? = null,
+    val verticalAlign: DocVerticalAlign = DocVerticalAlign.TOP,
+    val isVerticalMergeContinuation: Boolean = false,
 )
 
 data class DocTableRow(
@@ -34,6 +57,9 @@ sealed interface DocBlock {
         val level: Int,
         val runs: List<DocRun>,
         val alignment: DocAlign = DocAlign.LEFT,
+        val spaceBeforePt: Float? = null,
+        val spaceAfterPt: Float? = null,
+        val lineHeightRatio: Float? = null,
     ) : DocBlock
 
     data class Paragraph(
@@ -41,15 +67,28 @@ sealed interface DocBlock {
         val alignment: DocAlign = DocAlign.LEFT,
         val listMarker: String? = null,
         val indentLevel: Int = 0,
+        val spaceBeforePt: Float? = null,
+        val spaceAfterPt: Float? = null,
+        val lineHeightRatio: Float? = null,
+        val firstLineIndentPt: Float? = null,
+        val leftIndentPt: Float? = null,
+        val backgroundArgb: Int? = null,
+        val borderLeftColorArgb: Int? = null,
+        val borderBottomColorArgb: Int? = null,
     ) : DocBlock
 
     data class Table(
         val rows: List<DocTableRow>,
+        val columnWidthsPt: List<Float> = emptyList(),
+        val borderColorArgb: Int? = null,
     ) : DocBlock
 
     data class Image(
         val mediaKey: String,
         val altText: String? = null,
+        val widthPt: Float? = null,
+        val heightPt: Float? = null,
+        val alignment: DocAlign = DocAlign.CENTER,
     ) : DocBlock
 
     data object PageBreak : DocBlock
@@ -144,6 +183,9 @@ sealed interface ParsedDocument {
         val imageBytes: Map<String, ByteArray> = emptyMap(),
         override val subtitle: String,
         override val isLegacyFallback: Boolean = false,
+        val pageLayout: DocPageLayout = DocPageLayout(),
+        val headerBlocks: List<DocBlock> = emptyList(),
+        val footerBlocks: List<DocBlock> = emptyList(),
     ) : ParsedDocument
 
     data class Spreadsheet(

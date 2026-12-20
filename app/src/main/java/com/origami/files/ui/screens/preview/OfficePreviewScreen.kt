@@ -1,14 +1,19 @@
 package com.origami.files.ui.screens.preview
 
+import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.view.ViewGroup
+import android.webkit.WebSettings
+import android.webkit.WebView
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
@@ -17,7 +22,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -46,13 +50,16 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SpeakerNotes
 import androidx.compose.material.icons.rounded.TextDecrease
 import androidx.compose.material.icons.rounded.TextIncrease
 import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
@@ -78,6 +85,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
@@ -92,18 +100,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.origami.files.data.FileItem
 import com.origami.files.data.office.DocAlign
 import com.origami.files.data.office.DocBlock
 import com.origami.files.data.office.DocRun
-import com.origami.files.data.office.DocTableRow
+import com.origami.files.data.office.DocxHtmlRenderer
 import com.origami.files.data.office.OfficeDocumentParser
 import com.origami.files.data.office.OfficeFormats
 import com.origami.files.data.office.OfficeXmlUtils
 import com.origami.files.data.office.ParsedDocument
-import com.origami.files.data.office.SheetData
 import com.origami.files.data.office.SlideData
 import com.origami.files.data.office.SlideElement
+import com.origami.files.data.office.SpreadsheetLayout
 import com.origami.files.ui.components.EmptyStateView
 import com.origami.files.ui.components.GlassCircleButton
 import com.origami.files.ui.components.GlassPreset
@@ -118,6 +127,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -134,6 +144,7 @@ fun OfficePreviewScreen(
     var errorMessage by remember(item.path) { mutableStateOf<String?>(null) }
 
     var wordFontScale by remember(item.path) { mutableFloatStateOf(1.0f) }
+    var wordDarkPaper by remember(item.path) { mutableStateOf(false) }
     var showSearch by remember(item.path) { mutableStateOf(false) }
     var searchQuery by remember(item.path) { mutableStateOf("") }
     var showNotes by remember(item.path) { mutableStateOf(true) }
@@ -219,6 +230,12 @@ fun OfficePreviewScreen(
                 when (parsed) {
                     is ParsedDocument.Word -> {
                         GlassCircleButton(
+                            icon = if (wordDarkPaper) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = if (wordDarkPaper) "切换白纸模式" else "切换夜间护眼纸张",
+                            onClick = { wordDarkPaper = !wordDarkPaper },
+                            useLiveBlur = false,
+                        )
+                        GlassCircleButton(
                             icon = Icons.Rounded.TextDecrease,
                             contentDescription = "缩小字号",
                             onClick = { wordFontScale = (wordFontScale - 0.1f).coerceAtLeast(0.75f) },
@@ -227,7 +244,7 @@ fun OfficePreviewScreen(
                         GlassCircleButton(
                             icon = Icons.Rounded.TextIncrease,
                             contentDescription = "放大字号",
-                            onClick = { wordFontScale = (wordFontScale + 0.1f).coerceAtLeast(0.75f).coerceAtMost(1.7f) },
+                            onClick = { wordFontScale = (wordFontScale + 0.1f).coerceAtMost(1.7f) },
                             useLiveBlur = false,
                         )
                     }
@@ -339,6 +356,7 @@ fun OfficePreviewScreen(
                         WordDocumentContent(
                             doc = parsed as ParsedDocument.Word,
                             fontScale = wordFontScale,
+                            darkPaper = wordDarkPaper,
                         )
                     }
                     parsed is ParsedDocument.Spreadsheet -> {
@@ -361,170 +379,76 @@ fun OfficePreviewScreen(
     }
 }
 
-// ------------------------- Word Reader -------------------------
+// ------------------------- Word Rendered A4 Page Viewer -------------------------
 
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun WordDocumentContent(
     doc: ParsedDocument.Word,
     fontScale: Float,
+    darkPaper: Boolean,
 ) {
-    val scheme = AppTheme.colorScheme
-    val isDark = AppTheme.isDark
-    val paperBg = currentSurfaceColor(SurfaceLevel.CARD)
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            horizontal = AppSpace.space16,
-            vertical = AppSpace.space12,
-        ),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        item {
-            Text(
-                text = doc.subtitle,
-                style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                color = scheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-            )
+    val html by produceState<String?>(initialValue = null, doc, darkPaper, fontScale) {
+        value = withContext(Dispatchers.Default) {
+            DocxHtmlRenderer.render(doc, darkMode = darkPaper, fontScale = fontScale)
         }
-        itemsIndexed(doc.blocks) { _, block ->
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(paperBg)
-                    .padding(horizontal = 14.dp, vertical = 8.dp),
-            ) {
-                when (block) {
-                    is DocBlock.Heading -> {
-                        val baseSp = when (block.level) {
-                            1 -> 22f
-                            2 -> 19f
-                            3 -> 17f
-                            else -> 15.5f
-                        }
-                        Text(
-                            text = buildStyledText(block.runs, isDark, fontScale, forceBold = true, defaultSp = baseSp),
-                            textAlign = block.alignment.toTextAlign(),
-                            lineHeight = (baseSp * fontScale * 1.38f).sp,
-                            color = scheme.onSurface,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    is DocBlock.Paragraph -> {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(start = (block.indentLevel * 16).dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            if (block.listMarker != null) {
-                                Text(
-                                    text = block.listMarker,
-                                    fontSize = (15f * fontScale).sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = scheme.primary,
-                                    modifier = Modifier.padding(end = 8.dp),
-                                )
-                            }
-                            Text(
-                                text = buildStyledText(block.runs, isDark, fontScale, forceBold = false, defaultSp = 15f),
-                                textAlign = block.alignment.toTextAlign(),
-                                lineHeight = (15f * fontScale * 1.55f).sp,
-                                color = scheme.onSurface,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                    is DocBlock.Table -> {
-                        DocumentTableView(
-                            rows = block.rows,
-                            isDark = isDark,
-                            fontScale = fontScale,
-                        )
-                    }
-                    is DocBlock.Image -> {
-                        val bytes = doc.imageBytes[block.mediaKey]
-                        if (bytes != null) {
-                            EmbeddedImageView(bytes = bytes, altText = block.altText)
-                        }
-                    }
-                    DocBlock.PageBreak -> {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            HorizontalDivider(modifier = Modifier.weight(1f), color = scheme.outlineVariant)
-                            Text(
-                                text = "分页符",
-                                style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
-                                color = scheme.onSurfaceVariant,
-                            )
-                            HorizontalDivider(modifier = Modifier.weight(1f), color = scheme.outlineVariant)
-                        }
-                    }
-                    DocBlock.Divider -> {
-                        HorizontalDivider(color = scheme.outlineVariant)
-                    }
-                }
-            }
-        }
-        item { Spacer(Modifier.height(24.dp)) }
     }
-}
+    var lastLoadedHtml by remember { mutableStateOf<String?>(null) }
+    val bgArgb = if (darkPaper) 0xFF121214.toInt() else 0xFFECEEF2.toInt()
 
-@Composable
-private fun DocumentTableView(
-    rows: List<DocTableRow>,
-    isDark: Boolean,
-    fontScale: Float,
-) {
-    val scheme = AppTheme.colorScheme
-    val maxCols = remember(rows) { rows.maxOfOrNull { r -> r.cells.sumOf { it.colSpan } }?.coerceAtLeast(1) ?: 1 }
-    val scroll = rememberScrollState()
-    val borderColor = scheme.outlineVariant.copy(alpha = 0.7f)
-    val headerBg = scheme.primaryContainer.copy(alpha = if (isDark) 0.45f else 0.55f)
-    val altBg = scheme.surfaceContainerHighest.copy(alpha = 0.35f)
-    val cellWidth = (if (maxCols <= 3) 140 else 120).dp
-
-    Column(
+    Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(scroll)
-            .border(0.75.dp, borderColor, RoundedCornerShape(6.dp))
-            .clip(RoundedCornerShape(6.dp)),
+            .fillMaxSize()
+            .background(Color(bgArgb)),
     ) {
-        rows.forEachIndexed { rIdx, row ->
-            Row(modifier = Modifier.background(if (row.isHeader) headerBg else if (rIdx % 2 == 1) altBg else Color.Transparent)) {
-                row.cells.forEach { cell ->
-                    val bg = cell.backgroundArgb?.let { adaptColorForTheme(Color(it), isDark, isBackground = true) }
-                        ?: Color.Transparent
-                    Column(
-                        modifier = Modifier
-                            .width(cellWidth * cell.colSpan)
-                            .background(bg)
-                            .border(0.5.dp, borderColor)
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                    ) {
-                        cell.blocks.forEach { cb ->
-                            when (cb) {
-                                is DocBlock.Paragraph -> Text(
-                                    text = buildStyledText(cb.runs, isDark, fontScale * 0.9f, forceBold = row.isHeader, defaultSp = 13.5f),
-                                    color = scheme.onSurface,
-                                    lineHeight = (13.5f * fontScale * 1.3f).sp,
-                                )
-                                is DocBlock.Heading -> Text(
-                                    text = buildStyledText(cb.runs, isDark, fontScale * 0.9f, forceBold = true, defaultSp = 14f),
-                                    color = scheme.onSurface,
-                                )
-                                else -> Unit
-                            }
+        val currentHtml = html
+        if (currentHtml == null) {
+            LoadingIndicator(modifier = Modifier.align(Alignment.Center))
+        } else {
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
+                        setBackgroundColor(bgArgb)
+                        settings.apply {
+                            javaScriptEnabled = false
+                            allowFileAccess = false
+                            allowContentAccess = false
+                            @Suppress("DEPRECATION")
+                            allowFileAccessFromFileURLs = false
+                            @Suppress("DEPRECATION")
+                            allowUniversalAccessFromFileURLs = false
+                            blockNetworkLoads = true
+                            blockNetworkImage = true
+                            cacheMode = WebSettings.LOAD_NO_CACHE
+                            setSupportZoom(true)
+                            builtInZoomControls = true
+                            displayZoomControls = false
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                            defaultTextEncodingName = "UTF-8"
                         }
                     }
-                }
-            }
+                },
+                update = { webView ->
+                    webView.setBackgroundColor(bgArgb)
+                    if (lastLoadedHtml != currentHtml) {
+                        lastLoadedHtml = currentHtml
+                        webView.loadDataWithBaseURL(null, currentHtml, "text/html", "UTF-8", null)
+                    }
+                },
+                onRelease = { webView ->
+                    webView.stopLoading()
+                    webView.loadUrl("about:blank")
+                    webView.clearHistory()
+                    webView.removeAllViews()
+                    webView.destroy()
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }
@@ -542,13 +466,21 @@ private fun SpreadsheetContent(
     val isDark = AppTheme.isDark
     var sheetIndex by remember(doc) { mutableIntStateOf(0) }
     val sheet = doc.sheets.getOrElse(sheetIndex) { doc.sheets.first() }
+    val mergeLookup = remember(sheet) { SpreadsheetLayout.buildMergeLookup(sheet.mergedCells) }
     var selectedCell by remember(sheetIndex) { mutableStateOf<Pair<Int, Int>?>(null) }
+    var zoom by remember(sheetIndex) { mutableFloatStateOf(1.0f) }
     val hScroll = rememberScrollState()
     val headerBg = currentSurfaceColor(SurfaceLevel.INSET)
     val cellBg = currentSurfaceColor(SurfaceLevel.CARD)
     val gridLine = scheme.outlineVariant.copy(alpha = 0.6f)
     val query = searchQuery.trim()
-    val rowNumWidth = 44.dp
+
+    val rowNumWidth = (44f * zoom).coerceIn(28f, 88f).dp
+    val headerHeight = (30f * zoom).coerceIn(22f, 52f).dp
+    val rowHeight = (36f * zoom).coerceIn(22f, 68f).dp
+    val cellFontSp = (13f * zoom).coerceIn(8f, 24f).sp
+    val headerFontSp = (11f * zoom).coerceIn(7.5f, 18f).sp
+    val cellPadH = (8f * zoom).coerceIn(3f, 16f).dp
 
     Column(modifier = Modifier.fillMaxSize()) {
         // Optional search bar
@@ -574,9 +506,11 @@ private fun SpreadsheetContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "${sheet.name} · ${sheet.rows.size} 行 × ${sheet.columnCount} 列",
+                text = "${sheet.name} · ${sheet.rows.size} 行 × ${sheet.columnCount} 列 · 双指可缩放",
                 style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                 color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             if (sheet.truncated) {
                 Text(
@@ -587,118 +521,191 @@ private fun SpreadsheetContent(
             }
         }
 
-        // Sticky Column Header (A, B, C...)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(headerBg)
-                .border(0.5.dp, gridLine),
-        ) {
-            Box(
-                modifier = Modifier
-                    .width(rowNumWidth)
-                    .height(30.dp)
-                    .border(0.5.dp, gridLine),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "#",
-                    style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                    color = scheme.onSurfaceVariant,
-                )
-            }
-            Row(modifier = Modifier.horizontalScroll(hScroll)) {
-                for (c in 0 until sheet.columnCount) {
-                    val colW = sheet.colWidthsDp.getOrElse(c) { 96f }.dp
-                    Box(
-                        modifier = Modifier
-                            .width(colW)
-                            .height(30.dp)
-                            .border(0.5.dp, gridLine),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = OfficeXmlUtils.columnLabel(c),
-                            style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                            color = scheme.onSurfaceVariant,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
-
-        // Rows
-        LazyColumn(
+        // Zoomable grid area (2-finger pinch scales crisp vector text & cells without blocking 1-finger scroll)
+        Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .background(cellBg),
+                .pointerInput(sheetIndex) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        do {
+                            val event = awaitPointerEvent()
+                            val pressedCount = event.changes.count { it.pressed }
+                            if (pressedCount >= 2) {
+                                val zoomFactor = event.calculateZoom()
+                                if (zoomFactor != 1f) {
+                                    zoom = SpreadsheetLayout.clampZoom(zoom * zoomFactor)
+                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                }
+                            }
+                        } while (event.changes.any { it.pressed })
+                    }
+                },
         ) {
-            itemsIndexed(sheet.rows) { rIdx, rowCells ->
-                val matchesRow = query.isEmpty() || rowCells.any { it.text.contains(query, ignoreCase = true) }
-                if (!matchesRow) return@itemsIndexed
-                val rowStripe = if (rIdx % 2 == 1) scheme.surfaceContainerHighest.copy(alpha = 0.25f) else Color.Transparent
-
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Sticky Column Header (A, B, C...)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(rowStripe),
+                        .background(headerBg)
+                        .border(0.5.dp, gridLine),
                 ) {
-                    // Sticky row number gutter
                     Box(
                         modifier = Modifier
                             .width(rowNumWidth)
-                            .height(36.dp)
-                            .background(headerBg.copy(alpha = 0.85f))
+                            .height(headerHeight)
                             .border(0.5.dp, gridLine),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "${rIdx + 1}",
-                            style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
+                            text = "#",
+                            fontSize = headerFontSp,
+                            fontWeight = FontWeight.SemiBold,
                             color = scheme.onSurfaceVariant,
                         )
                     }
                     Row(modifier = Modifier.horizontalScroll(hScroll)) {
                         for (c in 0 until sheet.columnCount) {
-                            val cell = rowCells.getOrNull(c) ?: continue
-                            val colW = sheet.colWidthsDp.getOrElse(c) { 96f }.dp
-                            val isSelected = selectedCell == (rIdx to c)
-                            val isMatch = query.isNotEmpty() && cell.text.contains(query, ignoreCase = true)
-                            val bg = when {
-                                isMatch -> scheme.tertiaryContainer.copy(alpha = 0.65f)
-                                cell.backgroundArgb != null -> adaptColorForTheme(Color(cell.backgroundArgb), isDark, isBackground = true)
-                                else -> Color.Transparent
-                            }
-                            val fg = when {
-                                isMatch -> scheme.onTertiaryContainer
-                                cell.textColorArgb != null -> adaptColorForTheme(Color(cell.textColorArgb), isDark, isBackground = false)
-                                else -> scheme.onSurface
-                            }
+                            val colW = (sheet.colWidthsDp.getOrElse(c) { 96f } * zoom).dp
                             Box(
                                 modifier = Modifier
                                     .width(colW)
-                                    .height(36.dp)
-                                    .background(bg)
-                                    .border(
-                                        width = if (isSelected) 2.dp else 0.5.dp,
-                                        color = if (isSelected) scheme.primary else gridLine,
-                                    )
-                                    .clickable { selectedCell = rIdx to c }
-                                    .padding(horizontal = 8.dp),
-                                contentAlignment = if (cell.isNumeric) Alignment.CenterEnd else Alignment.CenterStart,
+                                    .height(headerHeight)
+                                    .border(0.5.dp, gridLine),
+                                contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = cell.text,
-                                    fontSize = 13.sp,
-                                    fontWeight = if (cell.bold || rIdx == 0) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = fg,
+                                    text = OfficeXmlUtils.columnLabel(c),
+                                    fontSize = headerFontSp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = scheme.onSurfaceVariant,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
+                    }
+                }
+
+                // Rows
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .background(cellBg),
+                ) {
+                    itemsIndexed(sheet.rows) { rIdx, rowCells ->
+                        val matchesRow = query.isEmpty() || rowCells.any { it.text.contains(query, ignoreCase = true) }
+                        if (!matchesRow) return@itemsIndexed
+                        val rowStripe = if (rIdx % 2 == 1) scheme.surfaceContainerHighest.copy(alpha = 0.25f) else Color.Transparent
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(rowStripe),
+                        ) {
+                            // Sticky row number gutter
+                            Box(
+                                modifier = Modifier
+                                    .width(rowNumWidth)
+                                    .height(rowHeight)
+                                    .background(headerBg.copy(alpha = 0.85f))
+                                    .border(0.5.dp, gridLine),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "${rIdx + 1}",
+                                    fontSize = headerFontSp,
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+                            Row(modifier = Modifier.horizontalScroll(hScroll)) {
+                                for (c in 0 until sheet.columnCount) {
+                                    if ((rIdx to c) in mergeLookup.hiddenCells) continue
+                                    val span = mergeLookup.spanAt[rIdx to c]?.first ?: 1
+                                    var mergedWidthDp = 0f
+                                    for (k in 0 until span) {
+                                        val colIdx = c + k
+                                        if (colIdx < sheet.columnCount) {
+                                            mergedWidthDp += sheet.colWidthsDp.getOrElse(colIdx) { 96f }
+                                        }
+                                    }
+                                    val cell = rowCells.getOrNull(c) ?: continue
+                                    val colW = (mergedWidthDp * zoom).dp
+                                    val isSelected = selectedCell == (rIdx to c)
+                                    val isMatch = query.isNotEmpty() && cell.text.contains(query, ignoreCase = true)
+                                    val bg = when {
+                                        isMatch -> scheme.tertiaryContainer.copy(alpha = 0.65f)
+                                        cell.backgroundArgb != null -> adaptColorForTheme(Color(cell.backgroundArgb), isDark, isBackground = true)
+                                        else -> Color.Transparent
+                                    }
+                                    val fg = when {
+                                        isMatch -> scheme.onTertiaryContainer
+                                        cell.textColorArgb != null -> adaptColorForTheme(Color(cell.textColorArgb), isDark, isBackground = false)
+                                        else -> scheme.onSurface
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .width(colW)
+                                            .height(rowHeight)
+                                            .background(bg)
+                                            .border(
+                                                width = if (isSelected) 2.dp else 0.5.dp,
+                                                color = if (isSelected) scheme.primary else gridLine,
+                                            )
+                                            .clickable { selectedCell = rIdx to c }
+                                            .padding(horizontal = cellPadH),
+                                        contentAlignment = if (cell.isNumeric) Alignment.CenterEnd else Alignment.CenterStart,
+                                    ) {
+                                        Text(
+                                            text = cell.text,
+                                            fontSize = cellFontSp,
+                                            fontWeight = if (cell.bold || rIdx == 0) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = fg,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Floating compact zoom pill (- / 100% / +)
+            GlassSurface(
+                shape = AppShapes.Full,
+                preset = GlassPreset.PILL,
+                useLiveBlur = false,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 12.dp, bottom = 12.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                ) {
+                    IconButton(
+                        onClick = { zoom = SpreadsheetLayout.clampZoom(zoom - 0.2f) },
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        Icon(Icons.Rounded.Remove, "缩小表格", modifier = Modifier.size(16.dp), tint = scheme.onSurface)
+                    }
+                    Text(
+                        text = "${(zoom * 100).roundToInt()}%",
+                        style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = if (kotlin.math.abs(zoom - 1f) > 0.02f) scheme.primary else scheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(AppShapes.Full)
+                            .clickable { zoom = 1f }
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                    )
+                    IconButton(
+                        onClick = { zoom = SpreadsheetLayout.clampZoom(zoom + 0.2f) },
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        Icon(Icons.Rounded.Add, "放大表格", modifier = Modifier.size(16.dp), tint = scheme.onSurface)
                     }
                 }
             }
@@ -1086,37 +1093,6 @@ private fun SlideCanvasCard(
 }
 
 // ------------------------- Shared Helpers -------------------------
-
-@Composable
-private fun EmbeddedImageView(bytes: ByteArray, altText: String?) {
-    val bmp by produceState<Bitmap?>(initialValue = null, bytes) {
-        value = withContext(Dispatchers.IO) { decodeSampled(bytes, 1440) }
-    }
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        val loaded = bmp
-        if (loaded != null) {
-            Image(
-                bitmap = remember(loaded) { loaded.asImageBitmap() },
-                contentDescription = altText ?: "文档图片",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp)),
-            )
-        }
-        if (!altText.isNullOrBlank()) {
-            Text(
-                text = altText,
-                style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
-                color = AppTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
 
 @Composable
 private fun SlideBitmapImage(
