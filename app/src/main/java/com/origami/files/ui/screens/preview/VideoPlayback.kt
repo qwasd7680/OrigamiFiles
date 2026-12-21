@@ -29,6 +29,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
 import com.origami.files.data.FileItem
+import com.origami.files.data.PrebufferHeadCache
 import com.origami.files.data.RemoteFiles
 import com.origami.files.data.RemoteMediaDataSource
 import com.origami.files.data.RemoteProtocol
@@ -125,6 +126,7 @@ internal fun mediaSource(
     item: FileItem,
     remoteFiles: RemoteFiles,
     library: VideoLibrary? = null,
+    prebufferCache: PrebufferHeadCache? = null,
 ): MediaSource {
     val sidecars = library?.subtitlesFor(item).orEmpty().associateBy { it.mediaUri() }
     val configs = sidecars.map { (uri, file) ->
@@ -147,7 +149,10 @@ internal fun mediaSource(
     val extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
     val factory = if (item.isRemoteSmb) {
         val remote = remoteFiles[item.remoteProtocol ?: RemoteProtocol.SMB]
-        DefaultMediaSourceFactory(RemoteMediaDataSource.Factory(remote, item, sidecars), extractors)
+        DefaultMediaSourceFactory(
+            RemoteMediaDataSource.Factory(remote, item, sidecars, prebufferCache = prebufferCache),
+            extractors,
+        )
     } else DefaultMediaSourceFactory(context, extractors)
     return factory.createMediaSource(media)
 }

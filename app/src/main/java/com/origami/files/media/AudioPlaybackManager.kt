@@ -22,6 +22,7 @@ import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
 import com.origami.files.data.ParsedLyrics
 import com.origami.files.data.PlaybackHistoryStore
+import com.origami.files.data.PrebufferHeadCache
 import com.origami.files.data.RemoteFiles
 import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.ResolvedAudioMetadata
@@ -134,11 +135,25 @@ class AudioPlaybackManager(
 
     private var loadJob: Job? = null
     private var metaJob: Job? = null
+    private var prebufferJob: Job? = null
     private var artworkDecodeJob: Job? = null
     private var tickerJob: Job? = null
     private var progressSaveJob: Job? = null
     private var resumeBannerJob: Job? = null
     private var trackGeneration = 0L
+
+    // Neighbor track prebuffering caches (prev & next): instant cover/palette/lyrics + 2 MB head bytes
+    private val prebufferHeadCache = PrebufferHeadCache(maxTracks = 3)
+    private val metaCacheLock = Any()
+    private val metaCache = object : LinkedHashMap<String, ResolvedAudioMetadata>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ResolvedAudioMetadata>?): Boolean =
+            size > 6
+    }
+
+    private companion object {
+        const val PREBUFFER_HEAD_BYTES = 2 * 1024 * 1024 // 2 MB per neighbor track
+        const val PREBUFFER_DELAY_MS = 900L
+    }
 
     private fun ensurePlayer(): ExoPlayer {
         exoPlayer?.let { return it }
@@ -406,9 +421,12 @@ class AudioPlaybackManager(
         trackGeneration++
         loadJob?.cancel()
         metaJob?.cancel()
+        prebufferJob?.cancel()
         artworkDecodeJob?.cancel()
         resumeBannerJob?.cancel()
         stopTickers()
+        prebufferHeadCache.clear()
+        synchronized(metaCacheLock) { metaCache.clear() }
         exoPlayer?.apply {
             pause()
             stop()
@@ -435,10 +453,12 @@ class AudioPlaybackManager(
         val gen = ++trackGeneration
         loadJob?.cancel()
         metaJob?.cancel()
+        prebufferJob?.cancel()
         artworkDecodeJob?.cancel()
         resumeBannerJob?.cancel()
 
-        val initialMeta = ResolvedAudioMetadata(
+        val cachedMeta = synchronized(metaCacheLock) { metaCache[item.path] }
+        val initialMeta = cachedMeta ?: ResolvedAudioMetadata(
             title = item.displayMediaTitle,
             artist = item.mediaArtist,
             album = item.mediaAlbum,
@@ -450,7 +470,7 @@ class AudioPlaybackManager(
         _state.update {
             it.copy(
                 currentTrack = item,
-                isBuffering = item.isRemoteSmb,
+                isBuffering = item.isRemoteSmb && prebufferHeadCache.get(item.path) == null,
                 positionMs = 0L,
                 durationMs = item.durationMs ?: 0L,
                 resumeBannerMs = null,
@@ -480,7 +500,7 @@ class AudioPlaybackManager(
             } else null
             if (gen != trackGeneration) return@launch
 
-            val source = mediaSource(appContext, item, remoteFiles)
+            val source = mediaSource(appContext, item, remoteFiles, prebufferCache = prebufferHeadCache)
             if (savedPosMs != null && savedPosMs >= PlaybackHistoryStore.MIN_SAVE_POSITION_MS) {
                 player.setMediaSource(source, savedPosMs)
                 _state.update { it.copy(positionMs = savedPosMs, resumeBannerMs = savedPosMs) }
@@ -498,11 +518,68 @@ class AudioPlaybackManager(
             syncNotification()
         }
 
-        metaJob = scope.launch {
-            val loaded = AudioMetadataLoader.loadForTrack(item, library, remoteFiles)
-            if (gen != trackGeneration) return@launch
-            _state.update { it.copy(resolvedMeta = loaded) }
-            syncNotification()
+        if (cachedMeta == null) {
+            metaJob = scope.launch {
+                val loaded = AudioMetadataLoader.loadForTrack(item, library, remoteFiles)
+                synchronized(metaCacheLock) { metaCache[item.path] = loaded }
+                if (gen != trackGeneration) return@launch
+                _state.update { it.copy(resolvedMeta = loaded) }
+                syncNotification()
+            }
+        }
+
+        scheduleNeighborPrebuffer(gen = gen, currentIndex = _state.value.trackIndex, library = library)
+    }
+
+    private fun scheduleNeighborPrebuffer(gen: Long, currentIndex: Int, library: AudioLibrary) {
+        val tracks = _state.value.tracks
+        if (tracks.size <= 1) return
+        val nextIdx = (currentIndex + 1) % tracks.size
+        val prevIdx = (currentIndex - 1 + tracks.size) % tracks.size
+        val neighbors = buildList {
+            if (nextIdx != currentIndex) add(tracks[nextIdx])
+            if (prevIdx != currentIndex && prevIdx != nextIdx) add(tracks[prevIdx])
+        }
+        if (neighbors.isEmpty()) return
+
+        prebufferJob = scope.launch(Dispatchers.IO) {
+            delay(PREBUFFER_DELAY_MS)
+            for (neighbor in neighbors) {
+                if (gen != trackGeneration) return@launch
+                val hasMeta = synchronized(metaCacheLock) { neighbor.path in metaCache }
+                if (!hasMeta) {
+                    val loaded = runCatching { AudioMetadataLoader.loadForTrack(neighbor, library, remoteFiles) }.getOrNull()
+                    if (loaded != null) {
+                        synchronized(metaCacheLock) { metaCache[neighbor.path] = loaded }
+                    }
+                }
+                if (gen != trackGeneration) return@launch
+                if (neighbor.isRemoteSmb && neighbor.sizeBytes > 0L && prebufferHeadCache.get(neighbor.path) == null) {
+                    val connId = neighbor.smbConnectionId
+                    val relPath = neighbor.smbRelativePath
+                    if (connId != null && relPath != null) {
+                        runCatching {
+                            val repo = remoteFiles[neighbor.remoteProtocol ?: RemoteProtocol.SMB]
+                            val targetBytes = minOf(PREBUFFER_HEAD_BYTES.toLong(), neighbor.sizeBytes).toInt()
+                            val buf = ByteArray(targetBytes)
+                            var filled = 0
+                            repo.openProbeStreamAt(connId, relPath, 0L, chunkCache = null).use { stream ->
+                                val tmp = ByteArray(64 * 1024)
+                                while (filled < targetBytes && gen == trackGeneration) {
+                                    val want = minOf(tmp.size, targetBytes - filled)
+                                    val r = stream.read(tmp, 0, want)
+                                    if (r <= 0) break
+                                    System.arraycopy(tmp, 0, buf, filled, r)
+                                    filled += r
+                                }
+                            }
+                            if (filled > 0 && gen == trackGeneration) {
+                                prebufferHeadCache.put(neighbor.path, if (filled == targetBytes) buf else buf.copyOf(filled))
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

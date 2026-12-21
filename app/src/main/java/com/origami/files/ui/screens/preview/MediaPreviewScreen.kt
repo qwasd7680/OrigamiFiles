@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -93,6 +94,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
@@ -361,16 +363,14 @@ fun MediaPreviewScreen(
             }
 
             Column(modifier = Modifier.fillMaxSize()) {
-                // Top Bar (album-tinted glass pills)
-                Row(
+                // Top Bar (Box keeps cover/lyrics toggle pill dead-center regardless of action count)
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(
                             horizontal = if (isLandscape) AppSpace.space24 else AppSpace.space16,
                             vertical = if (isLandscape) AppSpace.space6 else AppSpace.space12,
                         ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     AlbumGlassIconButton(
                         icon = if (keepAliveOnClose) Icons.Rounded.KeyboardArrowDown else Icons.AutoMirrored.Rounded.ArrowBack,
@@ -378,11 +378,13 @@ fun MediaPreviewScreen(
                         colors = colors,
                         size = if (isLandscape) 36.dp else 40.dp,
                         onClick = onClose,
+                        modifier = Modifier.align(Alignment.CenterStart),
                     )
 
                     // Center pill: cover / lyrics toggle
                     Row(
                         modifier = Modifier
+                            .align(Alignment.Center)
                             .clip(AppShapes.Full)
                             .background(colors.surfacePill)
                             .border(0.75.dp, colors.surfaceRim, AppShapes.Full)
@@ -406,210 +408,220 @@ fun MediaPreviewScreen(
                         )
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
-                    ) {
-                        if (onAddToPlaylist != null) {
+                    when {
+                        onAddToPlaylist != null -> {
                             AlbumGlassIconButton(
                                 icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
                                 contentDescription = stringResource(R.string.player_add_to_playlist),
                                 colors = colors,
                                 size = if (isLandscape) 36.dp else 40.dp,
+                                modifier = Modifier.align(Alignment.CenterEnd),
                                 onClick = { onAddToPlaylist(item) },
                             )
                         }
-                        if (onOpenExternal != null) {
+                        onOpenExternal != null -> {
                             AlbumGlassIconButton(
                                 icon = Icons.AutoMirrored.Rounded.OpenInNew,
                                 contentDescription = stringResource(R.string.audio_open_external_cd),
                                 colors = colors,
                                 size = if (isLandscape) 36.dp else 40.dp,
+                                modifier = Modifier.align(Alignment.CenterEnd),
                                 onClick = {
                                     audioManager.pause()
                                     onOpenExternal(item)
                                 },
                             )
-                        } else if (onAddToPlaylist == null) {
-                            Spacer(Modifier.size(if (isLandscape) 36.dp else 40.dp))
                         }
                     }
                 }
 
                 if (isLandscape) {
-                    // Dedicated two-column studio layout for landscape orientation
+                    // Apple Music / Spotify style landscape studio layout:
+                    // Left pane: album cover + compact seekbar & transport dock
+                    // Right pane: full-height track info & lyrics (never crushed by controls!)
                     Row(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .padding(start = AppSpace.space28, end = AppSpace.space28, bottom = AppSpace.space10),
+                            .padding(start = AppSpace.space24, end = AppSpace.space24, bottom = AppSpace.space8),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space28),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space24),
                     ) {
-                        // Left pane: large crisp square album cover
-                        val coverScale by animateFloatAsState(
-                            targetValue = if (state.isPlaying && !state.isBuffering) 1f else 0.94f,
-                            animationSpec = AppSprings.cardPress(),
-                            label = "landscapeCoverScale",
-                        )
-                        Box(
+                        // Left pane: cover + controls
+                        BoxWithConstraints(
                             modifier = Modifier
-                                .weight(0.42f)
-                                .fillMaxHeight()
-                                .padding(vertical = AppSpace.space6),
+                                .weight(0.45f)
+                                .fillMaxHeight(),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .widthIn(max = 320.dp)
-                                    .aspectRatio(1f, matchHeightConstraintsFirst = true)
-                                    .graphicsLayer {
-                                        scaleX = coverScale
-                                        scaleY = coverScale
-                                    }
-                                    .drawBehind {
-                                        drawCircle(
-                                            brush = Brush.radialGradient(
-                                                colors = listOf(
-                                                    colors.glowPrimary.copy(alpha = 0.44f),
-                                                    Color.Transparent,
-                                                ),
-                                                radius = size.maxDimension * 0.72f,
-                                            ),
-                                        )
-                                    }
-                                    .origamiShadow(AppShapes.CardMobile, ShadowLevel.E2, isDark = true)
-                                    .clip(AppShapes.CardMobile)
-                                    .background(colors.surfaceDock)
-                                    .border(1.dp, colors.surfaceRim, AppShapes.CardMobile)
-                                    .clickable { showLyricsFull = !showLyricsFull },
-                                contentAlignment = Alignment.Center,
+                            val coverSize = (maxHeight - 134.dp).coerceIn(104.dp, 224.dp)
+                            val coverScale by animateFloatAsState(
+                                targetValue = if (state.isPlaying && !state.isBuffering) 1f else 0.94f,
+                                animationSpec = AppSprings.cardPress(),
+                                label = "landscapeCoverScale",
+                            )
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                val bmp = state.resolvedMeta.artworkBitmap
-                                if (bmp != null) {
-                                    val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
-                                    Image(
-                                        bitmap = imageBitmap,
-                                        contentDescription = state.displayTitle,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                } else {
-                                    FileTypeBadge(category = FileCategory.AUDIO, size = 84.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(coverSize)
+                                            .graphicsLayer {
+                                                scaleX = coverScale
+                                                scaleY = coverScale
+                                            }
+                                            .drawBehind {
+                                                drawCircle(
+                                                    brush = Brush.radialGradient(
+                                                        colors = listOf(
+                                                            colors.glowPrimary.copy(alpha = 0.44f),
+                                                            Color.Transparent,
+                                                        ),
+                                                        radius = size.maxDimension * 0.72f,
+                                                    ),
+                                                )
+                                            }
+                                            .origamiShadow(AppShapes.CardMobile, ShadowLevel.E2, isDark = true)
+                                            .clip(AppShapes.CardMobile)
+                                            .background(colors.surfaceDock)
+                                            .border(1.dp, colors.surfaceRim, AppShapes.CardMobile)
+                                            .clickable { showLyricsFull = !showLyricsFull },
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        val bmp = state.resolvedMeta.artworkBitmap
+                                        if (bmp != null) {
+                                            val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
+                                            Image(
+                                                bitmap = imageBitmap,
+                                                contentDescription = state.displayTitle,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        } else {
+                                            FileTypeBadge(category = FileCategory.AUDIO, size = (coverSize * 0.40f).coerceIn(48.dp, 84.dp))
+                                        }
+                                    }
                                 }
+
+                                PlayerSeekAndDock(
+                                    compact = true,
+                                    positionMs = state.positionMs,
+                                    displayPositionMs = displayPositionMs,
+                                    durationMs = state.durationMs,
+                                    scrubbing = scrubbing,
+                                    scrubFraction = scrubFraction,
+                                    trackIndex = trackIndex,
+                                    trackCount = tracks.size,
+                                    isPlaying = state.isPlaying,
+                                    loopMode = state.loopMode,
+                                    colors = colors,
+                                    onScrubChange = { fraction ->
+                                        scrubbing = true
+                                        scrubFraction = fraction
+                                    },
+                                    onScrubFinish = {
+                                        if (state.durationMs > 0L) {
+                                            val target = (scrubFraction * state.durationMs).toLong().coerceIn(0L, state.durationMs)
+                                            audioManager.seekTo(target, ensurePlaying = false)
+                                        }
+                                        scrubbing = false
+                                    },
+                                    onCycleLoop = audioManager::cycleLoopMode,
+                                    onPrevious = audioManager::previousTrack,
+                                    onTogglePlay = audioManager::togglePlayPause,
+                                    onNext = { audioManager.advanceTrack(manual = true) },
+                                    onOpenPlaylist = { showPlaylistSheet = true },
+                                )
                             }
                         }
 
-                        // Right pane: track info + inline/full lyrics + seekbar + transport dock
-                        Column(
+                        // Right pane: full-height stage (track info + unclipped lyric card <-> full synced lyrics)
+                        AnimatedContent(
+                            targetState = showLyricsFull,
+                            transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
                             modifier = Modifier
-                                .weight(0.58f)
+                                .weight(0.55f)
                                 .fillMaxHeight(),
-                            verticalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            AnimatedContent(
-                                targetState = showLyricsFull,
-                                transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                label = "landscapeStageMode",
-                            ) { lyricsExpanded ->
-                                if (lyricsExpanded) {
-                                    LyricsStageContent(
-                                        bitmap = state.resolvedMeta.artworkBitmap,
-                                        title = state.displayTitle,
-                                        subtitle = state.displaySubtitle,
+                            label = "landscapeStageMode",
+                        ) { lyricsExpanded ->
+                            if (lyricsExpanded) {
+                                LyricsStageContent(
+                                    bitmap = state.resolvedMeta.artworkBitmap,
+                                    title = state.displayTitle,
+                                    subtitle = state.displaySubtitle,
+                                    lyrics = lyrics,
+                                    activeLyricIndex = activeLyricIndex,
+                                    colors = colors,
+                                    onBackToCover = { showLyricsFull = false },
+                                    onSeekTo = { targetMs ->
+                                        audioManager.seekTo(targetMs, ensurePlaying = true)
+                                    },
+                                    compactHeader = true,
+                                    compactMode = true,
+                                )
+                            } else {
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.Start,
+                                ) {
+                                    Text(
+                                        text = state.displayTitle,
+                                        style = AppText.TITLE2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                        color = colors.onPrimary,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .basicMarquee(
+                                                iterations = Int.MAX_VALUE,
+                                                velocity = 28.dp,
+                                            ),
+                                    )
+                                    Spacer(Modifier.height(AppSpace.space4))
+                                    Text(
+                                        text = state.displaySubtitle,
+                                        style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
+                                        color = colors.onSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    if (specBadge.isNotBlank()) {
+                                        Spacer(Modifier.height(AppSpace.space10))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(AppShapes.Full)
+                                                .background(colors.accent.copy(alpha = 0.16f))
+                                                .border(0.75.dp, colors.accent.copy(alpha = 0.42f), AppShapes.Full)
+                                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                                        ) {
+                                            Text(
+                                                text = specBadge,
+                                                style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                                color = colors.accent,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.height(AppSpace.space16))
+                                    InlineLyricsPreviewCard(
                                         lyrics = lyrics,
                                         activeLyricIndex = activeLyricIndex,
                                         colors = colors,
-                                        onBackToCover = { showLyricsFull = false },
-                                        onSeekTo = { targetMs ->
-                                            audioManager.seekTo(targetMs, ensurePlaying = true)
-                                        },
-                                        compactHeader = true,
+                                        alignStart = true,
+                                        onToggleLyrics = { showLyricsFull = true },
                                     )
-                                } else {
-                                    Column(
-                                        modifier = Modifier.fillMaxSize(),
-                                        verticalArrangement = Arrangement.Center,
-                                        horizontalAlignment = Alignment.Start,
-                                    ) {
-                                        Text(
-                                            text = state.displayTitle,
-                                            style = AppText.TITLE2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                            color = colors.onPrimary,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Spacer(Modifier.height(AppSpace.space4))
-                                        Text(
-                                            text = state.displaySubtitle,
-                                            style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
-                                            color = colors.onSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        if (specBadge.isNotBlank()) {
-                                            Spacer(Modifier.height(AppSpace.space8))
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(AppShapes.Full)
-                                                    .background(colors.accent.copy(alpha = 0.16f))
-                                                    .border(0.75.dp, colors.accent.copy(alpha = 0.42f), AppShapes.Full)
-                                                    .padding(horizontal = 10.dp, vertical = 3.dp),
-                                            ) {
-                                                Text(
-                                                    text = specBadge,
-                                                    style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                                    color = colors.accent,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                        }
-                                        Spacer(Modifier.height(AppSpace.space12))
-                                        InlineLyricsPreviewCard(
-                                            lyrics = lyrics,
-                                            activeLyricIndex = activeLyricIndex,
-                                            colors = colors,
-                                            alignStart = true,
-                                            onToggleLyrics = { showLyricsFull = true },
-                                        )
-                                    }
                                 }
                             }
-
-                            PlayerSeekAndDock(
-                                compact = true,
-                                positionMs = state.positionMs,
-                                displayPositionMs = displayPositionMs,
-                                durationMs = state.durationMs,
-                                scrubbing = scrubbing,
-                                scrubFraction = scrubFraction,
-                                trackIndex = trackIndex,
-                                trackCount = tracks.size,
-                                isPlaying = state.isPlaying,
-                                loopMode = state.loopMode,
-                                colors = colors,
-                                onScrubChange = { fraction ->
-                                    scrubbing = true
-                                    scrubFraction = fraction
-                                },
-                                onScrubFinish = {
-                                    if (state.durationMs > 0L) {
-                                        val target = (scrubFraction * state.durationMs).toLong().coerceIn(0L, state.durationMs)
-                                        audioManager.seekTo(target, ensurePlaying = false)
-                                    }
-                                    scrubbing = false
-                                },
-                                onCycleLoop = audioManager::cycleLoopMode,
-                                onPrevious = audioManager::previousTrack,
-                                onTogglePlay = audioManager::togglePlayPause,
-                                onNext = { audioManager.advanceTrack(manual = true) },
-                                onOpenPlaylist = { showPlaylistSheet = true },
-                            )
                         }
                     }
                 } else {
@@ -811,10 +823,11 @@ private fun AlbumGlassIconButton(
     contentDescription: String,
     colors: ImmersivePlayerColors,
     size: Dp = 40.dp,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(size)
             .clip(CircleShape)
             .background(colors.surfacePill)
@@ -1005,13 +1018,14 @@ private fun InlineLyricsPreviewCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 54.dp)
             .clip(AppShapes.Lg)
             .background(colors.surfacePill)
             .border(0.75.dp, colors.surfaceRim, AppShapes.Lg)
             .clickable(onClick = onToggleLyrics)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = if (alignStart) Alignment.Start else Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
         if (previewLine != null) {
             Text(
@@ -1193,6 +1207,7 @@ private fun LyricsStageContent(
     onBackToCover: () -> Unit,
     onSeekTo: (Long) -> Unit,
     compactHeader: Boolean = false,
+    compactMode: Boolean = false,
 ) {
     val listState = rememberLazyListState()
     var userScrollingHoldUntil by remember { mutableLongStateOf(0L) }
@@ -1203,11 +1218,17 @@ private fun LyricsStageContent(
         }
     }
 
-    LaunchedEffect(activeLyricIndex, lyrics.lines.size) {
+    LaunchedEffect(activeLyricIndex, lyrics.lines.size, compactMode) {
         if (lyrics.isSynced && activeLyricIndex in lyrics.lines.indices) {
             if (System.currentTimeMillis() >= userScrollingHoldUntil) {
-                val targetIndex = (activeLyricIndex - 2).coerceAtLeast(0)
-                listState.animateScrollToItem(targetIndex)
+                val viewportH = listState.layoutInfo.viewportSize.height
+                if (viewportH > 0) {
+                    val anchorOffset = -(viewportH / 3)
+                    listState.animateScrollToItem(activeLyricIndex, scrollOffset = anchorOffset)
+                } else {
+                    val fallback = (activeLyricIndex - if (compactMode) 1 else 2).coerceAtLeast(0)
+                    listState.animateScrollToItem(fallback)
+                }
             }
         }
     }
@@ -1309,8 +1330,8 @@ private fun LyricsStageContent(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                contentPadding = PaddingValues(vertical = 48.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                contentPadding = PaddingValues(vertical = if (compactMode) 22.dp else 48.dp),
+                verticalArrangement = Arrangement.spacedBy(if (compactMode) 12.dp else 18.dp),
             ) {
                 itemsIndexed(
                     items = lyrics.lines,
@@ -1338,8 +1359,9 @@ private fun LyricsStageContent(
                             .clickable(enabled = line.timeMs != null) {
                                 line.timeMs?.let(onSeekTo)
                             }
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                            .padding(horizontal = if (compactMode) 6.dp else 10.dp, vertical = 4.dp)
                             .graphicsLayer {
+                                transformOrigin = TransformOrigin(0f, 0.5f)
                                 scaleX = lineScale
                                 scaleY = lineScale
                             }

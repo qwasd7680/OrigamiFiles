@@ -612,15 +612,17 @@ fun OrigamiApp(
                                     audioManager = viewModel.audioPlayer,
                                     keepAliveOnClose = playerMode,
                                     onClose = closeCurrentPreview,
-                                    onOpenExternal = { audio ->
-                                        viewModel.audioPlayer.stopAndClear()
-                                        if (audio.isRemoteSmb) {
-                                            viewModel.previews.closePreview()
-                                            viewModel.previews.openRemoteViaTempCache(audio, forceExternal = true)
-                                        } else {
-                                            viewModel.storageRepository.openWithExternalApp(audio.path)
+                                    onOpenExternal = if (!playerMode) {
+                                        { audio ->
+                                            viewModel.audioPlayer.stopAndClear()
+                                            if (audio.isRemoteSmb) {
+                                                viewModel.previews.closePreview()
+                                                viewModel.previews.openRemoteViaTempCache(audio, forceExternal = true)
+                                            } else {
+                                                viewModel.storageRepository.openWithExternalApp(audio.path)
+                                            }
                                         }
-                                    },
+                                    } else null,
                                     onAddToPlaylist = if (playerMode) {
                                         { audio -> pendingPlaylistTrackPath = audio.path }
                                     } else null,

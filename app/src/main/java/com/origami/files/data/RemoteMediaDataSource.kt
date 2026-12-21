@@ -12,8 +12,31 @@ import com.origami.files.i18n.AppStrings
 import java.io.IOException
 
 /**
+ * Thread-safe bounded LRU cache holding the exact offset-0 byte prefix of prebuffered remote
+ * audio tracks (previous & next neighbors) so track switching starts instantaneously from RAM.
+ */
+class PrebufferHeadCache(private val maxTracks: Int = 3) {
+    private val lock = Any()
+    private val map = object : LinkedHashMap<String, ByteArray>(maxTracks + 2, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean =
+            size > maxTracks
+    }
+
+    fun get(key: String): ByteArray? = synchronized(lock) { map[key] }
+
+    fun put(key: String, bytes: ByteArray) {
+        if (bytes.isEmpty()) return
+        synchronized(lock) { map[key] = bytes }
+    }
+
+    fun clear() = synchronized(lock) { map.clear() }
+}
+
+/**
  * Custom Media3 DataSource that streams SMB, FTP, and SFTP video/audio directly
  * without downloading the full file first (supports random-access seeking for .mov/.mp4).
+ * When a prebuffered head prefix exists for offset-0 reads, serves directly from RAM and
+ * seamlessly hands off to the network stream if playback reads beyond the cached prefix.
  */
 @OptIn(UnstableApi::class)
 class RemoteMediaDataSource(
@@ -21,12 +44,16 @@ class RemoteMediaDataSource(
     private val item: FileItem,
     private val sidecars: Map<Uri, FileItem>,
     private val chunkCache: ChunkBlockCache,
+    private val prebufferCache: PrebufferHeadCache? = null,
 ) : BaseDataSource(/* isNetwork = */ true) {
 
     private var currentUri: Uri? = null
     private var opened = false
     private var bytesRemaining: Long = C.LENGTH_UNSET.toLong()
     private var streamHandle: RemoteStream? = null
+    private var activeSource: FileItem? = null
+    private var currentPosition: Long = 0L
+    private var activePrefix: ByteArray? = null
 
     override fun open(dataSpec: DataSpec): Long {
         val source = sidecars[dataSpec.uri] ?: item
@@ -34,8 +61,26 @@ class RemoteMediaDataSource(
         val relPath = source.smbRelativePath ?: throw IOException(AppStrings.get(R.string.err_remote_path_missing))
 
         currentUri = dataSpec.uri
+        activeSource = source
+        currentPosition = dataSpec.position
         transferInitializing(dataSpec)
 
+        val cachedPrefix = prebufferCache?.get(source.path)
+            ?.takeIf { source.sizeBytes > 0L && dataSpec.position < it.size }
+        if (cachedPrefix != null) {
+            activePrefix = cachedPrefix
+            streamHandle = null
+            bytesRemaining = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
+                dataSpec.length
+            } else {
+                (source.sizeBytes - dataSpec.position).coerceAtLeast(0L)
+            }
+            opened = true
+            transferStarted(dataSpec)
+            return bytesRemaining
+        }
+
+        activePrefix = null
         try {
             val handle = repository.openBlockingStreamAt(connId, relPath, dataSpec.position, chunkCache)
             streamHandle = handle
@@ -65,8 +110,36 @@ class RemoteMediaDataSource(
             minOf(length.toLong(), bytesRemaining).toInt()
         }
 
+        // Serve from RAM prebuffer prefix if current position is inside the cached head bytes
+        val prefix = activePrefix
+        if (prefix != null && currentPosition < prefix.size) {
+            val pOff = currentPosition.toInt()
+            val copyLen = minOf(toRead, prefix.size - pOff)
+            System.arraycopy(prefix, pOff, buffer, offset, copyLen)
+            currentPosition += copyLen
+            if (bytesRemaining != C.LENGTH_UNSET.toLong()) {
+                bytesRemaining -= copyLen.toLong()
+            }
+            bytesTransferred(copyLen)
+            return copyLen
+        }
+
+        // Seamlessly open the live network stream once playback crosses past the prebuffered head
+        val stream = streamHandle ?: run {
+            val source = activeSource ?: throw IOException(AppStrings.get(R.string.err_remote_stream_not_open))
+            val connId = source.smbConnectionId ?: throw IOException(AppStrings.get(R.string.err_remote_conn_id_missing))
+            val relPath = source.smbRelativePath ?: throw IOException(AppStrings.get(R.string.err_remote_path_missing))
+            activePrefix = null
+            try {
+                repository.openBlockingStreamAt(connId, relPath, currentPosition, chunkCache).also {
+                    streamHandle = it
+                }
+            } catch (t: Throwable) {
+                throw IOException(t.message ?: AppStrings.get(R.string.err_remote_stream_open), t)
+            }
+        }
+
         val read = try {
-            val stream = streamHandle ?: throw IOException(AppStrings.get(R.string.err_remote_stream_not_open))
             stream.read(buffer, offset, toRead)
         } catch (t: Throwable) {
             throw IOException(t.message ?: AppStrings.get(R.string.err_remote_stream_read), t)
@@ -75,6 +148,7 @@ class RemoteMediaDataSource(
         if (read <= 0) {
             return C.RESULT_END_OF_INPUT
         }
+        currentPosition += read
         if (bytesRemaining != C.LENGTH_UNSET.toLong()) {
             bytesRemaining -= read.toLong()
         }
@@ -86,6 +160,8 @@ class RemoteMediaDataSource(
 
     override fun close() {
         currentUri = null
+        activeSource = null
+        activePrefix = null
         closeQuietly()
         if (opened) {
             opened = false
@@ -103,8 +179,9 @@ class RemoteMediaDataSource(
         private val item: FileItem,
         private val sidecars: Map<Uri, FileItem> = emptyMap(),
         private val chunkCache: ChunkBlockCache = ChunkBlockCache(maxChunks = 8),
+        private val prebufferCache: PrebufferHeadCache? = null,
     ) : DataSource.Factory {
         override fun createDataSource(): DataSource =
-            RemoteMediaDataSource(repository, item, sidecars, chunkCache)
+            RemoteMediaDataSource(repository, item, sidecars, chunkCache, prebufferCache)
     }
 }

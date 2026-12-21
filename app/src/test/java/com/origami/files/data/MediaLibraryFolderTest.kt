@@ -416,4 +416,23 @@ class MediaLibraryFolderTest {
         val removed = UserPlaylistCodec.removeTrack(renamed, "pl-2", "/music/a.flac", nowMs = 700L)
         assertEquals(listOf("/music/b.flac"), removed[1].trackPaths)
     }
+
+    @Test
+    fun prebufferHeadCacheEvictsLeastRecentlyUsedAndClears() {
+        val cache = PrebufferHeadCache(maxTracks = 2)
+        cache.put("a", byteArrayOf(1, 2, 3))
+        cache.put("b", byteArrayOf(4, 5, 6))
+        // Touch "a" so "b" becomes least recently used
+        assertEquals(3, cache.get("a")?.size)
+        cache.put("c", byteArrayOf(7, 8, 9))
+        assertNotNull(cache.get("a"))
+        assertNull(cache.get("b"))
+        assertNotNull(cache.get("c"))
+        // Empty byte arrays are ignored
+        cache.put("d", ByteArray(0))
+        assertNull(cache.get("d"))
+        cache.clear()
+        assertNull(cache.get("a"))
+        assertNull(cache.get("c"))
+    }
 }
