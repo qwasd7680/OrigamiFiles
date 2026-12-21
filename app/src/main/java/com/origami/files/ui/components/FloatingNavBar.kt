@@ -28,10 +28,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -87,7 +91,26 @@ enum class AppDestination(
     HOME(R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home),
     FILES(R.string.nav_files, Icons.Rounded.Folder, Icons.Outlined.Folder),
     CATEGORIES(R.string.nav_categories, Icons.Rounded.Category, Icons.Outlined.Category),
-    SETTINGS(R.string.nav_settings, Icons.Rounded.Settings, Icons.Outlined.Settings),
+    SETTINGS(R.string.nav_settings, Icons.Rounded.Settings, Icons.Outlined.Settings);
+
+    @StringRes
+    fun displayLabelRes(playerMode: Boolean): Int = if (!playerMode) {
+        labelRes
+    } else when (this) {
+        HOME -> R.string.nav_home
+        FILES -> R.string.nav_videos
+        CATEGORIES -> R.string.nav_music
+        SETTINGS -> R.string.nav_settings
+    }
+
+    fun displayIcon(selected: Boolean, playerMode: Boolean): ImageVector = if (!playerMode) {
+        if (selected) selectedIcon else unselectedIcon
+    } else when (this) {
+        HOME -> if (selected) Icons.Rounded.Home else Icons.Outlined.Home
+        FILES -> if (selected) Icons.Rounded.Movie else Icons.Outlined.Movie
+        CATEGORIES -> if (selected) Icons.Rounded.MusicNote else Icons.Outlined.MusicNote
+        SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
+    }
 }
 
 private fun rubberBand(overshoot: Float, limit: Float = 0.28f): Float {
@@ -109,13 +132,14 @@ private fun applyBoundsWithRubberBand(rawPos: Float, lastIndex: Int): Float {
 fun OrigamiBottomNav(
     current: AppDestination,
     onSelect: (AppDestination) -> Unit,
+    playerMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val style = AppTheme.settings.navBarStyle
     if (style == NavBarStyle.FLOATING) {
-        FloatingNavDock(current = current, onSelect = onSelect, modifier = modifier)
+        FloatingNavDock(current = current, onSelect = onSelect, playerMode = playerMode, modifier = modifier)
     } else {
-        DockedBottomNav(current = current, onSelect = onSelect, modifier = modifier)
+        DockedBottomNav(current = current, onSelect = onSelect, playerMode = playerMode, modifier = modifier)
     }
 }
 
@@ -123,6 +147,7 @@ fun OrigamiBottomNav(
 private fun FloatingNavDock(
     current: AppDestination,
     onSelect: (AppDestination) -> Unit,
+    playerMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val spacing = AppTheme.spacing
@@ -325,9 +350,9 @@ private fun FloatingNavDock(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                             ) {
-                                val destLabel = stringResource(dest.labelRes)
+                                val destLabel = stringResource(dest.displayLabelRes(playerMode))
                                 Icon(
-                                    imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                    imageVector = dest.displayIcon(selected, playerMode),
                                     contentDescription = destLabel,
                                     tint = tint,
                                     modifier = Modifier
@@ -361,6 +386,7 @@ private fun FloatingNavDock(
 private fun DockedBottomNav(
     current: AppDestination,
     onSelect: (AppDestination) -> Unit,
+    playerMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val scheme = AppTheme.colorScheme
@@ -506,9 +532,9 @@ private fun DockedBottomNav(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
-                            val destLabel = stringResource(dest.labelRes)
+                            val destLabel = stringResource(dest.displayLabelRes(playerMode))
                             Icon(
-                                imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                                imageVector = dest.displayIcon(selected, playerMode),
                                 contentDescription = destLabel,
                                 tint = tint,
                                 modifier = Modifier
@@ -540,6 +566,7 @@ private fun DockedBottomNav(
 fun OrigamiNavRail(
     current: AppDestination,
     onSelect: (AppDestination) -> Unit,
+    playerMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     NavigationRail(
@@ -549,13 +576,13 @@ fun OrigamiNavRail(
         Spacer(Modifier.height(AppSpace.space16))
         AppDestination.entries.forEach { dest ->
             val selected = dest == current
-            val destLabel = stringResource(dest.labelRes)
+            val destLabel = stringResource(dest.displayLabelRes(playerMode))
             NavigationRailItem(
                 selected = selected,
                 onClick = { onSelect(dest) },
                 icon = {
                     Icon(
-                        imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
+                        imageVector = dest.displayIcon(selected, playerMode),
                         contentDescription = destLabel,
                     )
                 },

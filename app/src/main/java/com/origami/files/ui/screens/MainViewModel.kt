@@ -127,6 +127,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         openSmbConnection = { cfg, path -> openSmbConnection(cfg, path, preserveEntryOrigin = true) },
         showDetails = details::showDetails,
     )
+    internal val playerLibrary = PlayerLibraryController(
+        viewModelScope, storageRepository, remoteFiles, playbackHistoryStore, preferences, notify,
+    )
 
     init {
         viewModelScope.launch(Dispatchers.IO) {

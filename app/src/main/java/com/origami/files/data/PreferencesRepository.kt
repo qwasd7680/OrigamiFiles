@@ -45,6 +45,9 @@ data class AppPreferences(
     val playbackHistoryEnabled: Boolean = true,
     val playbackHistoryRetentionDays: Int = PlaybackHistoryRetention.DAYS_30.days,
     val pinnedFolders: List<PinnedFolder> = emptyList(),
+    val playerModeEnabled: Boolean = false,
+    val playerFilterShortAudio: Boolean = true,
+    val mediaLibraryFolders: List<MediaLibraryFolder> = emptyList(),
     val connectionStorageError: Boolean = false,
     val smbConnections: List<SmbConnectionConfig> = emptyList(),
 )
@@ -75,6 +78,9 @@ class PreferencesRepository(private val context: Context) {
         val PLAYBACK_HISTORY_ENABLED = booleanPreferencesKey("playback_history_enabled")
         val PLAYBACK_HISTORY_RETENTION_DAYS = intPreferencesKey("playback_history_retention_days")
         val PINNED_FOLDERS = stringPreferencesKey("pinned_folders_tsv")
+        val PLAYER_MODE = booleanPreferencesKey("player_mode_enabled")
+        val PLAYER_FILTER_SHORT_AUDIO = booleanPreferencesKey("player_filter_short_audio")
+        val MEDIA_LIBRARY_FOLDERS = stringPreferencesKey("media_library_folders_tsv")
         val SMB_CONNECTIONS = stringPreferencesKey("smb_connections_json")
     }
 
@@ -118,6 +124,9 @@ class PreferencesRepository(private val context: Context) {
             playbackHistoryEnabled = prefs[Keys.PLAYBACK_HISTORY_ENABLED] ?: true,
             playbackHistoryRetentionDays = prefs[Keys.PLAYBACK_HISTORY_RETENTION_DAYS] ?: PlaybackHistoryRetention.DAYS_30.days,
             pinnedFolders = PinnedFolderStore.decode(prefs[Keys.PINNED_FOLDERS]),
+            playerModeEnabled = prefs[Keys.PLAYER_MODE] ?: false,
+            playerFilterShortAudio = prefs[Keys.PLAYER_FILTER_SHORT_AUDIO] ?: true,
+            mediaLibraryFolders = MediaLibraryFolderStore.decode(prefs[Keys.MEDIA_LIBRARY_FOLDERS]),
         )
     }
 
@@ -206,6 +215,18 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setPinnedFolders(folders: List<PinnedFolder>) {
         context.dataStore.edit { it[Keys.PINNED_FOLDERS] = PinnedFolderStore.encode(folders) }
+    }
+
+    suspend fun setPlayerModeEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PLAYER_MODE] = enabled }
+    }
+
+    suspend fun setPlayerFilterShortAudio(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.PLAYER_FILTER_SHORT_AUDIO] = enabled }
+    }
+
+    suspend fun setMediaLibraryFolders(folders: List<MediaLibraryFolder>) {
+        context.dataStore.edit { it[Keys.MEDIA_LIBRARY_FOLDERS] = MediaLibraryFolderStore.encode(folders) }
     }
 
     private val vault = ConnectionVault(context.noBackupFilesDir)

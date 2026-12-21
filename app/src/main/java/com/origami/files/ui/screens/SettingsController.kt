@@ -164,4 +164,48 @@ internal class SettingsController(
             }
         }
     }
+
+    fun setPlayerModeEnabled(enabled: Boolean) {
+        scope.launch {
+            preferencesRepository.setPlayerModeEnabled(enabled)
+        }
+    }
+
+    fun setPlayerFilterShortAudio(enabled: Boolean) {
+        scope.launch {
+            preferencesRepository.setPlayerFilterShortAudio(enabled)
+        }
+    }
+
+    fun addMediaLibraryFolder(folder: com.origami.files.data.MediaLibraryFolder) {
+        scope.launch {
+            val next = com.origami.files.data.MediaLibraryFolderStore.addOrUpdate(
+                preferences.value.mediaLibraryFolders,
+                folder,
+            )
+            preferencesRepository.setMediaLibraryFolders(next)
+            showBanner(AppStrings.get(R.string.player_folder_added, folder.label), BannerTone.SUCCESS)
+        }
+    }
+
+    fun removeMediaLibraryFolder(path: String) {
+        scope.launch {
+            val next = com.origami.files.data.MediaLibraryFolderStore.remove(
+                preferences.value.mediaLibraryFolders,
+                path,
+            )
+            preferencesRepository.setMediaLibraryFolders(next)
+        }
+    }
+
+    fun updateMediaLibraryFolderKind(path: String, kind: com.origami.files.data.MediaFolderKind) {
+        scope.launch {
+            val next = com.origami.files.data.MediaLibraryFolderStore.updateKind(
+                preferences.value.mediaLibraryFolders,
+                path,
+                kind,
+            )
+            preferencesRepository.setMediaLibraryFolders(next)
+        }
+    }
 }

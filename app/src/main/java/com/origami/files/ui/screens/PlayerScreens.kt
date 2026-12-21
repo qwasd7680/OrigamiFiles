@@ -1,0 +1,2056 @@
+package com.origami.files.ui.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.CreateNewFolder
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.origami.files.R
+import com.origami.files.data.FileFormatters
+import com.origami.files.data.FileItem
+import com.origami.files.data.MediaFolderKind
+import com.origami.files.data.MediaLibraryFolder
+import com.origami.files.data.SmbConnectionConfig
+import com.origami.files.ui.components.DashboardCard
+import com.origami.files.ui.components.DashboardCardHeader
+import com.origami.files.ui.components.EmptyStateView
+import com.origami.files.ui.components.FileThumbnail
+import com.origami.files.ui.components.GlassCircleButton
+import com.origami.files.ui.components.GroupedListSection
+import com.origami.files.ui.components.ListRowDivider
+import com.origami.files.ui.components.PrismListRow
+import com.origami.files.ui.components.StatusPill
+import com.origami.files.ui.theme.AppAccents
+import com.origami.files.ui.theme.AppShapes
+import com.origami.files.ui.theme.AppSizes
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppTheme
+import com.origami.files.ui.theme.FileCategory
+import com.origami.files.ui.theme.SurfaceLevel
+import com.origami.files.ui.theme.currentSurfaceColor
+import java.io.File
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  1. Origami Player — Home Screen
+// ═══════════════════════════════════════════════════════════════════════════════
+
+@Composable
+fun PlayerHomeScreen(
+    state: PlayerLibraryUiState,
+    mediaFolders: List<MediaLibraryFolder>,
+    hasAllFilesAccess: Boolean,
+    onRequestPermission: () -> Unit,
+    onRefresh: () -> Unit,
+    onOpenFolderPicker: (MediaFolderKind) -> Unit,
+    onOpenFolderInPlayer: (MediaLibraryFolder) -> Unit,
+    onRemoveFolder: (String) -> Unit,
+    onPlayHistoryItem: (PlayerHistoryItem) -> Unit,
+    onPlayVideo: (FileItem) -> Unit,
+    onPlayMusic: (FileItem, List<FileItem>) -> Unit,
+    onShuffleMusic: () -> Unit,
+    onSeeAllVideos: () -> Unit,
+    onSeeAllMusic: () -> Unit,
+    bottomPadding: PaddingValues,
+    listState: LazyListState = rememberLazyListState(),
+    modifier: Modifier = Modifier,
+) {
+    val spacing = AppTheme.spacing
+    val scheme = AppTheme.colorScheme
+    val sideMargin = if (spacing.viewMode.isDesktop) AppSpace.space20 else spacing.mobileSideMargin
+
+    LazyColumn(
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .background(currentSurfaceColor(SurfaceLevel.PAGE)),
+        contentPadding = PaddingValues(
+            start = sideMargin,
+            end = sideMargin,
+            top = AppSpace.space8,
+            bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance,
+        ),
+        verticalArrangement = Arrangement.spacedBy(spacing.cardGap),
+    ) {
+        // Header: "Origami Player"
+        item(key = "player_header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(top = AppSpace.space8, bottom = AppSpace.space8),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.player_app_name),
+                        style = AppText.LARGE_TITLE.style(
+                            emphasized = true,
+                            fontFamily = AppTheme.fontFamily,
+                        ),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (mediaFolders.isNotEmpty()) {
+                            stringResource(
+                                R.string.player_home_subtitle_folders,
+                                state.allVideos.size,
+                                state.allMusic.size,
+                                mediaFolders.size,
+                            )
+                        } else {
+                            stringResource(
+                                R.string.player_home_subtitle,
+                                state.allVideos.size,
+                                state.allMusic.size,
+                            )
+                        },
+                        style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
+                    GlassCircleButton(
+                        icon = Icons.Rounded.CreateNewFolder,
+                        contentDescription = stringResource(R.string.player_manage_folders),
+                        onClick = { onOpenFolderPicker(MediaFolderKind.BOTH) },
+                    )
+                    GlassCircleButton(
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = stringResource(R.string.common_refresh),
+                        onClick = onRefresh,
+                    )
+                }
+            }
+        }
+
+        // Permission banner when needed
+        if (!hasAllFilesAccess) {
+            item(key = "player_perm") {
+                DashboardCard(
+                    padding = PaddingValues(horizontal = AppSpace.space18, vertical = AppSpace.space14),
+                    onClick = onRequestPermission,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
+                    ) {
+                        StatusPill(label = stringResource(R.string.home_sandbox_mode), isWarning = true)
+                        Text(
+                            text = stringResource(R.string.player_grant_access_hint),
+                            style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = scheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        // Hero "Continue Playing" card + Recent Playback strip
+        if (state.history.isNotEmpty()) {
+            val hero = state.history.first()
+            val moreHistory = state.history.drop(1).take(8)
+            item(key = "player_hero") {
+                ContinuePlayingHeroCard(
+                    hero = hero,
+                    moreHistory = moreHistory,
+                    onPlay = onPlayHistoryItem,
+                )
+            }
+        }
+
+        // Recent Videos horizontal poster rail
+        item(key = "player_videos_rail") {
+            DashboardCard(padding = PaddingValues(vertical = AppSpace.space16)) {
+                Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space12)) {
+                    DashboardCardHeader(
+                        title = stringResource(R.string.player_recent_videos),
+                        icon = Icons.Rounded.Movie,
+                        modifier = Modifier.padding(horizontal = AppSpace.space18),
+                        trailing = {
+                            if (state.allVideos.isNotEmpty()) {
+                                Text(
+                                    text = stringResource(R.string.player_see_all),
+                                    style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                    color = scheme.primary,
+                                    modifier = Modifier
+                                        .clip(AppShapes.Full)
+                                        .clickable(onClick = onSeeAllVideos)
+                                        .padding(horizontal = AppSpace.space10, vertical = AppSpace.space4),
+                                )
+                            }
+                        },
+                    )
+                    if (state.isLoadingHome && state.allVideos.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = AppSpace.space24),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                        }
+                    } else if (state.allVideos.isEmpty()) {
+                        EmptyRailPrompt(
+                            text = stringResource(R.string.player_empty_videos_short),
+                            actionLabel = stringResource(R.string.player_add_folder),
+                            onAction = { onOpenFolderPicker(MediaFolderKind.VIDEO) },
+                        )
+                    } else {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = AppSpace.space18),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
+                        ) {
+                            items(state.allVideos.take(12), key = { "hv_${it.path}" }) { video ->
+                                VideoPosterRailCard(
+                                    item = video,
+                                    onClick = { onPlayVideo(video) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Music Picks horizontal album-art rail
+        item(key = "player_music_rail") {
+            DashboardCard(padding = PaddingValues(vertical = AppSpace.space16)) {
+                Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space12)) {
+                    DashboardCardHeader(
+                        title = stringResource(R.string.player_music_picks),
+                        icon = Icons.Rounded.MusicNote,
+                        modifier = Modifier.padding(horizontal = AppSpace.space18),
+                        trailing = {
+                            if (state.allMusic.isNotEmpty()) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(AppShapes.Full)
+                                            .background(scheme.primaryContainer.copy(alpha = 0.7f))
+                                            .clickable(onClick = onShuffleMusic)
+                                            .padding(horizontal = AppSpace.space10, vertical = AppSpace.space4),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Shuffle,
+                                            contentDescription = null,
+                                            tint = scheme.onPrimaryContainer,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.player_shuffle),
+                                            style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                            color = scheme.onPrimaryContainer,
+                                        )
+                                    }
+                                    Text(
+                                        text = stringResource(R.string.player_see_all),
+                                        style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                        color = scheme.primary,
+                                        modifier = Modifier
+                                            .clip(AppShapes.Full)
+                                            .clickable(onClick = onSeeAllMusic)
+                                            .padding(horizontal = AppSpace.space8, vertical = AppSpace.space4),
+                                    )
+                                }
+                            }
+                        },
+                    )
+                    if (state.isLoadingHome && state.allMusic.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = AppSpace.space24),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                        }
+                    } else if (state.allMusic.isEmpty()) {
+                        EmptyRailPrompt(
+                            text = stringResource(R.string.player_empty_music_short),
+                            actionLabel = stringResource(R.string.player_add_folder),
+                            onAction = { onOpenFolderPicker(MediaFolderKind.MUSIC) },
+                        )
+                    } else {
+                        val picks = state.allMusic.take(15)
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = AppSpace.space18),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
+                        ) {
+                            items(picks, key = { "hm_${it.path}" }) { track ->
+                                MusicAlbumRailCard(
+                                    item = track,
+                                    onClick = { onPlayMusic(track, state.allMusic) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // User-added Media Library Folders
+        item(key = "player_folders_card") {
+            DashboardCard(padding = PaddingValues(vertical = AppSpace.space14)) {
+                Column {
+                    DashboardCardHeader(
+                        title = stringResource(R.string.player_media_folders),
+                        icon = Icons.Rounded.FolderOpen,
+                        modifier = Modifier.padding(horizontal = AppSpace.space18),
+                        trailing = {
+                            Text(
+                                text = stringResource(R.string.common_add),
+                                style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                color = scheme.primary,
+                                modifier = Modifier
+                                    .clip(AppShapes.Full)
+                                    .clickable { onOpenFolderPicker(MediaFolderKind.BOTH) }
+                                    .padding(horizontal = AppSpace.space10, vertical = AppSpace.space4),
+                            )
+                        },
+                    )
+                    if (mediaFolders.isEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AppSpace.space18, vertical = AppSpace.space12),
+                            verticalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.player_folders_empty_desc),
+                                style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                                color = scheme.onSurfaceVariant,
+                            )
+                            FilledTonalButton(
+                                onClick = { onOpenFolderPicker(MediaFolderKind.BOTH) },
+                                shape = AppShapes.Full,
+                            ) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(AppSpace.space6))
+                                Text(stringResource(R.string.player_add_remote_or_local_folder))
+                            }
+                        }
+                    } else {
+                        Spacer(Modifier.height(AppSpace.space4))
+                        mediaFolders.forEachIndexed { idx, folder ->
+                            if (idx > 0) {
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(horizontal = AppSpace.space18),
+                                    thickness = AppSizes.hairline,
+                                    color = scheme.outlineVariant.copy(alpha = 0.6f),
+                                )
+                            }
+                            MediaFolderRow(
+                                folder = folder,
+                                onClick = { onOpenFolderInPlayer(folder) },
+                                onRemove = { onRemoveFolder(folder.path) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ContinuePlayingHeroCard(
+    hero: PlayerHistoryItem,
+    moreHistory: List<PlayerHistoryItem>,
+    onPlay: (PlayerHistoryItem) -> Unit,
+) {
+    val scheme = AppTheme.colorScheme
+    val isDark = AppTheme.isDark
+    val accentBg = Brush.linearGradient(
+        colors = listOf(
+            scheme.primaryContainer.copy(alpha = if (isDark) 0.42f else 0.55f),
+            scheme.secondaryContainer.copy(alpha = if (isDark) 0.28f else 0.35f),
+        ),
+    )
+
+    DashboardCard(
+        padding = PaddingValues(0.dp),
+        clipContent = true,
+        onClick = { onPlay(hero) },
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(accentBg)
+                .padding(AppSpace.space18),
+            verticalArrangement = Arrangement.spacedBy(AppSpace.space14),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.History,
+                    contentDescription = null,
+                    tint = scheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = stringResource(R.string.player_continue_playing),
+                    style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    color = scheme.primary,
+                )
+                Spacer(Modifier.weight(1f))
+                MediaSourceTag(
+                    label = hero.item.remoteProtocol?.label
+                        ?: stringResource(R.string.player_source_local),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(AppSpace.space14),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (hero.entry.isVideo) {
+                    FileThumbnail(
+                        item = hero.item,
+                        size = null,
+                        shape = AppShapes.Md,
+                        modifier = Modifier
+                            .width(124.dp)
+                            .aspectRatio(16f / 9f),
+                    )
+                } else {
+                    FileThumbnail(
+                        item = hero.item,
+                        size = 84.dp,
+                        shape = AppShapes.Md,
+                    )
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
+                ) {
+                    Text(
+                        text = hero.item.name.substringBeforeLast('.').ifBlank { hero.item.name },
+                        style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val timeSubtitle = if (hero.entry.durationMs > 0L) {
+                        stringResource(
+                            R.string.player_progress_fmt,
+                            FileFormatters.formatDuration(hero.entry.positionMs),
+                            FileFormatters.formatDuration(hero.entry.durationMs),
+                        )
+                    } else {
+                        FileFormatters.formatDuration(hero.entry.positionMs)
+                    }
+                    Text(
+                        text = timeSubtitle,
+                        style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurfaceVariant,
+                    )
+                    if (hero.entry.durationMs > 0L) {
+                        LinearProgressIndicator(
+                            progress = { hero.progress },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(5.dp)
+                                .clip(AppShapes.Full),
+                            color = scheme.primary,
+                            trackColor = scheme.onSurface.copy(alpha = 0.14f),
+                            strokeCap = StrokeCap.Round,
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                Button(
+                    onClick = { onPlay(hero) },
+                    shape = AppShapes.Full,
+                    contentPadding = PaddingValues(horizontal = AppSpace.space18, vertical = AppSpace.space8),
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(AppSpace.space4))
+                    Text(
+                        text = stringResource(R.string.player_resume_btn),
+                        style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    )
+                }
+            }
+
+            if (moreHistory.isNotEmpty()) {
+                HorizontalDivider(
+                    thickness = AppSizes.hairline,
+                    color = scheme.onSurface.copy(alpha = 0.08f),
+                )
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                ) {
+                    items(moreHistory, key = { "hist_${it.entry.mediaKey}" }) { hist ->
+                        Row(
+                            modifier = Modifier
+                                .width(204.dp)
+                                .clip(AppShapes.Md)
+                                .background(currentSurfaceColor(SurfaceLevel.CARD).copy(alpha = 0.82f))
+                                .clickable { onPlay(hist) }
+                                .padding(AppSpace.space8),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                        ) {
+                            FileThumbnail(
+                                item = hist.item,
+                                size = 44.dp,
+                                shape = AppShapes.Sm,
+                            )
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(AppSpace.space4),
+                            ) {
+                                Text(
+                                    text = hist.item.name.substringBeforeLast('.').ifBlank { hist.item.name },
+                                    style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (hist.entry.durationMs > 0L) {
+                                    LinearProgressIndicator(
+                                        progress = { hist.progress },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(3.dp)
+                                            .clip(AppShapes.Full),
+                                        color = scheme.primary,
+                                        trackColor = scheme.onSurface.copy(alpha = 0.12f),
+                                        strokeCap = StrokeCap.Round,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoPosterRailCard(
+    item: FileItem,
+    onClick: () -> Unit,
+) {
+    val scheme = AppTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .width(184.dp)
+            .clip(AppShapes.Md)
+            .clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
+    ) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            FileThumbnail(
+                item = item,
+                size = null,
+                shape = AppShapes.Md,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 9f),
+            )
+            item.remoteProtocol?.let { proto ->
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(AppSpace.space6)
+                        .background(Color.Black.copy(alpha = 0.58f), AppShapes.Full)
+                        .padding(horizontal = AppSpace.space6, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = proto.label,
+                        style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+        Text(
+            text = item.name.substringBeforeLast('.').ifBlank { item.name },
+            style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+            color = scheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = buildMediaItemMeta(item),
+            style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun MusicAlbumRailCard(
+    item: FileItem,
+    onClick: () -> Unit,
+) {
+    val scheme = AppTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .width(126.dp)
+            .clip(AppShapes.Md)
+            .clickable(onClick = onClick),
+        verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
+    ) {
+        Box {
+            FileThumbnail(
+                item = item,
+                size = 126.dp,
+                shape = AppShapes.Md,
+            )
+            item.remoteProtocol?.let { proto ->
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(AppSpace.space6)
+                        .background(Color.Black.copy(alpha = 0.58f), AppShapes.Full)
+                        .padding(horizontal = AppSpace.space6, vertical = 2.dp),
+                ) {
+                    Text(
+                        text = proto.label,
+                        style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+        Text(
+            text = item.name.substringBeforeLast('.').ifBlank { item.name },
+            style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+            color = scheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = buildMediaItemMeta(item),
+            style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun EmptyRailPrompt(
+    text: String,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    val scheme = AppTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = AppSpace.space18, vertical = AppSpace.space6),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = text,
+            style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+            color = scheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onAction) {
+            Text(actionLabel)
+        }
+    }
+}
+
+@Composable
+private fun MediaFolderRow(
+    folder: MediaLibraryFolder,
+    onClick: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val scheme = AppTheme.colorScheme
+    val iconColor = if (folder.isRemote) AppAccents.blue else AppAccents.teal
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = AppSpace.space18, vertical = AppSpace.space12),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(AppShapes.Sm)
+                .background(iconColor.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (folder.isRemote) Icons.Rounded.Cloud else Icons.Rounded.Folder,
+                contentDescription = null,
+                tint = iconColor,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = folder.label,
+                style = AppText.BODY.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val sub = if (folder.isRemote) {
+                val proto = folder.protocol?.label ?: "Remote"
+                val rel = folder.remotePath.orEmpty().ifBlank { "/" }
+                "$proto · $rel"
+            } else {
+                folder.path
+            }
+            Text(
+                text = sub,
+                style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        MediaSourceTag(label = stringResource(folder.kind.labelRes()))
+        IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
+            Icon(
+                imageVector = Icons.Rounded.DeleteOutline,
+                contentDescription = stringResource(R.string.common_delete),
+                tint = scheme.onSurfaceVariant,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  2. Origami Player — Video Library Screen
+// ═══════════════════════════════════════════════════════════════════════════════
+
+@Composable
+fun PlayerVideoScreen(
+    browse: PlayerBrowseState,
+    mediaFolders: List<MediaLibraryFolder>,
+    onSelectSource: (String, MediaLibraryFolder?) -> Unit,
+    onOpenSubfolder: (FileItem) -> Unit,
+    onNavigateUp: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onOpenFolderPicker: () -> Unit,
+    onRetry: () -> Unit,
+    onPlayVideo: (FileItem, List<FileItem>) -> Unit,
+    bottomPadding: PaddingValues,
+    listState: LazyListState = rememberLazyListState(),
+    modifier: Modifier = Modifier,
+) {
+    val spacing = AppTheme.spacing
+    val scheme = AppTheme.colorScheme
+    val sideMargin = if (spacing.viewMode.isDesktop) AppSpace.space20 else spacing.mobileSideMargin
+    var searchOpen by remember { mutableStateOf(false) }
+
+    val videoFolders = remember(mediaFolders) { mediaFolders.filter { it.matchesVideo() } }
+    val filteredItems = remember(browse.visibleItems, browse.searchQuery) {
+        val q = browse.searchQuery.trim()
+        if (q.isEmpty()) browse.visibleItems
+        else browse.visibleItems.filter { it.name.contains(q, ignoreCase = true) }
+    }
+    val subDirs = remember(filteredItems) { filteredItems.filter { it.isDirectory } }
+    val videos = remember(filteredItems) { filteredItems.filter { !it.isDirectory } }
+
+    LazyColumn(
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .background(currentSurfaceColor(SurfaceLevel.PAGE)),
+        contentPadding = PaddingValues(
+            start = sideMargin,
+            end = sideMargin,
+            top = AppSpace.space8,
+            bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance,
+        ),
+        verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
+    ) {
+        // Header
+        item(key = "vid_header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(top = AppSpace.space8, bottom = AppSpace.space4),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.nav_videos),
+                        style = AppText.LARGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.player_videos_count, videos.size),
+                        style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
+                    GlassCircleButton(
+                        icon = if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                        contentDescription = stringResource(R.string.common_search),
+                        active = searchOpen,
+                        onClick = {
+                            searchOpen = !searchOpen
+                            if (!searchOpen) onSearchQueryChange("")
+                        },
+                    )
+                    GlassCircleButton(
+                        icon = Icons.Rounded.CreateNewFolder,
+                        contentDescription = stringResource(R.string.player_add_folder),
+                        onClick = onOpenFolderPicker,
+                    )
+                }
+            }
+        }
+
+        // Expandable search field
+        item(key = "vid_search") {
+            AnimatedVisibility(
+                visible = searchOpen,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                PlayerSearchField(
+                    query = browse.searchQuery,
+                    placeholder = stringResource(R.string.player_search_videos),
+                    onQueryChange = onSearchQueryChange,
+                )
+            }
+        }
+
+        // Source chips
+        item(key = "vid_sources") {
+            MediaSourceChipRow(
+                selectedKey = browse.selectedSourceKey,
+                localLabel = stringResource(R.string.player_source_local_videos),
+                folders = videoFolders,
+                onSelectSource = onSelectSource,
+                onAddFolder = onOpenFolderPicker,
+            )
+        }
+
+        // Subfolder back breadcrumb
+        if (browse.canNavigateUp && browse.activeFolder != null) {
+            item(key = "vid_breadcrumb") {
+                SubfolderBackBar(
+                    title = "${browse.activeFolder.label} / ${browse.subPath}",
+                    onBack = onNavigateUp,
+                )
+            }
+        }
+
+        // Loading / Error / Empty / List
+        when {
+            browse.isLoading -> {
+                item(key = "vid_loading") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = AppSpace.space48),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator()
+                    }
+                }
+            }
+            browse.error != null -> {
+                item(key = "vid_error") {
+                    EmptyStateView(
+                        icon = Icons.Rounded.VideoLibrary,
+                        title = stringResource(R.string.player_load_failed),
+                        description = browse.error,
+                        actionLabel = stringResource(R.string.common_retry),
+                        onAction = onRetry,
+                    )
+                }
+            }
+            subDirs.isEmpty() && videos.isEmpty() -> {
+                item(key = "vid_empty") {
+                    EmptyStateView(
+                        icon = Icons.Rounded.Movie,
+                        title = stringResource(R.string.player_empty_videos_title),
+                        description = stringResource(R.string.player_empty_videos_desc),
+                        actionLabel = stringResource(R.string.player_add_folder),
+                        onAction = onOpenFolderPicker,
+                    )
+                }
+            }
+            else -> {
+                if (subDirs.isNotEmpty()) {
+                    item(key = "vid_subdirs") {
+                        DashboardCard(padding = PaddingValues(vertical = AppSpace.space4)) {
+                            Column {
+                                subDirs.forEachIndexed { idx, dir ->
+                                    if (idx > 0) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = AppSpace.space16),
+                                            thickness = AppSizes.hairline,
+                                            color = scheme.outlineVariant.copy(alpha = 0.6f),
+                                        )
+                                    }
+                                    SubfolderItemRow(
+                                        name = dir.name,
+                                        subtitle = null,
+                                        onClick = { onOpenSubfolder(dir) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                items(videos, key = { "v_${it.path}" }) { video ->
+                    VideoListCard(
+                        item = video,
+                        onClick = { onPlayVideo(video, browse.rawSiblings) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoListCard(
+    item: FileItem,
+    onClick: () -> Unit,
+) {
+    val scheme = AppTheme.colorScheme
+    DashboardCard(
+        padding = PaddingValues(AppSpace.space10),
+        onClick = onClick,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(modifier = Modifier.width(132.dp)) {
+                FileThumbnail(
+                    item = item,
+                    size = null,
+                    shape = AppShapes.Sm,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f),
+                )
+                item.remoteProtocol?.let { proto ->
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(AppSpace.space4)
+                            .background(Color.Black.copy(alpha = 0.6f), AppShapes.Full)
+                            .padding(horizontal = AppSpace.space5, vertical = 1.dp),
+                    ) {
+                        Text(
+                            text = proto.label,
+                            style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = Color.White,
+                        )
+                    }
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(AppSpace.space4),
+            ) {
+                Text(
+                    text = item.name.substringBeforeLast('.').ifBlank { item.name },
+                    style = AppText.BODY.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    color = scheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = buildMediaItemMeta(item),
+                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  3. Origami Player — Music Library Screen
+// ═══════════════════════════════════════════════════════════════════════════════
+
+@Composable
+fun PlayerMusicScreen(
+    browse: PlayerBrowseState,
+    mediaFolders: List<MediaLibraryFolder>,
+    onSelectSource: (String, MediaLibraryFolder?) -> Unit,
+    onOpenSubfolder: (FileItem) -> Unit,
+    onNavigateUp: () -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onOpenFolderPicker: () -> Unit,
+    onRetry: () -> Unit,
+    onPlayMusic: (FileItem, List<FileItem>) -> Unit,
+    bottomPadding: PaddingValues,
+    listState: LazyListState = rememberLazyListState(),
+    modifier: Modifier = Modifier,
+) {
+    val spacing = AppTheme.spacing
+    val scheme = AppTheme.colorScheme
+    val sideMargin = if (spacing.viewMode.isDesktop) AppSpace.space20 else spacing.mobileSideMargin
+    var searchOpen by remember { mutableStateOf(false) }
+    var groupByFolder by remember { mutableStateOf(false) }
+
+    val musicFolders = remember(mediaFolders) { mediaFolders.filter { it.matchesMusic() } }
+    val filteredItems = remember(browse.visibleItems, browse.searchQuery) {
+        val q = browse.searchQuery.trim()
+        if (q.isEmpty()) browse.visibleItems
+        else browse.visibleItems.filter { it.name.contains(q, ignoreCase = true) }
+    }
+    val subDirs = remember(filteredItems) { filteredItems.filter { it.isDirectory } }
+    val tracks = remember(filteredItems) { filteredItems.filter { !it.isDirectory } }
+
+    LazyColumn(
+        state = listState,
+        modifier = modifier
+            .fillMaxSize()
+            .background(currentSurfaceColor(SurfaceLevel.PAGE)),
+        contentPadding = PaddingValues(
+            start = sideMargin,
+            end = sideMargin,
+            top = AppSpace.space8,
+            bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance,
+        ),
+        verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
+    ) {
+        // Header
+        item(key = "mus_header") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(top = AppSpace.space8, bottom = AppSpace.space4),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.nav_music),
+                        style = AppText.LARGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.player_tracks_count, tracks.size),
+                        style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
+                    GlassCircleButton(
+                        icon = if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                        contentDescription = stringResource(R.string.common_search),
+                        active = searchOpen,
+                        onClick = {
+                            searchOpen = !searchOpen
+                            if (!searchOpen) onSearchQueryChange("")
+                        },
+                    )
+                    GlassCircleButton(
+                        icon = Icons.Rounded.CreateNewFolder,
+                        contentDescription = stringResource(R.string.player_add_folder),
+                        onClick = onOpenFolderPicker,
+                    )
+                }
+            }
+        }
+
+        // Expandable search bar
+        item(key = "mus_search") {
+            AnimatedVisibility(
+                visible = searchOpen,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
+                PlayerSearchField(
+                    query = browse.searchQuery,
+                    placeholder = stringResource(R.string.player_search_music),
+                    onQueryChange = onSearchQueryChange,
+                )
+            }
+        }
+
+        // Play All / Shuffle + view toggle row
+        if (tracks.isNotEmpty()) {
+            item(key = "mus_actions") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button(
+                        onClick = { onPlayMusic(tracks.first(), browse.rawSiblings) },
+                        shape = AppShapes.Full,
+                        contentPadding = PaddingValues(horizontal = AppSpace.space16, vertical = AppSpace.space8),
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(AppSpace.space4))
+                        Text(stringResource(R.string.player_play_all))
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            val shuffled = tracks.shuffled()
+                            if (shuffled.isNotEmpty()) onPlayMusic(shuffled.first(), shuffled)
+                        },
+                        shape = AppShapes.Full,
+                        contentPadding = PaddingValues(horizontal = AppSpace.space14, vertical = AppSpace.space8),
+                    ) {
+                        Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(17.dp))
+                        Spacer(Modifier.width(AppSpace.space4))
+                        Text(stringResource(R.string.player_shuffle))
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (browse.activeFolder == null) {
+                        Row(
+                            modifier = Modifier
+                                .clip(AppShapes.Full)
+                                .background(currentSurfaceColor(SurfaceLevel.CARD))
+                                .border(AppSizes.hairline, scheme.outlineVariant, AppShapes.Full)
+                                .clickable { groupByFolder = !groupByFolder }
+                                .padding(horizontal = AppSpace.space10, vertical = AppSpace.space6),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
+                        ) {
+                            Icon(
+                                imageVector = if (groupByFolder) Icons.Rounded.Album else Icons.Rounded.LibraryMusic,
+                                contentDescription = null,
+                                tint = scheme.primary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Text(
+                                text = stringResource(if (groupByFolder) R.string.player_view_albums else R.string.player_view_tracks),
+                                style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                color = scheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Source chips
+        item(key = "mus_sources") {
+            MediaSourceChipRow(
+                selectedKey = browse.selectedSourceKey,
+                localLabel = stringResource(R.string.player_source_local_music),
+                folders = musicFolders,
+                onSelectSource = onSelectSource,
+                onAddFolder = onOpenFolderPicker,
+            )
+        }
+
+        // Subfolder back bar
+        if (browse.canNavigateUp && browse.activeFolder != null) {
+            item(key = "mus_breadcrumb") {
+                SubfolderBackBar(
+                    title = "${browse.activeFolder.label} / ${browse.subPath}",
+                    onBack = onNavigateUp,
+                )
+            }
+        }
+
+        when {
+            browse.isLoading -> {
+                item(key = "mus_loading") {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = AppSpace.space48),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator()
+                    }
+                }
+            }
+            browse.error != null -> {
+                item(key = "mus_error") {
+                    EmptyStateView(
+                        icon = Icons.Rounded.LibraryMusic,
+                        title = stringResource(R.string.player_load_failed),
+                        description = browse.error,
+                        actionLabel = stringResource(R.string.common_retry),
+                        onAction = onRetry,
+                    )
+                }
+            }
+            subDirs.isEmpty() && tracks.isEmpty() -> {
+                item(key = "mus_empty") {
+                    EmptyStateView(
+                        icon = Icons.Rounded.MusicNote,
+                        title = stringResource(R.string.player_empty_music_title),
+                        description = stringResource(R.string.player_empty_music_desc),
+                        actionLabel = stringResource(R.string.player_add_folder),
+                        onAction = onOpenFolderPicker,
+                    )
+                }
+            }
+            else -> {
+                if (subDirs.isNotEmpty()) {
+                    item(key = "mus_subdirs") {
+                        DashboardCard(padding = PaddingValues(vertical = AppSpace.space4)) {
+                            Column {
+                                subDirs.forEachIndexed { idx, dir ->
+                                    if (idx > 0) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(horizontal = AppSpace.space16),
+                                            thickness = AppSizes.hairline,
+                                            color = scheme.outlineVariant.copy(alpha = 0.6f),
+                                        )
+                                    }
+                                    SubfolderItemRow(
+                                        name = dir.name,
+                                        subtitle = null,
+                                        onClick = { onOpenSubfolder(dir) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (groupByFolder && browse.activeFolder == null && tracks.isNotEmpty()) {
+                    val grouped = tracks.groupBy { track ->
+                        if (track.isRemoteSmb) {
+                            val relParent = track.smbRelativePath.orEmpty().substringBeforeLast('/', "")
+                            relParent.substringAfterLast('/').ifBlank { track.remoteProtocol?.label ?: "Remote" }
+                        } else {
+                            File(track.path).parentFile?.name.orEmpty().ifBlank { "Music" }
+                        }
+                    }.entries.sortedBy { it.key.lowercase() }
+
+                    items(grouped, key = { "grp_${it.key}" }) { (albumTitle, albumTracks) ->
+                        DashboardCard(padding = PaddingValues(vertical = AppSpace.space10)) {
+                            Column {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onPlayMusic(albumTracks.first(), albumTracks) }
+                                        .padding(horizontal = AppSpace.space14, vertical = AppSpace.space6),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                                ) {
+                                    FileThumbnail(
+                                        item = albumTracks.first(),
+                                        size = 44.dp,
+                                        shape = AppShapes.Sm,
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = albumTitle,
+                                            style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                            color = scheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.player_tracks_count, albumTracks.size),
+                                            style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                                            color = scheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = stringResource(R.string.media_play),
+                                        tint = scheme.primary,
+                                    )
+                                }
+                                albumTracks.take(4).forEach { track ->
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(horizontal = AppSpace.space14),
+                                        thickness = AppSizes.hairline,
+                                        color = scheme.outlineVariant.copy(alpha = 0.5f),
+                                    )
+                                    MusicTrackRow(
+                                        item = track,
+                                        onClick = { onPlayMusic(track, albumTracks) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else if (tracks.isNotEmpty()) {
+                    item(key = "mus_tracks_card") {
+                        DashboardCard(padding = PaddingValues(vertical = AppSpace.space4)) {
+                            Column {
+                                tracks.forEachIndexed { idx, track ->
+                                    if (idx > 0) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(start = 74.dp, end = AppSpace.space14),
+                                            thickness = AppSizes.hairline,
+                                            color = scheme.outlineVariant.copy(alpha = 0.5f),
+                                        )
+                                    }
+                                    MusicTrackRow(
+                                        item = track,
+                                        onClick = { onPlayMusic(track, browse.rawSiblings) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MusicTrackRow(
+    item: FileItem,
+    onClick: () -> Unit,
+) {
+    val scheme = AppTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = AppSpace.space14, vertical = AppSpace.space10),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
+    ) {
+        FileThumbnail(
+            item = item,
+            size = 48.dp,
+            shape = AppShapes.Sm,
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = item.name.substringBeforeLast('.').ifBlank { item.name },
+                style = AppText.BODY.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = buildMediaItemMeta(item),
+                style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        item.durationMs?.takeIf { it > 0L }?.let { dur ->
+            Text(
+                text = FileFormatters.formatDuration(dur),
+                style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                color = scheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  4. Add / Manage Remote & Local Media Folders Sheet
+// ═══════════════════════════════════════════════════════════════════════════════
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddMediaFolderSheet(
+    pickerState: FolderPickerState,
+    savedFolders: List<MediaLibraryFolder>,
+    remoteServers: List<SmbConnectionConfig>,
+    onSwitchMode: (Boolean) -> Unit,
+    onSelectServer: (SmbConnectionConfig) -> Unit,
+    onAddRemoteServer: () -> Unit,
+    onEnterFolder: (FileItem) -> Unit,
+    onNavigateUp: () -> Unit,
+    onRetry: () -> Unit,
+    onConfirmAdd: (MediaFolderKind) -> Unit,
+    onCycleFolderKind: (MediaLibraryFolder) -> Unit,
+    onRemoveFolder: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = AppTheme.colorScheme
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var selectedKind by remember(pickerState.defaultKind, pickerState.isOpen) {
+        mutableStateOf(pickerState.defaultKind)
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = currentSurfaceColor(SurfaceLevel.PAGE),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = AppSpace.space16)
+                .padding(bottom = AppSpace.space20),
+            verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
+        ) {
+            // Sheet title
+            Text(
+                text = stringResource(R.string.player_manage_folders),
+                style = AppText.TITLE3.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                color = scheme.onSurface,
+            )
+
+            // Existing saved media folders (quick manage)
+            if (savedFolders.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(AppShapes.Md)
+                        .background(currentSurfaceColor(SurfaceLevel.CARD))
+                        .padding(vertical = AppSpace.space6),
+                ) {
+                    Text(
+                        text = stringResource(R.string.player_added_folders_count, savedFolders.size),
+                        style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = AppSpace.space14, vertical = AppSpace.space4),
+                    )
+                    savedFolders.take(5).forEachIndexed { idx, folder ->
+                        if (idx > 0) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = AppSpace.space14),
+                                thickness = AppSizes.hairline,
+                                color = scheme.outlineVariant.copy(alpha = 0.5f),
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = AppSpace.space14, vertical = AppSpace.space8),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                        ) {
+                            Icon(
+                                imageVector = if (folder.isRemote) Icons.Rounded.Cloud else Icons.Rounded.Folder,
+                                contentDescription = null,
+                                tint = if (folder.isRemote) AppAccents.blue else AppAccents.teal,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = folder.label,
+                                style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = stringResource(folder.kind.labelRes()),
+                                style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                color = scheme.primary,
+                                modifier = Modifier
+                                    .clip(AppShapes.Full)
+                                    .background(scheme.primaryContainer.copy(alpha = 0.6f))
+                                    .clickable { onCycleFolderKind(folder) }
+                                    .padding(horizontal = AppSpace.space8, vertical = 3.dp),
+                            )
+                            IconButton(
+                                onClick = { onRemoveFolder(folder.path) },
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = stringResource(R.string.common_delete),
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Remote vs Local mode segmented switcher
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(AppShapes.Full)
+                    .background(currentSurfaceColor(SurfaceLevel.CARD))
+                    .padding(AppSpace.space4),
+                horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
+            ) {
+                PickerSegmentChip(
+                    label = stringResource(R.string.player_picker_remote),
+                    icon = Icons.Rounded.Cloud,
+                    selected = pickerState.isRemote,
+                    onClick = { onSwitchMode(true) },
+                    modifier = Modifier.weight(1f),
+                )
+                PickerSegmentChip(
+                    label = stringResource(R.string.player_picker_local),
+                    icon = Icons.Rounded.PhoneAndroid,
+                    selected = !pickerState.isRemote,
+                    onClick = { onSwitchMode(false) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            // Remote server chips
+            if (pickerState.isRemote) {
+                if (remoteServers.isEmpty()) {
+                    DashboardCard(padding = PaddingValues(AppSpace.space16)) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Dns,
+                                contentDescription = null,
+                                tint = scheme.primary,
+                                modifier = Modifier.size(30.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.player_no_remote_servers),
+                                style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
+                                color = scheme.onSurfaceVariant,
+                            )
+                            Button(onClick = onAddRemoteServer, shape = AppShapes.Full) {
+                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(AppSpace.space6))
+                                Text(stringResource(R.string.remote_title_add))
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                    ) {
+                        remoteServers.forEach { server ->
+                            val selected = pickerState.selectedServer?.id == server.id
+                            SelectablePillChip(
+                                label = "${server.protocol.label} · ${server.displayLabel}",
+                                selected = selected,
+                                onClick = { onSelectServer(server) },
+                            )
+                        }
+                        SelectablePillChip(
+                            label = "+ ${stringResource(R.string.player_add_server_short)}",
+                            selected = false,
+                            onClick = onAddRemoteServer,
+                        )
+                    }
+                }
+            }
+
+            // Directory browser area (hidden only if remote mode has 0 servers)
+            val canBrowse = !pickerState.isRemote || pickerState.selectedServer != null
+            if (canBrowse) {
+                // Current path bar with Back button
+                val displayPath = if (pickerState.isRemote) {
+                    val srv = pickerState.selectedServer?.displayLabel.orEmpty()
+                    if (pickerState.currentRemotePath.isBlank()) "$srv /" else "$srv / ${pickerState.currentRemotePath}"
+                } else {
+                    pickerState.currentLocalPath
+                }
+                val canGoUp = if (pickerState.isRemote) {
+                    pickerState.currentRemotePath.isNotEmpty()
+                } else {
+                    pickerState.currentLocalPath.count { it == '/' } > 3
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(AppShapes.Md)
+                        .background(currentSurfaceColor(SurfaceLevel.CARD))
+                        .padding(horizontal = AppSpace.space10, vertical = AppSpace.space8),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                ) {
+                    if (canGoUp) {
+                        IconButton(onClick = onNavigateUp, modifier = Modifier.size(30.dp)) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.common_back),
+                                tint = scheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    } else {
+                        Icon(
+                            imageVector = if (pickerState.isRemote) Icons.Rounded.Cloud else Icons.Rounded.FolderOpen,
+                            contentDescription = null,
+                            tint = scheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Text(
+                        text = displayPath,
+                        style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+
+                // Child directory list
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 140.dp, max = 240.dp)
+                        .clip(AppShapes.Md)
+                        .background(currentSurfaceColor(SurfaceLevel.CARD)),
+                ) {
+                    when {
+                        pickerState.isLoading -> {
+                            CircularProgressIndicator(
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .size(28.dp),
+                                strokeWidth = 2.5.dp,
+                            )
+                        }
+                        pickerState.error != null -> {
+                            Column(
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(AppSpace.space16),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                            ) {
+                                Text(
+                                    text = pickerState.error,
+                                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                                    color = scheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                TextButton(onClick = onRetry) {
+                                    Text(stringResource(R.string.common_retry))
+                                }
+                            }
+                        }
+                        pickerState.folders.isEmpty() -> {
+                            Text(
+                                text = stringResource(R.string.player_picker_no_subfolders),
+                                style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier.align(Alignment.Center),
+                            )
+                        }
+                        else -> {
+                            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                items(pickerState.folders, key = { "pk_${it.path}" }) { dir ->
+                                    SubfolderItemRow(
+                                        name = dir.name,
+                                        subtitle = null,
+                                        onClick = { onEnterFolder(dir) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Folder category selector
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(R.string.player_folder_type),
+                        style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurfaceVariant,
+                    )
+                    MediaFolderKind.entries.forEach { kind ->
+                        SelectablePillChip(
+                            label = stringResource(kind.labelRes()),
+                            selected = selectedKind == kind,
+                            onClick = { selectedKind = kind },
+                        )
+                    }
+                }
+
+                // Confirm add current folder
+                Button(
+                    onClick = { onConfirmAdd(selectedKind) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = AppShapes.Full,
+                    contentPadding = PaddingValues(vertical = AppSpace.space12),
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(AppSpace.space6))
+                    Text(
+                        text = stringResource(R.string.player_add_current_folder),
+                        style = AppText.BODY.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  Shared Helper Composables
+// ═══════════════════════════════════════════════════════════════════════════════
+
+@Composable
+private fun MediaSourceChipRow(
+    selectedKey: String,
+    localLabel: String,
+    folders: List<MediaLibraryFolder>,
+    onSelectSource: (String, MediaLibraryFolder?) -> Unit,
+    onAddFolder: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+    ) {
+        SelectablePillChip(
+            label = stringResource(R.string.player_source_all),
+            selected = selectedKey == PlayerBrowseState.SOURCE_ALL,
+            onClick = { onSelectSource(PlayerBrowseState.SOURCE_ALL, null) },
+        )
+        SelectablePillChip(
+            label = localLabel,
+            selected = selectedKey == PlayerBrowseState.SOURCE_LOCAL,
+            onClick = { onSelectSource(PlayerBrowseState.SOURCE_LOCAL, null) },
+        )
+        folders.forEach { folder ->
+            val prefix = if (folder.isRemote) "${folder.protocol?.label ?: "NAS"} · " else ""
+            SelectablePillChip(
+                label = "$prefix${folder.label}",
+                selected = selectedKey == folder.path,
+                onClick = { onSelectSource(folder.path, folder) },
+            )
+        }
+        SelectablePillChip(
+            label = "+ ${stringResource(R.string.player_add_folder_short)}",
+            selected = false,
+            onClick = onAddFolder,
+        )
+    }
+}
+
+@Composable
+private fun SelectablePillChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = AppTheme.colorScheme
+    val bg = if (selected) scheme.primary else currentSurfaceColor(SurfaceLevel.CARD)
+    val fg = if (selected) scheme.onPrimary else scheme.onSurface
+    Box(
+        modifier = Modifier
+            .clip(AppShapes.Full)
+            .background(bg)
+            .then(
+                if (!selected) Modifier.border(AppSizes.hairline, scheme.outlineVariant.copy(alpha = 0.7f), AppShapes.Full)
+                else Modifier,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = AppSpace.space14, vertical = AppSpace.space7),
+    ) {
+        Text(
+            text = label,
+            style = AppText.FOOTNOTE.style(emphasized = selected, fontFamily = AppTheme.fontFamily),
+            color = fg,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun PickerSegmentChip(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = AppTheme.colorScheme
+    val bg = if (selected) scheme.primaryContainer else Color.Transparent
+    val fg = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+    Row(
+        modifier = modifier
+            .clip(AppShapes.Full)
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(vertical = AppSpace.space8),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(AppSpace.space6))
+        Text(
+            text = label,
+            style = AppText.FOOTNOTE.style(emphasized = selected, fontFamily = AppTheme.fontFamily),
+            color = fg,
+        )
+    }
+}
+
+@Composable
+private fun SubfolderBackBar(
+    title: String,
+    onBack: () -> Unit,
+) {
+    val scheme = AppTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(AppShapes.Md)
+            .background(currentSurfaceColor(SurfaceLevel.CARD))
+            .clickable(onClick = onBack)
+            .padding(horizontal = AppSpace.space12, vertical = AppSpace.space10),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = stringResource(R.string.common_back),
+            tint = scheme.primary,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = title,
+            style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+            color = scheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SubfolderItemRow(
+    name: String,
+    subtitle: String?,
+    onClick: () -> Unit,
+) {
+    val scheme = AppTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = AppSpace.space14, vertical = AppSpace.space10),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(AppShapes.Sm)
+                .background(scheme.primaryContainer.copy(alpha = 0.65f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Folder,
+                contentDescription = null,
+                tint = scheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = name,
+                style = AppText.BODY.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = scheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+@Composable
+private fun PlayerSearchField(
+    query: String,
+    placeholder: String,
+    onQueryChange: (String) -> Unit,
+) {
+    val scheme = AppTheme.colorScheme
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        placeholder = { Text(placeholder) },
+        singleLine = true,
+        shape = AppShapes.Full,
+        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+        trailingIcon = if (query.isNotEmpty()) {
+            {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.common_clear))
+                }
+            }
+        } else null,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = currentSurfaceColor(SurfaceLevel.CARD),
+            unfocusedContainerColor = currentSurfaceColor(SurfaceLevel.CARD),
+            focusedBorderColor = scheme.primary,
+            unfocusedBorderColor = scheme.outlineVariant.copy(alpha = 0.6f),
+        ),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun MediaSourceTag(label: String) {
+    val scheme = AppTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .clip(AppShapes.Full)
+            .background(scheme.surfaceVariant.copy(alpha = 0.7f))
+            .padding(horizontal = AppSpace.space8, vertical = 2.dp),
+    ) {
+        Text(
+            text = label,
+            style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+            color = scheme.onSurfaceVariant,
+        )
+    }
+}
+
+private fun MediaFolderKind.labelRes(): Int = when (this) {
+    MediaFolderKind.BOTH -> R.string.player_kind_both
+    MediaFolderKind.VIDEO -> R.string.player_kind_video
+    MediaFolderKind.MUSIC -> R.string.player_kind_music
+}
+
+private fun buildMediaItemMeta(item: FileItem): String = buildList {
+    val ext = item.extension.uppercase()
+    if (ext.isNotBlank()) add(ext)
+    if (item.sizeBytes > 0L) add(FileFormatters.formatBytes(item.sizeBytes))
+    item.remoteProtocol?.let { add(it.label) }
+}.joinToString(" · ")

@@ -47,6 +47,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.origami.files.data.ClipboardMode
 import com.origami.files.data.FileFormatters
+import com.origami.files.data.MediaFolderKind
 import com.origami.files.data.StorageInsightKind
 import com.origami.files.data.TransferStatus
 import com.origami.files.media.PlaybackBridge
@@ -128,6 +129,8 @@ fun OrigamiApp(
     val activePreview by viewModel.previews.activePreview.collectAsStateWithLifecycle()
     val banners by viewModel.banners.collectAsStateWithLifecycle()
     val inPip by PlaybackBridge.isInPipMode.collectAsStateWithLifecycle()
+    val playerState by viewModel.playerLibrary.state.collectAsStateWithLifecycle()
+    val playerMode = prefs.playerModeEnabled
 
     OrigamiTheme(settings = prefs.themeSettings) {
         val spacing = AppTheme.spacing
@@ -144,19 +147,33 @@ fun OrigamiApp(
         val browserGridState = rememberLazyGridState()
         val categoriesListState = rememberLazyListState()
         val settingsListState = rememberLazyListState()
+        val playerHomeListState = rememberLazyListState()
+        val playerVideoListState = rememberLazyListState()
+        val playerMusicListState = rememberLazyListState()
 
         BackHandler(
-            enabled = activePreview != null || editingSmb.first || showAppearance || showAbout || destination != AppDestination.HOME || editMode,
+            enabled = activePreview != null || editingSmb.first || playerState.folderPicker.isOpen || showAppearance || showAbout || destination != AppDestination.HOME || (!playerMode && editMode),
         ) {
             when {
                 activePreview != null -> viewModel.previews.closePreview()
                 editingSmb.first -> viewModel.connections.closeSmbSheet()
+                playerState.folderPicker.isOpen -> viewModel.playerLibrary.closeFolderPicker()
                 showAppearance -> viewModel.settings.closeAppearanceScreen()
                 showAbout -> viewModel.settings.closeAboutScreen()
+                playerMode && destination == AppDestination.FILES -> {
+                    if (!viewModel.playerLibrary.navigateUpVideoFolder()) {
+                        viewModel.navigateTo(AppDestination.HOME)
+                    }
+                }
+                playerMode && destination == AppDestination.CATEGORIES -> {
+                    if (!viewModel.playerLibrary.navigateUpMusicFolder()) {
+                        viewModel.navigateTo(AppDestination.HOME)
+                    }
+                }
                 destination == AppDestination.FILES -> viewModel.navigateUpOrHome()
                 destination == AppDestination.CATEGORIES -> viewModel.navigateTo(AppDestination.HOME)
                 destination == AppDestination.SETTINGS -> viewModel.navigateTo(AppDestination.HOME)
-                destination == AppDestination.HOME && editMode -> viewModel.toggleHomeEditMode()
+                destination == AppDestination.HOME && !playerMode && editMode -> viewModel.toggleHomeEditMode()
             }
         }
 
@@ -172,6 +189,7 @@ fun OrigamiApp(
                         OrigamiNavRail(
                             current = destination,
                             onSelect = viewModel::navigateTo,
+                            playerMode = playerMode,
                         )
                     }
 
@@ -215,6 +233,49 @@ fun OrigamiApp(
                                     onCopyText = viewModel::copyTextToSystemClipboard,
                                     bottomPadding = contentBottomPadding,
                                 )
+                                dest == AppDestination.HOME && playerMode -> PlayerHomeScreen(
+                                    state = playerState,
+                                    mediaFolders = prefs.mediaLibraryFolders,
+                                    hasAllFilesAccess = hasAccess,
+                                    onRequestPermission = onRequestStoragePermission,
+                                    onRefresh = viewModel.playerLibrary::refreshAll,
+                                    onOpenFolderPicker = viewModel.playerLibrary::openFolderPicker,
+                                    onOpenFolderInPlayer = { folder ->
+                                        if (folder.matchesVideo()) {
+                                            viewModel.playerLibrary.selectVideoSource(folder.path, folder)
+                                            viewModel.navigateTo(AppDestination.FILES)
+                                        } else {
+                                            viewModel.playerLibrary.selectMusicSource(folder.path, folder)
+                                            viewModel.navigateTo(AppDestination.CATEGORIES)
+                                        }
+                                    },
+                                    onRemoveFolder = viewModel.settings::removeMediaLibraryFolder,
+                                    onPlayHistoryItem = { hist ->
+                                        viewModel.previews.openFileItem(
+                                            hist.item,
+                                            viewModel.playerLibrary.siblingsForItem(hist.item),
+                                        )
+                                    },
+                                    onPlayVideo = { video ->
+                                        viewModel.previews.openFileItem(
+                                            video,
+                                            viewModel.playerLibrary.siblingsForItem(video),
+                                        )
+                                    },
+                                    onPlayMusic = { track, queue ->
+                                        viewModel.previews.openFileItem(track, queue)
+                                    },
+                                    onShuffleMusic = {
+                                        val shuffled = playerState.allMusic.shuffled()
+                                        if (shuffled.isNotEmpty()) {
+                                            viewModel.previews.openFileItem(shuffled.first(), shuffled)
+                                        }
+                                    },
+                                    onSeeAllVideos = { viewModel.navigateTo(AppDestination.FILES) },
+                                    onSeeAllMusic = { viewModel.navigateTo(AppDestination.CATEGORIES) },
+                                    bottomPadding = contentBottomPadding,
+                                    listState = playerHomeListState,
+                                )
                                 dest == AppDestination.HOME -> HomeScreen(
                                     volumes = volumes,
                                     categorySummaries = summaries,
@@ -252,6 +313,19 @@ fun OrigamiApp(
                                     onRequestPermission = onRequestStoragePermission,
                                     bottomPadding = contentBottomPadding,
                                     listState = homeListState,
+                                )
+                                dest == AppDestination.FILES && playerMode -> PlayerVideoScreen(
+                                    browse = playerState.videoBrowse,
+                                    mediaFolders = prefs.mediaLibraryFolders,
+                                    onSelectSource = viewModel.playerLibrary::selectVideoSource,
+                                    onOpenSubfolder = viewModel.playerLibrary::openVideoSubfolder,
+                                    onNavigateUp = { viewModel.playerLibrary.navigateUpVideoFolder() },
+                                    onSearchQueryChange = viewModel.playerLibrary::setVideoSearchQuery,
+                                    onOpenFolderPicker = { viewModel.playerLibrary.openFolderPicker(MediaFolderKind.VIDEO) },
+                                    onRetry = viewModel.playerLibrary::refreshAll,
+                                    onPlayVideo = viewModel.previews::openFileItem,
+                                    bottomPadding = contentBottomPadding,
+                                    listState = playerVideoListState,
                                 )
                                 dest == AppDestination.FILES -> BrowserScreen(
                                     state = browser,
@@ -301,6 +375,19 @@ fun OrigamiApp(
                                     listState = browserListState,
                                     gridState = browserGridState,
                                 )
+                                dest == AppDestination.CATEGORIES && playerMode -> PlayerMusicScreen(
+                                    browse = playerState.musicBrowse,
+                                    mediaFolders = prefs.mediaLibraryFolders,
+                                    onSelectSource = viewModel.playerLibrary::selectMusicSource,
+                                    onOpenSubfolder = viewModel.playerLibrary::openMusicSubfolder,
+                                    onNavigateUp = { viewModel.playerLibrary.navigateUpMusicFolder() },
+                                    onSearchQueryChange = viewModel.playerLibrary::setMusicSearchQuery,
+                                    onOpenFolderPicker = { viewModel.playerLibrary.openFolderPicker(MediaFolderKind.MUSIC) },
+                                    onRetry = viewModel.playerLibrary::refreshAll,
+                                    onPlayMusic = viewModel.previews::openFileItem,
+                                    bottomPadding = contentBottomPadding,
+                                    listState = playerMusicListState,
+                                )
                                 dest == AppDestination.CATEGORIES -> CategoriesScreen(
                                     selectedCategory = selectedCategory,
                                     searchQuery = categoryQuery,
@@ -326,6 +413,11 @@ fun OrigamiApp(
                                     currentLanguage = currentLanguage,
                                     onSelectLanguage = onSelectLanguage,
                                     onOpenAppearance = viewModel.settings::openAppearanceScreen,
+                                    onTogglePlayerMode = { enabled ->
+                                        viewModel.settings.setPlayerModeEnabled(enabled)
+                                    },
+                                    onToggleFilterShortAudio = viewModel.settings::setPlayerFilterShortAudio,
+                                    onManageMediaFolders = { viewModel.playerLibrary.openFolderPicker(MediaFolderKind.BOTH) },
                                     onToggleShowHidden = viewModel.settings::setShowHiddenFiles,
                                     onToggleGridView = viewModel.settings::toggleGridView,
                                     onToggleSmartNumericSort = viewModel.settings::setSmartNumericSort,
@@ -346,11 +438,11 @@ fun OrigamiApp(
                     }
                 }
 
-                LiveTransferPill(viewModel, visible = !inPip && !showTransfers && activePreview == null && !editingSmb.first)
+                LiveTransferPill(viewModel, visible = !playerMode && !inPip && !showTransfers && activePreview == null && !editingSmb.first)
 
                 // Bottom Floating/Docked Nav (hidden during multi-select, fullscreen preview, remote server editor, or PiP)
                 AnimatedVisibility(
-                    visible = !inPip && !isWide && activePreview == null && !editingSmb.first && !(destination == AppDestination.FILES && browser.inSelectionMode),
+                    visible = !inPip && !isWide && activePreview == null && !editingSmb.first && !(!playerMode && destination == AppDestination.FILES && browser.inSelectionMode),
                     enter = slideInVertically(AppSprings.navLensTravel()) { it } + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
                     exit = slideOutVertically(tween(AppDurations.OVERLAY_ENTER_MS)) { it } + fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
                     modifier = Modifier.align(Alignment.BottomCenter),
@@ -358,6 +450,7 @@ fun OrigamiApp(
                     OrigamiBottomNav(
                         current = destination,
                         onSelect = viewModel::navigateTo,
+                        playerMode = playerMode,
                     )
                 }
 
@@ -492,6 +585,41 @@ fun OrigamiApp(
                         onBrowseZip = { viewModel.previews.openZipDirect(modPreview.item) },
                         onExtractZip = { viewModel.extractZipItem(modPreview.item) },
                         onDismiss = viewModel.previews::closePreview,
+                    )
+                }
+
+                // Media Library Folder Picker Sheet (Origami Player mode)
+                if (playerState.folderPicker.isOpen) {
+                    AddMediaFolderSheet(
+                        pickerState = playerState.folderPicker,
+                        savedFolders = prefs.mediaLibraryFolders,
+                        remoteServers = prefs.smbConnections,
+                        onSwitchMode = viewModel.playerLibrary::switchPickerMode,
+                        onSelectServer = viewModel.playerLibrary::selectPickerServer,
+                        onAddRemoteServer = {
+                            viewModel.playerLibrary.closeFolderPicker()
+                            viewModel.connections.openAddSmbSheet()
+                        },
+                        onEnterFolder = viewModel.playerLibrary::enterPickerFolder,
+                        onNavigateUp = viewModel.playerLibrary::navigateUpPickerFolder,
+                        onRetry = viewModel.playerLibrary::loadPickerFolders,
+                        onConfirmAdd = { kind ->
+                            val built = viewModel.playerLibrary.buildCurrentPickerFolder(kind)
+                            if (built != null) {
+                                viewModel.settings.addMediaLibraryFolder(built)
+                                viewModel.playerLibrary.closeFolderPicker()
+                            }
+                        },
+                        onCycleFolderKind = { folder ->
+                            val next = when (folder.kind) {
+                                MediaFolderKind.BOTH -> MediaFolderKind.VIDEO
+                                MediaFolderKind.VIDEO -> MediaFolderKind.MUSIC
+                                MediaFolderKind.MUSIC -> MediaFolderKind.BOTH
+                            }
+                            viewModel.settings.updateMediaLibraryFolderKind(folder.path, next)
+                        },
+                        onRemoveFolder = viewModel.settings::removeMediaLibraryFolder,
+                        onDismiss = viewModel.playerLibrary::closeFolderPicker,
                     )
                 }
 

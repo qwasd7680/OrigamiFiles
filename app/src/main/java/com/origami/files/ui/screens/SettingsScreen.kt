@@ -18,12 +18,15 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SwapVert
@@ -71,6 +74,9 @@ fun SettingsScreen(
     currentLanguage: AppLanguage = AppLanguage.SYSTEM,
     onSelectLanguage: (AppLanguage) -> Unit = {},
     onOpenAppearance: () -> Unit,
+    onTogglePlayerMode: (Boolean) -> Unit = {},
+    onToggleFilterShortAudio: (Boolean) -> Unit = {},
+    onManageMediaFolders: () -> Unit = {},
     onToggleShowHidden: (Boolean) -> Unit,
     onToggleGridView: () -> Unit,
     onToggleSmartNumericSort: (Boolean) -> Unit,
@@ -119,7 +125,55 @@ fun SettingsScreen(
         }
 
         item {
-            ListSectionHeader(title = stringResource(R.string.settings_section_personalization), topPadding = AppSpace.space8)
+            ListSectionHeader(title = stringResource(R.string.settings_section_mode), topPadding = AppSpace.space8)
+            GroupedListSection {
+                PrismListRow(
+                    title = stringResource(R.string.settings_player_mode_title),
+                    subtitle = stringResource(
+                        if (preferences.playerModeEnabled) R.string.settings_player_mode_sub_on
+                        else R.string.settings_player_mode_sub_off,
+                    ),
+                    leadingIcon = Icons.Rounded.PlayCircle,
+                    leadingPlateColor = scheme.primary,
+                    trailing = {
+                        Switch(
+                            checked = preferences.playerModeEnabled,
+                            onCheckedChange = onTogglePlayerMode,
+                        )
+                    },
+                    onClick = { onTogglePlayerMode(!preferences.playerModeEnabled) },
+                )
+                if (preferences.playerModeEnabled) {
+                    ListRowDivider()
+                    PrismListRow(
+                        title = stringResource(R.string.settings_media_folders_title),
+                        subtitle = stringResource(R.string.settings_media_folders_sub, preferences.mediaLibraryFolders.size),
+                        value = stringResource(R.string.player_manage_short),
+                        leadingIcon = Icons.Rounded.FolderOpen,
+                        leadingPlateColor = AppAccents.blue,
+                        showChevron = true,
+                        onClick = onManageMediaFolders,
+                    )
+                    ListRowDivider()
+                    PrismListRow(
+                        title = stringResource(R.string.settings_filter_short_audio_title),
+                        subtitle = stringResource(R.string.settings_filter_short_audio_sub),
+                        leadingIcon = Icons.Rounded.FilterList,
+                        leadingPlateColor = AppAccents.teal,
+                        trailing = {
+                            Switch(
+                                checked = preferences.playerFilterShortAudio,
+                                onCheckedChange = onToggleFilterShortAudio,
+                            )
+                        },
+                        onClick = { onToggleFilterShortAudio(!preferences.playerFilterShortAudio) },
+                    )
+                }
+            }
+        }
+
+        item {
+            ListSectionHeader(title = stringResource(R.string.settings_section_personalization))
             GroupedListSection {
                 PrismListRow(
                     title = stringResource(R.string.settings_appearance_title),
@@ -150,34 +204,36 @@ fun SettingsScreen(
         item {
             ListSectionHeader(title = stringResource(R.string.settings_section_browsing))
             GroupedListSection {
-                PrismListRow(
-                    title = stringResource(R.string.settings_show_hidden_title),
-                    subtitle = stringResource(R.string.settings_show_hidden_sub),
-                    leadingIcon = Icons.Rounded.VisibilityOff,
-                    leadingPlateColor = AppAccents.indigo,
-                    trailing = {
-                        Switch(
-                            checked = preferences.showHiddenFiles,
-                            onCheckedChange = onToggleShowHidden,
-                        )
-                    },
-                    onClick = { onToggleShowHidden(!preferences.showHiddenFiles) },
-                )
-                ListRowDivider()
-                PrismListRow(
-                    title = stringResource(R.string.settings_grid_view_title),
-                    subtitle = stringResource(R.string.settings_grid_view_sub),
-                    leadingIcon = Icons.Rounded.GridView,
-                    leadingPlateColor = AppAccents.green,
-                    trailing = {
-                        Switch(
-                            checked = preferences.gridViewEnabled,
-                            onCheckedChange = { onToggleGridView() },
-                        )
-                    },
-                    onClick = onToggleGridView,
-                )
-                ListRowDivider()
+                if (!preferences.playerModeEnabled) {
+                    PrismListRow(
+                        title = stringResource(R.string.settings_show_hidden_title),
+                        subtitle = stringResource(R.string.settings_show_hidden_sub),
+                        leadingIcon = Icons.Rounded.VisibilityOff,
+                        leadingPlateColor = AppAccents.indigo,
+                        trailing = {
+                            Switch(
+                                checked = preferences.showHiddenFiles,
+                                onCheckedChange = onToggleShowHidden,
+                            )
+                        },
+                        onClick = { onToggleShowHidden(!preferences.showHiddenFiles) },
+                    )
+                    ListRowDivider()
+                    PrismListRow(
+                        title = stringResource(R.string.settings_grid_view_title),
+                        subtitle = stringResource(R.string.settings_grid_view_sub),
+                        leadingIcon = Icons.Rounded.GridView,
+                        leadingPlateColor = AppAccents.green,
+                        trailing = {
+                            Switch(
+                                checked = preferences.gridViewEnabled,
+                                onCheckedChange = { onToggleGridView() },
+                            )
+                        },
+                        onClick = onToggleGridView,
+                    )
+                    ListRowDivider()
+                }
                 PrismListRow(
                     title = stringResource(R.string.settings_smart_sort_title),
                     subtitle = stringResource(R.string.settings_smart_sort_sub),
@@ -191,15 +247,17 @@ fun SettingsScreen(
                     },
                     onClick = { onToggleSmartNumericSort(!preferences.smartNumericSort) },
                 )
-                ListRowDivider()
-                PrismListRow(
-                    title = stringResource(R.string.settings_transfers_title),
-                    subtitle = stringResource(R.string.settings_transfers_sub),
-                    leadingIcon = Icons.Rounded.SwapVert,
-                    leadingPlateColor = AppAccents.orange,
-                    showChevron = true,
-                    onClick = onOpenTransfers,
-                )
+                if (!preferences.playerModeEnabled) {
+                    ListRowDivider()
+                    PrismListRow(
+                        title = stringResource(R.string.settings_transfers_title),
+                        subtitle = stringResource(R.string.settings_transfers_sub),
+                        leadingIcon = Icons.Rounded.SwapVert,
+                        leadingPlateColor = AppAccents.orange,
+                        showChevron = true,
+                        onClick = onOpenTransfers,
+                    )
+                }
             }
         }
 
@@ -262,20 +320,22 @@ fun SettingsScreen(
                     showChevron = !hasAllFilesAccess,
                     onClick = onRequestStoragePermission,
                 )
-                ListRowDivider()
-                PrismListRow(
-                    title = stringResource(R.string.settings_root_title),
-                    subtitle = stringResource(if (preferences.rootModeEnabled) R.string.settings_root_sub_on else R.string.settings_root_sub_off),
-                    leadingIcon = Icons.Rounded.AdminPanelSettings,
-                    leadingPlateColor = if (preferences.rootModeEnabled) AppTheme.status.warning else AppAccents.gray,
-                    trailing = {
-                        Switch(
-                            checked = preferences.rootModeEnabled,
-                            onCheckedChange = onToggleRootMode,
-                        )
-                    },
-                    onClick = { onToggleRootMode(!preferences.rootModeEnabled) },
-                )
+                if (!preferences.playerModeEnabled) {
+                    ListRowDivider()
+                    PrismListRow(
+                        title = stringResource(R.string.settings_root_title),
+                        subtitle = stringResource(if (preferences.rootModeEnabled) R.string.settings_root_sub_on else R.string.settings_root_sub_off),
+                        leadingIcon = Icons.Rounded.AdminPanelSettings,
+                        leadingPlateColor = if (preferences.rootModeEnabled) AppTheme.status.warning else AppAccents.gray,
+                        trailing = {
+                            Switch(
+                                checked = preferences.rootModeEnabled,
+                                onCheckedChange = onToggleRootMode,
+                            )
+                        },
+                        onClick = { onToggleRootMode(!preferences.rootModeEnabled) },
+                    )
+                }
                 ListRowDivider()
                 PrismListRow(
                     title = stringResource(R.string.settings_remote_title),
@@ -293,8 +353,8 @@ fun SettingsScreen(
             ListSectionHeader(title = stringResource(R.string.settings_section_about))
             GroupedListSection {
                 PrismListRow(
-                    title = "Origami Files",
-                    subtitle = stringResource(R.string.settings_about_tagline),
+                    title = if (preferences.playerModeEnabled) stringResource(R.string.player_app_name) else "Origami Files",
+                    subtitle = stringResource(if (preferences.playerModeEnabled) R.string.player_about_tagline else R.string.settings_about_tagline),
                     value = "v${BuildConfig.VERSION_NAME}",
                     leadingIcon = Icons.Rounded.Info,
                     leadingPlateColor = AppAccents.gray,
