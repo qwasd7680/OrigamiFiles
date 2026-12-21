@@ -982,4 +982,9 @@
     <string name="player_playlist_deleted">已删除歌单「%1$s」</string>
     <string name="player_playlist_added">已添加 %1$d 首歌曲到「%2$s」</string>
     <string name="player_playlist_already_exists">歌曲已在「%1$s」中</string>
+    <string name="player_stat_tracks">歌曲</string>
+    <string name="player_stat_duration">时长</string>
+    <string name="player_stat_year">年份</string>
+    <string name="player_stat_format">格式</string>
+    <string name="player_contributing_artists">参与创作的艺术家</string>
 </resources>

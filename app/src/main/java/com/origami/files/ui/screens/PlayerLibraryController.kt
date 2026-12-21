@@ -550,6 +550,7 @@ internal class PlayerLibraryController(
                     mediaAlbum = old.mediaAlbum,
                     trackNumber = old.trackNumber,
                     discNumber = old.discNumber,
+                    year = old.year,
                     durationMs = item.durationMs ?: old.durationMs,
                 )
             } else {
@@ -601,7 +602,7 @@ internal class PlayerLibraryController(
                             val tags = AudioMetadataLoader.loadBasicTags(track, remoteFiles)
                             tagAttemptedPaths.add(track.path)
                             if (tags.title != null || tags.artist != null || tags.album != null ||
-                                tags.trackNumber != null || tags.discNumber != null || tags.durationMs != null
+                                tags.trackNumber != null || tags.discNumber != null || tags.year != null || tags.durationMs != null
                             ) {
                                 synchronized(updated) {
                                     updated[idx] = track.copy(
@@ -610,6 +611,7 @@ internal class PlayerLibraryController(
                                         mediaAlbum = tags.album ?: track.mediaAlbum,
                                         trackNumber = tags.trackNumber ?: track.trackNumber,
                                         discNumber = tags.discNumber ?: track.discNumber,
+                                        year = tags.year ?: track.year,
                                         durationMs = track.durationMs ?: tags.durationMs,
                                     )
                                 }

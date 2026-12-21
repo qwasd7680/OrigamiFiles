@@ -982,4 +982,9 @@
     <string name="player_playlist_deleted">プレイリスト「%1$s」を削除しました</string>
     <string name="player_playlist_added">「%2$s」に %1$d 曲を追加しました</string>
     <string name="player_playlist_already_exists">すでに「%1$s」に含まれています</string>
+    <string name="player_stat_tracks">曲</string>
+    <string name="player_stat_duration">再生時間</string>
+    <string name="player_stat_year">年</string>
+    <string name="player_stat_format">形式</string>
+    <string name="player_contributing_artists">参加アーティスト</string>
 </resources>

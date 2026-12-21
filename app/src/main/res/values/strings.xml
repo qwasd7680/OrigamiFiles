@@ -984,4 +984,9 @@
     <string name="player_playlist_deleted">Deleted playlist \"%1$s\"</string>
     <string name="player_playlist_added">Added %1$d song(s) to \"%2$s\"</string>
     <string name="player_playlist_already_exists">Already in \"%1$s\"</string>
+    <string name="player_stat_tracks">Tracks</string>
+    <string name="player_stat_duration">Duration</string>
+    <string name="player_stat_year">Year</string>
+    <string name="player_stat_format">Format</string>
+    <string name="player_contributing_artists">Contributing Artists</string>
 </resources>

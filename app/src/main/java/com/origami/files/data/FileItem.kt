@@ -41,6 +41,7 @@ data class FileItem(
     val mediaAlbum: String? = null,
     val trackNumber: Int? = null,
     val discNumber: Int? = null,
+    val year: Int? = null,
 ) {
     val extension: String
         get() = if (isDirectory) "" else name.substringAfterLast('.', "").lowercase()

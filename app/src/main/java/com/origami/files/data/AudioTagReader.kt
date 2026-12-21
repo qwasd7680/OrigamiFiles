@@ -20,6 +20,7 @@ data class AudioTagData(
     val album: String? = null,
     val trackNumber: Int? = null,
     val discNumber: Int? = null,
+    val year: Int? = null,
     val lyrics: String? = null,
     val artworkBytes: ByteArray? = null,
 )
@@ -141,6 +142,13 @@ object AudioTagReader {
         return n.takeIf { it > 0 }
     }
 
+    private val YEAR_REGEX = Regex("(19|20)\\d{2}")
+
+    internal fun parseYear(raw: String?): Int? {
+        if (raw.isNullOrBlank()) return null
+        return YEAR_REGEX.find(raw)?.value?.toIntOrNull()
+    }
+
     private fun parseMp4TrackOrDiscPayload(payload: ByteArray): Int? {
         if (payload.size >= 4) {
             val n = ((payload[2].toInt() and 0xFF) shl 8) or (payload[3].toInt() and 0xFF)
@@ -205,6 +213,7 @@ object AudioTagReader {
         var album: String? = null
         var trackNumber: Int? = null
         var discNumber: Int? = null
+        var year: Int? = null
         var lyrics: String? = null
         var syncedLyrics: String? = null
         var artwork: ByteArray? = null
@@ -222,7 +231,7 @@ object AudioTagReader {
             if (rawSize <= 0 || pos + rawSize > tagBytes.size) break
 
             val isWanted = when (frameId) {
-                "TIT2", "TPE1", "TPE2", "TALB", "TRCK", "TPOS" -> true
+                "TIT2", "TPE1", "TPE2", "TALB", "TRCK", "TPOS", "TDRC", "TYER" -> true
                 "USLT", "SYLT", "TXXX", "APIC" -> includeArtworkAndLyrics
                 else -> false
             }
@@ -251,6 +260,7 @@ object AudioTagReader {
                 "TALB" -> if (album == null) album = decodeId3TextFrame(frameData)?.takeIf { it.isNotBlank() }
                 "TRCK" -> if (trackNumber == null) trackNumber = parseTrackOrDiscNumber(decodeId3TextFrame(frameData))
                 "TPOS" -> if (discNumber == null) discNumber = parseTrackOrDiscNumber(decodeId3TextFrame(frameData))
+                "TDRC", "TYER" -> if (year == null) year = parseYear(decodeId3TextFrame(frameData))
                 "USLT" -> if (lyrics == null) lyrics = parseUsltFrame(frameData)?.takeIf { it.isNotBlank() }
                 "SYLT" -> if (syncedLyrics == null) syncedLyrics = parseSyltFrame(frameData)?.takeIf { it.isNotBlank() }
                 "TXXX" -> {
@@ -272,6 +282,7 @@ object AudioTagReader {
             album = album,
             trackNumber = trackNumber,
             discNumber = discNumber,
+            year = year,
             lyrics = syncedLyrics ?: lyrics,
             artworkBytes = artwork,
         )
@@ -297,6 +308,7 @@ object AudioTagReader {
         var album: String? = null
         var trackNumber: Int? = null
         var discNumber: Int? = null
+        var year: Int? = null
         var frames = 0
         while (pos + 10L <= endPos && frames < 128) {
             frames++
@@ -308,7 +320,7 @@ object AudioTagReader {
             pos += 10L
             if (rawSize <= 0 || pos + rawSize > endPos) break
 
-            if (frameId in setOf("TIT2", "TPE1", "TPE2", "TALB", "TRCK", "TPOS") && rawSize <= 16 * 1024) {
+            if (frameId in setOf("TIT2", "TPE1", "TPE2", "TALB", "TRCK", "TPOS", "TDRC", "TYER") && rawSize <= 16 * 1024) {
                 val raw = source.readAt(pos, rawSize)
                 var pStart = 0
                 var pLen = raw.size
@@ -327,8 +339,9 @@ object AudioTagReader {
                     "TALB" -> if (album == null) album = decodeId3TextFrame(frameData)?.takeIf { it.isNotBlank() }
                     "TRCK" -> if (trackNumber == null) trackNumber = parseTrackOrDiscNumber(decodeId3TextFrame(frameData))
                     "TPOS" -> if (discNumber == null) discNumber = parseTrackOrDiscNumber(decodeId3TextFrame(frameData))
+                    "TDRC", "TYER" -> if (year == null) year = parseYear(decodeId3TextFrame(frameData))
                 }
-                if (title != null && artist != null && album != null && trackNumber != null && discNumber != null) break
+                if (title != null && artist != null && album != null && trackNumber != null && discNumber != null && year != null) break
             }
             pos += rawSize.toLong()
         }
@@ -338,6 +351,7 @@ object AudioTagReader {
             album = album,
             trackNumber = trackNumber,
             discNumber = discNumber,
+            year = year,
         )
     }
 
@@ -480,6 +494,7 @@ object AudioTagReader {
         var album: String? = null
         var trackNumber: Int? = null
         var discNumber: Int? = null
+        var year: Int? = null
         var lyrics: String? = null
         var artwork: ByteArray? = null
 
@@ -504,6 +519,7 @@ object AudioTagReader {
                 if (album == null) album = vc.album
                 if (trackNumber == null) trackNumber = vc.trackNumber
                 if (discNumber == null) discNumber = vc.discNumber
+                if (year == null) year = vc.year
                 if (lyrics == null) lyrics = vc.lyrics
                 if (artwork == null) artwork = vc.artworkBytes
                 if (!includeArtworkAndLyrics) break
@@ -521,6 +537,7 @@ object AudioTagReader {
             album = album,
             trackNumber = trackNumber,
             discNumber = discNumber,
+            year = year,
             lyrics = lyrics,
             artworkBytes = artwork,
         )
@@ -546,6 +563,7 @@ object AudioTagReader {
         var album: String? = null
         var trackNumber: Int? = null
         var discNumber: Int? = null
+        var year: Int? = null
         var lyrics: String? = null
         var syncedLyrics: String? = null
         var artwork: ByteArray? = null
@@ -568,6 +586,7 @@ object AudioTagReader {
                 "ALBUM" -> if (album == null) album = value
                 "TRACKNUMBER" -> if (trackNumber == null) trackNumber = parseTrackOrDiscNumber(value)
                 "DISCNUMBER" -> if (discNumber == null) discNumber = parseTrackOrDiscNumber(value)
+                "DATE", "YEAR", "ORIGINALDATE" -> if (year == null) year = parseYear(value)
                 "SYNCEDLYRICS" -> if (includeArtworkAndLyrics && syncedLyrics == null) syncedLyrics = value
                 "LYRICS", "UNSYNCEDLYRICS", "LYRIC" -> if (includeArtworkAndLyrics && lyrics == null) lyrics = value
                 "METADATA_BLOCK_PICTURE" -> if (includeArtworkAndLyrics && artwork == null) {
@@ -582,6 +601,7 @@ object AudioTagReader {
             album = album,
             trackNumber = trackNumber,
             discNumber = discNumber,
+            year = year,
             lyrics = syncedLyrics ?: lyrics,
             artworkBytes = artwork,
         )
@@ -624,6 +644,7 @@ object AudioTagReader {
             var album: String? = null
             var trackNumber: Int? = null
             var discNumber: Int? = null
+            var year: Int? = null
             var steps = 0
             while (pos + 8L <= ilst.end && steps < 128) {
                 steps++
@@ -632,7 +653,7 @@ object AudioTagReader {
                 val size = readBeInt(hdr, 0).toLong() and 0xFFFFFFFFL
                 if (size < 8L || pos + size > ilst.end) break
                 val atomType = String(hdr, 4, 4, Charsets.ISO_8859_1)
-                if (atomType in setOf("\u00A9nam", "\u00A9ART", "aART", "\u00A9alb", "trkn", "disk") && size <= 16 * 1024L) {
+                if (atomType in setOf("\u00A9nam", "\u00A9ART", "aART", "\u00A9alb", "\u00A9day", "trkn", "disk") && size <= 16 * 1024L) {
                     val body = source.readAt(pos + 8L, (size - 8L).toInt())
                     val payload = extractMp4DataAtom(body, 0, body.size)
                     if (payload != null && payload.isNotEmpty()) {
@@ -640,11 +661,12 @@ object AudioTagReader {
                             "\u00A9nam" -> if (title == null) title = String(payload, Charsets.UTF_8).trim()
                             "\u00A9ART", "aART" -> if (artist == null) artist = String(payload, Charsets.UTF_8).trim()
                             "\u00A9alb" -> if (album == null) album = String(payload, Charsets.UTF_8).trim()
+                            "\u00A9day" -> if (year == null) year = parseYear(String(payload, Charsets.UTF_8))
                             "trkn" -> if (trackNumber == null) trackNumber = parseMp4TrackOrDiscPayload(payload)
                             "disk" -> if (discNumber == null) discNumber = parseMp4TrackOrDiscPayload(payload)
                         }
                     }
-                    if (title != null && artist != null && album != null && trackNumber != null && discNumber != null) break
+                    if (title != null && artist != null && album != null && trackNumber != null && discNumber != null && year != null) break
                 }
                 pos += size
             }
@@ -654,6 +676,7 @@ object AudioTagReader {
                 album = album?.takeIf { it.isNotBlank() },
                 trackNumber = trackNumber,
                 discNumber = discNumber,
+                year = year,
             )
         }
 
@@ -664,6 +687,7 @@ object AudioTagReader {
         var album: String? = null
         var trackNumber: Int? = null
         var discNumber: Int? = null
+        var year: Int? = null
         var lyrics: String? = null
         var artwork: ByteArray? = null
 
@@ -678,6 +702,7 @@ object AudioTagReader {
                     "\u00A9nam" -> if (title == null) title = String(payload, Charsets.UTF_8).trim()
                     "\u00A9ART", "aART" -> if (artist == null) artist = String(payload, Charsets.UTF_8).trim()
                     "\u00A9alb" -> if (album == null) album = String(payload, Charsets.UTF_8).trim()
+                    "\u00A9day" -> if (year == null) year = parseYear(String(payload, Charsets.UTF_8))
                     "trkn" -> if (trackNumber == null) trackNumber = parseMp4TrackOrDiscPayload(payload)
                     "disk" -> if (discNumber == null) discNumber = parseMp4TrackOrDiscPayload(payload)
                     "\u00A9lyr" -> if (includeArtworkAndLyrics && lyrics == null) lyrics = String(payload, Charsets.UTF_8).trim()
@@ -693,6 +718,7 @@ object AudioTagReader {
             album = album?.takeIf { it.isNotBlank() },
             trackNumber = trackNumber,
             discNumber = discNumber,
+            year = year,
             lyrics = lyrics?.takeIf { it.isNotBlank() },
             artworkBytes = artwork,
         )
@@ -834,6 +860,7 @@ data class BasicAudioTags(
     val album: String? = null,
     val trackNumber: Int? = null,
     val discNumber: Int? = null,
+    val year: Int? = null,
     val durationMs: Long? = null,
 )
 
@@ -891,6 +918,9 @@ object AudioMetadataLoader {
                         discNumber = tags.discNumber ?: AudioTagReader.parseTrackOrDiscNumber(
                             mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DISC_NUMBER),
                         ),
+                        year = tags.year ?: AudioTagReader.parseYear(
+                            mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_YEAR),
+                        ),
                     )
                     if (durationMs == null) {
                         durationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.takeIf { it > 0L }
@@ -907,6 +937,7 @@ object AudioMetadataLoader {
             album = tags.album,
             trackNumber = tags.trackNumber,
             discNumber = tags.discNumber,
+            year = tags.year,
             durationMs = durationMs,
         )
     }

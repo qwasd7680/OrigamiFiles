@@ -1630,6 +1630,16 @@ fun PlayerMusicScreen(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
                                         ) {
+                                            Button(
+                                                onClick = { onPlayMusic(detailBucket.tracks.first(), detailBucket.tracks) },
+                                                shape = AppShapes.Full,
+                                                contentPadding = PaddingValues(horizontal = AppSpace.space18, vertical = AppSpace.space10),
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(AppSpace.space4))
+                                                Text(stringResource(R.string.player_play_all))
+                                            }
                                             FilledTonalButton(
                                                 onClick = {
                                                     val shuffled = detailBucket.tracks.shuffled()
@@ -1642,16 +1652,6 @@ fun PlayerMusicScreen(
                                                 Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(17.dp))
                                                 Spacer(Modifier.width(AppSpace.space4))
                                                 Text(stringResource(R.string.player_shuffle))
-                                            }
-                                            Button(
-                                                onClick = { onPlayMusic(detailBucket.tracks.first(), detailBucket.tracks) },
-                                                shape = AppShapes.Full,
-                                                contentPadding = PaddingValues(horizontal = AppSpace.space18, vertical = AppSpace.space10),
-                                                modifier = Modifier.weight(1f),
-                                            ) {
-                                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                                Spacer(Modifier.width(AppSpace.space4))
-                                                Text(stringResource(R.string.player_play_all))
                                             }
                                         }
                                     } else if (detailBucket.playlistId != null) {
@@ -1674,6 +1674,27 @@ fun PlayerMusicScreen(
                     }
 
                     if (detailBucket.tracks.isNotEmpty()) {
+                        // Editorial 3-column stats bar for Albums: Track Count | Total Duration | Year / Format
+                        if (viewMode == MusicViewMode.ALBUMS) {
+                            item(key = "mus_detail_album_stats") {
+                                val totalDurationMs = remember(detailBucket.tracks) {
+                                    detailBucket.tracks.sumOf { it.durationMs ?: 0L }
+                                }
+                                val releaseYear = remember(detailBucket.tracks) {
+                                    detailBucket.tracks.firstNotNullOfOrNull { it.year }
+                                }
+                                val primaryExt = remember(detailBucket.tracks) {
+                                    detailBucket.tracks.firstOrNull { it.extension.isNotBlank() }?.extension?.uppercase() ?: "AUDIO"
+                                }
+                                AlbumStatsStrip(
+                                    trackCount = detailBucket.tracks.size,
+                                    totalDurationMs = totalDurationMs,
+                                    year = releaseYear,
+                                    fallbackFormat = primaryExt,
+                                )
+                            }
+                        }
+
                         item(key = "mus_detail_tracks_card") {
                             var tracksVisible by remember(detailBucket.key) { mutableStateOf(false) }
                             LaunchedEffect(detailBucket.key) { tracksVisible = true }
@@ -1687,45 +1708,113 @@ fun PlayerMusicScreen(
                                 animationSpec = spring(dampingRatio = 0.85f, stiffness = 340f),
                                 label = "detailTracksOffset",
                             )
-                            DashboardCard(
-                                padding = PaddingValues(vertical = AppSpace.space4),
-                                clipContent = true,
-                                modifier = Modifier.graphicsLayer {
-                                    alpha = tracksAlpha
-                                    translationY = tracksOffset
-                                },
-                            ) {
-                                Column {
-                                    detailBucket.tracks.forEachIndexed { idx, track ->
-                                        if (idx > 0) {
-                                            HorizontalDivider(
-                                                modifier = Modifier.padding(
-                                                    start = if (viewMode == MusicViewMode.ALBUMS) 52.dp else 72.dp,
-                                                    end = AppSpace.space14,
-                                                ),
-                                                thickness = AppSizes.hairline,
-                                                color = scheme.outlineVariant.copy(alpha = 0.5f),
-                                            )
+                            if (viewMode == MusicViewMode.ALBUMS) {
+                                val discGroups = remember(detailBucket.tracks) {
+                                    detailBucket.tracks.groupBy { it.discNumber ?: 1 }.toSortedMap()
+                                }
+                                Column(
+                                    modifier = Modifier.graphicsLayer {
+                                        alpha = tracksAlpha
+                                        translationY = tracksOffset
+                                    },
+                                    verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
+                                ) {
+                                    discGroups.forEach { (discNum, discTracks) ->
+                                        val discDurationMs = discTracks.sumOf { it.durationMs ?: 0L }
+                                        val discMeta = if (discDurationMs > 0L) {
+                                            "(${discTracks.size} / ${FileFormatters.formatDuration(discDurationMs)})"
+                                        } else {
+                                            "(${discTracks.size})"
                                         }
-                                        val active = track.path == activeTrackPath
-                                        val plId = detailBucket.playlistId
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .background(
-                                                    if (active) scheme.primaryContainer.copy(alpha = 0.45f)
-                                                    else Color.Transparent,
-                                                ),
-                                        ) {
-                                            if (viewMode == MusicViewMode.ALBUMS) {
-                                                AlbumDetailTrackRow(
-                                                    index = idx + 1,
-                                                    item = track,
-                                                    isActive = active,
-                                                    onClick = { onPlayMusic(track, detailBucket.tracks) },
-                                                    onAddToPlaylist = { addToPlaylistTrackPath = track.path },
+                                        Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space6)) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = AppSpace.space6),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                                            ) {
+                                                Text(
+                                                    text = "DISC $discNum",
+                                                    style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                                    color = scheme.onSurface,
                                                 )
-                                            } else {
+                                                Text(
+                                                    text = discMeta,
+                                                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                                                    color = scheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            DashboardCard(
+                                                padding = PaddingValues(vertical = AppSpace.space4),
+                                                clipContent = true,
+                                            ) {
+                                                Column {
+                                                    discTracks.forEachIndexed { idx, track ->
+                                                        if (idx > 0) {
+                                                            HorizontalDivider(
+                                                                modifier = Modifier.padding(
+                                                                    start = 48.dp,
+                                                                    end = AppSpace.space14,
+                                                                ),
+                                                                thickness = AppSizes.hairline,
+                                                                color = scheme.outlineVariant.copy(alpha = 0.5f),
+                                                            )
+                                                        }
+                                                        val active = track.path == activeTrackPath
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .fillMaxWidth()
+                                                                .background(
+                                                                    if (active) scheme.primaryContainer.copy(alpha = 0.45f)
+                                                                    else Color.Transparent,
+                                                                ),
+                                                        ) {
+                                                            AlbumDetailTrackRow(
+                                                                index = idx + 1,
+                                                                item = track,
+                                                                isActive = active,
+                                                                onClick = { onPlayMusic(track, detailBucket.tracks) },
+                                                                onAddToPlaylist = { addToPlaylistTrackPath = track.path },
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else {
+                                DashboardCard(
+                                    padding = PaddingValues(vertical = AppSpace.space4),
+                                    clipContent = true,
+                                    modifier = Modifier.graphicsLayer {
+                                        alpha = tracksAlpha
+                                        translationY = tracksOffset
+                                    },
+                                ) {
+                                    Column {
+                                        detailBucket.tracks.forEachIndexed { idx, track ->
+                                            if (idx > 0) {
+                                                HorizontalDivider(
+                                                    modifier = Modifier.padding(
+                                                        start = 72.dp,
+                                                        end = AppSpace.space14,
+                                                    ),
+                                                    thickness = AppSizes.hairline,
+                                                    color = scheme.outlineVariant.copy(alpha = 0.5f),
+                                                )
+                                            }
+                                            val active = track.path == activeTrackPath
+                                            val plId = detailBucket.playlistId
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .background(
+                                                        if (active) scheme.primaryContainer.copy(alpha = 0.45f)
+                                                        else Color.Transparent,
+                                                    ),
+                                            ) {
                                                 MusicTrackRow(
                                                     item = track,
                                                     isActive = active,
@@ -1737,6 +1826,104 @@ fun PlayerMusicScreen(
                                                         { onRemoveTrackFromPlaylist(plId, track.path) }
                                                     } else null,
                                                 )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Contributing Artists section for Albums
+                        if (viewMode == MusicViewMode.ALBUMS) {
+                            item(key = "mus_detail_album_artists") {
+                                val contributors = remember(detailBucket.tracks) {
+                                    extractContributingArtists(detailBucket.tracks)
+                                }
+                                if (contributors.isNotEmpty()) {
+                                    Column(
+                                        modifier = Modifier.padding(top = AppSpace.space4),
+                                        verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.player_contributing_artists),
+                                            style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                            color = scheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = AppSpace.space6),
+                                        )
+                                        DashboardCard(
+                                            padding = PaddingValues(vertical = AppSpace.space4),
+                                            clipContent = true,
+                                        ) {
+                                            Column {
+                                                contributors.forEachIndexed { idx, (artistName, count) ->
+                                                    if (idx > 0) {
+                                                        HorizontalDivider(
+                                                            modifier = Modifier.padding(start = 68.dp, end = AppSpace.space14),
+                                                            thickness = AppSizes.hairline,
+                                                            color = scheme.outlineVariant.copy(alpha = 0.45f),
+                                                        )
+                                                    }
+                                                    val matchingArtistBucket = artistBuckets.firstOrNull {
+                                                        it.title.equals(artistName, ignoreCase = true)
+                                                    }
+                                                    val avatarItem = matchingArtistBucket?.coverItem ?: detailBucket.coverItem
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth()
+                                                            .clickable(enabled = matchingArtistBucket != null) {
+                                                                if (matchingArtistBucket != null) {
+                                                                    viewMode = MusicViewMode.ARTISTS
+                                                                    selectedGroupKey = matchingArtistBucket.key
+                                                                }
+                                                            }
+                                                            .padding(horizontal = AppSpace.space14, vertical = AppSpace.space10),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
+                                                    ) {
+                                                        if (avatarItem != null) {
+                                                            FileThumbnail(
+                                                                item = avatarItem,
+                                                                size = 44.dp,
+                                                                shape = CircleShape,
+                                                            )
+                                                        } else {
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .size(44.dp)
+                                                                    .clip(CircleShape)
+                                                                    .background(scheme.primaryContainer),
+                                                                contentAlignment = Alignment.Center,
+                                                            ) {
+                                                                Icon(Icons.Rounded.Person, null, tint = scheme.onPrimaryContainer)
+                                                            }
+                                                        }
+                                                        Column(
+                                                            modifier = Modifier.weight(1f),
+                                                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                                                        ) {
+                                                            Text(
+                                                                text = artistName,
+                                                                style = AppText.BODY.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                                                color = scheme.onSurface,
+                                                                maxLines = 1,
+                                                                overflow = TextOverflow.Ellipsis,
+                                                            )
+                                                            Text(
+                                                                text = stringResource(R.string.player_tracks_count, count),
+                                                                style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                                                                color = scheme.onSurfaceVariant,
+                                                            )
+                                                        }
+                                                        if (matchingArtistBucket != null) {
+                                                            Icon(
+                                                                imageVector = Icons.Rounded.ChevronRight,
+                                                                contentDescription = null,
+                                                                tint = scheme.onSurfaceVariant,
+                                                                modifier = Modifier.size(18.dp),
+                                                            )
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -1840,6 +2027,15 @@ fun PlayerMusicScreen(
                                 horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
+                                Button(
+                                    onClick = { onPlayMusic(tracks.first(), tracks) },
+                                    shape = AppShapes.Full,
+                                    contentPadding = PaddingValues(horizontal = AppSpace.space16, vertical = AppSpace.space8),
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(AppSpace.space4))
+                                    Text(stringResource(R.string.player_play_all))
+                                }
                                 FilledTonalButton(
                                     onClick = {
                                         val shuffled = tracks.shuffled()
@@ -1851,15 +2047,6 @@ fun PlayerMusicScreen(
                                     Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(17.dp))
                                     Spacer(Modifier.width(AppSpace.space4))
                                     Text(stringResource(R.string.player_shuffle))
-                                }
-                                Button(
-                                    onClick = { onPlayMusic(tracks.first(), tracks) },
-                                    shape = AppShapes.Full,
-                                    contentPadding = PaddingValues(horizontal = AppSpace.space16, vertical = AppSpace.space8),
-                                ) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(AppSpace.space4))
-                                    Text(stringResource(R.string.player_play_all))
                                 }
                             }
                         }
@@ -2377,6 +2564,101 @@ private fun AlbumGridCard(
     }
 }
 
+private val ARTIST_SPLIT_REGEX = Regex("\\s*(?:/|;|、|\\s+&\\s+)\\s*")
+private val LOSSLESS_EXTENSIONS = setOf("flac", "alac", "wav", "aiff", "aif", "ape", "dsf", "dff", "wv")
+
+internal fun extractContributingArtists(tracks: List<FileItem>): List<Pair<String, Int>> {
+    val counts = linkedMapOf<String, Int>()
+    for (track in tracks) {
+        val raw = track.mediaArtist?.trim().orEmpty()
+        if (raw.isEmpty()) continue
+        val names = raw.split(ARTIST_SPLIT_REGEX)
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase() }
+        for (name in names) {
+            val existingKey = counts.keys.firstOrNull { it.equals(name, ignoreCase = true) } ?: name
+            counts[existingKey] = (counts[existingKey] ?: 0) + 1
+        }
+    }
+    return counts.entries
+        .sortedByDescending { it.value }
+        .map { it.key to it.value }
+}
+
+@Composable
+private fun AlbumStatsStrip(
+    trackCount: Int,
+    totalDurationMs: Long,
+    year: Int?,
+    fallbackFormat: String,
+) {
+    val scheme = AppTheme.colorScheme
+    DashboardCard(
+        padding = PaddingValues(horizontal = AppSpace.space12, vertical = AppSpace.space12),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            AlbumStatCell(
+                value = trackCount.toString(),
+                label = stringResource(R.string.player_stat_tracks),
+                modifier = Modifier.weight(1f),
+            )
+            Box(
+                modifier = Modifier
+                    .width(AppSizes.hairline)
+                    .height(28.dp)
+                    .background(scheme.outlineVariant.copy(alpha = 0.65f)),
+            )
+            AlbumStatCell(
+                value = if (totalDurationMs > 0L) FileFormatters.formatDuration(totalDurationMs) else "--:--",
+                label = stringResource(R.string.player_stat_duration),
+                modifier = Modifier.weight(1f),
+            )
+            Box(
+                modifier = Modifier
+                    .width(AppSizes.hairline)
+                    .height(28.dp)
+                    .background(scheme.outlineVariant.copy(alpha = 0.65f)),
+            )
+            AlbumStatCell(
+                value = year?.toString() ?: fallbackFormat,
+                label = stringResource(if (year != null) R.string.player_stat_year else R.string.player_stat_format),
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun AlbumStatCell(
+    value: String,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = AppTheme.colorScheme
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = value,
+            style = AppText.TITLE3.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+            color = scheme.onSurface,
+            maxLines = 1,
+        )
+        Text(
+            text = label,
+            style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+        )
+    }
+}
+
 @Composable
 private fun AlbumDetailTrackRow(
     index: Int,
@@ -2386,6 +2668,8 @@ private fun AlbumDetailTrackRow(
     onAddToPlaylist: (() -> Unit)? = null,
 ) {
     val scheme = AppTheme.colorScheme
+    val isLossless = item.extension.lowercase() in LOSSLESS_EXTENSIONS
+    val qualityBadge = if (isLossless) "SQ" else item.extension.uppercase().takeIf { it.isNotBlank() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2395,7 +2679,7 @@ private fun AlbumDetailTrackRow(
         horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
     ) {
         Box(
-            modifier = Modifier.width(26.dp),
+            modifier = Modifier.width(28.dp),
             contentAlignment = Alignment.Center,
         ) {
             if (isActive) {
@@ -2407,15 +2691,15 @@ private fun AlbumDetailTrackRow(
                 )
             } else {
                 Text(
-                    text = (item.trackNumber ?: index).toString().padStart(2, '0'),
-                    style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    text = (item.trackNumber ?: index).toString(),
+                    style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurfaceVariant,
                 )
             }
         }
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
             Text(
                 text = item.displayMediaTitle,
@@ -2424,19 +2708,34 @@ private fun AlbumDetailTrackRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val sub = buildList {
-                item.mediaArtist?.takeIf { it.isNotBlank() }?.let { add(it) }
-                val ext = item.extension.uppercase()
-                if (ext.isNotBlank()) add(ext)
-            }.joinToString(" · ")
-            if (sub.isNotBlank()) {
-                Text(
-                    text = sub,
-                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (qualityBadge != null) {
+                    Text(
+                        text = qualityBadge,
+                        style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = if (isLossless) scheme.primary else scheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clip(AppShapes.Xs)
+                            .background(
+                                if (isLossless) scheme.primaryContainer.copy(alpha = 0.72f)
+                                else scheme.surfaceVariant.copy(alpha = 0.85f),
+                            )
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                    )
+                }
+                item.mediaArtist?.takeIf { it.isNotBlank() }?.let { artist ->
+                    Text(
+                        text = artist,
+                        style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                }
             }
         }
         item.durationMs?.takeIf { it > 0L }?.let { dur ->
@@ -2447,9 +2746,9 @@ private fun AlbumDetailTrackRow(
             )
         }
         if (onAddToPlaylist != null) {
-            IconButton(onClick = onAddToPlaylist, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onAddToPlaylist, modifier = Modifier.size(30.dp)) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    imageVector = Icons.Rounded.Add,
                     contentDescription = stringResource(R.string.player_add_to_playlist),
                     tint = scheme.onSurfaceVariant,
                     modifier = Modifier.size(19.dp),

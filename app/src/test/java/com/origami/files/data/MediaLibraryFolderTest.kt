@@ -156,6 +156,7 @@ class MediaLibraryFolderTest {
             mediaAlbum = "Clair Obscur: Expedition 33",
             trackNumber = 3,
             discNumber = 2,
+            year = 2025,
         )
         val remoteCover = FileItem(
             path = "smb://nas-1/Music/AlbumA/cover.jpg",
@@ -197,9 +198,16 @@ class MediaLibraryFolderTest {
         assertEquals("Clair Obscur: Expedition 33", decoded["smb://nas-1/Music"]?.first()?.mediaAlbum)
         assertEquals(3, decoded["smb://nas-1/Music"]?.first()?.trackNumber)
         assertEquals(2, decoded["smb://nas-1/Music"]?.first()?.discNumber)
+        assertEquals(2025, decoded["smb://nas-1/Music"]?.first()?.year)
         assertEquals(1, decoded["/storage/emulated/0/Movies"]?.size)
         assertEquals("ep01.mkv", decoded["/storage/emulated/0/Movies"]?.first()?.name)
         assertEquals("ep01", decoded["/storage/emulated/0/Movies"]?.first()?.displayMediaTitle)
+
+        // Backwards compatibility with v3 17-column cached indexes
+        val v3Raw = "v3\n/storage/emulated/0/Music\t/storage/emulated/0/Music/03.flac\t03.flac\t1000\t10\tAUDIO\t-1\t0\t\t\t\t\tSong\tArtist\tAlbum\t3\t1\n"
+        val decodedV3 = MediaLibraryIndexCodec.decode(v3Raw)
+        assertEquals(3, decodedV3["/storage/emulated/0/Music"]?.first()?.trackNumber)
+        assertNull(decodedV3["/storage/emulated/0/Music"]?.first()?.year)
 
         // Backwards compatibility with v2 15-column cached indexes
         val v2Raw = "v2\n/storage/emulated/0/Music\t/storage/emulated/0/Music/02.flac\t02.flac\t1000\t10\tAUDIO\t-1\t0\t\t\t\t\tSong\tArtist\tAlbum\n"
@@ -434,5 +442,14 @@ class MediaLibraryFolderTest {
         cache.clear()
         assertNull(cache.get("a"))
         assertNull(cache.get("c"))
+    }
+
+    @Test
+    fun parsesYearFromTagStrings() {
+        assertEquals(2025, AudioTagReader.parseYear("2025"))
+        assertEquals(2025, AudioTagReader.parseYear("2025-04-24"))
+        assertEquals(1999, AudioTagReader.parseYear("1999-12-31T00:00:00Z"))
+        assertNull(AudioTagReader.parseYear(""))
+        assertNull(AudioTagReader.parseYear("unknown"))
     }
 }
