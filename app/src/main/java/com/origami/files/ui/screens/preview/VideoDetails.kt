@@ -174,7 +174,15 @@ private fun ActionPill(icon: ImageVector, title: String, value: String?, action:
 }
 
 @Composable
-internal fun VideoOptions(menu: VideoMenu, state: VideoState, video: FileItem, dismiss: () -> Unit) {
+internal fun VideoOptions(
+    menu: VideoMenu,
+    state: VideoState,
+    video: FileItem,
+    videos: List<FileItem> = emptyList(),
+    currentIndex: Int = 0,
+    onPickEpisode: (Int) -> Unit = {},
+    dismiss: () -> Unit,
+) {
     val scheme = AppTheme.colorScheme
     val player = state.player
     val audio = menu == VideoMenu.AUDIO
@@ -240,6 +248,22 @@ internal fun VideoOptions(menu: VideoMenu, state: VideoState, video: FileItem, d
                 }
                 VideoMenu.INFO -> itemsIndexed(info) { _, pair ->
                     OptionRow(pair.first, pair.second, false, action = null)
+                }
+                VideoMenu.EPISODES -> {
+                    if (videos.isEmpty()) item {
+                        OptionRow("此目录没有其他视频", "", false, action = null)
+                    } else {
+                        itemsIndexed(videos) { idx, ep ->
+                            OptionRow(
+                                title = ep.name,
+                                description = "${ep.extension.uppercase()} · ${FileFormatters.formatBytes(ep.sizeBytes)}",
+                                selected = idx == currentIndex,
+                            ) {
+                                onPickEpisode(idx)
+                                dismiss()
+                            }
+                        }
+                    }
                 }
                 else -> {
                     if (!audio) item {

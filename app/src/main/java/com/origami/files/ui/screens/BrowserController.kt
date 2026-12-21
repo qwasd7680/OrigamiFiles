@@ -66,6 +66,7 @@ data class BrowserState(
             activeZipPath != null && zipInnerPrefix.isEmpty() -> File(activeZipPath).name
             activeZipPath != null -> zipInnerPrefix.trimEnd('/').substringAfterLast('/')
             currentPath == "/" -> "根目录 /"
+            currentPath.trimEnd('/').matches(Regex("/storage/emulated/\\d+")) -> "内部存储"
             currentPath.isNotEmpty() -> File(currentPath).name.ifBlank { "内部存储" }
             else -> "文件"
         }

@@ -343,10 +343,10 @@ fun SmbConnectionSheet(
                         if (protocol == RemoteProtocol.SMB) {
                             if (needsDivider) ListRowDivider()
                             GroupedFormInputRow(
-                                label = "域（可选）",
+                                label = "域",
                                 value = domain,
                                 onValueChange = { domain = it },
-                                placeholder = "WORKGROUP",
+                                placeholder = "可选，例如：WORKGROUP",
                             )
                             needsDivider = true
                         }
