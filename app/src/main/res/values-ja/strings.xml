@@ -902,8 +902,8 @@
     <string name="player_continue_playing">続きから再生</string>
     <string name="player_resume_btn">再生を再開</string>
     <string name="player_progress_fmt">%1$s / %2$s</string>
-    <string name="player_recent_videos">最近の動画</string>
-    <string name="player_music_picks">おすすめの音楽</string>
+    <string name="player_recent_videos">動画</string>
+    <string name="player_music_picks">音楽</string>
     <string name="player_see_all">すべて</string>
     <string name="player_shuffle">シャッフル</string>
     <string name="player_play_all">すべて再生</string>

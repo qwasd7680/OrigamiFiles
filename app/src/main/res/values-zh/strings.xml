@@ -902,8 +902,8 @@
     <string name="player_continue_playing">继续播放</string>
     <string name="player_resume_btn">继续播放</string>
     <string name="player_progress_fmt">%1$s / %2$s</string>
-    <string name="player_recent_videos">近期视频</string>
-    <string name="player_music_picks">精选音乐</string>
+    <string name="player_recent_videos">视频</string>
+    <string name="player_music_picks">音乐</string>
     <string name="player_see_all">全部</string>
     <string name="player_shuffle">随机播放</string>
     <string name="player_play_all">播放全部</string>

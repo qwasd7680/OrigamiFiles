@@ -904,8 +904,8 @@
     <string name="player_continue_playing">Continue playing</string>
     <string name="player_resume_btn">Resume</string>
     <string name="player_progress_fmt">%1$s / %2$s</string>
-    <string name="player_recent_videos">Recent videos</string>
-    <string name="player_music_picks">Music picks</string>
+    <string name="player_recent_videos">Videos</string>
+    <string name="player_music_picks">Music</string>
     <string name="player_see_all">All</string>
     <string name="player_shuffle">Shuffle</string>
     <string name="player_play_all">Play all</string>
