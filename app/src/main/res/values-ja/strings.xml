@@ -962,4 +962,24 @@
     <string name="player_albums_count">%1$d 枚のアルバム</string>
     <string name="player_artists_count">%1$d 組のアーティスト</string>
     <string name="player_artist_summary">%1$d 枚のアルバム · %2$d 曲</string>
+    <string name="player_view_playlists">プレイリスト</string>
+    <string name="player_playlists_count">%1$d 件のプレイリスト</string>
+    <string name="player_playlist_new">新規プレイリスト</string>
+    <string name="player_playlist_create">作成</string>
+    <string name="player_playlist_rename">名前を変更</string>
+    <string name="player_playlist_delete">プレイリストを削除</string>
+    <string name="player_playlist_delete_confirm">「%1$s」を削除しますか？音楽ファイル自体は削除されません。</string>
+    <string name="player_playlist_name_hint">プレイリスト名</string>
+    <string name="player_add_to_playlist">プレイリストに追加</string>
+    <string name="player_playlist_add_songs">曲を追加</string>
+    <string name="player_playlist_confirm_add">追加 (%1$d)</string>
+    <string name="player_playlist_remove_track">プレイリストから削除</string>
+    <string name="player_playlists_empty_title">プレイリストがありません</string>
+    <string name="player_playlists_empty_desc">プレイリストを作成してお気に入りの曲を整理しましょう。</string>
+    <string name="player_playlist_empty_title">このプレイリストは空です</string>
+    <string name="player_playlist_empty_desc">ライブラリや再生画面から曲を追加できます。</string>
+    <string name="player_playlist_created">プレイリスト「%1$s」を作成しました</string>
+    <string name="player_playlist_deleted">プレイリスト「%1$s」を削除しました</string>
+    <string name="player_playlist_added">「%2$s」に %1$d 曲を追加しました</string>
+    <string name="player_playlist_already_exists">すでに「%1$s」に含まれています</string>
 </resources>

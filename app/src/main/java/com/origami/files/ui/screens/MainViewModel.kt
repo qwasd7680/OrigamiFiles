@@ -22,6 +22,7 @@ import com.origami.files.data.ClipboardMode
 import com.origami.files.data.ClipboardState
 import com.origami.files.data.FileItem
 import com.origami.files.data.MediaLibraryIndexStore
+import com.origami.files.data.UserPlaylistStore
 import com.origami.files.data.RootRepository
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.SmbPathUtils
@@ -154,6 +155,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         remoteFiles = remoteFiles,
         playbackHistoryStore = playbackHistoryStore,
         indexStore = MediaLibraryIndexStore(File(application.filesDir, "player_media_index.tsv")),
+        playlistStore = UserPlaylistStore(File(application.filesDir, "user_playlists.tsv")),
         preferences = preferences,
         showBanner = notify,
     )

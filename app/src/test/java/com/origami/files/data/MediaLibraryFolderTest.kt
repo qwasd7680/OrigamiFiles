@@ -374,4 +374,46 @@ class MediaLibraryFolderTest {
         assertEquals(9, mp4Tags.trackNumber)
         assertEquals(1, mp4Tags.discNumber)
     }
+
+    @Test
+    fun userPlaylistCodecRoundTripsAndDeduplicatesTracks() {
+        val original = listOf(
+            UserPlaylist(
+                id = "pl-1",
+                name = "深夜歌单\tMix",
+                trackPaths = listOf(
+                    "smb://nas-1/Music/01.flac",
+                    "smb://nas-1/Music/02.m4a",
+                    "smb://nas-1/Music/01.flac", // duplicate
+                ),
+                createdAtMs = 100L,
+                updatedAtMs = 200L,
+            ),
+            UserPlaylist(
+                id = "pl-2",
+                name = "Empty List\nLine2",
+                trackPaths = emptyList(),
+                createdAtMs = 300L,
+                updatedAtMs = 300L,
+            ),
+        )
+
+        val encoded = UserPlaylistCodec.encode(original)
+        val decoded = UserPlaylistCodec.decode(encoded)
+        assertEquals(2, decoded.size)
+        assertEquals("深夜歌单\tMix", decoded[0].name)
+        assertEquals(listOf("smb://nas-1/Music/01.flac", "smb://nas-1/Music/02.m4a"), decoded[0].trackPaths)
+        assertEquals("Empty List\nLine2", decoded[1].name)
+        assertTrue(decoded[1].trackPaths.isEmpty())
+
+        val added = UserPlaylistCodec.addTracks(decoded, "pl-2", listOf("/music/a.flac", "/music/a.flac", "/music/b.flac"), nowMs = 500L)
+        assertEquals(listOf("/music/a.flac", "/music/b.flac"), added[1].trackPaths)
+        assertEquals(500L, added[1].updatedAtMs)
+
+        val renamed = UserPlaylistCodec.rename(added, "pl-2", "通勤", nowMs = 600L)
+        assertEquals("通勤", renamed[1].name)
+
+        val removed = UserPlaylistCodec.removeTrack(renamed, "pl-2", "/music/a.flac", nowMs = 700L)
+        assertEquals(listOf("/music/b.flac"), removed[1].trackPaths)
+    }
 }

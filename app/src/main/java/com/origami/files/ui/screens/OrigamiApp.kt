@@ -38,7 +38,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -161,6 +163,7 @@ fun OrigamiApp(
         val bottomInset = (if (isWide) AppSpace.space16 else spacing.navBarHeight + spacing.navBarBottomPadding + AppSpace.space20) + miniPlayerExtra
         val contentBottomPadding = PaddingValues(bottom = bottomInset)
         val rootPath = viewModel.storageRepository.primaryRootPath()
+        var pendingPlaylistTrackPath by remember { mutableStateOf<String?>(null) }
 
         val closeCurrentPreview: () -> Unit = {
             if (activePreview is PreviewRequest.Media && !playerMode) {
@@ -416,6 +419,8 @@ fun OrigamiApp(
                                     browse = playerState.musicBrowse,
                                     scanProgress = playerState.scanProgress,
                                     mediaFolders = prefs.mediaLibraryFolders,
+                                    playlists = playerState.playlists,
+                                    allMusicTracks = playerState.allMusic,
                                     activeTrackPath = audioState.currentTrack?.path,
                                     onSelectSource = viewModel.playerLibrary::selectMusicSource,
                                     onSearchQueryChange = viewModel.playerLibrary::setMusicSearchQuery,
@@ -429,6 +434,13 @@ fun OrigamiApp(
                                             viewModel.playerLibrary.allIndexedSidecars(),
                                         )
                                     },
+                                    onCreatePlaylist = { name, initial ->
+                                        viewModel.playerLibrary.createPlaylist(name, initial)
+                                    },
+                                    onRenamePlaylist = viewModel.playerLibrary::renamePlaylist,
+                                    onDeletePlaylist = viewModel.playerLibrary::deletePlaylist,
+                                    onAddTracksToPlaylist = viewModel.playerLibrary::addTracksToPlaylist,
+                                    onRemoveTrackFromPlaylist = viewModel.playerLibrary::removeTrackFromPlaylist,
                                     bottomPadding = contentBottomPadding,
                                     listState = playerMusicListState,
                                 )
@@ -609,6 +621,9 @@ fun OrigamiApp(
                                             viewModel.storageRepository.openWithExternalApp(audio.path)
                                         }
                                     },
+                                    onAddToPlaylist = if (playerMode) {
+                                        { audio -> pendingPlaylistTrackPath = audio.path }
+                                    } else null,
                                 )
                                 is PreviewRequest.Pdf -> PdfPreviewScreen(
                                     item = preview.item,
@@ -680,6 +695,25 @@ fun OrigamiApp(
                         onExtractZip = { viewModel.extractZipItem(modPreview.item) },
                         onDismiss = viewModel.previews::closePreview,
                     )
+                }
+
+                // Add currently playing track to a user playlist (Origami Player mode)
+                if (playerMode) {
+                    pendingPlaylistTrackPath?.let { trackPath ->
+                        AddTrackToPlaylistSheet(
+                            playlists = playerState.playlists,
+                            trackPath = trackPath,
+                            onSelectPlaylist = { playlistId ->
+                                viewModel.playerLibrary.addTrackToPlaylist(playlistId, trackPath)
+                                pendingPlaylistTrackPath = null
+                            },
+                            onCreateAndAdd = { name ->
+                                viewModel.playerLibrary.createPlaylist(name, listOf(trackPath))
+                                pendingPlaylistTrackPath = null
+                            },
+                            onDismiss = { pendingPlaylistTrackPath = null },
+                        )
+                    }
                 }
 
                 // Media Library Folder Picker Sheet (Origami Player mode)

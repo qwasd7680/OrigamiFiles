@@ -57,16 +57,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Done
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -84,6 +88,7 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -126,6 +131,7 @@ import com.origami.files.data.MediaFolderKind
 import com.origami.files.data.MediaLibraryFolder
 import com.origami.files.data.MediaLibraryFolderStore
 import com.origami.files.data.SmbConnectionConfig
+import com.origami.files.data.UserPlaylist
 import com.origami.files.media.AudioPlayerState
 import com.origami.files.ui.components.DashboardCard
 import com.origami.files.ui.components.DashboardCardHeader
@@ -1230,15 +1236,17 @@ private enum class MusicViewMode {
     ALBUMS,
     ARTISTS,
     FOLDERS,
+    PLAYLISTS,
 }
 
 private data class MusicGroupBucket(
     val key: String,
     val title: String,
     val subtitle: String,
-    val coverItem: FileItem,
+    val coverItem: FileItem?,
     val tracks: List<FileItem>,
     val isUnknown: Boolean = false,
+    val playlistId: String? = null,
 )
 
 @OptIn(ExperimentalSharedTransitionApi::class)
@@ -1247,6 +1255,8 @@ fun PlayerMusicScreen(
     browse: PlayerBrowseState,
     scanProgress: PlayerScanProgress,
     mediaFolders: List<MediaLibraryFolder>,
+    playlists: List<UserPlaylist>,
+    allMusicTracks: List<FileItem>,
     activeTrackPath: String?,
     onSelectSource: (String) -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -1254,6 +1264,11 @@ fun PlayerMusicScreen(
     onCancelScan: () -> Unit,
     onOpenFolderPicker: () -> Unit,
     onPlayMusic: (FileItem, List<FileItem>) -> Unit,
+    onCreatePlaylist: (String, List<String>) -> Unit,
+    onRenamePlaylist: (String, String) -> Unit,
+    onDeletePlaylist: (String) -> Unit,
+    onAddTracksToPlaylist: (String, List<String>) -> Unit,
+    onRemoveTrackFromPlaylist: (String, String) -> Unit,
     bottomPadding: PaddingValues,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
@@ -1264,6 +1279,12 @@ fun PlayerMusicScreen(
     var searchOpen by remember { mutableStateOf(false) }
     var viewMode by remember { mutableStateOf(MusicViewMode.TRACKS) }
     var selectedGroupKey by remember { mutableStateOf<String?>(null) }
+
+    var showCreatePlaylistDialog by remember { mutableStateOf(false) }
+    var renamingPlaylist by remember { mutableStateOf<UserPlaylist?>(null) }
+    var deletingPlaylist by remember { mutableStateOf<UserPlaylist?>(null) }
+    var addToPlaylistTrackPath by remember { mutableStateOf<String?>(null) }
+    var pickingTracksForPlaylist by remember { mutableStateOf<UserPlaylist?>(null) }
 
     val unknownAlbumLabel = stringResource(R.string.player_unknown_album)
     val unknownArtistLabel = stringResource(R.string.player_unknown_artist)
@@ -1345,12 +1366,29 @@ fun PlayerMusicScreen(
             .sortedBy { it.title.lowercase() }
     }
 
-    val activeDetailBucket = remember(selectedGroupKey, viewMode, albumBuckets, artistBuckets, folderBuckets) {
+    val trackByPath = remember(allMusicTracks) { allMusicTracks.associateBy { it.path } }
+
+    val playlistBuckets = remember(playlists, trackByPath) {
+        playlists.map { pl ->
+            val resolvedTracks = pl.trackPaths.mapNotNull { trackByPath[it] }
+            MusicGroupBucket(
+                key = "pl:${pl.id}",
+                title = pl.name,
+                subtitle = pl.id,
+                coverItem = resolvedTracks.firstOrNull(),
+                tracks = resolvedTracks,
+                playlistId = pl.id,
+            )
+        }
+    }
+
+    val activeDetailBucket = remember(selectedGroupKey, viewMode, albumBuckets, artistBuckets, folderBuckets, playlistBuckets) {
         val key = selectedGroupKey ?: return@remember null
         when (viewMode) {
             MusicViewMode.ALBUMS -> albumBuckets.firstOrNull { it.key == key }
             MusicViewMode.ARTISTS -> artistBuckets.firstOrNull { it.key == key }
             MusicViewMode.FOLDERS -> folderBuckets.firstOrNull { it.key == key }
+            MusicViewMode.PLAYLISTS -> playlistBuckets.firstOrNull { it.key == key }
             MusicViewMode.TRACKS -> null
         }
     }
@@ -1415,23 +1453,52 @@ fun PlayerMusicScreen(
                             verticalArrangement = Arrangement.spacedBy(AppSpace.space14),
                         ) {
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                GlassCircleButton(
-                                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = stringResource(R.string.common_back),
-                                    onClick = { selectedGroupKey = null },
-                                )
-                                Text(
-                                    text = when (viewMode) {
-                                        MusicViewMode.ALBUMS -> stringResource(R.string.player_view_albums_meta)
-                                        MusicViewMode.ARTISTS -> stringResource(R.string.player_view_artists)
-                                        else -> stringResource(R.string.player_view_albums)
-                                    },
-                                    style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                    color = scheme.onSurfaceVariant,
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                                ) {
+                                    GlassCircleButton(
+                                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                        contentDescription = stringResource(R.string.common_back),
+                                        onClick = { selectedGroupKey = null },
+                                    )
+                                    Text(
+                                        text = when (viewMode) {
+                                            MusicViewMode.ALBUMS -> stringResource(R.string.player_view_albums_meta)
+                                            MusicViewMode.ARTISTS -> stringResource(R.string.player_view_artists)
+                                            MusicViewMode.PLAYLISTS -> stringResource(R.string.player_view_playlists)
+                                            else -> stringResource(R.string.player_view_albums)
+                                        },
+                                        style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                        color = scheme.onSurfaceVariant,
+                                    )
+                                }
+                                detailBucket.playlistId?.let { plId ->
+                                    val plObj = playlists.firstOrNull { it.id == plId }
+                                    if (plObj != null) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space6)) {
+                                            GlassCircleButton(
+                                                icon = Icons.Rounded.Add,
+                                                contentDescription = stringResource(R.string.player_playlist_add_songs),
+                                                onClick = { pickingTracksForPlaylist = plObj },
+                                            )
+                                            GlassCircleButton(
+                                                icon = Icons.Rounded.Edit,
+                                                contentDescription = stringResource(R.string.player_playlist_rename),
+                                                onClick = { renamingPlaylist = plObj },
+                                            )
+                                            GlassCircleButton(
+                                                icon = Icons.Rounded.DeleteOutline,
+                                                contentDescription = stringResource(R.string.player_playlist_delete),
+                                                onClick = { deletingPlaylist = plObj },
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
                             DashboardCard(
@@ -1462,11 +1529,28 @@ fun PlayerMusicScreen(
                                                 .clip(coverShape)
                                                 .border(AppSizes.hairline, scheme.onSurface.copy(alpha = 0.08f), coverShape),
                                         ) {
-                                            FileThumbnail(
-                                                item = detailBucket.coverItem,
-                                                size = 96.dp,
-                                                shape = coverShape,
-                                            )
+                                            val coverItem = detailBucket.coverItem
+                                            if (coverItem != null) {
+                                                FileThumbnail(
+                                                    item = coverItem,
+                                                    size = 96.dp,
+                                                    shape = coverShape,
+                                                )
+                                            } else {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxSize()
+                                                        .background(scheme.primaryContainer.copy(alpha = 0.7f)),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                                                        contentDescription = null,
+                                                        tint = scheme.onPrimaryContainer,
+                                                        modifier = Modifier.size(44.dp),
+                                                    )
+                                                }
+                                            }
                                         }
                                         Column(
                                             modifier = Modifier.weight(1f),
@@ -1541,32 +1625,47 @@ fun PlayerMusicScreen(
                                             }
                                         }
                                     }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
-                                    ) {
-                                        FilledTonalButton(
-                                            onClick = {
-                                                val shuffled = detailBucket.tracks.shuffled()
-                                                if (shuffled.isNotEmpty()) onPlayMusic(shuffled.first(), shuffled)
-                                            },
-                                            shape = AppShapes.Full,
-                                            contentPadding = PaddingValues(horizontal = AppSpace.space18, vertical = AppSpace.space10),
-                                            modifier = Modifier.weight(1f),
+                                    if (detailBucket.tracks.isNotEmpty()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
                                         ) {
-                                            Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(17.dp))
-                                            Spacer(Modifier.width(AppSpace.space4))
-                                            Text(stringResource(R.string.player_shuffle))
+                                            FilledTonalButton(
+                                                onClick = {
+                                                    val shuffled = detailBucket.tracks.shuffled()
+                                                    if (shuffled.isNotEmpty()) onPlayMusic(shuffled.first(), shuffled)
+                                                },
+                                                shape = AppShapes.Full,
+                                                contentPadding = PaddingValues(horizontal = AppSpace.space18, vertical = AppSpace.space10),
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(17.dp))
+                                                Spacer(Modifier.width(AppSpace.space4))
+                                                Text(stringResource(R.string.player_shuffle))
+                                            }
+                                            Button(
+                                                onClick = { onPlayMusic(detailBucket.tracks.first(), detailBucket.tracks) },
+                                                shape = AppShapes.Full,
+                                                contentPadding = PaddingValues(horizontal = AppSpace.space18, vertical = AppSpace.space10),
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(AppSpace.space4))
+                                                Text(stringResource(R.string.player_play_all))
+                                            }
                                         }
-                                        Button(
-                                            onClick = { onPlayMusic(detailBucket.tracks.first(), detailBucket.tracks) },
-                                            shape = AppShapes.Full,
-                                            contentPadding = PaddingValues(horizontal = AppSpace.space18, vertical = AppSpace.space10),
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(AppSpace.space4))
-                                            Text(stringResource(R.string.player_play_all))
+                                    } else if (detailBucket.playlistId != null) {
+                                        val plObj = playlists.firstOrNull { it.id == detailBucket.playlistId }
+                                        if (plObj != null) {
+                                            Button(
+                                                onClick = { pickingTracksForPlaylist = plObj },
+                                                shape = AppShapes.Full,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(AppSpace.space4))
+                                                Text(stringResource(R.string.player_playlist_add_songs))
+                                            }
                                         }
                                     }
                                 }
@@ -1574,65 +1673,86 @@ fun PlayerMusicScreen(
                         }
                     }
 
-                    item(key = "mus_detail_tracks_card") {
-                        var tracksVisible by remember(detailBucket.key) { mutableStateOf(false) }
-                        LaunchedEffect(detailBucket.key) { tracksVisible = true }
-                        val tracksAlpha by animateFloatAsState(
-                            targetValue = if (tracksVisible) 1f else 0f,
-                            animationSpec = tween(260, delayMillis = 60, easing = AppEasing.emphasizedDecelerate),
-                            label = "detailTracksAlpha",
-                        )
-                        val tracksOffset by animateFloatAsState(
-                            targetValue = if (tracksVisible) 0f else 28f,
-                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 340f),
-                            label = "detailTracksOffset",
-                        )
-                        DashboardCard(
-                            padding = PaddingValues(vertical = AppSpace.space4),
-                            clipContent = true,
-                            modifier = Modifier.graphicsLayer {
-                                alpha = tracksAlpha
-                                translationY = tracksOffset
-                            },
-                        ) {
-                            Column {
-                                detailBucket.tracks.forEachIndexed { idx, track ->
-                                    if (idx > 0) {
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(
-                                                start = if (viewMode == MusicViewMode.ALBUMS) 52.dp else 72.dp,
-                                                end = AppSpace.space14,
-                                            ),
-                                            thickness = AppSizes.hairline,
-                                            color = scheme.outlineVariant.copy(alpha = 0.5f),
-                                        )
-                                    }
-                                    val active = track.path == activeTrackPath
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .background(
-                                                if (active) scheme.primaryContainer.copy(alpha = 0.45f)
-                                                else Color.Transparent,
-                                            ),
-                                    ) {
-                                        if (viewMode == MusicViewMode.ALBUMS) {
-                                            AlbumDetailTrackRow(
-                                                index = idx + 1,
-                                                item = track,
-                                                isActive = active,
-                                                onClick = { onPlayMusic(track, detailBucket.tracks) },
+                    if (detailBucket.tracks.isNotEmpty()) {
+                        item(key = "mus_detail_tracks_card") {
+                            var tracksVisible by remember(detailBucket.key) { mutableStateOf(false) }
+                            LaunchedEffect(detailBucket.key) { tracksVisible = true }
+                            val tracksAlpha by animateFloatAsState(
+                                targetValue = if (tracksVisible) 1f else 0f,
+                                animationSpec = tween(260, delayMillis = 60, easing = AppEasing.emphasizedDecelerate),
+                                label = "detailTracksAlpha",
+                            )
+                            val tracksOffset by animateFloatAsState(
+                                targetValue = if (tracksVisible) 0f else 28f,
+                                animationSpec = spring(dampingRatio = 0.85f, stiffness = 340f),
+                                label = "detailTracksOffset",
+                            )
+                            DashboardCard(
+                                padding = PaddingValues(vertical = AppSpace.space4),
+                                clipContent = true,
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = tracksAlpha
+                                    translationY = tracksOffset
+                                },
+                            ) {
+                                Column {
+                                    detailBucket.tracks.forEachIndexed { idx, track ->
+                                        if (idx > 0) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(
+                                                    start = if (viewMode == MusicViewMode.ALBUMS) 52.dp else 72.dp,
+                                                    end = AppSpace.space14,
+                                                ),
+                                                thickness = AppSizes.hairline,
+                                                color = scheme.outlineVariant.copy(alpha = 0.5f),
                                             )
-                                        } else {
-                                            MusicTrackRow(
-                                                item = track,
-                                                isActive = active,
-                                                onClick = { onPlayMusic(track, detailBucket.tracks) },
-                                            )
+                                        }
+                                        val active = track.path == activeTrackPath
+                                        val plId = detailBucket.playlistId
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .background(
+                                                    if (active) scheme.primaryContainer.copy(alpha = 0.45f)
+                                                    else Color.Transparent,
+                                                ),
+                                        ) {
+                                            if (viewMode == MusicViewMode.ALBUMS) {
+                                                AlbumDetailTrackRow(
+                                                    index = idx + 1,
+                                                    item = track,
+                                                    isActive = active,
+                                                    onClick = { onPlayMusic(track, detailBucket.tracks) },
+                                                    onAddToPlaylist = { addToPlaylistTrackPath = track.path },
+                                                )
+                                            } else {
+                                                MusicTrackRow(
+                                                    item = track,
+                                                    isActive = active,
+                                                    onClick = { onPlayMusic(track, detailBucket.tracks) },
+                                                    onAddToPlaylist = if (plId == null) {
+                                                        { addToPlaylistTrackPath = track.path }
+                                                    } else null,
+                                                    onRemoveFromPlaylist = if (plId != null) {
+                                                        { onRemoveTrackFromPlaylist(plId, track.path) }
+                                                    } else null,
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
+                        }
+                    } else if (detailBucket.playlistId != null) {
+                        item(key = "mus_detail_playlist_empty") {
+                            val plObj = playlists.firstOrNull { it.id == detailBucket.playlistId }
+                            EmptyStateView(
+                                icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                                title = stringResource(R.string.player_playlist_empty_title),
+                                description = stringResource(R.string.player_playlist_empty_desc),
+                                actionLabel = stringResource(R.string.player_playlist_add_songs),
+                                onAction = { if (plObj != null) pickingTracksForPlaylist = plObj },
+                            )
                         }
                     }
                 }
@@ -1663,6 +1783,7 @@ fun PlayerMusicScreen(
                                     text = when (viewMode) {
                                         MusicViewMode.ALBUMS -> stringResource(R.string.player_albums_count, albumBuckets.size)
                                         MusicViewMode.ARTISTS -> stringResource(R.string.player_artists_count, artistBuckets.size)
+                                        MusicViewMode.PLAYLISTS -> stringResource(R.string.player_playlists_count, playlists.size)
                                         else -> stringResource(R.string.player_tracks_count, tracks.size)
                                     },
                                     style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
@@ -1712,7 +1833,7 @@ fun PlayerMusicScreen(
                     }
 
                     // Play All / Shuffle quick actions
-                    if (tracks.isNotEmpty()) {
+                    if (tracks.isNotEmpty() && viewMode != MusicViewMode.PLAYLISTS) {
                         item(key = "mus_actions") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -1742,14 +1863,16 @@ fun PlayerMusicScreen(
                                 }
                             }
                         }
+                    }
 
-                        // View Mode Selector: Tracks / Albums / Artists / Folders
-                        item(key = "mus_view_modes") {
+                    // View Mode Selector: Tracks / Albums / Artists / Folders / Playlists
+                    item(key = "mus_view_modes") {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(AppShapes.Full)
                                     .background(currentSurfaceColor(SurfaceLevel.CARD))
+                                    .horizontalScroll(rememberScrollState())
                                     .padding(AppSpace.space4),
                                 horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
                             ) {
@@ -1761,7 +1884,6 @@ fun PlayerMusicScreen(
                                         viewMode = MusicViewMode.TRACKS
                                         selectedGroupKey = null
                                     },
-                                    modifier = Modifier.weight(1f),
                                 )
                                 MusicViewModeChip(
                                     label = stringResource(R.string.player_view_albums_meta),
@@ -1771,7 +1893,6 @@ fun PlayerMusicScreen(
                                         viewMode = MusicViewMode.ALBUMS
                                         selectedGroupKey = null
                                     },
-                                    modifier = Modifier.weight(1f),
                                 )
                                 MusicViewModeChip(
                                     label = stringResource(R.string.player_view_artists),
@@ -1781,7 +1902,6 @@ fun PlayerMusicScreen(
                                         viewMode = MusicViewMode.ARTISTS
                                         selectedGroupKey = null
                                     },
-                                    modifier = Modifier.weight(1f),
                                 )
                                 MusicViewModeChip(
                                     label = stringResource(R.string.player_view_albums),
@@ -1791,28 +1911,37 @@ fun PlayerMusicScreen(
                                         viewMode = MusicViewMode.FOLDERS
                                         selectedGroupKey = null
                                     },
-                                    modifier = Modifier.weight(1f),
+                                )
+                                MusicViewModeChip(
+                                    label = stringResource(R.string.player_view_playlists),
+                                    icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                                    selected = viewMode == MusicViewMode.PLAYLISTS,
+                                    onClick = {
+                                        viewMode = MusicViewMode.PLAYLISTS
+                                        selectedGroupKey = null
+                                    },
                                 )
                             }
                         }
-                    }
 
                     // Source chips (whitelist folders)
-                    item(key = "mus_sources") {
-                        MediaSourceChipRow(
-                            selectedKey = browse.selectedSourceKey,
-                            showLocalChip = hasLocalMusicFolder,
-                            localLabel = stringResource(R.string.player_source_local_music),
-                            folders = musicFolders,
-                            onSelectSource = {
-                                selectedGroupKey = null
-                                onSelectSource(it)
-                            },
-                            onAddFolder = onOpenFolderPicker,
-                        )
+                    if (viewMode != MusicViewMode.PLAYLISTS) {
+                        item(key = "mus_sources") {
+                            MediaSourceChipRow(
+                                selectedKey = browse.selectedSourceKey,
+                                showLocalChip = hasLocalMusicFolder,
+                                localLabel = stringResource(R.string.player_source_local_music),
+                                folders = musicFolders,
+                                onSelectSource = {
+                                    selectedGroupKey = null
+                                    onSelectSource(it)
+                                },
+                                onAddFolder = onOpenFolderPicker,
+                            )
+                        }
                     }
 
-                    if (tracks.isEmpty() && !scanProgress.isScanning) {
+                    if (tracks.isEmpty() && !scanProgress.isScanning && viewMode != MusicViewMode.PLAYLISTS) {
                         item(key = "mus_empty") {
                             EmptyStateView(
                                 icon = Icons.Rounded.MusicNote,
@@ -1853,6 +1982,7 @@ fun PlayerMusicScreen(
                                                         item = track,
                                                         isActive = active,
                                                         onClick = { onPlayMusic(track, tracks) },
+                                                        onAddToPlaylist = { addToPlaylistTrackPath = track.path },
                                                     )
                                                 }
                                             }
@@ -1898,7 +2028,7 @@ fun PlayerMusicScreen(
                                                     sharedTransitionScope = this@SharedTransitionLayout,
                                                     animatedVisibilityScope = expandVisibilityScope,
                                                     onClick = { selectedGroupKey = bucket.key },
-                                                    onPlay = { onPlayMusic(bucket.tracks.first(), bucket.tracks) },
+                                                    onPlay = { if (bucket.tracks.isNotEmpty()) onPlayMusic(bucket.tracks.first(), bucket.tracks) },
                                                 )
                                             }
                                         }
@@ -1914,8 +2044,49 @@ fun PlayerMusicScreen(
                                                     sharedTransitionScope = this@SharedTransitionLayout,
                                                     animatedVisibilityScope = expandVisibilityScope,
                                                     onClick = { selectedGroupKey = bucket.key },
-                                                    onPlay = { onPlayMusic(bucket.tracks.first(), bucket.tracks) },
+                                                    onPlay = { if (bucket.tracks.isNotEmpty()) onPlayMusic(bucket.tracks.first(), bucket.tracks) },
                                                 )
+                                            }
+                                        }
+
+                                        MusicViewMode.PLAYLISTS -> {
+                                            FilledTonalButton(
+                                                onClick = { showCreatePlaylistDialog = true },
+                                                shape = AppShapes.Full,
+                                                modifier = Modifier.fillMaxWidth(),
+                                            ) {
+                                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                                Spacer(Modifier.width(AppSpace.space6))
+                                                Text(stringResource(R.string.player_playlist_new))
+                                            }
+                                            if (playlistBuckets.isEmpty()) {
+                                                EmptyStateView(
+                                                    icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                                                    title = stringResource(R.string.player_playlists_empty_title),
+                                                    description = stringResource(R.string.player_playlists_empty_desc),
+                                                    actionLabel = stringResource(R.string.player_playlist_new),
+                                                    onAction = { showCreatePlaylistDialog = true },
+                                                )
+                                            } else {
+                                                playlistBuckets.forEach { bucket ->
+                                                    MusicGroupListCard(
+                                                        bucketKey = bucket.key,
+                                                        title = bucket.title,
+                                                        subtitle = stringResource(R.string.player_tracks_count, bucket.tracks.size),
+                                                        coverItem = bucket.coverItem,
+                                                        circularCover = false,
+                                                        sharedTransitionScope = this@SharedTransitionLayout,
+                                                        animatedVisibilityScope = expandVisibilityScope,
+                                                        onClick = { selectedGroupKey = bucket.key },
+                                                        onPlay = {
+                                                            if (bucket.tracks.isNotEmpty()) {
+                                                                onPlayMusic(bucket.tracks.first(), bucket.tracks)
+                                                            } else {
+                                                                selectedGroupKey = bucket.key
+                                                            }
+                                                        },
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -1926,6 +2097,86 @@ fun PlayerMusicScreen(
                 }
             }
         }
+    }
+
+    if (showCreatePlaylistDialog) {
+        PlaylistNameDialog(
+            title = stringResource(R.string.player_playlist_new),
+            initialName = "",
+            confirmLabel = stringResource(R.string.player_playlist_create),
+            onConfirm = { name ->
+                onCreatePlaylist(name, emptyList())
+                showCreatePlaylistDialog = false
+            },
+            onDismiss = { showCreatePlaylistDialog = false },
+        )
+    }
+
+    renamingPlaylist?.let { target ->
+        PlaylistNameDialog(
+            title = stringResource(R.string.player_playlist_rename),
+            initialName = target.name,
+            confirmLabel = stringResource(R.string.common_save),
+            onConfirm = { name ->
+                onRenamePlaylist(target.id, name)
+                renamingPlaylist = null
+            },
+            onDismiss = { renamingPlaylist = null },
+        )
+    }
+
+    deletingPlaylist?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deletingPlaylist = null },
+            title = { Text(stringResource(R.string.player_playlist_delete)) },
+            text = { Text(stringResource(R.string.player_playlist_delete_confirm, target.name)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeletePlaylist(target.id)
+                        if (selectedGroupKey == "pl:${target.id}") selectedGroupKey = null
+                        deletingPlaylist = null
+                    },
+                ) {
+                    Text(stringResource(R.string.common_delete), color = scheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingPlaylist = null }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
+    }
+
+    addToPlaylistTrackPath?.let { trackPath ->
+        AddTrackToPlaylistSheet(
+            playlists = playlists,
+            trackPath = trackPath,
+            onSelectPlaylist = { playlistId ->
+                onAddTracksToPlaylist(playlistId, listOf(trackPath))
+                addToPlaylistTrackPath = null
+            },
+            onCreateAndAdd = { name ->
+                onCreatePlaylist(name, listOf(trackPath))
+                addToPlaylistTrackPath = null
+            },
+            onDismiss = { addToPlaylistTrackPath = null },
+        )
+    }
+
+    pickingTracksForPlaylist?.let { pl ->
+        PlaylistTracksPickerSheet(
+            playlist = pl,
+            allTracks = allMusicTracks,
+            onConfirmAdd = { paths ->
+                if (paths.isNotEmpty()) {
+                    onAddTracksToPlaylist(pl.id, paths)
+                }
+                pickingTracksForPlaylist = null
+            },
+            onDismiss = { pickingTracksForPlaylist = null },
+        )
     }
 }
 
@@ -1958,7 +2209,7 @@ private fun MusicViewModeChip(
             .clip(AppShapes.Full)
             .background(bg)
             .clickable(onClick = onClick)
-            .padding(vertical = AppSpace.space7, horizontal = AppSpace.space4),
+            .padding(vertical = AppSpace.space7, horizontal = AppSpace.space12),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -2015,12 +2266,23 @@ private fun AlbumGridCard(
                             boundsTransform = { _, _ -> spring(dampingRatio = 0.84f, stiffness = 360f) },
                         ),
                 ) {
-                    FileThumbnail(
-                        item = bucket.coverItem,
-                        size = null,
-                        shape = androidx.compose.ui.graphics.RectangleShape,
-                        modifier = Modifier.fillMaxSize(),
-                    )
+                    if (bucket.coverItem != null) {
+                        FileThumbnail(
+                            item = bucket.coverItem,
+                            size = null,
+                            shape = androidx.compose.ui.graphics.RectangleShape,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(scheme.primaryContainer.copy(alpha = 0.6f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(Icons.Rounded.Album, null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(44.dp))
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
@@ -2121,6 +2383,7 @@ private fun AlbumDetailTrackRow(
     item: FileItem,
     isActive: Boolean,
     onClick: () -> Unit,
+    onAddToPlaylist: (() -> Unit)? = null,
 ) {
     val scheme = AppTheme.colorScheme
     Row(
@@ -2183,6 +2446,16 @@ private fun AlbumDetailTrackRow(
                 color = if (isActive) scheme.primary else scheme.onSurfaceVariant,
             )
         }
+        if (onAddToPlaylist != null) {
+            IconButton(onClick = onAddToPlaylist, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    contentDescription = stringResource(R.string.player_add_to_playlist),
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(19.dp),
+                )
+            }
+        }
     }
 }
 
@@ -2192,7 +2465,7 @@ private fun MusicGroupListCard(
     bucketKey: String,
     title: String,
     subtitle: String,
-    coverItem: FileItem,
+    coverItem: FileItem?,
     circularCover: Boolean,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
@@ -2210,16 +2483,39 @@ private fun MusicGroupListCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
             ) {
-                FileThumbnail(
-                    item = coverItem,
-                    size = 50.dp,
-                    shape = if (circularCover) CircleShape else AppShapes.Sm,
-                    modifier = Modifier.sharedElement(
-                        sharedContentState = rememberSharedContentState(key = "cover_$bucketKey"),
-                        animatedVisibilityScope = animatedVisibilityScope,
-                        boundsTransform = { _, _ -> spring(dampingRatio = 0.84f, stiffness = 360f) },
-                    ),
-                )
+                val coverShape = if (circularCover) CircleShape else AppShapes.Sm
+                Box(
+                    modifier = Modifier
+                        .size(50.dp)
+                        .sharedElement(
+                            sharedContentState = rememberSharedContentState(key = "cover_$bucketKey"),
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            boundsTransform = { _, _ -> spring(dampingRatio = 0.84f, stiffness = 360f) },
+                        )
+                        .clip(coverShape),
+                ) {
+                    if (coverItem != null) {
+                        FileThumbnail(
+                            item = coverItem,
+                            size = 50.dp,
+                            shape = coverShape,
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(scheme.primaryContainer.copy(alpha = 0.72f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                                contentDescription = null,
+                                tint = scheme.onPrimaryContainer,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+                    }
+                }
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -2268,6 +2564,8 @@ private fun MusicTrackRow(
     item: FileItem,
     isActive: Boolean,
     onClick: () -> Unit,
+    onAddToPlaylist: (() -> Unit)? = null,
+    onRemoveFromPlaylist: (() -> Unit)? = null,
 ) {
     val scheme = AppTheme.colorScheme
     Row(
@@ -2308,6 +2606,311 @@ private fun MusicTrackRow(
                 style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                 color = scheme.onSurfaceVariant,
             )
+        }
+        if (onAddToPlaylist != null) {
+            IconButton(onClick = onAddToPlaylist, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    contentDescription = stringResource(R.string.player_add_to_playlist),
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+        if (onRemoveFromPlaylist != null) {
+            IconButton(onClick = onRemoveFromPlaylist, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.player_playlist_remove_track),
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistNameDialog(
+    title: String,
+    initialName: String,
+    confirmLabel: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember(initialName) { mutableStateOf(initialName) }
+    val scheme = AppTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                placeholder = { Text(stringResource(R.string.player_playlist_name_hint)) },
+                shape = AppShapes.Md,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = scheme.primary,
+                    unfocusedBorderColor = scheme.outlineVariant,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(name.trim()) },
+                enabled = name.isNotBlank(),
+                shape = AppShapes.Full,
+            ) {
+                Text(confirmLabel)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.common_cancel))
+            }
+        },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AddTrackToPlaylistSheet(
+    playlists: List<UserPlaylist>,
+    trackPath: String,
+    onSelectPlaylist: (String) -> Unit,
+    onCreateAndAdd: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = AppTheme.colorScheme
+    var showNewInput by remember { mutableStateOf(playlists.isEmpty()) }
+    var newName by remember { mutableStateOf("") }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = AppShapes.SheetTop,
+        containerColor = currentSurfaceColor(SurfaceLevel.CARD),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = AppSpace.space20, vertical = AppSpace.space8),
+            verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
+        ) {
+            Text(
+                text = stringResource(R.string.player_add_to_playlist),
+                style = AppText.TITLE3.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                color = scheme.onSurface,
+            )
+
+            if (showNewInput) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                ) {
+                    OutlinedTextField(
+                        value = newName,
+                        onValueChange = { newName = it },
+                        singleLine = true,
+                        placeholder = { Text(stringResource(R.string.player_playlist_name_hint)) },
+                        shape = AppShapes.Md,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = { onCreateAndAdd(newName.trim()) },
+                        enabled = newName.isNotBlank(),
+                        shape = AppShapes.Full,
+                    ) {
+                        Text(stringResource(R.string.player_playlist_create))
+                    }
+                }
+            } else {
+                FilledTonalButton(
+                    onClick = { showNewInput = true },
+                    shape = AppShapes.Full,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(AppSpace.space6))
+                    Text(stringResource(R.string.player_playlist_new))
+                }
+            }
+
+            if (playlists.isNotEmpty()) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                ) {
+                    items(playlists, key = { it.id }) { pl ->
+                        val alreadyIn = trackPath in pl.trackPaths
+                        DashboardCard(
+                            padding = PaddingValues(horizontal = AppSpace.space14, vertical = AppSpace.space10),
+                            onClick = { onSelectPlaylist(pl.id) },
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(AppShapes.Sm)
+                                        .background(scheme.primaryContainer.copy(alpha = 0.7f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = if (alreadyIn) Icons.Rounded.Check else Icons.AutoMirrored.Rounded.PlaylistPlay,
+                                        contentDescription = null,
+                                        tint = scheme.onPrimaryContainer,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = pl.name,
+                                        style = AppText.BODY.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.player_tracks_count, pl.trackPaths.size),
+                                        style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                                        color = scheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(AppSpace.space8))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlaylistTracksPickerSheet(
+    playlist: UserPlaylist,
+    allTracks: List<FileItem>,
+    onConfirmAdd: (List<String>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val scheme = AppTheme.colorScheme
+    val existing = remember(playlist.trackPaths) { playlist.trackPaths.toSet() }
+    var query by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    val filtered = remember(allTracks, query, existing) {
+        val q = query.trim()
+        allTracks.filter { item ->
+            item.path !in existing && (
+                q.isEmpty() ||
+                    item.displayMediaTitle.contains(q, ignoreCase = true) ||
+                    item.mediaArtist?.contains(q, ignoreCase = true) == true ||
+                    item.mediaAlbum?.contains(q, ignoreCase = true) == true
+                )
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = AppShapes.SheetTop,
+        containerColor = currentSurfaceColor(SurfaceLevel.CARD),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = AppSpace.space20, vertical = AppSpace.space8),
+            verticalArrangement = Arrangement.spacedBy(AppSpace.space10),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.player_playlist_add_songs),
+                    style = AppText.TITLE3.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    color = scheme.onSurface,
+                )
+                Button(
+                    onClick = { onConfirmAdd(selected.toList()) },
+                    enabled = selected.isNotEmpty(),
+                    shape = AppShapes.Full,
+                ) {
+                    Text(stringResource(R.string.player_playlist_confirm_add, selected.size))
+                }
+            }
+
+            PlayerSearchField(
+                query = query,
+                placeholder = stringResource(R.string.player_search_music),
+                onQueryChange = { query = it },
+            )
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 180.dp, max = 380.dp),
+                verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
+            ) {
+                items(filtered, key = { it.path }) { track ->
+                    val checked = track.path in selected
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(AppShapes.Md)
+                            .background(if (checked) scheme.primaryContainer.copy(alpha = 0.5f) else Color.Transparent)
+                            .clickable {
+                                selected = if (checked) selected - track.path else selected + track.path
+                            }
+                            .padding(horizontal = AppSpace.space10, vertical = AppSpace.space8),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(if (checked) scheme.primary else Color.Transparent)
+                                .border(1.5.dp, if (checked) scheme.primary else scheme.outlineVariant, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (checked) {
+                                Icon(Icons.Rounded.Check, null, tint = scheme.onPrimary, modifier = Modifier.size(15.dp))
+                            }
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = track.displayMediaTitle,
+                                style = AppText.BODY.style(emphasized = checked, fontFamily = AppTheme.fontFamily),
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = buildMusicTrackSubtitle(track),
+                                style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(AppSpace.space8))
         }
     }
 }

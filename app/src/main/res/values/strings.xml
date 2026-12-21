@@ -964,4 +964,24 @@
     <string name="player_albums_count">%1$d albums</string>
     <string name="player_artists_count">%1$d artists</string>
     <string name="player_artist_summary">%1$d albums · %2$d tracks</string>
+    <string name="player_view_playlists">Playlists</string>
+    <string name="player_playlists_count">%1$d playlists</string>
+    <string name="player_playlist_new">New playlist</string>
+    <string name="player_playlist_create">Create</string>
+    <string name="player_playlist_rename">Rename playlist</string>
+    <string name="player_playlist_delete">Delete playlist</string>
+    <string name="player_playlist_delete_confirm">Delete playlist \"%1$s\"? Songs in your library won\'t be removed.</string>
+    <string name="player_playlist_name_hint">Playlist name</string>
+    <string name="player_add_to_playlist">Add to playlist</string>
+    <string name="player_playlist_add_songs">Add songs</string>
+    <string name="player_playlist_confirm_add">Add (%1$d)</string>
+    <string name="player_playlist_remove_track">Remove from playlist</string>
+    <string name="player_playlists_empty_title">No playlists yet</string>
+    <string name="player_playlists_empty_desc">Create a custom playlist to organize your favorite tracks.</string>
+    <string name="player_playlist_empty_title">This playlist is empty</string>
+    <string name="player_playlist_empty_desc">Add songs from your music library or the player screen.</string>
+    <string name="player_playlist_created">Created playlist \"%1$s\"</string>
+    <string name="player_playlist_deleted">Deleted playlist \"%1$s\"</string>
+    <string name="player_playlist_added">Added %1$d song(s) to \"%2$s\"</string>
+    <string name="player_playlist_already_exists">Already in \"%1$s\"</string>
 </resources>

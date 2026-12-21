@@ -962,4 +962,24 @@
     <string name="player_albums_count">%1$d 张专辑</string>
     <string name="player_artists_count">%1$d 位歌手</string>
     <string name="player_artist_summary">%1$d 张专辑 · %2$d 首歌曲</string>
+    <string name="player_view_playlists">歌单</string>
+    <string name="player_playlists_count">%1$d 个歌单</string>
+    <string name="player_playlist_new">新建歌单</string>
+    <string name="player_playlist_create">创建</string>
+    <string name="player_playlist_rename">重命名歌单</string>
+    <string name="player_playlist_delete">删除歌单</string>
+    <string name="player_playlist_delete_confirm">确定删除歌单「%1$s」吗？不会删除原音频文件。</string>
+    <string name="player_playlist_name_hint">输入歌单名称</string>
+    <string name="player_add_to_playlist">添加到歌单</string>
+    <string name="player_playlist_add_songs">添加歌曲</string>
+    <string name="player_playlist_confirm_add">添加 (%1$d)</string>
+    <string name="player_playlist_remove_track">从歌单移除</string>
+    <string name="player_playlists_empty_title">还没有自建歌单</string>
+    <string name="player_playlists_empty_desc">创建一个歌单，自由收藏和编排你喜欢的歌曲。</string>
+    <string name="player_playlist_empty_title">歌单还是空的</string>
+    <string name="player_playlist_empty_desc">可从音乐库或播放页将歌曲添加到这里。</string>
+    <string name="player_playlist_created">已创建歌单「%1$s」</string>
+    <string name="player_playlist_deleted">已删除歌单「%1$s」</string>
+    <string name="player_playlist_added">已添加 %1$d 首歌曲到「%2$s」</string>
+    <string name="player_playlist_already_exists">歌曲已在「%1$s」中</string>
 </resources>

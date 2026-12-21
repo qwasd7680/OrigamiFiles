@@ -303,7 +303,7 @@ class AudioPlaybackManager(
     fun advanceTrack(manual: Boolean) {
         val cur = _state.value
         val item = cur.currentTrack ?: return
-        if (!manual) {
+        if (!manual && !preferences.value.playerModeEnabled) {
             historyStore.markCompletedAsync(PlaybackHistoryStore.mediaKeyFor(item))
         }
         val tracks = cur.tracks
@@ -377,14 +377,17 @@ class AudioPlaybackManager(
         val item = _state.value.currentTrack ?: return
         _state.update { it.copy(resumeBannerMs = null) }
         seekTo(0L, ensurePlaying = true)
-        historyStore.markCompletedAsync(PlaybackHistoryStore.mediaKeyFor(item))
+        if (!preferences.value.playerModeEnabled) {
+            historyStore.markCompletedAsync(PlaybackHistoryStore.mediaKeyFor(item))
+        }
     }
 
     fun flushProgressNow() {
         val cur = _state.value
         val track = cur.currentTrack ?: return
         val prefs = preferences.value
-        if (!prefs.playbackHistoryEnabled) return
+        // In Origami Player mode, audio songs do not track or resume playback history
+        if (!prefs.playbackHistoryEnabled || prefs.playerModeEnabled) return
         val pos = exoPlayer?.currentPosition ?: cur.positionMs
         val dur = exoPlayer?.duration ?: cur.durationMs
         if (dur <= 0L) return
@@ -469,7 +472,8 @@ class AudioPlaybackManager(
         loadJob = scope.launch {
             val prefs = preferences.value
             val mediaKey = PlaybackHistoryStore.mediaKeyFor(item)
-            val savedPosMs = if (prefs.playbackHistoryEnabled) {
+            // In Origami Player mode, songs always start cleanly without playback history resume
+            val savedPosMs = if (prefs.playbackHistoryEnabled && !prefs.playerModeEnabled) {
                 withContext(Dispatchers.IO) {
                     historyStore.loadResumePosition(mediaKey, prefs.playbackHistoryRetentionDays)
                 }

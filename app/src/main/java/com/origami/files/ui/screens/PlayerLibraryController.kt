@@ -20,6 +20,9 @@ import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.SmbPathUtils
 import com.origami.files.data.SortField
 import com.origami.files.data.StorageRepository
+import com.origami.files.data.UserPlaylist
+import com.origami.files.data.UserPlaylistCodec
+import com.origami.files.data.UserPlaylistStore
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.FileCategory
 import kotlinx.coroutines.CancellationException
@@ -105,6 +108,7 @@ data class PlayerLibraryUiState(
     val scanProgress: PlayerScanProgress = PlayerScanProgress(),
     val videoBrowse: PlayerBrowseState = PlayerBrowseState(),
     val musicBrowse: PlayerBrowseState = PlayerBrowseState(),
+    val playlists: List<UserPlaylist> = emptyList(),
     val folderPicker: FolderPickerState = FolderPickerState(),
 )
 
@@ -121,6 +125,7 @@ internal class PlayerLibraryController(
     private val remoteFiles: RemoteFiles,
     private val playbackHistoryStore: PlaybackHistoryStore,
     private val indexStore: MediaLibraryIndexStore,
+    private val playlistStore: UserPlaylistStore,
     private val preferences: StateFlow<AppPreferences>,
     private val showBanner: (String, BannerTone) -> Unit,
 ) {
@@ -138,6 +143,7 @@ internal class PlayerLibraryController(
     private var tagBackfillJob: Job? = null
     private var pickerJob: Job? = null
     private var indexLoadedFromDisk = false
+    private var playlistsLoadedFromDisk = false
     private val tagAttemptedPaths = ConcurrentHashMap.newKeySet<String>()
 
     // Normalized folderKey -> all recursively discovered indexable items (media + sidecars)
@@ -170,6 +176,11 @@ internal class PlayerLibraryController(
     }
 
     private suspend fun ensureDiskIndexLoaded() {
+        if (!playlistsLoadedFromDisk) {
+            val loadedPlaylists = withContext(Dispatchers.IO) { playlistStore.load() }
+            _state.update { it.copy(playlists = loadedPlaylists) }
+            playlistsLoadedFromDisk = true
+        }
         if (indexLoadedFromDisk) return
         val loaded = withContext(Dispatchers.IO) { indexStore.load() }
         indexByFolder.clear()
@@ -259,11 +270,14 @@ internal class PlayerLibraryController(
         val cfgMap = connections.associateBy { it.id }
         val items = withContext(Dispatchers.IO) {
             playbackHistoryStore.listEntries(retentionDays)
+                .asSequence()
+                .filter { it.isVideo } // Songs do not carry playback history in Origami Player mode
                 .mapNotNull { entry ->
                     val item = PlayerMediaRules.toFileItemOrNull(entry, cfgMap) ?: return@mapNotNull null
                     if (!item.isRemoteSmb && !File(item.path).exists()) return@mapNotNull null
                     PlayerHistoryItem(entry = entry, item = item)
                 }
+                .toList()
         }
         _state.update { it.copy(history = items) }
     }
@@ -717,6 +731,70 @@ internal class PlayerLibraryController(
 
     fun setMusicSearchQuery(query: String) {
         _state.update { it.copy(musicBrowse = it.musicBrowse.copy(searchQuery = query)) }
+    }
+
+    // ─── User-Created Playlists CRUD ───
+
+    private fun persistPlaylists(updated: List<UserPlaylist>) {
+        _state.update { it.copy(playlists = updated) }
+        val snapshot = updated.toList()
+        scope.launch(Dispatchers.IO) { playlistStore.save(snapshot) }
+    }
+
+    fun createPlaylist(name: String, initialTrackPaths: List<String> = emptyList()): UserPlaylist? {
+        val clean = name.trim()
+        if (clean.isEmpty()) return null
+        val now = System.currentTimeMillis()
+        val created = UserPlaylist(
+            id = UserPlaylistCodec.newId(),
+            name = clean,
+            trackPaths = initialTrackPaths.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+            createdAtMs = now,
+            updatedAtMs = now,
+        )
+        persistPlaylists(_state.value.playlists + created)
+        showBanner(AppStrings.get(R.string.player_playlist_created, clean), BannerTone.SUCCESS)
+        return created
+    }
+
+    fun renamePlaylist(playlistId: String, newName: String) {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return
+        val updated = UserPlaylistCodec.rename(_state.value.playlists, playlistId, clean)
+        if (updated != _state.value.playlists) {
+            persistPlaylists(updated)
+        }
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        val target = _state.value.playlists.firstOrNull { it.id == playlistId } ?: return
+        val updated = _state.value.playlists.filterNot { it.id == playlistId }
+        persistPlaylists(updated)
+        showBanner(AppStrings.get(R.string.player_playlist_deleted, target.name), BannerTone.INFO)
+    }
+
+    fun addTrackToPlaylist(playlistId: String, trackPath: String) {
+        addTracksToPlaylist(playlistId, listOf(trackPath))
+    }
+
+    fun addTracksToPlaylist(playlistId: String, trackPaths: List<String>) {
+        val target = _state.value.playlists.firstOrNull { it.id == playlistId } ?: return
+        val updated = UserPlaylistCodec.addTracks(_state.value.playlists, playlistId, trackPaths)
+        val after = updated.firstOrNull { it.id == playlistId } ?: return
+        val addedCount = (after.trackPaths.size - target.trackPaths.size).coerceAtLeast(0)
+        persistPlaylists(updated)
+        if (addedCount > 0) {
+            showBanner(AppStrings.get(R.string.player_playlist_added, addedCount, target.name), BannerTone.SUCCESS)
+        } else {
+            showBanner(AppStrings.get(R.string.player_playlist_already_exists, target.name), BannerTone.INFO)
+        }
+    }
+
+    fun removeTrackFromPlaylist(playlistId: String, trackPath: String) {
+        val updated = UserPlaylistCodec.removeTrack(_state.value.playlists, playlistId, trackPath)
+        if (updated != _state.value.playlists) {
+            persistPlaylists(updated)
+        }
     }
 
     /** Returns all indexed sidecar files (lyrics, covers, subtitles) across configured folders. */
