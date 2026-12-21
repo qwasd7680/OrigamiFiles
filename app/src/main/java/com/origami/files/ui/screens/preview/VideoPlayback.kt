@@ -2,6 +2,7 @@ package com.origami.files.ui.screens.preview
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -15,6 +16,12 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.Renderer
+import androidx.media3.exoplayer.audio.AudioRendererEventListener
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.MediaCodecAudioRenderer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.SynchronousMediaCodecAdapter
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
@@ -32,7 +39,47 @@ internal fun newMediaPlayer(
     context: Context,
     preferExtensionDecoders: Boolean = false,
 ): ExoPlayer {
-    val renderers = DefaultRenderersFactory(context)
+    val renderers = object : DefaultRenderersFactory(context) {
+        override fun buildAudioRenderers(
+            context: Context,
+            extensionRendererMode: Int,
+            mediaCodecSelector: MediaCodecSelector,
+            enableDecoderFallback: Boolean,
+            audioSink: AudioSink,
+            eventHandler: Handler,
+            eventListener: AudioRendererEventListener,
+            out: ArrayList<Renderer>,
+        ) {
+            // Prefer FFmpeg extension renderer for audio (avoids c2.android.flac.decoder bugs on
+            // multi-channel/24-bit BluRay FLAC) while keeping video strictly on hardware MediaCodec.
+            super.buildAudioRenderers(
+                context,
+                EXTENSION_RENDERER_MODE_PREFER,
+                mediaCodecSelector,
+                enableDecoderFallback,
+                audioSink,
+                eventHandler,
+                eventListener,
+                out,
+            )
+            // Work around Media3 1.11.1 AsynchronousMediaCodecAdapter.useBuffer race that throws
+            // IllegalArgumentException in DefaultAudioSink.handleBuffer under backpressure.
+            val syncAdapterFactory = SynchronousMediaCodecAdapter.Factory()
+            for (i in out.indices) {
+                if (out[i] is MediaCodecAudioRenderer) {
+                    out[i] = MediaCodecAudioRenderer(
+                        context,
+                        syncAdapterFactory,
+                        mediaCodecSelector,
+                        enableDecoderFallback,
+                        eventHandler,
+                        eventListener,
+                        audioSink,
+                    )
+                }
+            }
+        }
+    }
         .setEnableDecoderFallback(true)
         .setExtensionRendererMode(
             if (preferExtensionDecoders) {
