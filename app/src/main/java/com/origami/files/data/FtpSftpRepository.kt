@@ -245,17 +245,49 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
         }
     }
 
+    private fun isStaleSftpError(t: Throwable): Boolean {
+        val chain = generateSequence(t) { it.cause }.toList()
+        if (chain.any { it is kotlinx.coroutines.CancellationException }) return false
+        return chain.any { e ->
+            val msg = e.message.orEmpty()
+            e is java.io.IOException ||
+                msg.contains("Broken pipe", ignoreCase = true) ||
+                msg.contains("Connection reset", ignoreCase = true) ||
+                msg.contains("session is down", ignoreCase = true) ||
+                msg.contains("channel is not opened", ignoreCase = true) ||
+                msg.contains("Socket closed", ignoreCase = true) ||
+                msg.contains("Pipe closed", ignoreCase = true)
+        }
+    }
+
     private suspend fun <T> withSftpChannel(
         config: SmbConnectionConfig,
         block: suspend (ChannelSftp) -> T,
     ): T {
-        val session = getOrOpenSftpSession(config)
-        val channel = session.openChannel("sftp") as ChannelSftp
-        try {
-            channel.connect(10_000)
-            return block(channel)
-        } finally {
-            runCatching { channel.disconnect() }
+        suspend fun runOnce(): Pair<Session, T> {
+            val session = getOrOpenSftpSession(config)
+            val channel = session.openChannel("sftp") as ChannelSftp
+            try {
+                channel.connect(10_000)
+                return session to block(channel)
+            } finally {
+                runCatching { channel.disconnect() }
+            }
+        }
+
+        val captured = sftpSessions[config.id]
+        return try {
+            runOnce().second
+        } catch (t: Throwable) {
+            if (!isStaleSftpError(t)) throw t
+            if (captured != null) {
+                if (sftpSessions.remove(config.id, captured)) {
+                    runCatching { captured.second.disconnect() }
+                }
+            } else {
+                sftpSessions.remove(config.id)?.second?.let { runCatching { it.disconnect() } }
+            }
+            runOnce().second
         }
     }
 

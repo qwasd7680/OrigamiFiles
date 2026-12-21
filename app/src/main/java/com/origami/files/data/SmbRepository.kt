@@ -64,8 +64,43 @@ class SmbRepository : RemoteFileRepository {
                     "没有访问权限，请检查账号权限"
                 msg.contains("STATUS_OBJECT_NAME_NOT_FOUND", ignoreCase = true) ->
                     "目标文件或文件夹不存在"
+                msg.contains("Broken pipe", ignoreCase = true) ||
+                    msg.contains("Connection reset", ignoreCase = true) ||
+                    msg.contains("TransportException", ignoreCase = true) ->
+                    "SMB 连接已断开，请重试连接"
                 msg.isNotBlank() -> msg
                 else -> "SMB 连接失败"
+            }
+        }
+
+        internal fun isFileLevelSmbError(t: Throwable): Boolean {
+            val msg = t.message.orEmpty()
+            return msg.contains("STATUS_OBJECT_NAME_NOT_FOUND", ignoreCase = true) ||
+                msg.contains("STATUS_OBJECT_PATH_NOT_FOUND", ignoreCase = true) ||
+                msg.contains("STATUS_ACCESS_DENIED", ignoreCase = true) ||
+                msg.contains("STATUS_SHARING_VIOLATION", ignoreCase = true) ||
+                msg.contains("STATUS_FILE_IS_A_DIRECTORY", ignoreCase = true) ||
+                msg.contains("STATUS_OBJECT_NAME_COLLISION", ignoreCase = true)
+        }
+
+        internal fun isStaleTransportError(t: Throwable): Boolean {
+            if (isFileLevelSmbError(t)) return false
+            val chain = generateSequence(t) { it.cause }.toList()
+            if (chain.any { it is kotlinx.coroutines.CancellationException }) return false
+            return chain.any { e ->
+                val name = e.javaClass.name
+                val msg = e.message.orEmpty()
+                e is java.io.IOException ||
+                    name.contains("TransportException", ignoreCase = true) ||
+                    name.contains("SMBRuntimeException", ignoreCase = true) ||
+                    msg.contains("Broken pipe", ignoreCase = true) ||
+                    msg.contains("Connection reset", ignoreCase = true) ||
+                    msg.contains("Socket closed", ignoreCase = true) ||
+                    msg.contains("not connected", ignoreCase = true) ||
+                    msg.contains("STATUS_USER_SESSION_DELETED", ignoreCase = true) ||
+                    msg.contains("STATUS_NETWORK_NAME_DELETED", ignoreCase = true) ||
+                    msg.contains("STATUS_INVALID_HANDLE", ignoreCase = true) ||
+                    msg.contains("STATUS_CONNECTION_DISCONNECTED", ignoreCase = true)
             }
         }
     }
@@ -237,6 +272,45 @@ class SmbRepository : RemoteFileRepository {
     private suspend fun getOrOpenStreamShare(config: SmbConnectionConfig): DiskShare =
         getOrOpenShareFromPool(config, streamSessions, streamMutexFor(config.id))
 
+    private fun evictIfMatch(
+        configId: String,
+        pool: ConcurrentHashMap<String, ActiveSession>,
+        captured: ActiveSession?,
+    ) {
+        if (captured != null) {
+            if (pool.remove(configId, captured)) {
+                captured.closeQuietly()
+            }
+        } else {
+            pool.remove(configId)?.closeQuietly()
+        }
+    }
+
+    /**
+     * Runs an SMB operation against a cached session pool; if the OS/NAS silently dropped the
+     * TCP socket while backgrounded (e.g. Broken pipe / TransportException), evicts the stale
+     * session atomically, reconnects once, and retries transparently.
+     */
+    private suspend fun <T> withFreshShareRetry(
+        config: SmbConnectionConfig,
+        pool: ConcurrentHashMap<String, ActiveSession> = sessions,
+        mutex: Mutex = mutexFor(config.id),
+        canRetry: () -> Boolean = { true },
+        block: suspend (DiskShare) -> T,
+    ): T {
+        val firstShare = getOrOpenShareFromPool(config, pool, mutex)
+        val captured = pool[config.id]
+        return try {
+            block(firstShare)
+        } catch (t: Throwable) {
+            if (!isStaleTransportError(t)) throw t
+            evictIfMatch(config.id, pool, captured)
+            if (!canRetry()) throw t
+            val retryShare = getOrOpenShareFromPool(config, pool, mutex)
+            block(retryShare)
+        }
+    }
+
     override suspend fun testConnection(config: SmbConnectionConfig): Result<Int> = withContext(Dispatchers.IO) {
         runCatching {
             val connection = client.connect(config.host.trim(), config.port)
@@ -266,8 +340,7 @@ class SmbRepository : RemoteFileRepository {
         runCatching {
             val normalized = SmbPathUtils.normalize(remotePath)
             val smbDir = SmbPathUtils.toSmbPath(normalized)
-            val share = getOrOpenShare(config)
-            val rawList = share.list(smbDir)
+            val rawList = withFreshShareRetry(config) { share -> share.list(smbDir) }
             val items = rawList
                 .filter { info ->
                     val name = info.fileName
@@ -303,25 +376,28 @@ class SmbRepository : RemoteFileRepository {
         isCancelled: () -> Boolean,
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val share = getOrOpenShare(config)
             val smbPath = SmbPathUtils.toSmbPath(remotePath)
             destFile.parentFile?.mkdirs()
-            share.openFile(
-                smbPath,
-                EnumSet.of(AccessMask.GENERIC_READ),
-                null,
-                SMB2ShareAccess.ALL,
-                SMB2CreateDisposition.FILE_OPEN,
-                null,
-            ).use { remoteFile ->
-                remoteFile.inputStream.use { input ->
-                    BufferedOutputStream(FileOutputStream(destFile)).use { output ->
-                        val buf = ByteArray(256 * 1024)
-                        while (!isCancelled()) {
-                            val read = input.read(buf)
-                            if (read <= 0) break
-                            output.write(buf, 0, read)
-                            onBytes(read.toLong())
+            var emitted = 0L
+            withFreshShareRetry(config, canRetry = { emitted == 0L && !isCancelled() }) { share ->
+                share.openFile(
+                    smbPath,
+                    EnumSet.of(AccessMask.GENERIC_READ),
+                    null,
+                    SMB2ShareAccess.ALL,
+                    SMB2CreateDisposition.FILE_OPEN,
+                    null,
+                ).use { remoteFile ->
+                    remoteFile.inputStream.use { input ->
+                        BufferedOutputStream(FileOutputStream(destFile)).use { output ->
+                            val buf = ByteArray(256 * 1024)
+                            while (!isCancelled()) {
+                                val read = input.read(buf)
+                                if (read <= 0) break
+                                output.write(buf, 0, read)
+                                emitted += read.toLong()
+                                onBytes(read.toLong())
+                            }
                         }
                     }
                 }
@@ -346,8 +422,8 @@ class SmbRepository : RemoteFileRepository {
         withReadPriority(SmbReadPriority.THUMBNAIL) {
             runCatching {
                 val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
-                val share = getOrOpenShare(config)
                 val smbPath = SmbPathUtils.toSmbPath(remotePath)
+                withFreshShareRetry(config) { share ->
                 share.openFile(
                     smbPath,
                     EnumSet.of(AccessMask.GENERIC_READ),
@@ -371,7 +447,7 @@ class SmbRepository : RemoteFileRepository {
                         currentCoroutineContext().ensureActive()
                         val headerThumb = tryDecodeHeader(headerBytes)
                         if (headerThumb != null) {
-                            return@runCatching headerThumb
+                            return@withFreshShareRetry headerThumb
                         }
 
                         // 2. Fallback: stream the rest of the file from the same open handle
@@ -407,6 +483,7 @@ class SmbRepository : RemoteFileRepository {
                         decodeFull(fullBytes) ?: error("无法解码缩略图")
                     }
                 }
+                }
             }
         }
     }
@@ -435,12 +512,10 @@ class SmbRepository : RemoteFileRepository {
                     if (cached.size <= maxBytes) return@runCatching cached
                 }
                 val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
-                val share = if (priority == SmbReadPriority.HIGH) {
-                    getOrOpenPreviewShare(config)
-                } else {
-                    getOrOpenShare(config)
-                }
+                val pool = if (priority == SmbReadPriority.HIGH) previewSessions else sessions
+                val mutex = if (priority == SmbReadPriority.HIGH) previewMutexFor(config.id) else mutexFor(config.id)
                 val smbPath = SmbPathUtils.toSmbPath(remotePath)
+                withFreshShareRetry(config, pool, mutex) { share ->
                 share.openFile(
                     smbPath,
                     EnumSet.of(AccessMask.GENERIC_READ),
@@ -510,6 +585,7 @@ class SmbRepository : RemoteFileRepository {
                     }
                     data
                 }
+                }
             }
         }
     }
@@ -528,15 +604,6 @@ class SmbRepository : RemoteFileRepository {
         override fun close() {
             runCatching { file.close() }
         }
-    }
-
-    private fun isFileLevelSmbError(t: Throwable): Boolean {
-        val msg = t.message.orEmpty()
-        return msg.contains("STATUS_OBJECT_NAME_NOT_FOUND", ignoreCase = true) ||
-            msg.contains("STATUS_OBJECT_PATH_NOT_FOUND", ignoreCase = true) ||
-            msg.contains("STATUS_ACCESS_DENIED", ignoreCase = true) ||
-            msg.contains("STATUS_SHARING_VIOLATION", ignoreCase = true) ||
-            msg.contains("STATUS_FILE_IS_A_DIRECTORY", ignoreCase = true)
     }
 
     private fun openPipelinedStream(
@@ -716,18 +783,19 @@ class SmbRepository : RemoteFileRepository {
     ): Result<TextPreview> = withContext(Dispatchers.IO) {
         runCatching {
             val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
-            val share = getOrOpenShare(config)
             val smbPath = SmbPathUtils.toSmbPath(remotePath)
-            share.openFile(
-                smbPath,
-                EnumSet.of(AccessMask.GENERIC_READ),
-                null,
-                SMB2ShareAccess.ALL,
-                SMB2CreateDisposition.FILE_OPEN,
-                null,
-            ).use { remoteFile ->
-                remoteFile.inputStream.use { input ->
-                    input.readTextPreview(maxBytes)
+            withFreshShareRetry(config) { share ->
+                share.openFile(
+                    smbPath,
+                    EnumSet.of(AccessMask.GENERIC_READ),
+                    null,
+                    SMB2ShareAccess.ALL,
+                    SMB2CreateDisposition.FILE_OPEN,
+                    null,
+                ).use { remoteFile ->
+                    remoteFile.inputStream.use { input ->
+                        input.readTextPreview(maxBytes)
+                    }
                 }
             }
         }
@@ -740,18 +808,19 @@ class SmbRepository : RemoteFileRepository {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
-            val share = getOrOpenShare(config)
             val smbPath = SmbPathUtils.toSmbPath(remotePath)
-            share.openFile(
-                smbPath,
-                EnumSet.of(AccessMask.GENERIC_WRITE),
-                EnumSet.of(FileAttributes.FILE_ATTRIBUTE_NORMAL),
-                SMB2ShareAccess.ALL,
-                SMB2CreateDisposition.FILE_OVERWRITE_IF,
-                null,
-            ).use { remoteFile ->
-                remoteFile.outputStream.use { output ->
-                    output.write(content.toByteArray(Charsets.UTF_8))
+            withFreshShareRetry(config) { share ->
+                share.openFile(
+                    smbPath,
+                    EnumSet.of(AccessMask.GENERIC_WRITE),
+                    EnumSet.of(FileAttributes.FILE_ATTRIBUTE_NORMAL),
+                    SMB2ShareAccess.ALL,
+                    SMB2CreateDisposition.FILE_OVERWRITE_IF,
+                    null,
+                ).use { remoteFile ->
+                    remoteFile.outputStream.use { output ->
+                        output.write(content.toByteArray(Charsets.UTF_8))
+                    }
                 }
             }
             evictRawCache(connectionId, remotePath)
@@ -765,9 +834,8 @@ class SmbRepository : RemoteFileRepository {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             require(name.isNotBlank()) { "名称不能为空" }
-            val share = getOrOpenShare(config)
             val smbPath = SmbPathUtils.toSmbPath(SmbPathUtils.childPath(parentRelativePath, name.trim()))
-            share.mkdir(smbPath)
+            withFreshShareRetry(config) { share -> share.mkdir(smbPath) }
         }
     }
 
@@ -778,16 +846,17 @@ class SmbRepository : RemoteFileRepository {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             require(name.isNotBlank()) { "名称不能为空" }
-            val share = getOrOpenShare(config)
             val smbPath = SmbPathUtils.toSmbPath(SmbPathUtils.childPath(parentRelativePath, name.trim()))
-            share.openFile(
-                smbPath,
-                EnumSet.of(AccessMask.GENERIC_WRITE),
-                EnumSet.of(FileAttributes.FILE_ATTRIBUTE_NORMAL),
-                SMB2ShareAccess.ALL,
-                SMB2CreateDisposition.FILE_CREATE,
-                null,
-            ).use { /* created empty */ }
+            withFreshShareRetry(config) { share ->
+                share.openFile(
+                    smbPath,
+                    EnumSet.of(AccessMask.GENERIC_WRITE),
+                    EnumSet.of(FileAttributes.FILE_ATTRIBUTE_NORMAL),
+                    SMB2ShareAccess.ALL,
+                    SMB2CreateDisposition.FILE_CREATE,
+                    null,
+                ).use { /* created empty */ }
+            }
         }
     }
 
@@ -799,28 +868,29 @@ class SmbRepository : RemoteFileRepository {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             require(newName.isNotBlank()) { "名称不能为空" }
-            val share = getOrOpenShare(config)
             val oldSmb = SmbPathUtils.toSmbPath(relativePath)
             val parent = SmbPathUtils.parentPath(relativePath)
             val newSmb = SmbPathUtils.toSmbPath(SmbPathUtils.childPath(parent, newName.trim()))
-            if (isDirectory) {
-                share.openDirectory(
-                    oldSmb,
-                    EnumSet.of(AccessMask.DELETE, AccessMask.GENERIC_READ),
-                    null,
-                    SMB2ShareAccess.ALL,
-                    SMB2CreateDisposition.FILE_OPEN,
-                    null,
-                ).use { dir -> dir.rename(newSmb, false) }
-            } else {
-                share.openFile(
-                    oldSmb,
-                    EnumSet.of(AccessMask.DELETE, AccessMask.GENERIC_READ),
-                    null,
-                    SMB2ShareAccess.ALL,
-                    SMB2CreateDisposition.FILE_OPEN,
-                    null,
-                ).use { file -> file.rename(newSmb, false) }
+            withFreshShareRetry(config) { share ->
+                if (isDirectory) {
+                    share.openDirectory(
+                        oldSmb,
+                        EnumSet.of(AccessMask.DELETE, AccessMask.GENERIC_READ),
+                        null,
+                        SMB2ShareAccess.ALL,
+                        SMB2CreateDisposition.FILE_OPEN,
+                        null,
+                    ).use { dir -> dir.rename(newSmb, false) }
+                } else {
+                    share.openFile(
+                        oldSmb,
+                        EnumSet.of(AccessMask.DELETE, AccessMask.GENERIC_READ),
+                        null,
+                        SMB2ShareAccess.ALL,
+                        SMB2CreateDisposition.FILE_OPEN,
+                        null,
+                    ).use { file -> file.rename(newSmb, false) }
+                }
             }
             evictRawCache(config.id)
         }
@@ -832,14 +902,15 @@ class SmbRepository : RemoteFileRepository {
         isDirectory: Boolean,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val share = getOrOpenShare(config)
             val smbPath = SmbPathUtils.toSmbPath(relativePath)
-            if (isDirectory) {
-                share.rmdir(smbPath, true)
-                evictRawCache(config.id)
-            } else {
-                share.rm(smbPath)
-                evictRawCache(config.id, relativePath)
+            withFreshShareRetry(config) { share ->
+                if (isDirectory) {
+                    share.rmdir(smbPath, true)
+                    evictRawCache(config.id)
+                } else {
+                    share.rm(smbPath)
+                    evictRawCache(config.id, relativePath)
+                }
             }
         }
     }

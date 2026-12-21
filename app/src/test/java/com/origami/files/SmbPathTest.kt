@@ -170,4 +170,23 @@ class SmbPathTest {
         assertNotNull(client)
         client.close()
     }
+
+    @Test
+    fun detectsStaleSmbTransportErrorsAndFormatsFriendlyMessage() {
+        val brokenPipe = RuntimeException(
+            "com.hierynomus.protocol.transport.TransportException",
+            java.net.SocketException("Broken pipe"),
+        )
+        assertTrue(com.origami.files.data.SmbRepository.isStaleTransportError(brokenPipe))
+        assertEquals(
+            "SMB 连接已断开，请重试连接",
+            com.origami.files.data.SmbRepository.friendlySmbError(brokenPipe),
+        )
+
+        val fileNotFound = RuntimeException("STATUS_OBJECT_NAME_NOT_FOUND")
+        org.junit.Assert.assertFalse(com.origami.files.data.SmbRepository.isStaleTransportError(fileNotFound))
+
+        val cancelled = kotlinx.coroutines.CancellationException("cancelled")
+        org.junit.Assert.assertFalse(com.origami.files.data.SmbRepository.isStaleTransportError(cancelled))
+    }
 }
