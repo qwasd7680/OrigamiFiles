@@ -33,14 +33,14 @@ class RootModuleInspectorTest {
     }
 
     @Test
-    fun detectsValidSukiSuModuleZipAndComponentFlags() {
-        val tmp = File.createTempFile("sukisu-test-", ".zip")
+    fun detectsValidRootModuleZipAndComponentFlags() {
+        val tmp = File.createTempFile("rootmod-test-", ".zip")
         try {
             ZipOutputStream(FileOutputStream(tmp)).use { zos ->
                 zos.putNextEntry(ZipEntry("module.prop"))
                 zos.write(
                     """
-                    id=sample_sukisu
+                    id=sample_module
                     name=Sample Module
                     version=2.0.0
                     versionCode=200
@@ -65,7 +65,7 @@ class RootModuleInspectorTest {
 
             val info = RootModuleInspector.inspectZip(tmp)
             assertNotNull(info)
-            assertEquals("sample_sukisu", info!!.id)
+            assertEquals("sample_module", info!!.id)
             assertEquals("Sample Module", info.displayName)
             assertEquals("2.0.0", info.version)
             assertEquals("200", info.versionCode)

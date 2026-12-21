@@ -25,6 +25,10 @@
     <queries>
         <package android:name="com.sukisu.ultra" />
         <package android:name="com.sukisu.nova" />
+        <package android:name="me.weishu.kernelsu" />
+        <package android:name="com.rifsxd.ksunext" />
+        <package android:name="me.bmax.apatch" />
+        <package android:name="com.topjohnwu.magisk" />
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="application/zip" />

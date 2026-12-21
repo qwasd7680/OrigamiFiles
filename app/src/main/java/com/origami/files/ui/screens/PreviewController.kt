@@ -9,7 +9,7 @@ import com.origami.files.data.RootModuleInspector
 import com.origami.files.data.RootRepository
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.StorageRepository
-import com.origami.files.data.SukiSuModuleInfo
+import com.origami.files.data.RootModuleInfo
 import com.origami.files.data.VideoLibrary
 import com.origami.files.data.PreferencesRepository
 import com.origami.files.data.office.OfficeFormats
@@ -33,7 +33,7 @@ sealed interface PreviewRequest {
     data class Office(val item: FileItem, val remoteLoader: (suspend () -> Result<FileItem>)? = null) : PreviewRequest
     data class TextCode(val item: FileItem, val forcePreview: Boolean = false) : PreviewRequest
     data class Apk(val item: FileItem, val metadata: ApkMetadata?) : PreviewRequest
-    data class SukiSuModule(val item: FileItem, val info: SukiSuModuleInfo) : PreviewRequest
+    data class RootModule(val item: FileItem, val info: RootModuleInfo) : PreviewRequest
 }
 
 internal class PreviewController(
@@ -352,7 +352,7 @@ internal class PreviewController(
                     ensureActive()
                     if (moduleInfo != null) {
                         closeInsight()
-                        _activePreview.value = PreviewRequest.SukiSuModule(item, moduleInfo)
+                        _activePreview.value = PreviewRequest.RootModule(item, moduleInfo)
                     } else {
                         openZipArchive(item.path, "")
                     }

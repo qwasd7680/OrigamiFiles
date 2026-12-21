@@ -4,7 +4,7 @@ import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipFile
 
-data class SukiSuModuleInfo(
+data class RootModuleInfo(
     val id: String,
     val name: String,
     val version: String,
@@ -32,8 +32,22 @@ data class SukiSuModuleInfo(
         }
 }
 
+data class KnownRootManager(
+    val packageName: String,
+    val label: String,
+    val keyword: String,
+)
+
 object RootModuleInspector {
-    val SUKISU_PACKAGES = listOf("com.sukisu.ultra", "com.sukisu.nova")
+    val KNOWN_MANAGERS = listOf(
+        KnownRootManager("com.sukisu.ultra", "SukiSU", "sukisu"),
+        KnownRootManager("com.sukisu.nova", "SukiSU", "sukisu"),
+        KnownRootManager("me.weishu.kernelsu", "KernelSU", "kernelsu"),
+        KnownRootManager("com.rifsxd.ksunext", "KernelSU Next", "ksunext"),
+        KnownRootManager("me.bmax.apatch", "APatch", "apatch"),
+        KnownRootManager("com.topjohnwu.magisk", "Magisk", "magisk"),
+    )
+
     private const val MAX_PROP_BYTES = 64 * 1024
     private val MODULE_ID_REGEX = Regex("^[a-zA-Z][a-zA-Z0-9._-]*$")
     private val OVERLAY_PREFIXES = listOf("system/", "vendor/", "product/", "system_ext/", "odm/")
@@ -55,7 +69,7 @@ object RootModuleInspector {
         return result
     }
 
-    fun inspectZip(file: File): SukiSuModuleInfo? {
+    fun inspectZip(file: File): RootModuleInfo? {
         if (!file.isFile || !file.canRead()) return null
         return runCatching {
             ZipFile(file).use { zip ->
@@ -96,7 +110,7 @@ object RootModuleInspector {
                 val id = props["id"]?.trim().orEmpty()
                 if (id.isEmpty() || !MODULE_ID_REGEX.matches(id)) return@use null
 
-                SukiSuModuleInfo(
+                RootModuleInfo(
                     id = id,
                     name = props["name"].orEmpty().trim(),
                     version = props["version"].orEmpty().trim(),

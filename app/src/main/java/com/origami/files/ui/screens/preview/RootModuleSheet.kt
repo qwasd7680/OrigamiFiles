@@ -31,7 +31,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
-import com.origami.files.data.SukiSuModuleInfo
+import com.origami.files.data.RootModuleInfo
+import com.origami.files.data.StorageRepository.DetectedRootManager
 import com.origami.files.ui.components.GroupedListSection
 import com.origami.files.ui.components.ListRowDivider
 import com.origami.files.ui.components.ListSectionHeader
@@ -45,10 +46,11 @@ import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
 
 @Composable
-fun SukiSuModuleSheet(
+fun RootModuleSheet(
     item: FileItem,
-    info: SukiSuModuleInfo,
-    onInstallWithSukiSu: () -> Unit,
+    info: RootModuleInfo,
+    managers: List<DetectedRootManager>,
+    onInstallWithManager: (String?) -> Unit,
     onBrowseZip: () -> Unit,
     onExtractZip: () -> Unit,
     onDismiss: () -> Unit,
@@ -78,14 +80,14 @@ fun SukiSuModuleSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Extension,
-                        contentDescription = "SukiSU 模块",
+                        contentDescription = "模块包",
                         tint = scheme.onPrimaryContainer,
                         modifier = Modifier.size(AppSpace.space36),
                     )
                 }
                 Spacer(Modifier.height(AppSpace.space12))
                 Text(
-                    text = "SukiSU 模块包",
+                    text = "Root 模块包",
                     style = AppText.CAPTION1.style(emphasized = true, fontFamily = font),
                     color = scheme.primary,
                     modifier = Modifier
@@ -113,9 +115,15 @@ fun SukiSuModuleSheet(
                 )
                 Spacer(Modifier.height(AppSpace.space18))
 
+                val singleManager = managers.singleOrNull()
+                val primaryLabel = when {
+                    singleManager != null -> "在 ${singleManager.label} 中安装"
+                    managers.size > 1 -> "选择管理器安装"
+                    else -> "安装模块"
+                }
                 Button(
                     onClick = {
-                        onInstallWithSukiSu()
+                        onInstallWithManager(singleManager?.packageName)
                         onDismiss()
                     },
                     shape = AppShapes.Full,
@@ -126,7 +134,7 @@ fun SukiSuModuleSheet(
                 ) {
                     Icon(Icons.Rounded.SystemUpdateAlt, null, modifier = Modifier.size(AppSpace.space20))
                     Spacer(Modifier.width(AppSpace.space8))
-                    Text("在 SukiSU 中安装", style = AppText.CALLOUT.style(emphasized = true, fontFamily = font))
+                    Text(primaryLabel, style = AppText.CALLOUT.style(emphasized = true, fontFamily = font))
                 }
                 Spacer(Modifier.height(AppSpace.space10))
                 Row(
@@ -136,9 +144,7 @@ fun SukiSuModuleSheet(
                     horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
                 ) {
                     OutlinedButton(
-                        onClick = {
-                            onBrowseZip()
-                        },
+                        onClick = onBrowseZip,
                         shape = AppShapes.Full,
                         modifier = Modifier.weight(1f).height(AppSpace.space44),
                     ) {
