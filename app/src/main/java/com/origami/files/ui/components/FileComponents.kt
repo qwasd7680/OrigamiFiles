@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import coil3.BitmapImage
 import coil3.compose.SubcomposeAsyncImage
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
@@ -120,6 +121,7 @@ fun FileThumbnail(
     size: Dp? = AppSpace.space40,
     shape: androidx.compose.ui.graphics.Shape = AppShapes.Sm,
     modifier: Modifier = Modifier,
+    onBitmapReady: ((android.graphics.Bitmap) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val outlineColor = AppTheme.colorScheme.outlineVariant
@@ -220,6 +222,9 @@ fun FileThumbnail(
             contentDescription = item.name,
             contentScale = if (item.category == FileCategory.APK) ContentScale.Fit else ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
+            onSuccess = if (onBitmapReady != null) {
+                { state -> (state.result.image as? BitmapImage)?.bitmap?.let(onBitmapReady) }
+            } else null,
             loading = {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     FileTypeBadge(category = item.category, size = badgeSize * 0.85f)

@@ -124,6 +124,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.origami.files.R
+import com.origami.files.data.AlbumPalette
+import com.origami.files.data.AlbumPaletteExtractor
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
 import com.origami.files.data.FileSorter
@@ -1335,18 +1337,32 @@ fun PlayerMusicScreen(
     }
 
     val artistBuckets = remember(tracks, unknownArtistLabel) {
-        tracks.groupBy { item ->
-            item.mediaArtist?.trim()?.takeIf { it.isNotBlank() } ?: ""
-        }.map { (rawKey, groupTracks) ->
-            val isUnknown = rawKey.isEmpty()
-            val title = if (isUnknown) unknownArtistLabel else rawKey
-            val albumCount = groupTracks.mapNotNull { it.mediaAlbum?.trim()?.takeIf { a -> a.isNotBlank() } }.distinct().size
+        val grouped = linkedMapOf<String, MutableList<FileItem>>()
+        val displayNames = linkedMapOf<String, String>()
+        for (item in tracks) {
+            val parts = splitArtistNames(item.mediaArtist)
+            if (parts.isEmpty()) {
+                grouped.getOrPut("") { mutableListOf() }.add(item)
+                displayNames.putIfAbsent("", unknownArtistLabel)
+            } else {
+                for (name in parts) {
+                    val norm = name.lowercase()
+                    grouped.getOrPut(norm) { mutableListOf() }.add(item)
+                    displayNames.putIfAbsent(norm, name)
+                }
+            }
+        }
+        grouped.map { (normKey, rawGroupTracks) ->
+            val isUnknown = normKey.isEmpty()
+            val title = displayNames[normKey] ?: unknownArtistLabel
+            val uniqueTracks = rawGroupTracks.distinctBy { it.path }
+            val albumCount = uniqueTracks.mapNotNull { it.mediaAlbum?.trim()?.takeIf { a -> a.isNotBlank() } }.distinct().size
             MusicGroupBucket(
-                key = "art:$rawKey",
+                key = "art:$normKey",
                 title = title,
                 subtitle = albumCount.toString(),
-                coverItem = groupTracks.first(),
-                tracks = groupTracks,
+                coverItem = uniqueTracks.first(),
+                tracks = uniqueTracks,
                 isUnknown = isUnknown,
             )
         }.sortedWith(compareBy<MusicGroupBucket> { it.isUnknown }.thenBy { it.title.lowercase() })
@@ -1429,10 +1445,26 @@ fun PlayerMusicScreen(
             if (detailBucket != null) {
                 val detailListState = remember(detailBucket.key) { LazyListState() }
                 val isDark = AppTheme.isDark
+                var detailPalette by remember(detailBucket.key) { mutableStateOf<AlbumPalette?>(null) }
+                val pageBg = currentSurfaceColor(SurfaceLevel.PAGE)
+                val targetTopTint = detailPalette?.let { pal ->
+                    Color(pal.glowPrimaryArgb).copy(alpha = if (isDark) 0.42f else 0.24f)
+                } ?: if (viewMode == MusicViewMode.ALBUMS) {
+                    scheme.primaryContainer.copy(alpha = if (isDark) 0.28f else 0.34f)
+                } else {
+                    pageBg
+                }
+                val targetMidTint = detailPalette?.let { pal ->
+                    Color(pal.glowSecondaryArgb).copy(alpha = if (isDark) 0.22f else 0.14f)
+                } ?: pageBg
+                val animTopTint by animateColorAsState(targetTopTint, tween(450), label = "albPageTopTint")
+                val animMidTint by animateColorAsState(targetMidTint, tween(450), label = "albPageMidTint")
                 val heroGradient = Brush.linearGradient(
                     colors = listOf(
-                        scheme.primaryContainer.copy(alpha = if (isDark) 0.42f else 0.52f),
-                        scheme.secondaryContainer.copy(alpha = if (isDark) 0.22f else 0.26f),
+                        detailPalette?.let { Color(it.glowPrimaryArgb).copy(alpha = if (isDark) 0.48f else 0.30f) }
+                            ?: scheme.primaryContainer.copy(alpha = if (isDark) 0.42f else 0.52f),
+                        detailPalette?.let { Color(it.glowSecondaryArgb).copy(alpha = if (isDark) 0.24f else 0.16f) }
+                            ?: scheme.secondaryContainer.copy(alpha = if (isDark) 0.22f else 0.26f),
                         currentSurfaceColor(SurfaceLevel.CARD),
                     ),
                 )
@@ -1440,7 +1472,18 @@ fun PlayerMusicScreen(
 
                 LazyColumn(
                     state = detailListState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colorStops = arrayOf(
+                                    0.0f to animTopTint,
+                                    0.38f to animMidTint,
+                                    0.78f to pageBg,
+                                    1.0f to pageBg,
+                                ),
+                            ),
+                        ),
                     contentPadding = detailContentPadding,
                     verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
                 ) {
@@ -1535,6 +1578,11 @@ fun PlayerMusicScreen(
                                                     item = coverItem,
                                                     size = 96.dp,
                                                     shape = coverShape,
+                                                    onBitmapReady = { bmp ->
+                                                        if (detailPalette == null) {
+                                                            detailPalette = AlbumPaletteExtractor.fromBitmap(bmp)
+                                                        }
+                                                    },
                                                 )
                                             } else {
                                                 Box(
@@ -1683,14 +1731,10 @@ fun PlayerMusicScreen(
                                 val releaseYear = remember(detailBucket.tracks) {
                                     detailBucket.tracks.firstNotNullOfOrNull { it.year }
                                 }
-                                val primaryExt = remember(detailBucket.tracks) {
-                                    detailBucket.tracks.firstOrNull { it.extension.isNotBlank() }?.extension?.uppercase() ?: "AUDIO"
-                                }
                                 AlbumStatsStrip(
                                     trackCount = detailBucket.tracks.size,
                                     totalDurationMs = totalDurationMs,
                                     year = releaseYear,
-                                    fallbackFormat = primaryExt,
                                 )
                             }
                         }
@@ -1827,6 +1871,35 @@ fun PlayerMusicScreen(
                                                     } else null,
                                                 )
                                             }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Copyright section (when present in audio metadata)
+                        if (viewMode == MusicViewMode.ALBUMS) {
+                            val copyrightText = detailBucket.tracks.firstNotNullOfOrNull { it.copyright?.takeIf { c -> c.isNotBlank() } }
+                            if (copyrightText != null) {
+                                item(key = "mus_detail_album_copyright") {
+                                    Column(
+                                        modifier = Modifier.padding(top = AppSpace.space4),
+                                        verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.player_album_copyright),
+                                            style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                            color = scheme.onSurface,
+                                            modifier = Modifier.padding(horizontal = AppSpace.space6),
+                                        )
+                                        DashboardCard(
+                                            padding = PaddingValues(horizontal = AppSpace.space14, vertical = AppSpace.space12),
+                                        ) {
+                                            Text(
+                                                text = copyrightText,
+                                                style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                                                color = scheme.onSurfaceVariant,
+                                            )
                                         }
                                     }
                                 }
@@ -2567,15 +2640,18 @@ private fun AlbumGridCard(
 private val ARTIST_SPLIT_REGEX = Regex("\\s*(?:/|;|、|\\s+&\\s+)\\s*")
 private val LOSSLESS_EXTENSIONS = setOf("flac", "alac", "wav", "aiff", "aif", "ape", "dsf", "dff", "wv")
 
+internal fun splitArtistNames(raw: String?): List<String> {
+    if (raw.isNullOrBlank()) return emptyList()
+    return raw.split(ARTIST_SPLIT_REGEX)
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinctBy { it.lowercase() }
+}
+
 internal fun extractContributingArtists(tracks: List<FileItem>): List<Pair<String, Int>> {
     val counts = linkedMapOf<String, Int>()
     for (track in tracks) {
-        val raw = track.mediaArtist?.trim().orEmpty()
-        if (raw.isEmpty()) continue
-        val names = raw.split(ARTIST_SPLIT_REGEX)
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .distinctBy { it.lowercase() }
+        val names = splitArtistNames(track.mediaArtist)
         for (name in names) {
             val existingKey = counts.keys.firstOrNull { it.equals(name, ignoreCase = true) } ?: name
             counts[existingKey] = (counts[existingKey] ?: 0) + 1
@@ -2591,7 +2667,6 @@ private fun AlbumStatsStrip(
     trackCount: Int,
     totalDurationMs: Long,
     year: Int?,
-    fallbackFormat: String,
 ) {
     val scheme = AppTheme.colorScheme
     DashboardCard(
@@ -2624,8 +2699,8 @@ private fun AlbumStatsStrip(
                     .background(scheme.outlineVariant.copy(alpha = 0.65f)),
             )
             AlbumStatCell(
-                value = year?.toString() ?: fallbackFormat,
-                label = stringResource(if (year != null) R.string.player_stat_year else R.string.player_stat_format),
+                value = year?.toString() ?: "--",
+                label = stringResource(R.string.player_stat_year),
                 modifier = Modifier.weight(1f),
             )
         }
@@ -2712,17 +2787,14 @@ private fun AlbumDetailTrackRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                if (qualityBadge != null) {
+                if (isLossless) {
                     Text(
-                        text = qualityBadge,
+                        text = "SQ",
                         style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                        color = if (isLossless) scheme.primary else scheme.onSurfaceVariant,
+                        color = scheme.primary,
                         modifier = Modifier
                             .clip(AppShapes.Xs)
-                            .background(
-                                if (isLossless) scheme.primaryContainer.copy(alpha = 0.72f)
-                                else scheme.surfaceVariant.copy(alpha = 0.85f),
-                            )
+                            .background(scheme.primaryContainer.copy(alpha = 0.72f))
                             .padding(horizontal = 4.dp, vertical = 1.dp),
                     )
                 }

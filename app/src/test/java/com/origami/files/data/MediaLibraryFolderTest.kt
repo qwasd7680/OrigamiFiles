@@ -157,6 +157,7 @@ class MediaLibraryFolderTest {
             trackNumber = 3,
             discNumber = 2,
             year = 2025,
+            copyright = "℗ 2025 Example Records",
         )
         val remoteCover = FileItem(
             path = "smb://nas-1/Music/AlbumA/cover.jpg",
@@ -199,6 +200,7 @@ class MediaLibraryFolderTest {
         assertEquals(3, decoded["smb://nas-1/Music"]?.first()?.trackNumber)
         assertEquals(2, decoded["smb://nas-1/Music"]?.first()?.discNumber)
         assertEquals(2025, decoded["smb://nas-1/Music"]?.first()?.year)
+        assertEquals("℗ 2025 Example Records", decoded["smb://nas-1/Music"]?.first()?.copyright)
         assertEquals(1, decoded["/storage/emulated/0/Movies"]?.size)
         assertEquals("ep01.mkv", decoded["/storage/emulated/0/Movies"]?.first()?.name)
         assertEquals("ep01", decoded["/storage/emulated/0/Movies"]?.first()?.displayMediaTitle)
@@ -451,5 +453,62 @@ class MediaLibraryFolderTest {
         assertEquals(1999, AudioTagReader.parseYear("1999-12-31T00:00:00Z"))
         assertNull(AudioTagReader.parseYear(""))
         assertNull(AudioTagReader.parseYear("unknown"))
+    }
+
+    @Test
+    fun parsesFlacStreamInfoDurationAndCopyrightAndMp4MvhdDuration() {
+        // Synthetic FLAC: STREAMINFO (duration 10s @ 44100 Hz = 441000 samples) + VORBIS_COMMENT with COPYRIGHT & DATE
+        val streamInfo = ByteArray(34)
+        val sr = 44100
+        val samples = 441_000L
+        streamInfo[10] = ((sr shr 12) and 0xFF).toByte()
+        streamInfo[11] = ((sr shr 4) and 0xFF).toByte()
+        streamInfo[12] = ((sr shl 4) and 0xF0).toByte()
+        streamInfo[13] = ((samples shr 32) and 0x0F).toByte()
+        streamInfo[14] = ((samples shr 24) and 0xFF).toByte()
+        streamInfo[15] = ((samples shr 16) and 0xFF).toByte()
+        streamInfo[16] = ((samples shr 8) and 0xFF).toByte()
+        streamInfo[17] = (samples and 0xFF).toByte()
+
+        fun leInt(v: Int): ByteArray = byteArrayOf(
+            (v and 0xFF).toByte(),
+            ((v shr 8) and 0xFF).toByte(),
+            ((v shr 16) and 0xFF).toByte(),
+            ((v shr 24) and 0xFF).toByte(),
+        )
+        val entries = listOf("DATE=2024-05-01", "COPYRIGHT=℗ 2024 Test Label")
+        val vcBody = leInt(0) + leInt(entries.size) + entries.fold(ByteArray(0)) { acc, e ->
+            val b = e.toByteArray(Charsets.UTF_8)
+            acc + leInt(b.size) + b
+        }
+        val flac = "fLaC".toByteArray(Charsets.ISO_8859_1) +
+            byteArrayOf(0x00, 0x00, 0x00, 34) + streamInfo +
+            byteArrayOf(0x84.toByte(), ((vcBody.size shr 16) and 0xFF).toByte(), ((vcBody.size shr 8) and 0xFF).toByte(), (vcBody.size and 0xFF).toByte()) +
+            vcBody
+        val flacTags = AudioTagReader.read(ByteArrayByteSource(flac), includeArtworkAndLyrics = false)
+        assertEquals(10_000L, flacTags.durationMs)
+        assertEquals(2024, flacTags.year)
+        assertEquals("℗ 2024 Test Label", flacTags.copyright)
+
+        // Synthetic MP4 with mvhd (v0: timescale=1000, duration=163000ms) + ©day="2023-01-13" + cprt
+        fun beInt(v: Int): ByteArray = byteArrayOf(
+            ((v shr 24) and 0xFF).toByte(),
+            ((v shr 16) and 0xFF).toByte(),
+            ((v shr 8) and 0xFF).toByte(),
+            (v and 0xFF).toByte(),
+        )
+        fun mp4Box(type: String, body: ByteArray): ByteArray =
+            beInt(body.size + 8) + type.toByteArray(Charsets.ISO_8859_1) + body
+        fun mp4TextData(s: String): ByteArray =
+            mp4Box("data", ByteArray(8) + s.toByteArray(Charsets.UTF_8))
+
+        val mvhdBody = ByteArray(12) + beInt(1000) + beInt(163_000) + ByteArray(8)
+        val ilst = mp4Box("ilst", mp4Box("\u00A9day", mp4TextData("2023-01-13")) + mp4Box("cprt", mp4TextData("© 2023 DECO")))
+        val moov = mp4Box("moov", mp4Box("mvhd", mvhdBody) + mp4Box("udta", mp4Box("meta", ByteArray(4) + ilst)))
+        val ftyp = mp4Box("ftyp", "M4A ".toByteArray(Charsets.ISO_8859_1) + ByteArray(8))
+        val mp4Tags = AudioTagReader.read(ByteArrayByteSource(ftyp + moov), includeArtworkAndLyrics = false)
+        assertEquals(163_000L, mp4Tags.durationMs)
+        assertEquals(2023, mp4Tags.year)
+        assertEquals("© 2023 DECO", mp4Tags.copyright)
     }
 }

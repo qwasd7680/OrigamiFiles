@@ -11,7 +11,8 @@ object MediaLibraryIndexCodec {
     private const val FORMAT_VERSION_V1 = "v1"
     private const val FORMAT_VERSION_V2 = "v2"
     private const val FORMAT_VERSION_V3 = "v3"
-    private const val FORMAT_VERSION = "v4"
+    private const val FORMAT_VERSION_V4 = "v4"
+    private const val FORMAT_VERSION = "v5"
 
     fun encode(indexByFolder: Map<String, List<FileItem>>): String = buildString {
         append(FORMAT_VERSION)
@@ -56,6 +57,8 @@ object MediaLibraryIndexCodec {
                 append(item.discNumber ?: -1)
                 append('\t')
                 append(item.year ?: -1)
+                append('\t')
+                append(escape(item.copyright.orEmpty()))
                 append('\n')
             }
         }
@@ -65,7 +68,9 @@ object MediaLibraryIndexCodec {
         if (raw.isNullOrBlank()) return emptyMap()
         val lines = raw.split('\n')
         val header = lines.firstOrNull()?.trim()
-        if (header != FORMAT_VERSION && header != FORMAT_VERSION_V3 && header != FORMAT_VERSION_V2 && header != FORMAT_VERSION_V1) return emptyMap()
+        if (header != FORMAT_VERSION && header != FORMAT_VERSION_V4 && header != FORMAT_VERSION_V3 &&
+            header != FORMAT_VERSION_V2 && header != FORMAT_VERSION_V1
+        ) return emptyMap()
         val out = linkedMapOf<String, MutableList<FileItem>>()
         val seenPerFolder = mutableMapOf<String, MutableSet<String>>()
         for (i in 1 until lines.size) {
@@ -92,6 +97,7 @@ object MediaLibraryIndexCodec {
             val trackNumber = parts.getOrNull(15)?.toIntOrNull()?.takeIf { it > 0 }
             val discNumber = parts.getOrNull(16)?.toIntOrNull()?.takeIf { it > 0 }
             val year = parts.getOrNull(17)?.toIntOrNull()?.takeIf { it in 1900..2099 }
+            val copyright = parts.getOrNull(18)?.let(::unescape)?.takeIf { it.isNotBlank() }
             val seen = seenPerFolder.getOrPut(folderKey) { mutableSetOf() }
             if (!seen.add(path)) continue
             out.getOrPut(folderKey) { mutableListOf() }.add(
@@ -114,6 +120,7 @@ object MediaLibraryIndexCodec {
                     trackNumber = trackNumber,
                     discNumber = discNumber,
                     year = year,
+                    copyright = copyright,
                 ),
             )
         }

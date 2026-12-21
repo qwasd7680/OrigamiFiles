@@ -987,4 +987,5 @@
     <string name="player_stat_year">年份</string>
     <string name="player_stat_format">格式</string>
     <string name="player_contributing_artists">参与创作的艺术家</string>
+    <string name="player_album_copyright">版权</string>
 </resources>

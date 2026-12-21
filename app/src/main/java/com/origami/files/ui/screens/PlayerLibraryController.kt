@@ -231,7 +231,7 @@ internal class PlayerLibraryController(
             indexByFolder[key].orEmpty().any { item ->
                 item.category == FileCategory.AUDIO &&
                     ((item.mediaTitle == null && item.mediaArtist == null && item.mediaAlbum == null) ||
-                        item.trackNumber == null) &&
+                        item.trackNumber == null || item.durationMs == null) &&
                     item.path !in tagAttemptedPaths
             }
         }
@@ -551,6 +551,7 @@ internal class PlayerLibraryController(
                     trackNumber = old.trackNumber,
                     discNumber = old.discNumber,
                     year = old.year,
+                    copyright = old.copyright,
                     durationMs = item.durationMs ?: old.durationMs,
                 )
             } else {
@@ -567,7 +568,8 @@ internal class PlayerLibraryController(
         val pendingIndices = items.indices.filter { idx ->
             val it = items[idx]
             !it.isDirectory && it.category == FileCategory.AUDIO &&
-                ((it.mediaTitle == null && it.mediaArtist == null && it.mediaAlbum == null) || it.trackNumber == null) &&
+                ((it.mediaTitle == null && it.mediaArtist == null && it.mediaAlbum == null) ||
+                    it.trackNumber == null || it.durationMs == null) &&
                 it.path !in tagAttemptedPaths
         }
         if (pendingIndices.isEmpty()) return items
@@ -602,7 +604,8 @@ internal class PlayerLibraryController(
                             val tags = AudioMetadataLoader.loadBasicTags(track, remoteFiles)
                             tagAttemptedPaths.add(track.path)
                             if (tags.title != null || tags.artist != null || tags.album != null ||
-                                tags.trackNumber != null || tags.discNumber != null || tags.year != null || tags.durationMs != null
+                                tags.trackNumber != null || tags.discNumber != null || tags.year != null ||
+                                tags.copyright != null || tags.durationMs != null
                             ) {
                                 synchronized(updated) {
                                     updated[idx] = track.copy(
@@ -612,6 +615,7 @@ internal class PlayerLibraryController(
                                         trackNumber = tags.trackNumber ?: track.trackNumber,
                                         discNumber = tags.discNumber ?: track.discNumber,
                                         year = tags.year ?: track.year,
+                                        copyright = tags.copyright ?: track.copyright,
                                         durationMs = track.durationMs ?: tags.durationMs,
                                     )
                                 }

@@ -987,4 +987,5 @@
     <string name="player_stat_year">年</string>
     <string name="player_stat_format">形式</string>
     <string name="player_contributing_artists">参加アーティスト</string>
+    <string name="player_album_copyright">著作権</string>
 </resources>
