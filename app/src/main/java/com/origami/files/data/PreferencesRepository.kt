@@ -40,7 +40,6 @@ data class AppPreferences(
     val smartNumericSort: Boolean = true,
     val dashboardOrder: List<DashboardCardId> = DefaultDashboardCardOrder,
     val hiddenCards: Set<DashboardCardId> = emptySet(),
-    val favorites: Set<String> = emptySet(),
     val ftpQuickToggle: Boolean = false,
     val rootModeEnabled: Boolean = false,
     val playbackHistoryEnabled: Boolean = true,
@@ -71,7 +70,6 @@ class PreferencesRepository(private val context: Context) {
         val SMART_NUMERIC_SORT = booleanPreferencesKey("smart_numeric_sort")
         val DASHBOARD_ORDER = stringPreferencesKey("dashboard_order")
         val HIDDEN_CARDS = stringSetPreferencesKey("hidden_cards")
-        val FAVORITES = stringSetPreferencesKey("favorites")
         val FTP_TOGGLE = booleanPreferencesKey("ftp_toggle")
         val ROOT_MODE = booleanPreferencesKey("root_mode_enabled")
         val PLAYBACK_HISTORY_ENABLED = booleanPreferencesKey("playback_history_enabled")
@@ -115,7 +113,6 @@ class PreferencesRepository(private val context: Context) {
             smartNumericSort = prefs[Keys.SMART_NUMERIC_SORT] ?: true,
             dashboardOrder = rawOrder + missing,
             hiddenCards = hiddenCards,
-            favorites = prefs[Keys.FAVORITES] ?: emptySet(),
             ftpQuickToggle = prefs[Keys.FTP_TOGGLE] ?: false,
             rootModeEnabled = prefs[Keys.ROOT_MODE] ?: false,
             playbackHistoryEnabled = prefs[Keys.PLAYBACK_HISTORY_ENABLED] ?: true,
@@ -188,14 +185,6 @@ class PreferencesRepository(private val context: Context) {
             val current = prefs[Keys.HIDDEN_CARDS]?.toMutableSet() ?: mutableSetOf()
             if (id.name in current) current.remove(id.name) else current.add(id.name)
             prefs[Keys.HIDDEN_CARDS] = current
-        }
-    }
-
-    suspend fun toggleFavorite(path: String) {
-        context.dataStore.edit { prefs ->
-            val current = prefs[Keys.FAVORITES]?.toMutableSet() ?: mutableSetOf()
-            if (path in current) current.remove(path) else current.add(path)
-            prefs[Keys.FAVORITES] = current
         }
     }
 

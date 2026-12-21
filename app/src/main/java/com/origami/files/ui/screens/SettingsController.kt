@@ -103,10 +103,6 @@ internal class SettingsController(
         }
     }
 
-    fun toggleFavorite(path: String) {
-        scope.launch { preferencesRepository.toggleFavorite(path) }
-    }
-
     fun setPlaybackHistoryEnabled(enabled: Boolean) {
         scope.launch { preferencesRepository.setPlaybackHistoryEnabled(enabled) }
     }

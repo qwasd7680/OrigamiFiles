@@ -8,7 +8,6 @@ import com.origami.files.data.RemoteFiles
 import com.origami.files.data.RootRepository
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.StorageRepository
-import com.origami.files.data.TransferManager
 import com.origami.files.data.VideoLibrary
 import com.origami.files.data.PreferencesRepository
 import com.origami.files.data.office.OfficeFormats
@@ -30,7 +29,7 @@ sealed interface PreviewRequest {
     data class Video(val item: FileItem, val library: VideoLibrary) : PreviewRequest
     data class Pdf(val item: FileItem, val remoteLoader: (suspend () -> Result<FileItem>)? = null) : PreviewRequest
     data class Office(val item: FileItem, val remoteLoader: (suspend () -> Result<FileItem>)? = null) : PreviewRequest
-    data class TextCode(val item: FileItem) : PreviewRequest
+    data class TextCode(val item: FileItem, val forcePreview: Boolean = false) : PreviewRequest
     data class Apk(val item: FileItem, val metadata: ApkMetadata?) : PreviewRequest
 }
 
@@ -40,13 +39,13 @@ internal class PreviewController(
     private val preferencesRepository: PreferencesRepository,
     private val rootRepository: RootRepository,
     private val remoteFiles: RemoteFiles,
-    private val transferManager: TransferManager,
     private val browser: StateFlow<BrowserState>,
     private val showBanner: (String, BannerTone) -> Unit,
     private val closeInsight: () -> Unit,
     private val openDirectory: (String) -> Unit,
     private val openZipArchive: (String, String) -> Unit,
     private val openSmbConnection: (SmbConnectionConfig, String) -> Unit,
+    private val showDetails: (FileItem) -> Unit = {},
 ) {
     private val _activePreview = MutableStateFlow<PreviewRequest?>(null)
     val activePreview: StateFlow<PreviewRequest?> = _activePreview.asStateFlow()
@@ -59,7 +58,64 @@ internal class PreviewController(
         previewJob?.cancel()
     }
 
-    private fun openRootViaTempCache(item: FileItem) {
+    /**
+     * Force-opens any file in the built-in text viewer/editor (zero TransferManager task).
+     */
+    fun openTextPreview(item: FileItem) {
+        if (item.isDirectory) {
+            openFileItem(item)
+            return
+        }
+        invalidatePending()
+        if (item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null) {
+            previewJob = scope.launch {
+                storageRepository.extractZipEntryToTemp(item.zipContainerPath, item.zipEntryPath)
+                    .onSuccess { extracted ->
+                        val tempItem = item.copy(path = extracted.absolutePath, isVirtualZipEntry = false)
+                        closeInsight()
+                        _activePreview.value = PreviewRequest.TextCode(tempItem, forcePreview = true)
+                    }
+                    .onFailure { showBanner("无法预览压缩包条目：${it.message}", BannerTone.ERROR) }
+            }
+            return
+        }
+        closeInsight()
+        _activePreview.value = PreviewRequest.TextCode(item, forcePreview = true)
+    }
+
+    /**
+     * Opens a file using another installed app (zero TransferManager task; remote/root files
+     * are staged silently into private preview cache only when needed).
+     */
+    fun openExternally(item: FileItem) {
+        if (item.isDirectory) {
+            openFileItem(item)
+            return
+        }
+        invalidatePending()
+        when {
+            item.isRemoteSmb -> openRemoteViaTempCache(item, forceExternal = true)
+            item.isRootProtected -> openRootViaTempCache(item, forceExternal = true)
+            item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null -> {
+                previewJob = scope.launch {
+                    storageRepository.extractZipEntryToTemp(item.zipContainerPath, item.zipEntryPath)
+                        .onSuccess { extracted ->
+                            if (!storageRepository.openWithExternalApp(extracted.absolutePath)) {
+                                showBanner("未找到可打开此文件的应用", BannerTone.WARNING)
+                            }
+                        }
+                        .onFailure { showBanner("无法准备外部打开：${it.message}", BannerTone.ERROR) }
+                }
+            }
+            else -> {
+                if (!storageRepository.openWithExternalApp(item.path)) {
+                    showBanner("未找到可打开此文件的应用", BannerTone.WARNING)
+                }
+            }
+        }
+    }
+
+    private fun openRootViaTempCache(item: FileItem, forceExternal: Boolean = false) {
         previewJob = scope.launch {
             val cache = storageRepository.previewCache
             val readyFile = runCatching {
@@ -71,6 +127,12 @@ internal class PreviewController(
             }
             ensureActive()
             readyFile.onSuccess { file ->
+                if (forceExternal) {
+                    if (!storageRepository.openWithExternalApp(file.absolutePath)) {
+                        showBanner("未找到可打开此文件的应用", BannerTone.WARNING)
+                    }
+                    return@onSuccess
+                }
                 val localItem = item.copy(path = file.absolutePath, isRootProtected = false)
                 if (localItem.isArchive) {
                     openZipArchive(file.absolutePath, "")
@@ -83,6 +145,10 @@ internal class PreviewController(
         }
     }
 
+    /**
+     * Stages a remote file silently into private preview cache (never creates a TransferManager
+     * task, download pill, or public Download/ copy).
+     */
     fun openRemoteViaTempCache(
         item: FileItem,
         cfgOverride: SmbConnectionConfig? = null,
@@ -123,22 +189,22 @@ internal class PreviewController(
         }
 
         previewJob = scope.launch {
-            val cached = cache.find(cacheFile, item.sizeBytes)
+            val cached = withContext(Dispatchers.IO) { cache.find(cacheFile, item.sizeBytes) }
             if (cached != null) {
                 openCachedFile(cached)
                 return@launch
             }
             showBanner("正在准备打开：${item.name}", BannerTone.INFO)
-            transferManager.downloadRemote(
-                title = item.name,
-                category = item.category,
-                totalBytes = item.sizeBytes,
-                destFile = cacheFile,
-                silentBanner = true,
-                onSuccessFile = ::openCachedFile,
-                cache = cache,
-            ) { temp, onBytes, isCancelled ->
-                remoteFiles[cfg.protocol].downloadToLocal(cfg, relPath, temp, onBytes, isCancelled)
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    cache.load(cacheFile, item.sizeBytes) { temp ->
+                        remoteFiles[cfg.protocol].downloadToLocal(cfg, relPath, temp).getOrThrow()
+                    }
+                }
+            }
+            ensureActive()
+            result.onSuccess(::openCachedFile).onFailure { err ->
+                showBanner("准备文件失败：${err.message ?: "未知错误"}", BannerTone.ERROR)
             }
         }
     }
@@ -213,21 +279,22 @@ internal class PreviewController(
                     if (OfficeFormats.isPreviewable(item.extension)) {
                         openRemoteDocumentForPreview(item, smbCfg)
                     } else {
-                        openRemoteViaTempCache(item, smbCfg)
+                        showDetails(item)
                     }
                 }
                 FileCategory.DOCUMENT -> {
                     if (OfficeFormats.isPreviewable(item.extension)) {
                         openRemoteDocumentForPreview(item, smbCfg)
                     } else if (item.extension == "pages") {
-                        openRemoteViaTempCache(item, smbCfg)
+                        showDetails(item)
                     } else {
                         closeInsight()
                         _activePreview.value = PreviewRequest.TextCode(item)
                     }
                 }
                 else -> {
-                    openRemoteViaTempCache(item, smbCfg)
+                    // Never trigger downloads on tap; let the user pick 预览 / 打开 / 下载
+                    showDetails(item)
                 }
             }
             return
@@ -255,11 +322,11 @@ internal class PreviewController(
                         closeInsight()
                         _activePreview.value = PreviewRequest.TextCode(item)
                     } else {
-                        openRootViaTempCache(item)
+                        showDetails(item)
                     }
                 }
                 else -> {
-                    openRootViaTempCache(item)
+                    showDetails(item)
                 }
             }
             return

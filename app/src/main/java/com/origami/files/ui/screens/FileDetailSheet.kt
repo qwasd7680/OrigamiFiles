@@ -15,10 +15,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Unarchive
@@ -62,13 +62,12 @@ import com.origami.files.ui.theme.currentSurfaceColor
 @Composable
 fun FileDetailSheet(
     item: FileItem,
-    isFavorite: Boolean,
     exif: ExifMetadata?,
     mediaMeta: List<Pair<String, String>>,
+    onPreview: () -> Unit,
     onOpen: () -> Unit,
     onShare: () -> Unit,
     onDownloadSmb: (() -> Unit)? = null,
-    onToggleFavorite: () -> Unit,
     onRename: (String) -> Unit,
     onDelete: () -> Unit,
     onExtractZip: () -> Unit,
@@ -128,16 +127,38 @@ fun FileDetailSheet(
                         .padding(spacing.buttonGroupInset),
                     horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                 ) {
-                    DetailActionButton(
-                        icon = Icons.Rounded.OpenInNew,
-                        label = "打开",
-                        primary = true,
-                        onClick = {
-                            onDismiss()
-                            onOpen()
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
+                    if (item.isDirectory) {
+                        DetailActionButton(
+                            icon = Icons.Rounded.FolderOpen,
+                            label = "打开",
+                            primary = true,
+                            onClick = {
+                                onDismiss()
+                                onOpen()
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    } else {
+                        DetailActionButton(
+                            icon = Icons.Rounded.Description,
+                            label = "预览",
+                            primary = true,
+                            onClick = {
+                                onDismiss()
+                                onPreview()
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        DetailActionButton(
+                            icon = Icons.Rounded.OpenInNew,
+                            label = "打开",
+                            onClick = {
+                                onDismiss()
+                                onOpen()
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                     if (!item.isDirectory && !item.isVirtualZipEntry && !item.isRemoteSmb && !item.isRootProtected) {
                         DetailActionButton(
                             icon = Icons.Rounded.Share,
@@ -156,12 +177,6 @@ fun FileDetailSheet(
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    DetailActionButton(
-                        icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        label = if (isFavorite) "已收藏" else "收藏",
-                        onClick = onToggleFavorite,
-                        modifier = Modifier.weight(1f),
-                    )
                     if (!item.isVirtualZipEntry) {
                         DetailActionButton(
                             icon = Icons.Rounded.DriveFileRenameOutline,

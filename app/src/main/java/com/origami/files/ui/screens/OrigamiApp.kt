@@ -436,6 +436,7 @@ fun OrigamiApp(
                                     item = preview.item,
                                     remoteFiles = viewModel.remoteFiles,
                                     rootRepository = viewModel.rootRepository,
+                                    forcePreview = preview.forcePreview,
                                     onSaved = { viewModel.onTextSaved(preview.item) },
                                     onError = { viewModel.showBanner(it, com.origami.files.data.BannerTone.ERROR) },
                                     onClose = viewModel.previews::closePreview,
@@ -461,15 +462,17 @@ fun OrigamiApp(
                 detailItem?.let { item ->
                     FileDetailSheet(
                         item = item,
-                        isFavorite = item.path in prefs.favorites,
                         exif = detailExif,
                         mediaMeta = detailMediaMeta,
-                        onOpen = { viewModel.previews.openFileItem(item) },
+                        onPreview = { viewModel.previews.openTextPreview(item) },
+                        onOpen = {
+                            if (item.isDirectory) viewModel.previews.openFileItem(item)
+                            else viewModel.previews.openExternally(item)
+                        },
                         onShare = { viewModel.sharePaths(listOf(item.path)) },
                         onDownloadSmb = if (item.isRemoteSmb) {
                             { viewModel.connections.downloadSmbFile(item) }
                         } else null,
-                        onToggleFavorite = { viewModel.settings.toggleFavorite(item.path) },
                         onRename = { viewModel.renameItem(item, it) },
                         onDelete = { viewModel.deletePaths(listOf(item.path)) },
                         onExtractZip = { viewModel.extractZipItem(item) },

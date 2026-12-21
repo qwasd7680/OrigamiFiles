@@ -45,6 +45,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.origami.files.data.FileItem
+import com.origami.files.data.TextPreview
+import com.origami.files.data.readForcedTextPreview
 import com.origami.files.data.readTextPreview
 import com.origami.files.data.saveLocalText
 import com.origami.files.data.RemoteFiles
@@ -69,6 +71,7 @@ fun CodeTextPreviewScreen(
     item: FileItem,
     remoteFiles: RemoteFiles,
     rootRepository: RootRepository,
+    forcePreview: Boolean = false,
     onSaved: () -> Unit,
     onError: (String) -> Unit,
     onClose: () -> Unit,
@@ -86,18 +89,56 @@ fun CodeTextPreviewScreen(
     var searchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
 
-    LaunchedEffect(item) {
+    LaunchedEffect(item, forcePreview) {
         val result = when {
             item.isRemoteSmb && (item.smbConnectionId == null || item.smbRelativePath == null) ->
                 Result.failure(IllegalStateException("远程连接已失效"))
             item.isRemoteSmb -> {
                 val id = requireNotNull(item.smbConnectionId)
                 val path = requireNotNull(item.smbRelativePath)
-                remoteFiles[item.remoteProtocol ?: RemoteProtocol.SMB].readTextInMemory(id, path)
+                val repo = remoteFiles[item.remoteProtocol ?: RemoteProtocol.SMB]
+                val strict = repo.readTextInMemory(id, path)
+                if (strict.isSuccess || !forcePreview) {
+                    strict
+                } else {
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val maxRead = 64 * 1024
+                            val buf = ByteArray(maxRead)
+                            var filled = 0
+                            repo.openRandomAccessProbe(id, path, item.sizeBytes).use { handle ->
+                                while (filled < maxRead) {
+                                    val n = handle.readAt(filled.toLong(), buf, filled, maxRead - filled)
+                                    if (n <= 0) break
+                                    filled += n
+                                }
+                            }
+                            TextPreview(
+                                text = String(buf, 0, filled, Charsets.UTF_8) +
+                                    if (item.sizeBytes > filled) "\n\n…（强制文本预览，含非文本或超长内容，仅只读显示前段）"
+                                    else "\n\n…（强制文本预览，只读模式）",
+                                editable = false,
+                            )
+                        }
+                    }
+                }
             }
-            item.isRootProtected -> rootRepository.readTextFile(item.path)
+            item.isRootProtected -> {
+                val strict = rootRepository.readTextFile(item.path)
+                if (strict.isSuccess || !forcePreview) {
+                    strict
+                } else {
+                    rootRepository.readFileBytes(item.path, maxBytes = 512 * 1024).mapCatching { bytes ->
+                        bytes.inputStream().use { it.readForcedTextPreview() }
+                    }
+                }
+            }
             else -> withContext(Dispatchers.IO) {
-                runCatching { File(item.path).inputStream().use { it.readTextPreview() } }
+                runCatching {
+                    File(item.path).inputStream().use {
+                        if (forcePreview) it.readForcedTextPreview() else it.readTextPreview()
+                    }
+                }
             }
         }
         result.onSuccess {

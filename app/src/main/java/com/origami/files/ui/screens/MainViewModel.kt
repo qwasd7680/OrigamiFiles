@@ -118,11 +118,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         onDeleted = { if (browser.value.activeSmbConfig?.id == it) openDirectory(storageRepository.primaryRootPath()) },
     )
     internal val previews = PreviewController(
-        viewModelScope, storageRepository, preferencesRepository, rootRepository, remoteFiles, transferManager, browser, notify,
+        viewModelScope, storageRepository, preferencesRepository, rootRepository, remoteFiles, browser, notify,
         closeInsight = dashboard::closeStorageInsight,
         openDirectory = { openDirectory(it, preserveEntryOrigin = true) },
         openZipArchive = ::openZipArchive,
         openSmbConnection = { cfg, path -> openSmbConnection(cfg, path, preserveEntryOrigin = true) },
+        showDetails = details::showDetails,
     )
 
     init {
