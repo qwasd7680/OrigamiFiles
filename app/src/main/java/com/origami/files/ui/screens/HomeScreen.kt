@@ -1038,7 +1038,7 @@ private fun NetworkSmbCard(
                         .padding(horizontal = AppSpace.space12, vertical = AppSpace.space14),
                 ) {
                     Text(
-                        text = "添加 SMB / FTP / SFTP 服务器，图片免下载直连滑动预览",
+                        text = "添加 SMB / FTP / SFTP / WebDAV 服务器，图片免下载直连滑动预览",
                         style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurfaceVariant,
                     )
@@ -1049,6 +1049,7 @@ private fun NetworkSmbCard(
                         RemoteProtocol.SMB -> AppAccents.blue
                         RemoteProtocol.FTP -> AppAccents.green
                         RemoteProtocol.SFTP -> AppAccents.purple
+                        RemoteProtocol.WEBDAV -> AppAccents.teal
                     }
                     Row(
                         modifier = Modifier

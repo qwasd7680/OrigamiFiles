@@ -85,7 +85,7 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 /**
- * Smooth full-screen remote server editor (SMB / FTP / SFTP).
+ * Smooth full-screen remote server editor (SMB / FTP / SFTP / WebDAV).
  * Replaces ModalBottomSheet so vertical scrolling never fights sheet drag-to-dismiss.
  */
 @Composable
@@ -109,6 +109,7 @@ fun SmbConnectionSheet(
     var domain by remember(initial?.id) { mutableStateOf(initial?.domain ?: "") }
     var anonymous by remember(initial?.id) { mutableStateOf(initial?.anonymous ?: false) }
     var passiveMode by remember(initial?.id) { mutableStateOf(initial?.passiveMode ?: true) }
+    var useHttps by remember(initial?.id) { mutableStateOf(initial?.useHttps ?: false) }
     var username by remember(initial?.id) { mutableStateOf(initial?.username ?: "") }
     var password by remember(initial?.id) { mutableStateOf(initial?.password ?: "") }
     var passwordVisible by remember { mutableStateOf(false) }
@@ -116,13 +117,18 @@ fun SmbConnectionSheet(
     var testing by remember { mutableStateOf(false) }
     var testStatus by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
 
+    fun defaultPortFor(proto: RemoteProtocol, https: Boolean): Int =
+        if (proto == RemoteProtocol.WEBDAV && https) 443 else proto.defaultPort
+
     fun switchProtocol(next: RemoteProtocol) {
         if (next == protocol) return
         val currentPortInt = port.toIntOrNull()
-        val wasDefaultPort = currentPortInt == null || RemoteProtocol.entries.any { it.defaultPort == currentPortInt }
+        val wasDefaultPort = currentPortInt == null ||
+            currentPortInt == 443 ||
+            RemoteProtocol.entries.any { it.defaultPort == currentPortInt }
         protocol = next
         if (wasDefaultPort) {
-            port = next.defaultPort.toString()
+            port = defaultPortFor(next, useHttps).toString()
         }
         if (next == RemoteProtocol.SFTP) {
             anonymous = false
@@ -133,8 +139,8 @@ fun SmbConnectionSheet(
     fun buildConfig(): SmbConnectionConfig = SmbConnectionConfig(
         id = initial?.id ?: UUID.randomUUID().toString(),
         name = name.trim(),
-        host = host.trim(),
-        port = port.toIntOrNull()?.takeIf { it in 1..65535 } ?: protocol.defaultPort,
+        host = host.trim().removeSurrounding("[", "]"),
+        port = port.toIntOrNull()?.takeIf { it in 1..65535 } ?: defaultPortFor(protocol, useHttps),
         shareName = shareName.trim().trim('/', '\\'),
         domain = if (protocol == RemoteProtocol.SMB) domain.trim() else "",
         username = if (anonymous && protocol != RemoteProtocol.SFTP) "" else username.trim(),
@@ -142,6 +148,7 @@ fun SmbConnectionSheet(
         anonymous = anonymous && protocol != RemoteProtocol.SFTP,
         protocol = protocol,
         passiveMode = passiveMode,
+        useHttps = protocol == RemoteProtocol.WEBDAV && useHttps,
     )
 
     val isValid = host.isNotBlank() && (protocol != RemoteProtocol.SMB || shareName.isNotBlank()) &&
@@ -151,6 +158,7 @@ fun SmbConnectionSheet(
         RemoteProtocol.SMB -> "SMB2/3 局域网共享 · 图片免下载内存直连预览"
         RemoteProtocol.FTP -> "FTP 文件传输协议 · 支持被动/主动模式"
         RemoteProtocol.SFTP -> "SFTP SSH 加密传输 · 并发读取缩略图与大图"
+        RemoteProtocol.WEBDAV -> "WebDAV HTTP/HTTPS · 兼容 Alist / Nextcloud / NAS，支持流式播放"
     }
 
     Column(
@@ -239,9 +247,14 @@ fun SmbConnectionSheet(
                         onValueChange = { input ->
                             val parsed = SmbPathUtils.parseEndpoint(input)
                             if (parsed != null) {
+                                val nextProto = parsed.protocol ?: protocol
+                                val nextHttps = parsed.useHttps ?: useHttps
                                 parsed.protocol?.let { switchProtocol(it) }
+                                if (parsed.useHttps != null) {
+                                    useHttps = parsed.useHttps
+                                }
                                 host = parsed.host
-                                parsed.port?.let { port = it.toString() }
+                                port = (parsed.port ?: defaultPortFor(nextProto, nextHttps)).toString()
                                 parsed.shareName?.let { shareName = it }
                             } else {
                                 host = input
@@ -251,6 +264,7 @@ fun SmbConnectionSheet(
                             RemoteProtocol.SMB -> "192.168.1.100 或 \\\\IP\\共享名"
                             RemoteProtocol.FTP -> "192.168.1.100 或 ftp://IP/目录"
                             RemoteProtocol.SFTP -> "192.168.1.100 或 sftp://IP/目录"
+                            RemoteProtocol.WEBDAV -> "192.168.1.100 或 https://域名/dav"
                         },
                     )
                     ListRowDivider()
@@ -258,18 +272,23 @@ fun SmbConnectionSheet(
                         label = "端口",
                         value = port,
                         onValueChange = { port = it.filter(Char::isDigit).take(5) },
-                        placeholder = protocol.defaultPort.toString(),
+                        placeholder = defaultPortFor(protocol, useHttps).toString(),
                         keyboardType = KeyboardType.Number,
                     )
                     ListRowDivider()
                     GroupedFormInputRow(
-                        label = if (protocol == RemoteProtocol.SMB) "共享名" else "初始路径",
+                        label = when (protocol) {
+                            RemoteProtocol.SMB -> "共享名"
+                            RemoteProtocol.WEBDAV -> "WebDAV 路径"
+                            else -> "初始路径"
+                        },
                         value = shareName,
                         onValueChange = { shareName = it },
                         placeholder = when (protocol) {
                             RemoteProtocol.SMB -> "必填，例如：Photos"
                             RemoteProtocol.FTP -> "可选，默认根目录 /"
                             RemoteProtocol.SFTP -> "可选，例如：/home/user"
+                            RemoteProtocol.WEBDAV -> "可选，例如：dav"
                         },
                     )
                 }
@@ -281,7 +300,25 @@ fun SmbConnectionSheet(
                 GroupedListSection {
                     var needsDivider = false
 
+                    if (protocol == RemoteProtocol.WEBDAV) {
+                        GroupedFormSwitchRow(
+                            title = "HTTPS 加密连接",
+                            subtitle = "公网或坚果云/Nextcloud 建议开启（默认端口 443）",
+                            checked = useHttps,
+                            onCheckedChange = { enabled ->
+                                val currentPortInt = port.toIntOrNull()
+                                if (currentPortInt == null || currentPortInt == 80 || currentPortInt == 443) {
+                                    port = if (enabled) "443" else "80"
+                                }
+                                useHttps = enabled
+                                testStatus = null
+                            },
+                        )
+                        needsDivider = true
+                    }
+
                     if (protocol != RemoteProtocol.SFTP) {
+                        if (needsDivider) ListRowDivider()
                         GroupedFormSwitchRow(
                             title = "匿名访问",
                             subtitle = "不使用账号密码连接",
@@ -491,12 +528,13 @@ private fun ProtocolSegmentedControl(
                 ) {
                     Text(
                         text = proto.label,
-                        style = AppText.SUBHEADLINE.style(
+                        style = AppText.FOOTNOTE.style(
                             emphasized = isActive,
                             fontFamily = AppTheme.fontFamily,
                         ),
                         color = textColor,
                         maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }

@@ -28,6 +28,12 @@
 -keep class org.apache.commons.net.** { *; }
 -dontwarn org.apache.commons.net.**
 
+# OkHttp / Okio (WebDAV)
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
+
 # SLF4J
 -keep class org.slf4j.** { *; }
 -dontwarn org.slf4j.**

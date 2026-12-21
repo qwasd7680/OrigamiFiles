@@ -13,7 +13,8 @@ enum class RemoteProtocol(
 ) {
     SMB("SMB", "SB", 445, "smb"),
     FTP("FTP", "FT", 21, "ftp"),
-    SFTP("SFTP", "SF", 22, "sftp");
+    SFTP("SFTP", "SF", 22, "sftp"),
+    WEBDAV("WebDAV", "WD", 80, "webdav");
 
     companion object {
         fun fromNameOrDefault(raw: String?): RemoteProtocol =
@@ -34,11 +35,21 @@ data class SmbConnectionConfig(
     val anonymous: Boolean = false,
     val protocol: RemoteProtocol = RemoteProtocol.SMB,
     val passiveMode: Boolean = true,
+    val useHttps: Boolean = false,
 ) {
     // Keep accounts and endpoints separate, even when an existing connection is edited.
     val cacheSource: String by lazy {
-        listOf(id, protocol.uriScheme, host, port.toString(), shareName, domain, username, anonymous.toString())
-            .joinToString("") { "${it.length}:$it" }
+        buildList {
+            add(id)
+            add(protocol.uriScheme)
+            add(host)
+            add(port.toString())
+            add(shareName)
+            add(domain)
+            add(username)
+            add(anonymous.toString())
+            if (protocol == RemoteProtocol.WEBDAV) add(useHttps.toString())
+        }.joinToString("") { "${it.length}:$it" }
     }
 
     val displayLabel: String
@@ -48,8 +59,13 @@ data class SmbConnectionConfig(
 
     val endpointSubtitle: String
         get() = buildString {
-            append("${protocol.label} · $host")
-            if (port != protocol.defaultPort) append(":$port")
+            val defaultPort = if (protocol == RemoteProtocol.WEBDAV && useHttps) 443 else protocol.defaultPort
+            append("${protocol.label} · ")
+            if (protocol == RemoteProtocol.WEBDAV) {
+                append(if (useHttps) "https://" else "http://")
+            }
+            append(host)
+            if (port != defaultPort) append(":$port")
             val trimmedShare = shareName.trim('/')
             if (trimmedShare.isNotEmpty()) append("/$trimmedShare")
             if (anonymous && protocol != RemoteProtocol.SFTP) {
@@ -71,16 +87,19 @@ data class SmbConnectionConfig(
         put("anonymous", anonymous)
         put("protocol", protocol.name)
         put("passiveMode", passiveMode)
+        put("useHttps", useHttps)
     }
 
     companion object {
         fun fromJson(obj: JSONObject): SmbConnectionConfig {
             val protocol = RemoteProtocol.fromNameOrDefault(obj.optString("protocol", ""))
+            val useHttps = obj.optBoolean("useHttps", false)
+            val fallbackPort = if (protocol == RemoteProtocol.WEBDAV && useHttps) 443 else protocol.defaultPort
             return SmbConnectionConfig(
                 id = obj.optString("id", UUID.randomUUID().toString()),
                 name = obj.optString("name", ""),
                 host = obj.optString("host", ""),
-                port = obj.optInt("port", protocol.defaultPort).takeIf { it in 1..65535 } ?: protocol.defaultPort,
+                port = obj.optInt("port", fallbackPort).takeIf { it in 1..65535 } ?: fallbackPort,
                 shareName = obj.optString("shareName", ""),
                 domain = obj.optString("domain", ""),
                 username = obj.optString("username", ""),
@@ -88,6 +107,7 @@ data class SmbConnectionConfig(
                 anonymous = obj.optBoolean("anonymous", false),
                 protocol = protocol,
                 passiveMode = obj.optBoolean("passiveMode", true),
+                useHttps = useHttps,
             )
         }
 
@@ -153,67 +173,121 @@ object SmbPathUtils {
     }
 
     fun isRemoteUri(path: String): Boolean =
-        path.startsWith("smb://") || path.startsWith("ftp://") || path.startsWith("sftp://")
+        path.startsWith("smb://") ||
+            path.startsWith("ftp://") ||
+            path.startsWith("sftp://") ||
+            path.startsWith("webdav://") ||
+            path.startsWith("webdavs://")
 
     data class ParsedEndpoint(
         val host: String,
         val port: Int? = null,
         val shareName: String? = null,
         val protocol: RemoteProtocol? = null,
+        val useHttps: Boolean? = null,
     )
 
     /**
-     * Parses pasted SMB, UNC, FTP, or SFTP URIs such as:
+     * Parses pasted SMB, UNC, FTP, SFTP, or WebDAV URIs such as:
      * `\\192.168.1.10\qwasd`, `smb://192.168.1.10:445/qwasd`, `ftp://192.168.1.10:2121/Movies`,
-     * `sftp://nas.local:22/home/user`.
+     * `sftp://nas.local:22/home/user`, `https://dav.example.com:5006/dav`, `http://192.168.1.10:5244/dav`.
      */
     fun parseEndpoint(raw: String): ParsedEndpoint? {
         val trimmed = raw.trim()
         val protocol: RemoteProtocol?
+        val useHttps: Boolean?
         val stripped: String
         when {
+            trimmed.startsWith("webdavs://", ignoreCase = true) -> {
+                protocol = RemoteProtocol.WEBDAV
+                useHttps = true
+                stripped = trimmed.substring(10)
+            }
+            trimmed.startsWith("webdav://", ignoreCase = true) -> {
+                protocol = RemoteProtocol.WEBDAV
+                useHttps = false
+                stripped = trimmed.substring(9)
+            }
+            trimmed.startsWith("https://", ignoreCase = true) -> {
+                protocol = RemoteProtocol.WEBDAV
+                useHttps = true
+                stripped = trimmed.substring(8)
+            }
+            trimmed.startsWith("http://", ignoreCase = true) -> {
+                protocol = RemoteProtocol.WEBDAV
+                useHttps = false
+                stripped = trimmed.substring(7)
+            }
             trimmed.startsWith("sftp://", ignoreCase = true) -> {
                 protocol = RemoteProtocol.SFTP
+                useHttps = null
                 stripped = trimmed.substring(7)
             }
             trimmed.startsWith("ftp://", ignoreCase = true) -> {
                 protocol = RemoteProtocol.FTP
+                useHttps = null
                 stripped = trimmed.substring(6)
             }
             trimmed.startsWith("smb://", ignoreCase = true) -> {
                 protocol = RemoteProtocol.SMB
+                useHttps = null
                 stripped = trimmed.substring(6)
             }
             trimmed.startsWith("""\\""") -> {
                 protocol = RemoteProtocol.SMB
+                useHttps = null
                 stripped = trimmed.substring(2)
             }
             trimmed.startsWith("//") -> {
                 protocol = RemoteProtocol.SMB
+                useHttps = null
                 stripped = trimmed.substring(2)
             }
             else -> return null
         }
 
-        val normalized = stripped.replace('\\', '/')
+        val cleaned = stripped.substringBefore('#').substringBefore('?')
+        val normalized = cleaned.replace('\\', '/')
         val parts = normalized.split('/').filter { it.isNotEmpty() }
         if (parts.isEmpty()) return null
         val hostPort = parts.first()
         val host: String
         val port: Int?
-        val colonIdx = hostPort.lastIndexOf(':')
-        if (colonIdx > 0 && !hostPort.endsWith("]")) {
-            host = hostPort.substring(0, colonIdx)
-            port = hostPort.substring(colonIdx + 1).toIntOrNull()?.takeIf { it in 1..65535 }
+        if (hostPort.startsWith("[")) {
+            val closeIdx = hostPort.indexOf(']')
+            if (closeIdx > 1) {
+                host = hostPort.substring(0, closeIdx + 1)
+                val afterBracket = hostPort.substring(closeIdx + 1)
+                port = if (afterBracket.startsWith(":")) {
+                    afterBracket.substring(1).toIntOrNull()?.takeIf { it in 1..65535 }
+                } else {
+                    null
+                }
+            } else {
+                host = hostPort
+                port = null
+            }
         } else {
-            host = hostPort
-            port = null
+            val colonIdx = hostPort.lastIndexOf(':')
+            if (colonIdx > 0) {
+                host = hostPort.substring(0, colonIdx)
+                port = hostPort.substring(colonIdx + 1).toIntOrNull()?.takeIf { it in 1..65535 }
+            } else {
+                host = hostPort
+                port = null
+            }
         }
-        val share = if (protocol == RemoteProtocol.FTP || protocol == RemoteProtocol.SFTP) {
+        val share = if (protocol == RemoteProtocol.FTP || protocol == RemoteProtocol.SFTP || protocol == RemoteProtocol.WEBDAV) {
             parts.drop(1).joinToString("/").takeIf { it.isNotBlank() }
         } else {
             parts.getOrNull(1)?.takeIf { it.isNotBlank() }
         }
-        return ParsedEndpoint(host = host, port = port, shareName = share, protocol = protocol)
+        return ParsedEndpoint(
+            host = host,
+            port = port,
+            shareName = share,
+            protocol = protocol,
+            useHttps = useHttps,
+        )
     }
 }

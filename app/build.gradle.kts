@@ -156,6 +156,7 @@ dependencies {
     implementation(libs.bouncycastle.bcprov)
     implementation(libs.commons.net)
     implementation(libs.jsch)
+    implementation(libs.okhttp)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

@@ -1372,7 +1372,7 @@ private fun ManagePinnedFoldersSheet(
                     Spacer(Modifier.height(AppSpace.space12))
                     GroupedListSection {
                         PrismListRow(
-                            title = "添加远程服务器（SMB / FTP / SFTP）",
+                            title = "添加远程服务器（SMB / FTP / SFTP / WebDAV）",
                             leadingIcon = Icons.Rounded.Dns,
                             showChevron = true,
                             onClick = onAddSmb,

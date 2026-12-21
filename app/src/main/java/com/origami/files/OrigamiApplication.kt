@@ -11,6 +11,7 @@ import com.origami.files.data.PreferencesRepository
 import com.origami.files.data.RemoteFiles
 import com.origami.files.data.RootRepository
 import com.origami.files.data.SmbRepository
+import com.origami.files.data.WebDavRepository
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import java.io.File
 import java.security.Security
@@ -20,7 +21,8 @@ class OrigamiApplication : Application(), SingletonImageLoader.Factory {
     val preferencesRepository by lazy { PreferencesRepository(this) }
     val smbRepository: SmbRepository by lazy { SmbRepository() }
     val ftpSftpRepository: FtpSftpRepository by lazy { FtpSftpRepository(this) }
-    val remoteFiles by lazy { RemoteFiles(smbRepository, ftpSftpRepository) }
+    val webDavRepository: WebDavRepository by lazy { WebDavRepository() }
+    val remoteFiles by lazy { RemoteFiles(smbRepository, ftpSftpRepository, webDavRepository) }
     val rootRepository: RootRepository by lazy { RootRepository() }
     val playbackHistoryStore: PlaybackHistoryStore by lazy {
         PlaybackHistoryStore(File(filesDir, "playback_history.tsv"))

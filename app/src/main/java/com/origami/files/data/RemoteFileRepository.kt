@@ -163,23 +163,30 @@ interface RemoteFileRepository {
     ): Result<Unit>
 }
 
-class RemoteFiles(private val smb: SmbRepository, private val ftp: FtpSftpRepository) {
+class RemoteFiles(
+    private val smb: SmbRepository,
+    private val ftp: FtpSftpRepository,
+    private val webdav: WebDavRepository,
+) {
     val hostConfirmation get() = ftp.hostConfirmation
 
     operator fun get(protocol: RemoteProtocol): RemoteFileRepository = when (protocol) {
         RemoteProtocol.SMB -> smb
         RemoteProtocol.FTP, RemoteProtocol.SFTP -> ftp
+        RemoteProtocol.WEBDAV -> webdav
     }
 
     fun register(configs: List<SmbConnectionConfig>) {
         smb.registerConfigs(configs.filter { it.protocol == RemoteProtocol.SMB })
-        ftp.registerConfigs(configs)
+        ftp.registerConfigs(configs.filter { it.protocol == RemoteProtocol.FTP || it.protocol == RemoteProtocol.SFTP })
+        webdav.registerConfigs(configs.filter { it.protocol == RemoteProtocol.WEBDAV })
     }
 
     fun close(id: String) {
         smb.closeConnection(id)
         ftp.closeConnection(id)
+        webdav.closeConnection(id)
     }
 
-    fun config(id: String): SmbConnectionConfig? = smb.getConfig(id) ?: ftp.getConfig(id)
+    fun config(id: String): SmbConnectionConfig? = smb.getConfig(id) ?: ftp.getConfig(id) ?: webdav.getConfig(id)
 }

@@ -241,6 +241,15 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
         accentColor = Color(0xFF5AC8FA),
     ),
     OpenSourceComponent(
+        name = "OkHttp",
+        version = "4.12.0",
+        license = "Apache-2.0",
+        category = OpenSourceCategory.NETWORK,
+        description = "现代 HTTP 客户端，支撑 WebDAV 连接池、Range 分块流媒体与认证。",
+        url = "https://square.github.io/okhttp/",
+        accentColor = Color(0xFF00C7BE),
+    ),
+    OpenSourceComponent(
         name = "AndroidX DataStore",
         version = "1.1.1",
         license = "Apache-2.0",
@@ -530,7 +539,7 @@ fun AboutScreen(
                 )
                 ListRowDivider()
                 PrismListRow(
-                    title = "SMB / FTP / SFTP 远程互联",
+                    title = "SMB / FTP / SFTP / WebDAV 远程互联",
                     subtitle = "凭据加密存储与 SFTP 主机指纹校验，图片免下载直连预览",
                     leadingIcon = Icons.Rounded.CloudQueue,
                     leadingPlateColor = Color(0xFF007AFF),

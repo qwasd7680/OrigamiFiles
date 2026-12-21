@@ -75,7 +75,53 @@ class SmbPathTest {
         assertTrue(SmbPathUtils.isRemoteUri("ftp://id1/a"))
         assertTrue(SmbPathUtils.isRemoteUri("sftp://id1/a"))
         assertTrue(SmbPathUtils.isRemoteUri("smb://id1/a"))
+        assertTrue(SmbPathUtils.isRemoteUri("webdav://id1/a"))
+        assertTrue(SmbPathUtils.isRemoteUri("webdavs://id1/a"))
         assertFalse(SmbPathUtils.isRemoteUri("/storage/emulated/0/a"))
+    }
+
+    @Test
+    fun parsesWebDavEndpointsAndFormatsSubtitles() {
+        val https = SmbPathUtils.parseEndpoint("https://dav.example.com/remote.php/dav/files/alice")
+        assertNotNull(https)
+        assertEquals(RemoteProtocol.WEBDAV, https!!.protocol)
+        assertEquals(true, https.useHttps)
+        assertEquals("dav.example.com", https.host)
+        assertNull(https.port)
+        assertEquals("remote.php/dav/files/alice", https.shareName)
+
+        val httpCustom = SmbPathUtils.parseEndpoint("http://192.168.1.50:5244/dav?foo=1#bar")
+        assertNotNull(httpCustom)
+        assertEquals(RemoteProtocol.WEBDAV, httpCustom!!.protocol)
+        assertEquals(false, httpCustom.useHttps)
+        assertEquals("192.168.1.50", httpCustom.host)
+        assertEquals(5244, httpCustom.port)
+        assertEquals("dav", httpCustom.shareName)
+
+        val webdavs = SmbPathUtils.parseEndpoint("webdavs://[::1]:5006/Photos")
+        assertNotNull(webdavs)
+        assertEquals(RemoteProtocol.WEBDAV, webdavs!!.protocol)
+        assertEquals(true, webdavs.useHttps)
+        assertEquals("[::1]", webdavs.host)
+        assertEquals(5006, webdavs.port)
+        assertEquals("Photos", webdavs.shareName)
+
+        assertEquals(RemoteProtocol.WEBDAV, RemoteProtocol.fromNameOrDefault("webdav"))
+
+        val httpsCfg = SmbConnectionConfig(
+            id = "dav-1",
+            name = "Nextcloud",
+            host = "dav.example.com",
+            port = 443,
+            shareName = "dav",
+            username = "alice",
+            protocol = RemoteProtocol.WEBDAV,
+            useHttps = true,
+        )
+        assertEquals("WebDAV · https://dav.example.com/dav · alice", httpsCfg.endpointSubtitle)
+
+        val httpCfg = httpsCfg.copy(port = 5244, useHttps = false, anonymous = true, username = "")
+        assertEquals("WebDAV · http://dav.example.com:5244/dav · 匿名", httpCfg.endpointSubtitle)
     }
 
     @Test

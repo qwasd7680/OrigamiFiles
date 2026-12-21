@@ -113,11 +113,12 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
     }
 
     fun registerConfigs(configs: List<SmbConnectionConfig>) {
-        val remoteIds = configs.filter { it.protocol != RemoteProtocol.SMB }.mapTo(mutableSetOf()) { it.id }
+        val remoteFiles = configs.filter { it.protocol == RemoteProtocol.FTP || it.protocol == RemoteProtocol.SFTP }
+        val remoteIds = remoteFiles.mapTo(mutableSetOf()) { it.id }
         val staleIds = configRegistry.keys.filterNot { it in remoteIds }
         staleIds.forEach { closeConnection(it) }
         configRegistry.keys.retainAll(remoteIds)
-        configs.filter { it.protocol != RemoteProtocol.SMB }.forEach { cfg ->
+        remoteFiles.forEach { cfg ->
             val prev = configRegistry.put(cfg.id, cfg)
             if (prev != null && prev != cfg) {
                 closeConnection(cfg.id)
@@ -287,6 +288,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                     }
                 }
                 RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
             }
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
@@ -359,6 +361,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                         }
                 }
                 RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
             }
             FileSorter.sort(items, sortField, sortAscending, smartNumericSort).items
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
@@ -475,6 +478,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                         }
                     }
                     RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
                 }
             }
         }
@@ -544,6 +548,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                         }
                     }
                     RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
                 }
             }
         }
@@ -610,6 +615,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                 }
             }
             RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+            RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
         }
     }
 
@@ -643,6 +649,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                     }
                 }
                 RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
             }
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
@@ -707,6 +714,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                     }
                 }
                 RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
             }
             destFile
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
@@ -726,6 +734,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                 }
                 RemoteProtocol.SFTP -> withSftpChannel(config) { ch -> ch.mkdir(absPath) }
                 RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
             }
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
@@ -750,6 +759,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                     }
                 }
                 RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
             }
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
@@ -772,6 +782,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                 }
                 RemoteProtocol.SFTP -> withSftpChannel(config) { ch -> ch.rename(src, dest) }
                 RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
             }
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
@@ -799,6 +810,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                     }
                 }
                 RemoteProtocol.SMB -> error("请使用 SMB 仓储")
+                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
             }
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
