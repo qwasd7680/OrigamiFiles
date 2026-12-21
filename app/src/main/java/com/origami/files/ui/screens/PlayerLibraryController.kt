@@ -3,6 +3,7 @@ package com.origami.files.ui.screens
 import androidx.compose.runtime.Immutable
 import com.origami.files.R
 import com.origami.files.data.AppPreferences
+import com.origami.files.data.AudioMetadataLoader
 import com.origami.files.data.BannerTone
 import com.origami.files.data.FileItem
 import com.origami.files.data.FileSorter
@@ -41,6 +42,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 @Immutable
@@ -63,6 +65,9 @@ data class PlayerScanProgress(
     val folderLabel: String? = null,
     val scannedDirs: Int = 0,
     val discoveredMedia: Int = 0,
+    val isReadingTags: Boolean = false,
+    val taggedCount: Int = 0,
+    val tagTotalCount: Int = 0,
 )
 
 @Immutable
@@ -130,8 +135,10 @@ internal class PlayerLibraryController(
     val state: StateFlow<PlayerLibraryUiState> = _state.asStateFlow()
 
     private var scanJob: Job? = null
+    private var tagBackfillJob: Job? = null
     private var pickerJob: Job? = null
     private var indexLoadedFromDisk = false
+    private val tagAttemptedPaths = ConcurrentHashMap.newKeySet<String>()
 
     // Normalized folderKey -> all recursively discovered indexable items (media + sidecars)
     private val indexByFolder = linkedMapOf<String, List<FileItem>>()
@@ -200,6 +207,50 @@ internal class PlayerLibraryController(
         val unindexed = folders.filter { MediaLibraryFolderStore.normalizeKey(it.path) !in indexByFolder }
         if (unindexed.isNotEmpty()) {
             scanFolders(unindexed, showCompletionBanner = true)
+        } else {
+            scheduleTagBackfillIfNeeded(folders)
+        }
+    }
+
+    private fun scheduleTagBackfillIfNeeded(folders: List<MediaLibraryFolder>) {
+        if (scanJob?.isActive == true || tagBackfillJob?.isActive == true) return
+        val hasUntaggedAudio = folders.any { folder ->
+            if (!folder.matchesMusic()) return@any false
+            val key = MediaLibraryFolderStore.normalizeKey(folder.path)
+            indexByFolder[key].orEmpty().any { item ->
+                item.category == FileCategory.AUDIO &&
+                    item.mediaTitle == null && item.mediaArtist == null && item.mediaAlbum == null &&
+                    item.path !in tagAttemptedPaths
+            }
+        }
+        if (!hasUntaggedAudio) return
+        tagBackfillJob = scope.launch {
+            try {
+                var anyUpdated = false
+                for (folder in folders) {
+                    if (!folder.matchesMusic()) continue
+                    ensureActive()
+                    val key = MediaLibraryFolderStore.normalizeKey(folder.path)
+                    val existing = indexByFolder[key].orEmpty()
+                    if (existing.isEmpty()) continue
+                    val enriched = enrichAudioMetadata(existing, folder.label, reportProgress = true)
+                    if (enriched != existing) {
+                        indexByFolder[key] = enriched
+                        anyUpdated = true
+                        rebuildUiFromIndex()
+                    }
+                }
+                if (anyUpdated) {
+                    val snapshot = LinkedHashMap(indexByFolder)
+                    withContext(Dispatchers.IO) { indexStore.save(snapshot) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // Keep existing index intact on transient network failure
+            } finally {
+                _state.update { it.copy(scanProgress = PlayerScanProgress()) }
+            }
         }
     }
 
@@ -217,6 +268,7 @@ internal class PlayerLibraryController(
     }
 
     fun scanAllFolders() {
+        tagAttemptedPaths.clear()
         val folders = preferences.value.mediaLibraryFolders
         if (folders.isEmpty()) {
             scope.launch {
@@ -229,18 +281,23 @@ internal class PlayerLibraryController(
     }
 
     fun scanSingleFolder(folder: MediaLibraryFolder) {
+        val key = MediaLibraryFolderStore.normalizeKey(folder.path)
+        indexByFolder[key]?.forEach { tagAttemptedPaths.remove(it.path) }
         scanFolders(listOf(folder), showCompletionBanner = true)
     }
 
     fun cancelScan() {
         scanJob?.cancel()
         scanJob = null
+        tagBackfillJob?.cancel()
+        tagBackfillJob = null
         _state.update { it.copy(scanProgress = PlayerScanProgress()) }
     }
 
     private fun scanFolders(targets: List<MediaLibraryFolder>, showCompletionBanner: Boolean) {
         if (targets.isEmpty()) return
         scanJob?.cancel()
+        tagBackfillJob?.cancel()
         scanJob = scope.launch {
             ensureDiskIndexLoaded()
             val prefs = preferences.value
@@ -290,8 +347,14 @@ internal class PlayerLibraryController(
                     )
                     val key = MediaLibraryFolderStore.normalizeKey(folder.path)
                     if (scanned != null) {
-                        indexByFolder[key] = scanned
+                        val merged = carryForwardCachedTags(previous = indexByFolder[key].orEmpty(), fresh = scanned)
+                        indexByFolder[key] = merged
                         rebuildUiFromIndex()
+                        if (folder.matchesMusic()) {
+                            val enriched = enrichAudioMetadata(merged, folder.label, reportProgress = true)
+                            indexByFolder[key] = enriched
+                            rebuildUiFromIndex()
+                        }
                     }
                 }
 
@@ -453,6 +516,103 @@ internal class PlayerLibraryController(
             onProgress(1, mediaInDir)
         }
         return results
+    }
+
+    private fun carryForwardCachedTags(
+        previous: List<FileItem>,
+        fresh: List<FileItem>,
+    ): List<FileItem> {
+        if (previous.isEmpty()) return fresh
+        val prevMap = previous.associateBy { it.path }
+        return fresh.map { item ->
+            val old = prevMap[item.path]
+            if (old != null && old.sizeBytes == item.sizeBytes && old.lastModifiedMs == item.lastModifiedMs &&
+                (old.mediaTitle != null || old.mediaArtist != null || old.mediaAlbum != null)
+            ) {
+                item.copy(
+                    mediaTitle = old.mediaTitle,
+                    mediaArtist = old.mediaArtist,
+                    mediaAlbum = old.mediaAlbum,
+                    durationMs = item.durationMs ?: old.durationMs,
+                )
+            } else {
+                item
+            }
+        }
+    }
+
+    private suspend fun enrichAudioMetadata(
+        items: List<FileItem>,
+        folderLabel: String,
+        reportProgress: Boolean,
+    ): List<FileItem> {
+        val pendingIndices = items.indices.filter { idx ->
+            val it = items[idx]
+            !it.isDirectory && it.category == FileCategory.AUDIO &&
+                it.mediaTitle == null && it.mediaArtist == null && it.mediaAlbum == null &&
+                it.path !in tagAttemptedPaths
+        }
+        if (pendingIndices.isEmpty()) return items
+
+        val updated = items.toMutableList()
+        val doneCounter = AtomicInteger(0)
+        val total = pendingIndices.size
+        if (reportProgress) {
+            _state.update {
+                it.copy(
+                    scanProgress = it.scanProgress.copy(
+                        isScanning = true,
+                        folderLabel = folderLabel,
+                        isReadingTags = true,
+                        taggedCount = 0,
+                        tagTotalCount = total,
+                    ),
+                )
+            }
+        }
+
+        val isRemoteBatch = items[pendingIndices.first()].isRemoteSmb
+        val semaphore = Semaphore(if (isRemoteBatch) 6 else 8)
+
+        withContext(Dispatchers.IO) {
+            coroutineScope {
+                pendingIndices.map { idx ->
+                    async {
+                        semaphore.withPermit {
+                            ensureActive()
+                            val track = items[idx]
+                            val tags = AudioMetadataLoader.loadBasicTags(track, remoteFiles)
+                            tagAttemptedPaths.add(track.path)
+                            if (tags.title != null || tags.artist != null || tags.album != null || tags.durationMs != null) {
+                                synchronized(updated) {
+                                    updated[idx] = track.copy(
+                                        mediaTitle = tags.title,
+                                        mediaArtist = tags.artist,
+                                        mediaAlbum = tags.album,
+                                        durationMs = track.durationMs ?: tags.durationMs,
+                                    )
+                                }
+                            }
+                            val finished = doneCounter.incrementAndGet()
+                            if (reportProgress && (finished == total || finished % 4 == 0)) {
+                                _state.update {
+                                    it.copy(
+                                        scanProgress = it.scanProgress.copy(
+                                            isScanning = true,
+                                            folderLabel = folderLabel,
+                                            isReadingTags = true,
+                                            taggedCount = finished,
+                                            tagTotalCount = total,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }.awaitAll()
+            }
+        }
+        return updated
     }
 
     private fun rebuildUiFromIndex() {

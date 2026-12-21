@@ -955,4 +955,13 @@
     <string name="player_empty_videos_whitelist_desc">Only videos from your whitelisted local &amp; remote folders are shown here. Add a folder to scan recursively.</string>
     <string name="player_empty_music_whitelist_desc">Only songs from your whitelisted local &amp; remote folders are shown here. Add a folder to scan all tracks recursively.</string>
     <string name="player_add_and_scan_folder">Add &amp; scan current folder</string>
+    <string name="player_reading_tags_title">Reading tags for \"%1$s\"…</string>
+    <string name="player_reading_tags_stats">Tagged %1$d / %2$d songs</string>
+    <string name="player_unknown_album">Unknown Album</string>
+    <string name="player_unknown_artist">Unknown Artist</string>
+    <string name="player_view_albums_meta">Albums</string>
+    <string name="player_view_artists">Artists</string>
+    <string name="player_albums_count">%1$d albums</string>
+    <string name="player_artists_count">%1$d artists</string>
+    <string name="player_artist_summary">%1$d albums · %2$d tracks</string>
 </resources>

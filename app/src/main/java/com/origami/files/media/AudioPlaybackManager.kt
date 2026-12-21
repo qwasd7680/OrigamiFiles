@@ -434,9 +434,9 @@ class AudioPlaybackManager(
         resumeBannerJob?.cancel()
 
         val initialMeta = ResolvedAudioMetadata(
-            title = item.name.substringBeforeLast('.').ifBlank { item.name },
-            artist = null,
-            album = null,
+            title = item.displayMediaTitle,
+            artist = item.mediaArtist,
+            album = item.mediaAlbum,
             artworkBitmap = null,
             ambientColorArgb = null,
             artworkSourceLabel = null,

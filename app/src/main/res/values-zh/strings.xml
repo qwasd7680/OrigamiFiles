@@ -953,4 +953,13 @@
     <string name="player_empty_videos_whitelist_desc">本地与远程视频均采用白名单制，添加文件夹后将自动递归扫描并直接展示全部视频</string>
     <string name="player_empty_music_whitelist_desc">本地与远程音乐均采用白名单制，添加文件夹后将自动递归扫描并直接展示全部歌曲</string>
     <string name="player_add_and_scan_folder">添加并递归扫描此文件夹</string>
+    <string name="player_reading_tags_title">正在读取「%1$s」歌曲元数据…</string>
+    <string name="player_reading_tags_stats">已读取 %1$d / %2$d 首歌曲</string>
+    <string name="player_unknown_album">未知专辑</string>
+    <string name="player_unknown_artist">未知歌手</string>
+    <string name="player_view_albums_meta">专辑</string>
+    <string name="player_view_artists">歌手</string>
+    <string name="player_albums_count">%1$d 张专辑</string>
+    <string name="player_artists_count">%1$d 位歌手</string>
+    <string name="player_artist_summary">%1$d 张专辑 · %2$d 首歌曲</string>
 </resources>

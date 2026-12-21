@@ -128,35 +128,47 @@ object AudioTagReader {
     private const val MAX_TAG_BYTES = 8 * 1024 * 1024
     private const val MAX_OGG_SCAN_BYTES = 256 * 1024
 
-    fun read(source: RandomAccessByteSource): AudioTagData {
+    fun read(
+        source: RandomAccessByteSource,
+        includeArtworkAndLyrics: Boolean = true,
+    ): AudioTagData {
         if (source.length < 12L) return AudioTagData()
         val head = source.readAt(0L, 16)
         if (head.size < 12) return AudioTagData()
 
         return when {
             head[0] == 'I'.code.toByte() && head[1] == 'D'.code.toByte() && head[2] == '3'.code.toByte() ->
-                parseId3v2(source, head)
+                parseId3v2(source, head, includeArtworkAndLyrics)
             head[0] == 'f'.code.toByte() && head[1] == 'L'.code.toByte() &&
                 head[2] == 'a'.code.toByte() && head[3] == 'C'.code.toByte() ->
-                parseFlac(source)
+                parseFlac(source, includeArtworkAndLyrics)
             head[4] == 'f'.code.toByte() && head[5] == 't'.code.toByte() &&
                 head[6] == 'y'.code.toByte() && head[7] == 'p'.code.toByte() ->
-                parseMp4(source)
+                parseMp4(source, includeArtworkAndLyrics)
             head[0] == 'O'.code.toByte() && head[1] == 'g'.code.toByte() &&
                 head[2] == 'g'.code.toByte() && head[3] == 'S'.code.toByte() ->
-                parseOgg(source)
+                parseOgg(source, includeArtworkAndLyrics)
             else -> AudioTagData()
         }
     }
 
     // ---- ID3v2.3 / ID3v2.4 ----
 
-    private fun parseId3v2(source: RandomAccessByteSource, header: ByteArray): AudioTagData {
+    private fun parseId3v2(
+        source: RandomAccessByteSource,
+        header: ByteArray,
+        includeArtworkAndLyrics: Boolean,
+    ): AudioTagData {
         val majorVersion = header[3].toInt() and 0xFF
         if (majorVersion !in 3..4) return AudioTagData()
         val flags = header[5].toInt() and 0xFF
         val tagSize = readSynchsafeInt(header, 6).coerceAtMost(MAX_TAG_BYTES)
         if (tagSize <= 0) return AudioTagData()
+
+        // Fast streaming frame scan when we only need title/artist/album and tag contains large APIC artwork
+        if (!includeArtworkAndLyrics && tagSize > 64 * 1024) {
+            return parseId3v2BasicStreaming(source, majorVersion, flags, tagSize)
+        }
 
         val tagBytes = source.readAt(10L, tagSize)
         var pos = 0
@@ -186,6 +198,16 @@ object AudioTagReader {
             pos += 10
             if (rawSize <= 0 || pos + rawSize > tagBytes.size) break
 
+            val isWanted = when (frameId) {
+                "TIT2", "TPE1", "TPE2", "TALB" -> true
+                "USLT", "SYLT", "TXXX", "APIC" -> includeArtworkAndLyrics
+                else -> false
+            }
+            if (!isWanted) {
+                pos += rawSize
+                continue
+            }
+
             var payloadStart = pos
             var payloadLen = rawSize
             // ID3v2.4 data length indicator flag (bit 0)
@@ -202,7 +224,7 @@ object AudioTagReader {
 
             when (frameId) {
                 "TIT2" -> if (title == null) title = decodeId3TextFrame(frameData)?.takeIf { it.isNotBlank() }
-                "TPE1" -> if (artist == null) artist = decodeId3TextFrame(frameData)?.takeIf { it.isNotBlank() }
+                "TPE1", "TPE2" -> if (artist == null) artist = decodeId3TextFrame(frameData)?.takeIf { it.isNotBlank() }
                 "TALB" -> if (album == null) album = decodeId3TextFrame(frameData)?.takeIf { it.isNotBlank() }
                 "USLT" -> if (lyrics == null) lyrics = parseUsltFrame(frameData)?.takeIf { it.isNotBlank() }
                 "SYLT" -> if (syncedLyrics == null) syncedLyrics = parseSyltFrame(frameData)?.takeIf { it.isNotBlank() }
@@ -226,6 +248,60 @@ object AudioTagReader {
             lyrics = syncedLyrics ?: lyrics,
             artworkBytes = artwork,
         )
+    }
+
+    private fun parseId3v2BasicStreaming(
+        source: RandomAccessByteSource,
+        majorVersion: Int,
+        flags: Int,
+        tagSize: Int,
+    ): AudioTagData {
+        var pos = 10L
+        val endPos = 10L + tagSize.toLong()
+        if ((flags and 0x40) != 0) {
+            val extHdr = source.readAt(pos, 4)
+            if (extHdr.size < 4) return AudioTagData()
+            val extSize = if (majorVersion == 4) readSynchsafeInt(extHdr, 0) else readBeInt(extHdr, 0) + 4
+            pos += extSize.coerceAtLeast(0).toLong()
+        }
+
+        var title: String? = null
+        var artist: String? = null
+        var album: String? = null
+        var frames = 0
+        while (pos + 10L <= endPos && frames < 128) {
+            frames++
+            val hdr = source.readAt(pos, 10)
+            if (hdr.size < 10 || hdr[0] == 0.toByte()) break
+            val frameId = String(hdr, 0, 4, Charsets.ISO_8859_1)
+            val rawSize = if (majorVersion == 4) readSynchsafeInt(hdr, 4) else readBeInt(hdr, 4)
+            val frameFlags2 = hdr[9].toInt() and 0xFF
+            pos += 10L
+            if (rawSize <= 0 || pos + rawSize > endPos) break
+
+            if (frameId in setOf("TIT2", "TPE1", "TPE2", "TALB") && rawSize <= 16 * 1024) {
+                val raw = source.readAt(pos, rawSize)
+                var pStart = 0
+                var pLen = raw.size
+                if (majorVersion == 4 && (frameFlags2 and 0x01) != 0 && pLen >= 4) {
+                    pStart += 4
+                    pLen -= 4
+                }
+                val frameData = if (majorVersion == 4 && (frameFlags2 and 0x02) != 0) {
+                    removeUnsynchronisation(raw, pStart, pLen)
+                } else {
+                    raw.copyOfRange(pStart, pStart + pLen)
+                }
+                when (frameId) {
+                    "TIT2" -> if (title == null) title = decodeId3TextFrame(frameData)?.takeIf { it.isNotBlank() }
+                    "TPE1", "TPE2" -> if (artist == null) artist = decodeId3TextFrame(frameData)?.takeIf { it.isNotBlank() }
+                    "TALB" -> if (album == null) album = decodeId3TextFrame(frameData)?.takeIf { it.isNotBlank() }
+                }
+                if (title != null && artist != null && album != null) break
+            }
+            pos += rawSize.toLong()
+        }
+        return AudioTagData(title = title, artist = artist, album = album)
     }
 
     private fun decodeId3TextFrame(data: ByteArray): String? {
@@ -360,7 +436,7 @@ object AudioTagReader {
 
     // ---- FLAC ----
 
-    private fun parseFlac(source: RandomAccessByteSource): AudioTagData {
+    private fun parseFlac(source: RandomAccessByteSource, includeArtworkAndLyrics: Boolean): AudioTagData {
         var pos = 4L
         var title: String? = null
         var artist: String? = null
@@ -383,13 +459,14 @@ object AudioTagReader {
 
             if (type == 4 && len <= MAX_TAG_BYTES) {
                 val block = source.readAt(pos, len)
-                val vc = parseVorbisComment(block, 0)
+                val vc = parseVorbisComment(block, 0, includeArtworkAndLyrics)
                 if (title == null) title = vc.title
                 if (artist == null) artist = vc.artist
                 if (album == null) album = vc.album
                 if (lyrics == null) lyrics = vc.lyrics
                 if (artwork == null) artwork = vc.artworkBytes
-            } else if (type == 6 && artwork == null && len <= MAX_TAG_BYTES) {
+                if (!includeArtworkAndLyrics) break
+            } else if (includeArtworkAndLyrics && type == 6 && artwork == null && len <= MAX_TAG_BYTES) {
                 val block = source.readAt(pos, len)
                 artwork = parseFlacPictureBlock(block)
             }
@@ -400,7 +477,11 @@ object AudioTagReader {
         return AudioTagData(title = title, artist = artist, album = album, lyrics = lyrics, artworkBytes = artwork)
     }
 
-    private fun parseVorbisComment(data: ByteArray, startOffset: Int): AudioTagData {
+    private fun parseVorbisComment(
+        data: ByteArray,
+        startOffset: Int,
+        includeArtworkAndLyrics: Boolean = true,
+    ): AudioTagData {
         var pos = startOffset
         if (pos + 4 > data.size) return AudioTagData()
         val vendorLen = readLeInt(data, pos)
@@ -434,9 +515,9 @@ object AudioTagReader {
                 "TITLE" -> if (title == null) title = value
                 "ARTIST", "ALBUMARTIST" -> if (artist == null) artist = value
                 "ALBUM" -> if (album == null) album = value
-                "SYNCEDLYRICS" -> if (syncedLyrics == null) syncedLyrics = value
-                "LYRICS", "UNSYNCEDLYRICS", "LYRIC" -> if (lyrics == null) lyrics = value
-                "METADATA_BLOCK_PICTURE" -> if (artwork == null) {
+                "SYNCEDLYRICS" -> if (includeArtworkAndLyrics && syncedLyrics == null) syncedLyrics = value
+                "LYRICS", "UNSYNCEDLYRICS", "LYRIC" -> if (includeArtworkAndLyrics && lyrics == null) lyrics = value
+                "METADATA_BLOCK_PICTURE" -> if (includeArtworkAndLyrics && artwork == null) {
                     val decoded = runCatching { Base64.getDecoder().decode(value) }.getOrNull()
                     if (decoded != null) artwork = parseFlacPictureBlock(decoded)
                 }
@@ -462,7 +543,7 @@ object AudioTagReader {
 
     // ---- MP4 / M4A / ALAC (ISO BMFF) ----
 
-    private fun parseMp4(source: RandomAccessByteSource): AudioTagData {
+    private fun parseMp4(source: RandomAccessByteSource, includeArtworkAndLyrics: Boolean): AudioTagData {
         val moov = findBox(source, 0L, source.length, "moov") ?: return AudioTagData()
         val udta = findBox(source, moov.dataStart, moov.end, "udta") ?: return AudioTagData()
         val meta = findBox(source, udta.dataStart, udta.end, "meta") ?: return AudioTagData()
@@ -473,6 +554,42 @@ object AudioTagReader {
 
         val ilstLen = (ilst.end - ilst.dataStart).coerceAtMost(MAX_TAG_BYTES.toLong()).toInt()
         if (ilstLen <= 8) return AudioTagData()
+
+        // Stream ilst child headers directly when skipping large embedded `covr` artwork
+        if (!includeArtworkAndLyrics && ilstLen > 64 * 1024) {
+            var pos = ilst.dataStart
+            var title: String? = null
+            var artist: String? = null
+            var album: String? = null
+            var steps = 0
+            while (pos + 8L <= ilst.end && steps < 128) {
+                steps++
+                val hdr = source.readAt(pos, 8)
+                if (hdr.size < 8) break
+                val size = readBeInt(hdr, 0).toLong() and 0xFFFFFFFFL
+                if (size < 8L || pos + size > ilst.end) break
+                val atomType = String(hdr, 4, 4, Charsets.ISO_8859_1)
+                if (atomType in setOf("\u00A9nam", "\u00A9ART", "aART", "\u00A9alb") && size <= 16 * 1024L) {
+                    val body = source.readAt(pos + 8L, (size - 8L).toInt())
+                    val payload = extractMp4DataAtom(body, 0, body.size)
+                    if (payload != null && payload.isNotEmpty()) {
+                        when (atomType) {
+                            "\u00A9nam" -> if (title == null) title = String(payload, Charsets.UTF_8).trim()
+                            "\u00A9ART", "aART" -> if (artist == null) artist = String(payload, Charsets.UTF_8).trim()
+                            "\u00A9alb" -> if (album == null) album = String(payload, Charsets.UTF_8).trim()
+                        }
+                    }
+                    if (title != null && artist != null && album != null) break
+                }
+                pos += size
+            }
+            return AudioTagData(
+                title = title?.takeIf { it.isNotBlank() },
+                artist = artist?.takeIf { it.isNotBlank() },
+                album = album?.takeIf { it.isNotBlank() },
+            )
+        }
+
         val buf = source.readAt(ilst.dataStart, ilstLen)
 
         var title: String? = null
@@ -492,8 +609,8 @@ object AudioTagReader {
                     "\u00A9nam" -> if (title == null) title = String(payload, Charsets.UTF_8).trim()
                     "\u00A9ART", "aART" -> if (artist == null) artist = String(payload, Charsets.UTF_8).trim()
                     "\u00A9alb" -> if (album == null) album = String(payload, Charsets.UTF_8).trim()
-                    "\u00A9lyr" -> if (lyrics == null) lyrics = String(payload, Charsets.UTF_8).trim()
-                    "covr" -> if (artwork == null && payload.size > 16) artwork = payload
+                    "\u00A9lyr" -> if (includeArtworkAndLyrics && lyrics == null) lyrics = String(payload, Charsets.UTF_8).trim()
+                    "covr" -> if (includeArtworkAndLyrics && artwork == null && payload.size > 16) artwork = payload
                 }
             }
             p += size
@@ -561,8 +678,9 @@ object AudioTagReader {
 
     // ---- OGG / Opus ----
 
-    private fun parseOgg(source: RandomAccessByteSource): AudioTagData {
-        val bytes = source.readAt(0L, minOf(MAX_OGG_SCAN_BYTES.toLong(), source.length).toInt())
+    private fun parseOgg(source: RandomAccessByteSource, includeArtworkAndLyrics: Boolean): AudioTagData {
+        val maxRead = if (includeArtworkAndLyrics) MAX_OGG_SCAN_BYTES.toLong() else (64 * 1024).toLong()
+        val bytes = source.readAt(0L, minOf(maxRead, source.length).toInt())
         if (bytes.size < 27) return AudioTagData()
 
         // Concatenate Ogg page payloads into a flat packet stream (skipping 27+N page headers)
@@ -593,12 +711,12 @@ object AudioTagReader {
         val payload = packetStream.toByteArray()
         val opusIdx = indexOfBytes(payload, "OpusTags".toByteArray(Charsets.ISO_8859_1))
         if (opusIdx >= 0) {
-            return parseVorbisComment(payload, opusIdx + 8)
+            return parseVorbisComment(payload, opusIdx + 8, includeArtworkAndLyrics)
         }
         val vorbisMarker = byteArrayOf(0x03, 'v'.code.toByte(), 'o'.code.toByte(), 'r'.code.toByte(), 'b'.code.toByte(), 'i'.code.toByte(), 's'.code.toByte())
         val vorbisIdx = indexOfBytes(payload, vorbisMarker)
         if (vorbisIdx >= 0) {
-            return parseVorbisComment(payload, vorbisIdx + vorbisMarker.size)
+            return parseVorbisComment(payload, vorbisIdx + vorbisMarker.size, includeArtworkAndLyrics)
         }
         return AudioTagData()
     }
@@ -637,7 +755,74 @@ object AudioTagReader {
             ((b[o + 3].toInt() and 0xFF) shl 24)
 }
 
+data class BasicAudioTags(
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val durationMs: Long? = null,
+)
+
 object AudioMetadataLoader {
+
+    /**
+     * Lightweight header-only tag extraction (title / artist / album / duration) skipping artwork
+     * and lyrics payloads for fast library indexing across local and remote shares.
+     */
+    suspend fun loadBasicTags(
+        item: FileItem,
+        remoteFiles: RemoteFiles,
+    ): BasicAudioTags = withContext(Dispatchers.IO) {
+        var tags = runCatching {
+            if (item.isRemoteSmb) {
+                val connId = item.smbConnectionId
+                val relPath = item.smbRelativePath
+                if (connId != null && relPath != null) {
+                    val repo = remoteFiles[item.remoteProtocol ?: RemoteProtocol.SMB]
+                    RemoteRandomAccessByteSource(repo, connId, relPath, item.sizeBytes).use { src ->
+                        AudioTagReader.read(src, includeArtworkAndLyrics = false)
+                    }
+                } else {
+                    AudioTagData()
+                }
+            } else {
+                val f = File(item.path)
+                if (f.exists() && f.canRead()) {
+                    LocalFileByteSource(f).use { src -> AudioTagReader.read(src, includeArtworkAndLyrics = false) }
+                } else {
+                    AudioTagData()
+                }
+            }
+        }.getOrDefault(AudioTagData())
+
+        var durationMs = item.durationMs
+        if (!item.isRemoteSmb && (tags.title == null || tags.artist == null || tags.album == null || durationMs == null)) {
+            runCatching {
+                val mmr = MediaMetadataRetriever()
+                try {
+                    mmr.setDataSource(item.path)
+                    tags = tags.copy(
+                        title = tags.title ?: mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)?.trim()?.takeIf { it.isNotBlank() },
+                        artist = tags.artist
+                            ?: mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)?.trim()?.takeIf { it.isNotBlank() }
+                            ?: mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUMARTIST)?.trim()?.takeIf { it.isNotBlank() },
+                        album = tags.album ?: mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)?.trim()?.takeIf { it.isNotBlank() },
+                    )
+                    if (durationMs == null) {
+                        durationMs = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.takeIf { it > 0L }
+                    }
+                } finally {
+                    runCatching { mmr.release() }
+                }
+            }
+        }
+
+        BasicAudioTags(
+            title = tags.title,
+            artist = tags.artist,
+            album = tags.album,
+            durationMs = durationMs,
+        )
+    }
 
     suspend fun loadForTrack(
         item: FileItem,

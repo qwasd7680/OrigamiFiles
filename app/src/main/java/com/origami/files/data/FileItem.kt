@@ -36,9 +36,15 @@ data class FileItem(
     val smbRelativePath: String? = null,
     val isRootProtected: Boolean = false,
     val permissions: String? = null,
+    val mediaTitle: String? = null,
+    val mediaArtist: String? = null,
+    val mediaAlbum: String? = null,
 ) {
     val extension: String
         get() = if (isDirectory) "" else name.substringAfterLast('.', "").lowercase()
+
+    val displayMediaTitle: String
+        get() = mediaTitle?.takeIf { it.isNotBlank() } ?: name.substringBeforeLast('.').ifBlank { name }
 
     val isHidden: Boolean
         get() = name.startsWith(".")

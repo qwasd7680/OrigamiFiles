@@ -151,6 +151,9 @@ class MediaLibraryFolderTest {
             remoteSource = "nas-src",
             smbConnectionId = "nas-1",
             smbRelativePath = "Music/AlbumA/01.flac",
+            mediaTitle = "Alicia",
+            mediaArtist = "Lorien Testard",
+            mediaAlbum = "Clair Obscur: Expedition 33",
         )
         val remoteCover = FileItem(
             path = "smb://nas-1/Music/AlbumA/cover.jpg",
@@ -186,8 +189,19 @@ class MediaLibraryFolderTest {
         assertEquals("Music/AlbumA/01.flac", decoded["smb://nas-1/Music"]?.first()?.smbRelativePath)
         assertEquals(RemoteProtocol.SMB, decoded["smb://nas-1/Music"]?.first()?.remoteProtocol)
         assertEquals(240_000L, decoded["smb://nas-1/Music"]?.first()?.durationMs)
+        assertEquals("Alicia", decoded["smb://nas-1/Music"]?.first()?.mediaTitle)
+        assertEquals("Alicia", decoded["smb://nas-1/Music"]?.first()?.displayMediaTitle)
+        assertEquals("Lorien Testard", decoded["smb://nas-1/Music"]?.first()?.mediaArtist)
+        assertEquals("Clair Obscur: Expedition 33", decoded["smb://nas-1/Music"]?.first()?.mediaAlbum)
         assertEquals(1, decoded["/storage/emulated/0/Movies"]?.size)
         assertEquals("ep01.mkv", decoded["/storage/emulated/0/Movies"]?.first()?.name)
+        assertEquals("ep01", decoded["/storage/emulated/0/Movies"]?.first()?.displayMediaTitle)
+
+        // Backwards compatibility with v1 12-column cached indexes
+        val v1Raw = "v1\n/storage/emulated/0/Music\t/storage/emulated/0/Music/01.flac\t01.flac\t1000\t10\tAUDIO\t-1\t0\t\t\t\t\n"
+        val decodedV1 = MediaLibraryIndexCodec.decode(v1Raw)
+        assertEquals(1, decodedV1["/storage/emulated/0/Music"]?.size)
+        assertNull(decodedV1["/storage/emulated/0/Music"]?.first()?.mediaTitle)
 
         assertTrue(MediaLibraryIndexCodec.isIndexableFile(remoteSong))
         assertTrue(MediaLibraryIndexCodec.isIndexableFile(remoteCover))

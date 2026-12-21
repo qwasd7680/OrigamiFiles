@@ -953,4 +953,13 @@
     <string name="player_empty_videos_whitelist_desc">ホワイトリストに追加したローカル・リモートフォルダのみを再帰スキャンし、すべての動画を直接表示します</string>
     <string name="player_empty_music_whitelist_desc">ホワイトリストに追加したローカル・リモートフォルダのみを再帰スキャンし、すべての曲を直接表示します</string>
     <string name="player_add_and_scan_folder">現在のフォルダを追加してスキャン</string>
+    <string name="player_reading_tags_title">「%1$s」のメタデータを読み込み中…</string>
+    <string name="player_reading_tags_stats">%1$d / %2$d 曲を解析済み</string>
+    <string name="player_unknown_album">不明なアルバム</string>
+    <string name="player_unknown_artist">不明なアーティスト</string>
+    <string name="player_view_albums_meta">アルバム</string>
+    <string name="player_view_artists">アーティスト</string>
+    <string name="player_albums_count">%1$d 枚のアルバム</string>
+    <string name="player_artists_count">%1$d 組のアーティスト</string>
+    <string name="player_artist_summary">%1$d 枚のアルバム · %2$d 曲</string>
 </resources>

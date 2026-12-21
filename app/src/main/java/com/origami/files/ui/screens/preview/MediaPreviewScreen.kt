@@ -878,7 +878,7 @@ private fun AudioPlaylistSheet(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = track.name.substringBeforeLast('.'),
+                                text = track.displayMediaTitle,
                                 style = AppText.SUBHEADLINE.style(emphasized = active, fontFamily = AppTheme.fontFamily),
                                 color = if (active) scheme.onPrimaryContainer else scheme.onSurface,
                                 maxLines = 1,
@@ -886,12 +886,18 @@ private fun AudioPlaylistSheet(
                             )
                             Text(
                                 text = buildList {
-                                    if (track.extension.isNotBlank()) add(track.extension.uppercase())
-                                    if (track.sizeBytes > 0L) add(FileFormatters.formatBytes(track.sizeBytes))
-                                    track.remoteProtocol?.let { add(it.label) }
+                                    track.mediaArtist?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                    track.mediaAlbum?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                    if (isEmpty()) {
+                                        if (track.extension.isNotBlank()) add(track.extension.uppercase())
+                                        if (track.sizeBytes > 0L) add(FileFormatters.formatBytes(track.sizeBytes))
+                                        track.remoteProtocol?.let { add(it.label) }
+                                    }
                                 }.joinToString(" · "),
                                 style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                                 color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
