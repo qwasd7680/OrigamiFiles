@@ -1,14 +1,19 @@
 package com.origami.files.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,15 +42,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
@@ -57,6 +63,8 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -79,12 +87,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -105,11 +113,14 @@ import com.origami.files.ui.components.GlassPreset
 import com.origami.files.ui.components.GlassSurface
 import com.origami.files.ui.components.StatusPill
 import com.origami.files.ui.theme.AppAccents
+import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
+import com.origami.files.ui.theme.PlayerHomeCardId
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
 import java.io.File
@@ -244,10 +255,17 @@ fun PlayerMiniPlayerBar(
 //  1. Origami Player — Home Screen
 // ═══════════════════════════════════════════════════════════════════════════════
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PlayerHomeScreen(
     state: PlayerLibraryUiState,
     mediaFolders: List<MediaLibraryFolder>,
+    cardOrder: List<PlayerHomeCardId>,
+    hiddenCards: Set<PlayerHomeCardId>,
+    editMode: Boolean,
+    onToggleEditMode: () -> Unit,
+    onMoveCard: (PlayerHomeCardId, Int) -> Unit,
+    onToggleCardVisibility: (PlayerHomeCardId) -> Unit,
     hasAllFilesAccess: Boolean,
     onRequestPermission: () -> Unit,
     onScanAll: () -> Unit,
@@ -256,7 +274,6 @@ fun PlayerHomeScreen(
     onOpenFolderPicker: (MediaFolderKind) -> Unit,
     onOpenFolderInPlayer: (MediaLibraryFolder) -> Unit,
     onRemoveFolder: (String) -> Unit,
-    onPlayHistoryItem: (PlayerHistoryItem) -> Unit,
     onPlayVideo: (FileItem) -> Unit,
     onPlayMusic: (FileItem, List<FileItem>) -> Unit,
     onShuffleMusic: () -> Unit,
@@ -268,7 +285,17 @@ fun PlayerHomeScreen(
 ) {
     val spacing = AppTheme.spacing
     val scheme = AppTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
     val sideMargin = if (spacing.viewMode.isDesktop) AppSpace.space20 else spacing.mobileSideMargin
+    val visibleCards = remember(cardOrder, hiddenCards, editMode) {
+        cardOrder.filterNot { !editMode && it in hiddenCards }
+    }
+    val enterEditMode: () -> Unit = {
+        if (!editMode) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            onToggleEditMode()
+        }
+    }
 
     LazyColumn(
         state = listState,
@@ -305,7 +332,9 @@ fun PlayerHomeScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = if (mediaFolders.isNotEmpty()) {
+                        text = if (editMode) {
+                            stringResource(R.string.home_edit_subtitle)
+                        } else if (mediaFolders.isNotEmpty()) {
                             stringResource(
                                 R.string.player_home_subtitle_folders,
                                 state.allVideos.size,
@@ -316,25 +345,29 @@ fun PlayerHomeScreen(
                             stringResource(R.string.player_whitelist_subtitle_empty)
                         },
                         style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
-                        color = scheme.onSurfaceVariant,
+                        color = if (editMode) scheme.primary else scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
-                    GlassCircleButton(
-                        icon = Icons.Rounded.CreateNewFolder,
-                        contentDescription = stringResource(R.string.player_manage_folders),
-                        onClick = { onOpenFolderPicker(MediaFolderKind.BOTH) },
-                    )
-                    GlassCircleButton(
-                        icon = if (state.scanProgress.isScanning) Icons.Rounded.Stop else Icons.Rounded.Refresh,
-                        contentDescription = stringResource(if (state.scanProgress.isScanning) R.string.player_stop_scan else R.string.player_scan_now),
-                        active = state.scanProgress.isScanning,
-                        onClick = {
-                            if (state.scanProgress.isScanning) onCancelScan() else onScanAll()
-                        },
-                    )
+                    if (editMode) {
+                        GlassCircleButton(
+                            icon = Icons.Rounded.Done,
+                            contentDescription = stringResource(R.string.common_done),
+                            active = true,
+                            onClick = onToggleEditMode,
+                        )
+                    } else {
+                        GlassCircleButton(
+                            icon = if (state.scanProgress.isScanning) Icons.Rounded.Stop else Icons.Rounded.Refresh,
+                            contentDescription = stringResource(if (state.scanProgress.isScanning) R.string.player_stop_scan else R.string.player_scan_now),
+                            active = state.scanProgress.isScanning,
+                            onClick = {
+                                if (state.scanProgress.isScanning) onCancelScan() else onScanAll()
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -375,213 +408,295 @@ fun PlayerHomeScreen(
             }
         }
 
-        // Hero "Continue Playing" card + Recent Playback strip
-        if (state.history.isNotEmpty()) {
-            val hero = state.history.first()
-            val moreHistory = state.history.drop(1).take(8)
-            item(key = "player_hero") {
-                ContinuePlayingHeroCard(
-                    hero = hero,
-                    moreHistory = moreHistory,
-                    onPlay = onPlayHistoryItem,
-                )
-            }
-        }
-
-        // Recent Videos horizontal poster rail
-        item(key = "player_videos_rail") {
-            DashboardCard(padding = PaddingValues(vertical = AppSpace.space16)) {
-                Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space12)) {
-                    DashboardCardHeader(
-                        title = stringResource(R.string.player_recent_videos),
-                        icon = Icons.Rounded.Movie,
-                        modifier = Modifier.padding(horizontal = AppSpace.space18),
-                        trailing = {
-                            if (state.allVideos.isNotEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.player_see_all),
-                                    style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                    color = scheme.primary,
-                                    modifier = Modifier
-                                        .clip(AppShapes.Full)
-                                        .clickable(onClick = onSeeAllVideos)
-                                        .padding(horizontal = AppSpace.space10, vertical = AppSpace.space4),
-                                )
-                            }
-                        },
-                    )
-                    if (state.allVideos.isEmpty()) {
-                        EmptyRailPrompt(
-                            text = stringResource(R.string.player_empty_videos_whitelist_short),
-                            actionLabel = stringResource(R.string.player_add_folder),
-                            onAction = { onOpenFolderPicker(MediaFolderKind.VIDEO) },
+        if (visibleCards.isEmpty()) {
+            item(key = "player_all_hidden") {
+                DashboardCard(
+                    onClick = onToggleEditMode,
+                    onLongClick = enterEditMode,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.home_edit_cards),
+                            style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = scheme.onSurface,
                         )
-                    } else {
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = AppSpace.space18),
-                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
-                        ) {
-                            items(state.allVideos.take(12), key = { "hv_${it.path}" }) { video ->
-                                VideoPosterRailCard(
-                                    item = video,
-                                    onClick = { onPlayVideo(video) },
-                                )
-                            }
-                        }
+                        Text(
+                            text = stringResource(R.string.common_edit),
+                            style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = scheme.primary,
+                        )
                     }
                 }
             }
         }
 
-        // Music Picks horizontal album-art rail
-        item(key = "player_music_rail") {
-            DashboardCard(padding = PaddingValues(vertical = AppSpace.space16)) {
-                Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space12)) {
-                    DashboardCardHeader(
-                        title = stringResource(R.string.player_music_picks),
-                        icon = Icons.Rounded.MusicNote,
-                        modifier = Modifier.padding(horizontal = AppSpace.space18),
-                        trailing = {
-                            if (state.allMusic.isNotEmpty()) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .clip(AppShapes.Full)
-                                            .background(scheme.primaryContainer.copy(alpha = 0.7f))
-                                            .clickable(onClick = onShuffleMusic)
-                                            .padding(horizontal = AppSpace.space10, vertical = AppSpace.space4),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
+        visibleCards.forEachIndexed { idx, cardId ->
+            val isHidden = cardId in hiddenCards
+            item(key = "player_card_${cardId.name}") {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .animateItem(placementSpec = AppSprings.sortableMove()),
+                ) {
+                    when (cardId) {
+                        PlayerHomeCardId.RECENT_VIDEOS -> DashboardCard(
+                            padding = PaddingValues(vertical = AppSpace.space16),
+                            editMode = editMode,
+                            isDimmed = editMode && isHidden,
+                            wigglePhase = idx.toFloat(),
+                            onLongClick = enterEditMode,
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space12)) {
+                                DashboardCardHeader(
+                                    title = stringResource(R.string.player_recent_videos),
+                                    icon = Icons.Rounded.Movie,
+                                    modifier = Modifier.padding(horizontal = AppSpace.space18),
+                                    trailing = {
+                                        if (!editMode && state.allVideos.isNotEmpty()) {
+                                            Text(
+                                                text = stringResource(R.string.player_see_all),
+                                                style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                                color = scheme.primary,
+                                                modifier = Modifier
+                                                    .clip(AppShapes.Full)
+                                                    .clickable(onClick = onSeeAllVideos)
+                                                    .padding(horizontal = AppSpace.space10, vertical = AppSpace.space4),
+                                            )
+                                        }
+                                    },
+                                )
+                                if (state.allVideos.isEmpty()) {
+                                    EmptyRailPrompt(
+                                        text = stringResource(R.string.player_empty_videos_whitelist_short),
+                                        actionLabel = stringResource(R.string.player_add_folder),
+                                        onAction = { if (!editMode) onOpenFolderPicker(MediaFolderKind.VIDEO) },
+                                    )
+                                } else {
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = AppSpace.space18),
+                                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Shuffle,
-                                            contentDescription = null,
-                                            tint = scheme.onPrimaryContainer,
-                                            modifier = Modifier.size(14.dp),
-                                        )
+                                        items(state.allVideos.take(12), key = { "hv_${it.path}" }) { video ->
+                                            VideoPosterRailCard(
+                                                item = video,
+                                                onClick = { if (!editMode) onPlayVideo(video) },
+                                                onLongClick = enterEditMode,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        PlayerHomeCardId.MUSIC_PICKS -> DashboardCard(
+                            padding = PaddingValues(vertical = AppSpace.space16),
+                            editMode = editMode,
+                            isDimmed = editMode && isHidden,
+                            wigglePhase = idx.toFloat(),
+                            onLongClick = enterEditMode,
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space12)) {
+                                DashboardCardHeader(
+                                    title = stringResource(R.string.player_music_picks),
+                                    icon = Icons.Rounded.MusicNote,
+                                    modifier = Modifier.padding(horizontal = AppSpace.space18),
+                                    trailing = {
+                                        if (!editMode && state.allMusic.isNotEmpty()) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .clip(AppShapes.Full)
+                                                        .background(scheme.primaryContainer.copy(alpha = 0.7f))
+                                                        .clickable(onClick = onShuffleMusic)
+                                                        .padding(horizontal = AppSpace.space10, vertical = AppSpace.space4),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Shuffle,
+                                                        contentDescription = null,
+                                                        tint = scheme.onPrimaryContainer,
+                                                        modifier = Modifier.size(14.dp),
+                                                    )
+                                                    Text(
+                                                        text = stringResource(R.string.player_shuffle),
+                                                        style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                                        color = scheme.onPrimaryContainer,
+                                                    )
+                                                }
+                                                Text(
+                                                    text = stringResource(R.string.player_see_all),
+                                                    style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                                    color = scheme.primary,
+                                                    modifier = Modifier
+                                                        .clip(AppShapes.Full)
+                                                        .clickable(onClick = onSeeAllMusic)
+                                                        .padding(horizontal = AppSpace.space8, vertical = AppSpace.space4),
+                                                )
+                                            }
+                                        }
+                                    },
+                                )
+                                if (state.allMusic.isEmpty()) {
+                                    EmptyRailPrompt(
+                                        text = stringResource(R.string.player_empty_music_whitelist_short),
+                                        actionLabel = stringResource(R.string.player_add_folder),
+                                        onAction = { if (!editMode) onOpenFolderPicker(MediaFolderKind.MUSIC) },
+                                    )
+                                } else {
+                                    val picks = state.allMusic.take(15)
+                                    LazyRow(
+                                        contentPadding = PaddingValues(horizontal = AppSpace.space18),
+                                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
+                                    ) {
+                                        items(picks, key = { "hm_${it.path}" }) { track ->
+                                            MusicAlbumRailCard(
+                                                item = track,
+                                                onClick = { if (!editMode) onPlayMusic(track, state.allMusic) },
+                                                onLongClick = enterEditMode,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        PlayerHomeCardId.MEDIA_FOLDERS -> DashboardCard(
+                            padding = PaddingValues(vertical = AppSpace.space14),
+                            editMode = editMode,
+                            isDimmed = editMode && isHidden,
+                            wigglePhase = idx.toFloat(),
+                            onLongClick = enterEditMode,
+                        ) {
+                            Column {
+                                DashboardCardHeader(
+                                    title = stringResource(R.string.player_media_folders),
+                                    icon = Icons.Rounded.FolderOpen,
+                                    modifier = Modifier.padding(horizontal = AppSpace.space18),
+                                    trailing = {
+                                        if (!editMode) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
+                                            ) {
+                                                if (mediaFolders.isNotEmpty()) {
+                                                    Text(
+                                                        text = stringResource(R.string.player_scan_short),
+                                                        style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                                        color = scheme.primary,
+                                                        modifier = Modifier
+                                                            .clip(AppShapes.Full)
+                                                            .clickable(enabled = !state.scanProgress.isScanning, onClick = onScanAll)
+                                                            .padding(horizontal = AppSpace.space8, vertical = AppSpace.space4),
+                                                    )
+                                                }
+                                                Text(
+                                                    text = stringResource(R.string.common_add),
+                                                    style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                                    color = scheme.primary,
+                                                    modifier = Modifier
+                                                        .clip(AppShapes.Full)
+                                                        .clickable { onOpenFolderPicker(MediaFolderKind.BOTH) }
+                                                        .padding(horizontal = AppSpace.space10, vertical = AppSpace.space4),
+                                                )
+                                            }
+                                        }
+                                    },
+                                )
+                                if (mediaFolders.isEmpty()) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = AppSpace.space18, vertical = AppSpace.space12),
+                                        verticalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                                    ) {
                                         Text(
-                                            text = stringResource(R.string.player_shuffle),
-                                            style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                            color = scheme.onPrimaryContainer,
+                                            text = stringResource(R.string.player_folders_empty_desc),
+                                            style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                                            color = scheme.onSurfaceVariant,
+                                        )
+                                        FilledTonalButton(
+                                            onClick = { if (!editMode) onOpenFolderPicker(MediaFolderKind.BOTH) },
+                                            shape = AppShapes.Full,
+                                        ) {
+                                            Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(AppSpace.space6))
+                                            Text(stringResource(R.string.player_add_remote_or_local_folder))
+                                        }
+                                    }
+                                } else {
+                                    Spacer(Modifier.height(AppSpace.space4))
+                                    mediaFolders.forEachIndexed { fIdx, folder ->
+                                        if (fIdx > 0) {
+                                            HorizontalDivider(
+                                                modifier = Modifier.padding(horizontal = AppSpace.space18),
+                                                thickness = AppSizes.hairline,
+                                                color = scheme.outlineVariant.copy(alpha = 0.6f),
+                                            )
+                                        }
+                                        val counts = state.folderCounts[MediaLibraryFolderStore.normalizeKey(folder.path)]
+                                        MediaFolderRow(
+                                            folder = folder,
+                                            videoCount = counts?.first ?: 0,
+                                            musicCount = counts?.second ?: 0,
+                                            isScanning = state.scanProgress.isScanning && state.scanProgress.folderLabel == folder.label,
+                                            onClick = { if (!editMode) onOpenFolderInPlayer(folder) },
+                                            onLongClick = enterEditMode,
+                                            onScan = { if (!editMode) onScanFolder(folder) },
+                                            onRemove = { if (!editMode) onRemoveFolder(folder.path) },
                                         )
                                     }
-                                    Text(
-                                        text = stringResource(R.string.player_see_all),
-                                        style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                        color = scheme.primary,
-                                        modifier = Modifier
-                                            .clip(AppShapes.Full)
-                                            .clickable(onClick = onSeeAllMusic)
-                                            .padding(horizontal = AppSpace.space8, vertical = AppSpace.space4),
-                                    )
                                 }
-                            }
-                        },
-                    )
-                    if (state.allMusic.isEmpty()) {
-                        EmptyRailPrompt(
-                            text = stringResource(R.string.player_empty_music_whitelist_short),
-                            actionLabel = stringResource(R.string.player_add_folder),
-                            onAction = { onOpenFolderPicker(MediaFolderKind.MUSIC) },
-                        )
-                    } else {
-                        val picks = state.allMusic.take(15)
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = AppSpace.space18),
-                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
-                        ) {
-                            items(picks, key = { "hm_${it.path}" }) { track ->
-                                MusicAlbumRailCard(
-                                    item = track,
-                                    onClick = { onPlayMusic(track, state.allMusic) },
-                                )
                             }
                         }
                     }
-                }
-            }
-        }
 
-        // Whitelisted Remote & Local Media Folders
-        item(key = "player_folders_card") {
-            DashboardCard(padding = PaddingValues(vertical = AppSpace.space14)) {
-                Column {
-                    DashboardCardHeader(
-                        title = stringResource(R.string.player_media_folders),
-                        icon = Icons.Rounded.FolderOpen,
-                        modifier = Modifier.padding(horizontal = AppSpace.space18),
-                        trailing = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
-                            ) {
-                                if (mediaFolders.isNotEmpty()) {
-                                    Text(
-                                        text = stringResource(R.string.player_scan_short),
-                                        style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                        color = scheme.primary,
-                                        modifier = Modifier
-                                            .clip(AppShapes.Full)
-                                            .clickable(enabled = !state.scanProgress.isScanning, onClick = onScanAll)
-                                            .padding(horizontal = AppSpace.space8, vertical = AppSpace.space4),
-                                    )
-                                }
-                                Text(
-                                    text = stringResource(R.string.common_add),
-                                    style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                    color = scheme.primary,
-                                    modifier = Modifier
-                                        .clip(AppShapes.Full)
-                                        .clickable { onOpenFolderPicker(MediaFolderKind.BOTH) }
-                                        .padding(horizontal = AppSpace.space10, vertical = AppSpace.space4),
-                                )
-                            }
-                        },
-                    )
-                    if (mediaFolders.isEmpty()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = AppSpace.space18, vertical = AppSpace.space12),
-                            verticalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                    // Floating edit controls pill (move up/down + show/hide) matching HomeScreen
+                    AnimatedVisibility(
+                        visible = editMode,
+                        enter = scaleIn(AppSprings.dialog()) + fadeIn(tween(AppDurations.SHORT_MS)),
+                        exit = scaleOut(tween(AppDurations.OVERLAY_EXIT_MS)) + fadeOut(tween(AppDurations.FAST_FADE_MS)),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(AppSpace.space10),
+                    ) {
+                        Row(
+                            modifier = Modifier.background(
+                                currentSurfaceColor(SurfaceLevel.BLOCK),
+                                AppShapes.Full,
+                            ),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = stringResource(R.string.player_folders_empty_desc),
-                                style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
-                                color = scheme.onSurfaceVariant,
-                            )
-                            FilledTonalButton(
-                                onClick = { onOpenFolderPicker(MediaFolderKind.BOTH) },
-                                shape = AppShapes.Full,
+                            IconButton(
+                                onClick = { onMoveCard(cardId, -1) },
+                                modifier = Modifier.size(AppSpace.space34),
                             ) {
-                                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(AppSpace.space6))
-                                Text(stringResource(R.string.player_add_remote_or_local_folder))
+                                Icon(Icons.Rounded.ArrowUpward, stringResource(R.string.common_move_up), modifier = Modifier.size(AppSpace.space16))
                             }
-                        }
-                    } else {
-                        Spacer(Modifier.height(AppSpace.space4))
-                        mediaFolders.forEachIndexed { idx, folder ->
-                            if (idx > 0) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(horizontal = AppSpace.space18),
-                                    thickness = AppSizes.hairline,
-                                    color = scheme.outlineVariant.copy(alpha = 0.6f),
+                            IconButton(
+                                onClick = { onMoveCard(cardId, 1) },
+                                modifier = Modifier.size(AppSpace.space34),
+                            ) {
+                                Icon(Icons.Rounded.ArrowDownward, stringResource(R.string.common_move_down), modifier = Modifier.size(AppSpace.space16))
+                            }
+                            IconButton(
+                                onClick = { onToggleCardVisibility(cardId) },
+                                modifier = Modifier.size(AppSpace.space34),
+                            ) {
+                                Icon(
+                                    if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    stringResource(if (isHidden) R.string.common_show else R.string.common_hide),
+                                    tint = if (isHidden) scheme.onSurfaceVariant else scheme.primary,
+                                    modifier = Modifier.size(AppSpace.space16),
                                 )
                             }
-                            val counts = state.folderCounts[MediaLibraryFolderStore.normalizeKey(folder.path)]
-                            MediaFolderRow(
-                                folder = folder,
-                                videoCount = counts?.first ?: 0,
-                                musicCount = counts?.second ?: 0,
-                                isScanning = state.scanProgress.isScanning && state.scanProgress.folderLabel == folder.label,
-                                onClick = { onOpenFolderInPlayer(folder) },
-                                onScan = { onScanFolder(folder) },
-                                onRemove = { onRemoveFolder(folder.path) },
-                            )
                         }
                     }
                 }
@@ -636,201 +751,19 @@ private fun ScanProgressBanner(
     }
 }
 
-@Composable
-private fun ContinuePlayingHeroCard(
-    hero: PlayerHistoryItem,
-    moreHistory: List<PlayerHistoryItem>,
-    onPlay: (PlayerHistoryItem) -> Unit,
-) {
-    val scheme = AppTheme.colorScheme
-    val isDark = AppTheme.isDark
-    val accentBg = Brush.linearGradient(
-        colors = listOf(
-            scheme.primaryContainer.copy(alpha = if (isDark) 0.42f else 0.55f),
-            scheme.secondaryContainer.copy(alpha = if (isDark) 0.28f else 0.35f),
-        ),
-    )
-
-    DashboardCard(
-        padding = PaddingValues(0.dp),
-        clipContent = true,
-        onClick = { onPlay(hero) },
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(accentBg)
-                .padding(AppSpace.space18),
-            verticalArrangement = Arrangement.spacedBy(AppSpace.space14),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.History,
-                    contentDescription = null,
-                    tint = scheme.primary,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = stringResource(R.string.player_continue_playing),
-                    style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                    color = scheme.primary,
-                )
-                Spacer(Modifier.weight(1f))
-                MediaSourceTag(
-                    label = hero.item.remoteProtocol?.label
-                        ?: stringResource(R.string.player_source_local),
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AppSpace.space14),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (hero.entry.isVideo) {
-                    FileThumbnail(
-                        item = hero.item,
-                        size = null,
-                        shape = AppShapes.Md,
-                        modifier = Modifier
-                            .width(124.dp)
-                            .aspectRatio(16f / 9f),
-                    )
-                } else {
-                    FileThumbnail(
-                        item = hero.item,
-                        size = 84.dp,
-                        shape = AppShapes.Md,
-                    )
-                }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
-                ) {
-                    Text(
-                        text = hero.item.name.substringBeforeLast('.').ifBlank { hero.item.name },
-                        style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                        color = scheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val timeSubtitle = if (hero.entry.durationMs > 0L) {
-                        stringResource(
-                            R.string.player_progress_fmt,
-                            FileFormatters.formatDuration(hero.entry.positionMs),
-                            FileFormatters.formatDuration(hero.entry.durationMs),
-                        )
-                    } else {
-                        FileFormatters.formatDuration(hero.entry.positionMs)
-                    }
-                    Text(
-                        text = timeSubtitle,
-                        style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                        color = scheme.onSurfaceVariant,
-                    )
-                    if (hero.entry.durationMs > 0L) {
-                        LinearProgressIndicator(
-                            progress = { hero.progress },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(5.dp)
-                                .clip(AppShapes.Full),
-                            color = scheme.primary,
-                            trackColor = scheme.onSurface.copy(alpha = 0.14f),
-                            strokeCap = StrokeCap.Round,
-                        )
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                Button(
-                    onClick = { onPlay(hero) },
-                    shape = AppShapes.Full,
-                    contentPadding = PaddingValues(horizontal = AppSpace.space18, vertical = AppSpace.space8),
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(AppSpace.space4))
-                    Text(
-                        text = stringResource(R.string.player_resume_btn),
-                        style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                    )
-                }
-            }
-
-            if (moreHistory.isNotEmpty()) {
-                HorizontalDivider(
-                    thickness = AppSizes.hairline,
-                    color = scheme.onSurface.copy(alpha = 0.08f),
-                )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
-                ) {
-                    items(moreHistory, key = { "hist_${it.entry.mediaKey}" }) { hist ->
-                        Row(
-                            modifier = Modifier
-                                .width(204.dp)
-                                .clip(AppShapes.Md)
-                                .background(currentSurfaceColor(SurfaceLevel.CARD).copy(alpha = 0.82f))
-                                .clickable { onPlay(hist) }
-                                .padding(AppSpace.space8),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
-                        ) {
-                            FileThumbnail(
-                                item = hist.item,
-                                size = 44.dp,
-                                shape = AppShapes.Sm,
-                            )
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(AppSpace.space4),
-                            ) {
-                                Text(
-                                    text = hist.item.name.substringBeforeLast('.').ifBlank { hist.item.name },
-                                    style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                    color = scheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                if (hist.entry.durationMs > 0L) {
-                                    LinearProgressIndicator(
-                                        progress = { hist.progress },
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(3.dp)
-                                            .clip(AppShapes.Full),
-                                        color = scheme.primary,
-                                        trackColor = scheme.onSurface.copy(alpha = 0.12f),
-                                        strokeCap = StrokeCap.Round,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VideoPosterRailCard(
     item: FileItem,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
 ) {
     val scheme = AppTheme.colorScheme
     Column(
         modifier = Modifier
             .width(184.dp)
             .clip(AppShapes.Md)
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
@@ -875,17 +808,19 @@ private fun VideoPosterRailCard(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MusicAlbumRailCard(
     item: FileItem,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
 ) {
     val scheme = AppTheme.colorScheme
     Column(
         modifier = Modifier
             .width(126.dp)
             .clip(AppShapes.Md)
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
     ) {
         Box {
@@ -953,6 +888,7 @@ private fun EmptyRailPrompt(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MediaFolderRow(
     folder: MediaLibraryFolder,
@@ -960,6 +896,7 @@ private fun MediaFolderRow(
     musicCount: Int,
     isScanning: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
     onScan: () -> Unit,
     onRemove: () -> Unit,
 ) {
@@ -968,7 +905,7 @@ private fun MediaFolderRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .padding(horizontal = AppSpace.space18, vertical = AppSpace.space12),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
@@ -1118,11 +1055,6 @@ fun PlayerVideoScreen(
                         contentDescription = stringResource(if (scanProgress.isScanning) R.string.player_stop_scan else R.string.player_scan_now),
                         active = scanProgress.isScanning,
                         onClick = { if (scanProgress.isScanning) onCancelScan() else onScanAll() },
-                    )
-                    GlassCircleButton(
-                        icon = Icons.Rounded.CreateNewFolder,
-                        contentDescription = stringResource(R.string.player_add_folder),
-                        onClick = onOpenFolderPicker,
                     )
                 }
             }
@@ -1330,11 +1262,6 @@ fun PlayerMusicScreen(
                         contentDescription = stringResource(if (scanProgress.isScanning) R.string.player_stop_scan else R.string.player_scan_now),
                         active = scanProgress.isScanning,
                         onClick = { if (scanProgress.isScanning) onCancelScan() else onScanAll() },
-                    )
-                    GlassCircleButton(
-                        icon = Icons.Rounded.CreateNewFolder,
-                        contentDescription = stringResource(R.string.player_add_folder),
-                        onClick = onOpenFolderPicker,
                     )
                 }
             }

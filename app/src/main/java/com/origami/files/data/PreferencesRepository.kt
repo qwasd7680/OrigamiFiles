@@ -15,8 +15,10 @@ import com.origami.files.ui.theme.AppFontFamily
 import com.origami.files.ui.theme.ColorStyle
 import com.origami.files.ui.theme.DashboardCardId
 import com.origami.files.ui.theme.DefaultDashboardCardOrder
+import com.origami.files.ui.theme.DefaultPlayerHomeCardOrder
 import com.origami.files.ui.theme.LiquidGlassMode
 import com.origami.files.ui.theme.NavBarStyle
+import com.origami.files.ui.theme.PlayerHomeCardId
 import com.origami.files.ui.theme.TabAnimation
 import com.origami.files.ui.theme.ThemeMode
 import com.origami.files.ui.theme.ThemeSettings
@@ -48,6 +50,8 @@ data class AppPreferences(
     val playerModeEnabled: Boolean = false,
     val playerFilterShortAudio: Boolean = true,
     val mediaLibraryFolders: List<MediaLibraryFolder> = emptyList(),
+    val playerHomeCardOrder: List<PlayerHomeCardId> = DefaultPlayerHomeCardOrder,
+    val playerHiddenCards: Set<PlayerHomeCardId> = emptySet(),
     val connectionStorageError: Boolean = false,
     val smbConnections: List<SmbConnectionConfig> = emptyList(),
 )
@@ -81,6 +85,8 @@ class PreferencesRepository(private val context: Context) {
         val PLAYER_MODE = booleanPreferencesKey("player_mode_enabled")
         val PLAYER_FILTER_SHORT_AUDIO = booleanPreferencesKey("player_filter_short_audio")
         val MEDIA_LIBRARY_FOLDERS = stringPreferencesKey("media_library_folders_tsv")
+        val PLAYER_HOME_ORDER = stringPreferencesKey("player_home_order")
+        val PLAYER_HIDDEN_CARDS = stringSetPreferencesKey("player_hidden_cards")
         val SMB_CONNECTIONS = stringPreferencesKey("smb_connections_json")
     }
 
@@ -109,6 +115,16 @@ class PreferencesRepository(private val context: Context) {
             ?.mapNotNull { name -> DashboardCardId.entries.firstOrNull { it.name == name } }
             ?.toSet()
             ?: emptySet()
+        val rawPlayerOrder = prefs[Keys.PLAYER_HOME_ORDER]
+            ?.split(",")
+            ?.mapNotNull { name -> PlayerHomeCardId.entries.firstOrNull { it.name == name } }
+            ?.takeIf { it.isNotEmpty() }
+            ?: DefaultPlayerHomeCardOrder
+        val missingPlayer = DefaultPlayerHomeCardOrder.filterNot { it in rawPlayerOrder }
+        val playerHiddenCards = prefs[Keys.PLAYER_HIDDEN_CARDS]
+            ?.mapNotNull { name -> PlayerHomeCardId.entries.firstOrNull { it.name == name } }
+            ?.toSet()
+            ?: emptySet()
 
         AppPreferences(
             themeSettings = theme,
@@ -127,6 +143,8 @@ class PreferencesRepository(private val context: Context) {
             playerModeEnabled = prefs[Keys.PLAYER_MODE] ?: false,
             playerFilterShortAudio = prefs[Keys.PLAYER_FILTER_SHORT_AUDIO] ?: true,
             mediaLibraryFolders = MediaLibraryFolderStore.decode(prefs[Keys.MEDIA_LIBRARY_FOLDERS]),
+            playerHomeCardOrder = rawPlayerOrder + missingPlayer,
+            playerHiddenCards = playerHiddenCards,
         )
     }
 
@@ -227,6 +245,18 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setMediaLibraryFolders(folders: List<MediaLibraryFolder>) {
         context.dataStore.edit { it[Keys.MEDIA_LIBRARY_FOLDERS] = MediaLibraryFolderStore.encode(folders) }
+    }
+
+    suspend fun setPlayerHomeCardOrder(order: List<PlayerHomeCardId>) {
+        context.dataStore.edit { it[Keys.PLAYER_HOME_ORDER] = order.joinToString(",") { c -> c.name } }
+    }
+
+    suspend fun togglePlayerHomeCardVisibility(id: PlayerHomeCardId) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.PLAYER_HIDDEN_CARDS]?.toMutableSet() ?: mutableSetOf()
+            if (id.name in current) current.remove(id.name) else current.add(id.name)
+            prefs[Keys.PLAYER_HIDDEN_CARDS] = current
+        }
     }
 
     private val vault = ConnectionVault(context.noBackupFilesDir)

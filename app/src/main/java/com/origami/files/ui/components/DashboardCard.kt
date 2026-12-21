@@ -15,10 +15,13 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,11 +58,13 @@ import com.origami.files.ui.theme.SurfaceLevelScope
 import com.origami.files.ui.theme.currentSurfaceColor
 import com.origami.files.ui.theme.origamiShadow
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun DashboardCard(
     modifier: Modifier = Modifier,
     padding: PaddingValues? = null,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     editMode: Boolean = false,
     isDimmed: Boolean = false,
     isLifted: Boolean = false,
@@ -69,6 +74,7 @@ fun DashboardCard(
 ) {
     val spacing = AppTheme.spacing
     val isDark = AppTheme.isDark
+    val haptic = LocalHapticFeedback.current
     val shape = AppShapes.card(spacing.viewMode)
     val cardColor = currentSurfaceColor(SurfaceLevel.CARD)
 
@@ -77,7 +83,7 @@ fun DashboardCard(
     val pressScale by animateFloatAsState(
         targetValue = when {
             isLifted -> 1.04f
-            pressed && onClick != null -> 0.97f
+            pressed && (onClick != null || onLongClick != null) -> 0.97f
             else -> 1f
         },
         animationSpec = AppSprings.cardPress(),
@@ -117,13 +123,19 @@ fun DashboardCard(
                 .background(cardColor, shape)
                 .then(if (clipContent) Modifier.clip(shape) else Modifier)
                 .then(
-                    if (onClick != null && !editMode) {
+                    if ((onClick != null || onLongClick != null) && !editMode) {
                         Modifier
                             .clip(shape)
-                            .clickable(
+                            .combinedClickable(
                                 interactionSource = interactionSource,
                                 indication = null,
-                                onClick = onClick,
+                                onClick = { onClick?.invoke() },
+                                onLongClick = onLongClick?.let { cb ->
+                                    {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        cb()
+                                    }
+                                },
                             )
                     } else Modifier,
                 )

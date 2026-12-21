@@ -10,6 +10,7 @@ import com.origami.files.data.PlaybackHistoryStore
 import com.origami.files.data.PreferencesRepository
 import com.origami.files.data.SortField
 import com.origami.files.ui.theme.DashboardCardId
+import com.origami.files.ui.theme.PlayerHomeCardId
 import com.origami.files.ui.theme.ThemeSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +63,23 @@ internal class SettingsController(
 
     fun toggleCardVisibility(id: DashboardCardId) {
         scope.launch { preferencesRepository.toggleCardVisibility(id) }
+    }
+
+    fun movePlayerHomeCard(id: PlayerHomeCardId, delta: Int) {
+        scope.launch {
+            val current = preferences.value.playerHomeCardOrder.toMutableList()
+            val idx = current.indexOf(id)
+            val target = (idx + delta).coerceIn(0, current.lastIndex)
+            if (idx >= 0 && idx != target) {
+                current.removeAt(idx)
+                current.add(target, id)
+                preferencesRepository.setPlayerHomeCardOrder(current)
+            }
+        }
+    }
+
+    fun togglePlayerHomeCardVisibility(id: PlayerHomeCardId) {
+        scope.launch { preferencesRepository.togglePlayerHomeCardVisibility(id) }
     }
 
     fun updateTheme(transform: (ThemeSettings) -> ThemeSettings) {

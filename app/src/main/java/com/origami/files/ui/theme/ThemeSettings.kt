@@ -91,6 +91,18 @@ val DefaultDashboardCardOrder: List<DashboardCardId> = listOf(
     DashboardCardId.RECENT,
 )
 
+enum class PlayerHomeCardId(@StringRes val titleRes: Int) {
+    RECENT_VIDEOS(R.string.player_recent_videos),
+    MUSIC_PICKS(R.string.player_music_picks),
+    MEDIA_FOLDERS(R.string.player_media_folders);
+}
+
+val DefaultPlayerHomeCardOrder: List<PlayerHomeCardId> = listOf(
+    PlayerHomeCardId.RECENT_VIDEOS,
+    PlayerHomeCardId.MUSIC_PICKS,
+    PlayerHomeCardId.MEDIA_FOLDERS,
+)
+
 @Immutable
 data class ThemeSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,

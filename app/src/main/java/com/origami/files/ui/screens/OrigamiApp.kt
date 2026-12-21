@@ -180,7 +180,7 @@ fun OrigamiApp(
         val playerMusicListState = rememberLazyListState()
 
         BackHandler(
-            enabled = activePreview != null || editingSmb.first || playerState.folderPicker.isOpen || showAppearance || showAbout || destination != AppDestination.HOME || (!playerMode && editMode),
+            enabled = activePreview != null || editingSmb.first || playerState.folderPicker.isOpen || showAppearance || showAbout || destination != AppDestination.HOME || editMode,
         ) {
             when {
                 activePreview != null -> closeCurrentPreview()
@@ -194,7 +194,7 @@ fun OrigamiApp(
                 destination == AppDestination.FILES -> viewModel.navigateUpOrHome()
                 destination == AppDestination.CATEGORIES -> viewModel.navigateTo(AppDestination.HOME)
                 destination == AppDestination.SETTINGS -> viewModel.navigateTo(AppDestination.HOME)
-                destination == AppDestination.HOME && !playerMode && editMode -> viewModel.toggleHomeEditMode()
+                destination == AppDestination.HOME && editMode -> viewModel.toggleHomeEditMode()
             }
         }
 
@@ -257,6 +257,12 @@ fun OrigamiApp(
                                 dest == AppDestination.HOME && playerMode -> PlayerHomeScreen(
                                     state = playerState,
                                     mediaFolders = prefs.mediaLibraryFolders,
+                                    cardOrder = prefs.playerHomeCardOrder,
+                                    hiddenCards = prefs.playerHiddenCards,
+                                    editMode = editMode,
+                                    onToggleEditMode = viewModel::toggleHomeEditMode,
+                                    onMoveCard = viewModel.settings::movePlayerHomeCard,
+                                    onToggleCardVisibility = viewModel.settings::togglePlayerHomeCardVisibility,
                                     hasAllFilesAccess = hasAccess,
                                     onRequestPermission = onRequestStoragePermission,
                                     onScanAll = viewModel.playerLibrary::scanAllFolders,
@@ -274,21 +280,6 @@ fun OrigamiApp(
                                         }
                                     },
                                     onRemoveFolder = viewModel.settings::removeMediaLibraryFolder,
-                                    onPlayHistoryItem = { hist ->
-                                        if (hist.entry.isVideo) {
-                                            viewModel.previews.openFileItem(
-                                                hist.item,
-                                                viewModel.playerLibrary.sameDirectorySiblingsFor(hist.item),
-                                            )
-                                        } else {
-                                            val queue = playerState.allMusic.ifEmpty { listOf(hist.item) }
-                                            viewModel.previews.openAudioQueue(
-                                                hist.item,
-                                                queue,
-                                                viewModel.playerLibrary.allIndexedSidecars(),
-                                            )
-                                        }
-                                    },
                                     onPlayVideo = { video ->
                                         viewModel.previews.openFileItem(
                                             video,

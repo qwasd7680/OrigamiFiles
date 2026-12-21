@@ -12,8 +12,12 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -298,7 +302,24 @@ fun HomeScreen(
                 ) {
                     rowIds.forEachIndexed { colIndex, cardId ->
                         val isHidden = cardId in hiddenCards
-                        Box(modifier = Modifier.weight(1f)) {
+                        val haptic = LocalHapticFeedback.current
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .then(
+                                    if (!editMode) {
+                                        Modifier.combinedClickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = {},
+                                            onLongClick = {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                onToggleEditMode()
+                                            },
+                                        )
+                                    } else Modifier,
+                                ),
+                        ) {
                             RenderDashboardCard(
                                 cardId = cardId,
                                 primaryVolume = primaryVolume,
