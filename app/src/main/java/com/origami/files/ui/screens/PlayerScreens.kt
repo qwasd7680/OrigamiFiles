@@ -762,8 +762,12 @@ private fun VideoPosterRailCard(
     Column(
         modifier = Modifier
             .width(184.dp)
-            .clip(AppShapes.Md)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .combinedClickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
         verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
@@ -819,8 +823,12 @@ private fun MusicAlbumRailCard(
     Column(
         modifier = Modifier
             .width(126.dp)
-            .clip(AppShapes.Md)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+            .combinedClickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
         verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
     ) {
         Box {

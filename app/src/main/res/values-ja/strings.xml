@@ -886,12 +886,12 @@
     <string name="nav_music">音楽</string>
     <string name="player_about_tagline">洗練されたローカル＆リモートメディアプレーヤー</string>
     <string name="settings_section_mode">アプリモード</string>
-    <string name="settings_player_mode_title">プレーヤーモード（Origami Player）</string>
-    <string name="settings_player_mode_sub_on">ファイル管理機能を非表示にし、音楽・動画再生に特化します</string>
-    <string name="settings_player_mode_sub_off">音楽と動画再生に特化したすっきりした UI に切り替えます</string>
+    <string name="settings_player_mode_title">プレーヤーモード</string>
+    <string name="settings_player_mode_sub_on">Origami Player が有効 · ファイル管理機能を非表示</string>
+    <string name="settings_player_mode_sub_off">Origami Player に切り替えて音楽・動画再生に特化</string>
     <string name="settings_media_folders_title">メディアフォルダ</string>
     <string name="settings_media_folders_sub">%1$d 件のリモート / ローカルフォルダを追加済み</string>
-    <string name="settings_filter_short_audio_title">短い音声・通知音を除外</string>
+    <string name="settings_filter_short_audio_title">短い音声を除外</string>
     <string name="settings_filter_short_audio_sub">15 秒未満の音声、着信音、通知音、ボイスメモを非表示にします</string>
     <string name="player_manage_short">管理</string>
     <string name="player_folder_added">メディアフォルダを追加しました：%1$s</string>

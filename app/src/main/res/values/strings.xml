@@ -888,12 +888,12 @@
     <string name="player_app_name" translatable="false">Origami Player</string>
     <string name="player_about_tagline">Expressive Local &amp; Remote Media Player</string>
     <string name="settings_section_mode">App Mode</string>
-    <string name="settings_player_mode_title">Player Mode (Origami Player)</string>
-    <string name="settings_player_mode_sub_on">Focused music &amp; video player UI with file tools hidden</string>
-    <string name="settings_player_mode_sub_off">Switch to a clean, expressive media player experience</string>
+    <string name="settings_player_mode_title">Player Mode</string>
+    <string name="settings_player_mode_sub_on">Origami Player active · file tools hidden</string>
+    <string name="settings_player_mode_sub_off">Switch to Origami Player for music &amp; video</string>
     <string name="settings_media_folders_title">Media library folders</string>
     <string name="settings_media_folders_sub">%1$d remote / local folders added</string>
-    <string name="settings_filter_short_audio_title">Filter short &amp; system audio</string>
+    <string name="settings_filter_short_audio_title">Filter short audio</string>
     <string name="settings_filter_short_audio_sub">Hide audio under 15s, notifications, ringtones, and voice notes</string>
     <string name="player_manage_short">Manage</string>
     <string name="player_folder_added">Added media folder: %1$s</string>
