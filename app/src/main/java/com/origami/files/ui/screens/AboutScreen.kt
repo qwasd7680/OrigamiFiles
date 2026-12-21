@@ -9,6 +9,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -70,9 +71,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.origami.files.BuildConfig
+import com.origami.files.R
 import com.origami.files.data.AppReleaseInfo
 import com.origami.files.data.AppUpdateRepository
 import com.origami.files.data.AppUpdateState
@@ -449,37 +453,21 @@ fun AboutScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Box(
+                        Image(
+                            painter = painterResource(R.drawable.author_avatar),
+                            contentDescription = "${AppUpdateRepository.REPO_OWNER} 头像",
+                            contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(48.dp)
-                                .clip(CircleShape)
-                                .background(scheme.primary),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "Q",
-                                style = AppText.TITLE2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                color = scheme.onPrimary,
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = AppUpdateRepository.REPO_OWNER,
-                                style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                color = scheme.onSurface,
-                            )
-                            Text(
-                                text = "独立开发者 · Android / Jetpack Compose",
-                                style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                                color = scheme.onSurfaceVariant,
-                            )
-                        }
+                                .clip(CircleShape),
+                        )
+                        Text(
+                            text = AppUpdateRepository.REPO_OWNER,
+                            style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = scheme.onSurface,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
-                    Text(
-                        text = "致力于打造美观、流畅且实用的本地与远程文件管理器，注重多格式直接预览、音视频体验与交互细节打磨。",
-                        style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
-                        color = scheme.onSurfaceVariant,
-                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { onOpenUrl("https://github.com/${AppUpdateRepository.REPO_OWNER}") },
@@ -583,17 +571,8 @@ fun AboutScreen(
 
         // Acknowledgements
         item {
-            ListSectionHeader(title = "设计与开源致谢")
+            ListSectionHeader(title = "开源致谢")
             GroupedListSection {
-                PrismListRow(
-                    title = "prism_ui",
-                    subtitle = "视觉规范与圆角分层设计参考",
-                    leadingIcon = Icons.Rounded.Palette,
-                    leadingPlateColor = Color(0xFFAF52DE),
-                    onClick = { onOpenUrl("https://github.com/chen08209/prism_ui") },
-                    showChevron = true,
-                )
-                ListRowDivider()
                 PrismListRow(
                     title = "核心开源组件与许可详情",
                     subtitle = "共 ${CoreOpenSourceComponents.size} 个核心依赖与设计参考，点击查看详情",
