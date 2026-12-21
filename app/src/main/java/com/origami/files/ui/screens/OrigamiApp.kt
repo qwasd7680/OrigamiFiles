@@ -545,8 +545,21 @@ fun OrigamiApp(
                 AnimatedContent(
                     targetState = fullscreenPreview,
                     transitionSpec = {
-                        (fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)) + scaleIn(tween(AppDurations.OVERLAY_ENTER_MS), initialScale = 0.96f)) togetherWith
-                            (fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)) + scaleOut(tween(AppDurations.OVERLAY_EXIT_MS), targetScale = 0.98f))
+                        val isAudioEnter = targetState is PreviewRequest.Media && initialState == null
+                        val isAudioExit = targetState == null && initialState is PreviewRequest.Media
+                        when {
+                            isAudioEnter ->
+                                (slideInVertically(AppSprings.openContainer()) { it / 5 } +
+                                    fadeIn(tween(240, easing = AppEasing.emphasizedDecelerate))) togetherWith
+                                    fadeOut(tween(150))
+                            isAudioExit ->
+                                fadeIn(tween(180)) togetherWith
+                                    (slideOutVertically(tween(220, easing = AppEasing.standardAccelerate)) { it / 6 } +
+                                        fadeOut(tween(190)))
+                            else ->
+                                (fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)) + scaleIn(tween(AppDurations.OVERLAY_ENTER_MS), initialScale = 0.96f)) togetherWith
+                                    (fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)) + scaleOut(tween(AppDurations.OVERLAY_EXIT_MS), targetScale = 0.98f))
+                        }
                     },
                     label = "fullscreenPreview",
                 ) { preview ->

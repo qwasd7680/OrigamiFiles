@@ -1,7 +1,15 @@
 package com.origami.files.ui.screens
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -9,6 +17,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -86,6 +99,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,6 +110,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
@@ -121,6 +136,7 @@ import com.origami.files.ui.components.GlassSurface
 import com.origami.files.ui.components.StatusPill
 import com.origami.files.ui.theme.AppAccents
 import com.origami.files.ui.theme.AppDurations
+import com.origami.files.ui.theme.AppEasing
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppSpace
@@ -1224,6 +1240,7 @@ private data class MusicGroupBucket(
     val isUnknown: Boolean = false,
 )
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 fun PlayerMusicScreen(
     browse: PlayerBrowseState,
@@ -1328,22 +1345,41 @@ fun PlayerMusicScreen(
         }
     }
 
-    LazyColumn(
-        state = listState,
+    val detailContentPadding = PaddingValues(
+        start = sideMargin,
+        end = sideMargin,
+        top = AppSpace.space8,
+        bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance,
+    )
+
+    SharedTransitionLayout(
         modifier = modifier
             .fillMaxSize()
             .background(currentSurfaceColor(SurfaceLevel.PAGE)),
-        contentPadding = PaddingValues(
-            start = sideMargin,
-            end = sideMargin,
-            top = AppSpace.space8,
-            bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance,
-        ),
-        verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
     ) {
-        // Detail view inside Albums / Artists / Folders
-        if (activeDetailBucket != null) {
-            item(key = "mus_detail_header") {
+        AnimatedContent(
+            targetState = activeDetailBucket,
+            contentKey = { it?.key ?: "__music_root__" },
+            transitionSpec = {
+                if (targetState != null && initialState == null) {
+                    // Expanding an album / artist / folder into its hero detail page
+                    (fadeIn(tween(260, easing = AppEasing.emphasizedDecelerate)) +
+                        scaleIn(AppSprings.openContainer(), initialScale = 0.96f)) togetherWith
+                        (fadeOut(tween(170, easing = AppEasing.standardAccelerate)) +
+                            scaleOut(tween(180), targetScale = 0.97f))
+                } else {
+                    // Collapsing back into the grid/list
+                    (fadeIn(tween(220, easing = AppEasing.emphasizedDecelerate)) +
+                        scaleIn(AppSprings.pageTransition(), initialScale = 0.97f)) togetherWith
+                        (fadeOut(tween(160, easing = AppEasing.standardAccelerate)) +
+                            scaleOut(tween(160), targetScale = 0.96f))
+                }
+            },
+            label = "musicAlbumExpand",
+        ) { detailBucket ->
+            val expandVisibilityScope = this@AnimatedContent
+            if (detailBucket != null) {
+                val detailListState = remember(detailBucket.key) { LazyListState() }
                 val isDark = AppTheme.isDark
                 val heroGradient = Brush.linearGradient(
                     colors = listOf(
@@ -1352,140 +1388,330 @@ fun PlayerMusicScreen(
                         currentSurfaceColor(SurfaceLevel.CARD),
                     ),
                 )
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(top = AppSpace.space8),
-                    verticalArrangement = Arrangement.spacedBy(AppSpace.space14),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
-                    ) {
-                        GlassCircleButton(
-                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.common_back),
-                            onClick = { selectedGroupKey = null },
-                        )
-                        Text(
-                            text = when (viewMode) {
-                                MusicViewMode.ALBUMS -> stringResource(R.string.player_view_albums_meta)
-                                MusicViewMode.ARTISTS -> stringResource(R.string.player_view_artists)
-                                else -> stringResource(R.string.player_view_albums)
-                            },
-                            style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                            color = scheme.onSurfaceVariant,
-                        )
-                    }
+                val coverShape = if (viewMode == MusicViewMode.ARTISTS) CircleShape else AppShapes.Lg
 
-                    DashboardCard(
-                        padding = PaddingValues(0.dp),
-                        clipContent = true,
-                    ) {
+                LazyColumn(
+                    state = detailListState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = detailContentPadding,
+                    verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
+                ) {
+                    item(key = "mus_detail_header") {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(heroGradient)
-                                .padding(AppSpace.space18),
-                            verticalArrangement = Arrangement.spacedBy(AppSpace.space16),
+                                .statusBarsPadding()
+                                .padding(top = AppSpace.space8),
+                            verticalArrangement = Arrangement.spacedBy(AppSpace.space14),
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(AppSpace.space16),
+                                horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
                             ) {
-                                val coverShape = if (viewMode == MusicViewMode.ARTISTS) CircleShape else AppShapes.Lg
-                                Box(
-                                    modifier = Modifier
-                                        .size(96.dp)
-                                        .origamiShadow(coverShape, ShadowLevel.E2, isDark)
-                                        .clip(coverShape)
-                                        .border(AppSizes.hairline, scheme.onSurface.copy(alpha = 0.08f), coverShape),
-                                ) {
-                                    FileThumbnail(
-                                        item = activeDetailBucket.coverItem,
-                                        size = 96.dp,
-                                        shape = coverShape,
-                                    )
-                                }
+                                GlassCircleButton(
+                                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = stringResource(R.string.common_back),
+                                    onClick = { selectedGroupKey = null },
+                                )
+                                Text(
+                                    text = when (viewMode) {
+                                        MusicViewMode.ALBUMS -> stringResource(R.string.player_view_albums_meta)
+                                        MusicViewMode.ARTISTS -> stringResource(R.string.player_view_artists)
+                                        else -> stringResource(R.string.player_view_albums)
+                                    },
+                                    style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+
+                            DashboardCard(
+                                padding = PaddingValues(0.dp),
+                                clipContent = true,
+                            ) {
                                 Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(heroGradient)
+                                        .padding(AppSpace.space18),
+                                    verticalArrangement = Arrangement.spacedBy(AppSpace.space16),
                                 ) {
-                                    Text(
-                                        text = activeDetailBucket.title,
-                                        style = AppText.TITLE2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                        color = scheme.onSurface,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    when (viewMode) {
-                                        MusicViewMode.ALBUMS -> {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
-                                            ) {
-                                                Text(
-                                                    text = stringResource(R.string.player_tracks_count, activeDetailBucket.tracks.size),
-                                                    style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                                    color = scheme.primary,
-                                                    maxLines = 1,
-                                                    softWrap = false,
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space16),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(96.dp)
+                                                .sharedElement(
+                                                    sharedContentState = rememberSharedContentState(key = "cover_${detailBucket.key}"),
+                                                    animatedVisibilityScope = this@AnimatedContent,
+                                                    boundsTransform = { _, _ -> spring(dampingRatio = 0.84f, stiffness = 360f) },
                                                 )
-                                                Text(
-                                                    text = "·",
-                                                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                                                    color = scheme.onSurfaceVariant,
-                                                )
-                                                Text(
-                                                    text = activeDetailBucket.subtitle,
-                                                    style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
-                                                    color = scheme.onSurfaceVariant,
-                                                    maxLines = 1,
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .basicMarquee(
-                                                            iterations = Int.MAX_VALUE,
-                                                            velocity = 28.dp,
-                                                        ),
-                                                )
-                                            }
-                                        }
-                                        MusicViewMode.ARTISTS -> {
-                                            val albCount = activeDetailBucket.subtitle.toIntOrNull() ?: 0
-                                            Text(
-                                                text = if (albCount > 0) {
-                                                    stringResource(R.string.player_artist_summary, albCount, activeDetailBucket.tracks.size)
-                                                } else {
-                                                    stringResource(R.string.player_tracks_count, activeDetailBucket.tracks.size)
-                                                },
-                                                style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
-                                                color = scheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                                .origamiShadow(coverShape, ShadowLevel.E2, isDark)
+                                                .clip(coverShape)
+                                                .border(AppSizes.hairline, scheme.onSurface.copy(alpha = 0.08f), coverShape),
+                                        ) {
+                                            FileThumbnail(
+                                                item = detailBucket.coverItem,
+                                                size = 96.dp,
+                                                shape = coverShape,
                                             )
                                         }
-                                        else -> {
+                                        Column(
+                                            modifier = Modifier.weight(1f),
+                                            verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
+                                        ) {
                                             Text(
-                                                text = stringResource(R.string.player_tracks_count, activeDetailBucket.tracks.size),
-                                                style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
-                                                color = scheme.onSurfaceVariant,
-                                                maxLines = 1,
+                                                text = detailBucket.title,
+                                                style = AppText.TITLE2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                                color = scheme.onSurface,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.sharedBounds(
+                                                    sharedContentState = rememberSharedContentState(key = "title_${detailBucket.key}"),
+                                                    animatedVisibilityScope = this@AnimatedContent,
+                                                    boundsTransform = { _, _ -> spring(dampingRatio = 0.86f, stiffness = 360f) },
+                                                ),
+                                            )
+                                            when (viewMode) {
+                                                MusicViewMode.ALBUMS -> {
+                                                    Row(
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
+                                                    ) {
+                                                        Text(
+                                                            text = stringResource(R.string.player_tracks_count, detailBucket.tracks.size),
+                                                            style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                                            color = scheme.primary,
+                                                            maxLines = 1,
+                                                            softWrap = false,
+                                                        )
+                                                        Text(
+                                                            text = "·",
+                                                            style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                                                            color = scheme.onSurfaceVariant,
+                                                        )
+                                                        Text(
+                                                            text = detailBucket.subtitle,
+                                                            style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                                                            color = scheme.onSurfaceVariant,
+                                                            maxLines = 1,
+                                                            modifier = Modifier
+                                                                .weight(1f)
+                                                                .basicMarquee(
+                                                                    iterations = Int.MAX_VALUE,
+                                                                    velocity = 28.dp,
+                                                                ),
+                                                        )
+                                                    }
+                                                }
+                                                MusicViewMode.ARTISTS -> {
+                                                    val albCount = detailBucket.subtitle.toIntOrNull() ?: 0
+                                                    Text(
+                                                        text = if (albCount > 0) {
+                                                            stringResource(R.string.player_artist_summary, albCount, detailBucket.tracks.size)
+                                                        } else {
+                                                            stringResource(R.string.player_tracks_count, detailBucket.tracks.size)
+                                                        },
+                                                        style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                                                        color = scheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                                else -> {
+                                                    Text(
+                                                        text = stringResource(R.string.player_tracks_count, detailBucket.tracks.size),
+                                                        style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                                                        color = scheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                                    ) {
+                                        Button(
+                                            onClick = { onPlayMusic(detailBucket.tracks.first(), detailBucket.tracks) },
+                                            shape = AppShapes.Full,
+                                            contentPadding = PaddingValues(horizontal = AppSpace.space18, vertical = AppSpace.space10),
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(AppSpace.space4))
+                                            Text(stringResource(R.string.player_play_all))
+                                        }
+                                        FilledTonalButton(
+                                            onClick = {
+                                                val shuffled = detailBucket.tracks.shuffled()
+                                                if (shuffled.isNotEmpty()) onPlayMusic(shuffled.first(), shuffled)
+                                            },
+                                            shape = AppShapes.Full,
+                                            contentPadding = PaddingValues(horizontal = AppSpace.space18, vertical = AppSpace.space10),
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(17.dp))
+                                            Spacer(Modifier.width(AppSpace.space4))
+                                            Text(stringResource(R.string.player_shuffle))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item(key = "mus_detail_tracks_card") {
+                        var tracksVisible by remember(detailBucket.key) { mutableStateOf(false) }
+                        LaunchedEffect(detailBucket.key) { tracksVisible = true }
+                        val tracksAlpha by animateFloatAsState(
+                            targetValue = if (tracksVisible) 1f else 0f,
+                            animationSpec = tween(260, delayMillis = 60, easing = AppEasing.emphasizedDecelerate),
+                            label = "detailTracksAlpha",
+                        )
+                        val tracksOffset by animateFloatAsState(
+                            targetValue = if (tracksVisible) 0f else 28f,
+                            animationSpec = spring(dampingRatio = 0.85f, stiffness = 340f),
+                            label = "detailTracksOffset",
+                        )
+                        DashboardCard(
+                            padding = PaddingValues(vertical = AppSpace.space4),
+                            modifier = Modifier.graphicsLayer {
+                                alpha = tracksAlpha
+                                translationY = tracksOffset
+                            },
+                        ) {
+                            Column {
+                                detailBucket.tracks.forEachIndexed { idx, track ->
+                                    if (idx > 0) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(
+                                                start = if (viewMode == MusicViewMode.ALBUMS) 52.dp else 72.dp,
+                                                end = AppSpace.space14,
+                                            ),
+                                            thickness = AppSizes.hairline,
+                                            color = scheme.outlineVariant.copy(alpha = 0.5f),
+                                        )
+                                    }
+                                    val active = track.path == activeTrackPath
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(
+                                                if (active) scheme.primaryContainer.copy(alpha = 0.45f)
+                                                else Color.Transparent,
+                                            ),
+                                    ) {
+                                        if (viewMode == MusicViewMode.ALBUMS) {
+                                            AlbumDetailTrackRow(
+                                                index = idx + 1,
+                                                item = track,
+                                                isActive = active,
+                                                onClick = { onPlayMusic(track, detailBucket.tracks) },
+                                            )
+                                        } else {
+                                            MusicTrackRow(
+                                                item = track,
+                                                isActive = active,
+                                                onClick = { onPlayMusic(track, detailBucket.tracks) },
                                             )
                                         }
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = detailContentPadding,
+                    verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
+                ) {
+                    // Main Header
+                    item(key = "mus_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(top = AppSpace.space8, bottom = AppSpace.space4),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = stringResource(R.string.nav_music),
+                                    style = AppText.LARGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                    color = scheme.onSurface,
+                                )
+                                Text(
+                                    text = when (viewMode) {
+                                        MusicViewMode.ALBUMS -> stringResource(R.string.player_albums_count, albumBuckets.size)
+                                        MusicViewMode.ARTISTS -> stringResource(R.string.player_artists_count, artistBuckets.size)
+                                        else -> stringResource(R.string.player_tracks_count, tracks.size)
+                                    },
+                                    style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
+                                GlassCircleButton(
+                                    icon = if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
+                                    contentDescription = stringResource(R.string.common_search),
+                                    active = searchOpen,
+                                    onClick = {
+                                        searchOpen = !searchOpen
+                                        if (!searchOpen) onSearchQueryChange("")
+                                    },
+                                )
+                                GlassCircleButton(
+                                    icon = if (scanProgress.isScanning) Icons.Rounded.Stop else Icons.Rounded.Refresh,
+                                    contentDescription = stringResource(if (scanProgress.isScanning) R.string.player_stop_scan else R.string.player_scan_now),
+                                    active = scanProgress.isScanning,
+                                    onClick = { if (scanProgress.isScanning) onCancelScan() else onScanAll() },
+                                )
+                            }
+                        }
+                    }
+
+                    // Expandable search bar
+                    item(key = "mus_search") {
+                        AnimatedVisibility(
+                            visible = searchOpen,
+                            enter = expandVertically(AppSprings.openContainer()) + fadeIn(tween(180)),
+                            exit = shrinkVertically(tween(180)) + fadeOut(tween(120)),
+                        ) {
+                            PlayerSearchField(
+                                query = browse.searchQuery,
+                                placeholder = stringResource(R.string.player_search_music),
+                                onQueryChange = onSearchQueryChange,
+                            )
+                        }
+                    }
+
+                    // Scan / metadata reading progress banner
+                    if (scanProgress.isScanning) {
+                        item(key = "mus_scan_banner") {
+                            ScanProgressBanner(progress = scanProgress, onCancel = onCancelScan)
+                        }
+                    }
+
+                    // Play All / Shuffle quick actions
+                    if (tracks.isNotEmpty()) {
+                        item(key = "mus_actions") {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                                horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Button(
-                                    onClick = { onPlayMusic(activeDetailBucket.tracks.first(), activeDetailBucket.tracks) },
+                                    onClick = { onPlayMusic(tracks.first(), tracks) },
                                     shape = AppShapes.Full,
-                                    contentPadding = PaddingValues(horizontal = AppSpace.space18, vertical = AppSpace.space10),
-                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = AppSpace.space16, vertical = AppSpace.space8),
                                 ) {
                                     Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(AppSpace.space4))
@@ -1493,12 +1719,11 @@ fun PlayerMusicScreen(
                                 }
                                 FilledTonalButton(
                                     onClick = {
-                                        val shuffled = activeDetailBucket.tracks.shuffled()
+                                        val shuffled = tracks.shuffled()
                                         if (shuffled.isNotEmpty()) onPlayMusic(shuffled.first(), shuffled)
                                     },
                                     shape = AppShapes.Full,
-                                    contentPadding = PaddingValues(horizontal = AppSpace.space18, vertical = AppSpace.space10),
-                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(horizontal = AppSpace.space14, vertical = AppSpace.space8),
                                 ) {
                                     Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(17.dp))
                                     Spacer(Modifier.width(AppSpace.space4))
@@ -1506,308 +1731,186 @@ fun PlayerMusicScreen(
                                 }
                             }
                         }
-                    }
-                }
-            }
 
-            item(key = "mus_detail_tracks_card") {
-                DashboardCard(padding = PaddingValues(vertical = AppSpace.space4)) {
-                    Column {
-                        activeDetailBucket.tracks.forEachIndexed { idx, track ->
-                            if (idx > 0) {
-                                HorizontalDivider(
-                                    modifier = Modifier.padding(
-                                        start = if (viewMode == MusicViewMode.ALBUMS) 52.dp else 72.dp,
-                                        end = AppSpace.space14,
-                                    ),
-                                    thickness = AppSizes.hairline,
-                                    color = scheme.outlineVariant.copy(alpha = 0.5f),
-                                )
-                            }
-                            val active = track.path == activeTrackPath
-                            Box(
+                        // View Mode Selector: Tracks / Albums / Artists / Folders
+                        item(key = "mus_view_modes") {
+                            Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(
-                                        if (active) scheme.primaryContainer.copy(alpha = 0.45f)
-                                        else Color.Transparent,
-                                    ),
+                                    .clip(AppShapes.Full)
+                                    .background(currentSurfaceColor(SurfaceLevel.CARD))
+                                    .padding(AppSpace.space4),
+                                horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
                             ) {
-                                if (viewMode == MusicViewMode.ALBUMS) {
-                                    AlbumDetailTrackRow(
-                                        index = idx + 1,
-                                        item = track,
-                                        isActive = active,
-                                        onClick = { onPlayMusic(track, activeDetailBucket.tracks) },
-                                    )
-                                } else {
-                                    MusicTrackRow(
-                                        item = track,
-                                        isActive = active,
-                                        onClick = { onPlayMusic(track, activeDetailBucket.tracks) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            return@LazyColumn
-        }
-
-        // Main Header
-        item(key = "mus_header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(top = AppSpace.space8, bottom = AppSpace.space4),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.nav_music),
-                        style = AppText.LARGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                        color = scheme.onSurface,
-                    )
-                    Text(
-                        text = when (viewMode) {
-                            MusicViewMode.ALBUMS -> stringResource(R.string.player_albums_count, albumBuckets.size)
-                            MusicViewMode.ARTISTS -> stringResource(R.string.player_artists_count, artistBuckets.size)
-                            else -> stringResource(R.string.player_tracks_count, tracks.size)
-                        },
-                        style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
-                    GlassCircleButton(
-                        icon = if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
-                        contentDescription = stringResource(R.string.common_search),
-                        active = searchOpen,
-                        onClick = {
-                            searchOpen = !searchOpen
-                            if (!searchOpen) onSearchQueryChange("")
-                        },
-                    )
-                    GlassCircleButton(
-                        icon = if (scanProgress.isScanning) Icons.Rounded.Stop else Icons.Rounded.Refresh,
-                        contentDescription = stringResource(if (scanProgress.isScanning) R.string.player_stop_scan else R.string.player_scan_now),
-                        active = scanProgress.isScanning,
-                        onClick = { if (scanProgress.isScanning) onCancelScan() else onScanAll() },
-                    )
-                }
-            }
-        }
-
-        // Expandable search bar
-        item(key = "mus_search") {
-            AnimatedVisibility(
-                visible = searchOpen,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut(),
-            ) {
-                PlayerSearchField(
-                    query = browse.searchQuery,
-                    placeholder = stringResource(R.string.player_search_music),
-                    onQueryChange = onSearchQueryChange,
-                )
-            }
-        }
-
-        // Scan / metadata reading progress banner
-        if (scanProgress.isScanning) {
-            item(key = "mus_scan_banner") {
-                ScanProgressBanner(progress = scanProgress, onCancel = onCancelScan)
-            }
-        }
-
-        // Play All / Shuffle quick actions
-        if (tracks.isNotEmpty()) {
-            item(key = "mus_actions") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Button(
-                        onClick = { onPlayMusic(tracks.first(), tracks) },
-                        shape = AppShapes.Full,
-                        contentPadding = PaddingValues(horizontal = AppSpace.space16, vertical = AppSpace.space8),
-                    ) {
-                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(AppSpace.space4))
-                        Text(stringResource(R.string.player_play_all))
-                    }
-                    FilledTonalButton(
-                        onClick = {
-                            val shuffled = tracks.shuffled()
-                            if (shuffled.isNotEmpty()) onPlayMusic(shuffled.first(), shuffled)
-                        },
-                        shape = AppShapes.Full,
-                        contentPadding = PaddingValues(horizontal = AppSpace.space14, vertical = AppSpace.space8),
-                    ) {
-                        Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(17.dp))
-                        Spacer(Modifier.width(AppSpace.space4))
-                        Text(stringResource(R.string.player_shuffle))
-                    }
-                }
-            }
-
-            // View Mode Selector: Tracks / Albums / Artists / Folders
-            item(key = "mus_view_modes") {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(AppShapes.Full)
-                        .background(currentSurfaceColor(SurfaceLevel.CARD))
-                        .padding(AppSpace.space4),
-                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
-                ) {
-                    MusicViewModeChip(
-                        label = stringResource(R.string.player_view_tracks),
-                        icon = Icons.Rounded.LibraryMusic,
-                        selected = viewMode == MusicViewMode.TRACKS,
-                        onClick = {
-                            viewMode = MusicViewMode.TRACKS
-                            selectedGroupKey = null
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    MusicViewModeChip(
-                        label = stringResource(R.string.player_view_albums_meta),
-                        icon = Icons.Rounded.Album,
-                        selected = viewMode == MusicViewMode.ALBUMS,
-                        onClick = {
-                            viewMode = MusicViewMode.ALBUMS
-                            selectedGroupKey = null
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    MusicViewModeChip(
-                        label = stringResource(R.string.player_view_artists),
-                        icon = Icons.Rounded.Person,
-                        selected = viewMode == MusicViewMode.ARTISTS,
-                        onClick = {
-                            viewMode = MusicViewMode.ARTISTS
-                            selectedGroupKey = null
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    MusicViewModeChip(
-                        label = stringResource(R.string.player_view_albums),
-                        icon = Icons.Rounded.Folder,
-                        selected = viewMode == MusicViewMode.FOLDERS,
-                        onClick = {
-                            viewMode = MusicViewMode.FOLDERS
-                            selectedGroupKey = null
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-
-        // Source chips (whitelist folders)
-        item(key = "mus_sources") {
-            MediaSourceChipRow(
-                selectedKey = browse.selectedSourceKey,
-                showLocalChip = hasLocalMusicFolder,
-                localLabel = stringResource(R.string.player_source_local_music),
-                folders = musicFolders,
-                onSelectSource = {
-                    selectedGroupKey = null
-                    onSelectSource(it)
-                },
-                onAddFolder = onOpenFolderPicker,
-            )
-        }
-
-        if (tracks.isEmpty() && !scanProgress.isScanning) {
-            item(key = "mus_empty") {
-                EmptyStateView(
-                    icon = Icons.Rounded.MusicNote,
-                    title = stringResource(R.string.player_empty_music_title),
-                    description = stringResource(R.string.player_empty_music_whitelist_desc),
-                    actionLabel = stringResource(R.string.player_add_folder),
-                    onAction = onOpenFolderPicker,
-                )
-            }
-        } else {
-            when (viewMode) {
-                MusicViewMode.TRACKS -> {
-                    items(tracks, key = { "m_${it.path}" }) { track ->
-                        val active = track.path == activeTrackPath
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(AppShapes.Md)
-                                .background(
-                                    if (active) scheme.primaryContainer.copy(alpha = 0.55f)
-                                    else currentSurfaceColor(SurfaceLevel.CARD),
-                                ),
-                        ) {
-                            MusicTrackRow(
-                                item = track,
-                                isActive = active,
-                                onClick = { onPlayMusic(track, tracks) },
-                            )
-                        }
-                    }
-                }
-
-                MusicViewMode.ALBUMS -> {
-                    val albumRows = albumBuckets.chunked(2)
-                    items(albumRows, key = { row -> "alb_row_${row.joinToString("_") { it.key }}" }) { pair ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
-                        ) {
-                            pair.forEach { bucket ->
-                                AlbumGridCard(
-                                    bucket = bucket,
-                                    onClick = { selectedGroupKey = bucket.key },
-                                    onPlay = { onPlayMusic(bucket.tracks.first(), bucket.tracks) },
+                                MusicViewModeChip(
+                                    label = stringResource(R.string.player_view_tracks),
+                                    icon = Icons.Rounded.LibraryMusic,
+                                    selected = viewMode == MusicViewMode.TRACKS,
+                                    onClick = {
+                                        viewMode = MusicViewMode.TRACKS
+                                        selectedGroupKey = null
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                MusicViewModeChip(
+                                    label = stringResource(R.string.player_view_albums_meta),
+                                    icon = Icons.Rounded.Album,
+                                    selected = viewMode == MusicViewMode.ALBUMS,
+                                    onClick = {
+                                        viewMode = MusicViewMode.ALBUMS
+                                        selectedGroupKey = null
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                MusicViewModeChip(
+                                    label = stringResource(R.string.player_view_artists),
+                                    icon = Icons.Rounded.Person,
+                                    selected = viewMode == MusicViewMode.ARTISTS,
+                                    onClick = {
+                                        viewMode = MusicViewMode.ARTISTS
+                                        selectedGroupKey = null
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                MusicViewModeChip(
+                                    label = stringResource(R.string.player_view_albums),
+                                    icon = Icons.Rounded.Folder,
+                                    selected = viewMode == MusicViewMode.FOLDERS,
+                                    onClick = {
+                                        viewMode = MusicViewMode.FOLDERS
+                                        selectedGroupKey = null
+                                    },
                                     modifier = Modifier.weight(1f),
                                 )
                             }
-                            if (pair.size == 1) {
-                                Spacer(Modifier.weight(1f))
+                        }
+                    }
+
+                    // Source chips (whitelist folders)
+                    item(key = "mus_sources") {
+                        MediaSourceChipRow(
+                            selectedKey = browse.selectedSourceKey,
+                            showLocalChip = hasLocalMusicFolder,
+                            localLabel = stringResource(R.string.player_source_local_music),
+                            folders = musicFolders,
+                            onSelectSource = {
+                                selectedGroupKey = null
+                                onSelectSource(it)
+                            },
+                            onAddFolder = onOpenFolderPicker,
+                        )
+                    }
+
+                    if (tracks.isEmpty() && !scanProgress.isScanning) {
+                        item(key = "mus_empty") {
+                            EmptyStateView(
+                                icon = Icons.Rounded.MusicNote,
+                                title = stringResource(R.string.player_empty_music_title),
+                                description = stringResource(R.string.player_empty_music_whitelist_desc),
+                                actionLabel = stringResource(R.string.player_add_folder),
+                                onAction = onOpenFolderPicker,
+                            )
+                        }
+                    } else {
+                        item(key = "mus_mode_content") {
+                            AnimatedContent(
+                                targetState = viewMode,
+                                transitionSpec = {
+                                    val forward = targetState.ordinal > initialState.ordinal
+                                    (slideInHorizontally(tween(240, easing = AppEasing.emphasizedDecelerate)) { if (forward) it / 10 else -it / 10 } +
+                                        fadeIn(tween(200))) togetherWith
+                                        (slideOutHorizontally(tween(170, easing = AppEasing.standardAccelerate)) { if (forward) -it / 14 else it / 14 } +
+                                            fadeOut(tween(130)))
+                                },
+                                label = "musicViewModeSwitch",
+                            ) { mode ->
+                                Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space12)) {
+                                    when (mode) {
+                                        MusicViewMode.TRACKS -> {
+                                            tracks.forEach { track ->
+                                                val active = track.path == activeTrackPath
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(AppShapes.Md)
+                                                        .background(
+                                                            if (active) scheme.primaryContainer.copy(alpha = 0.55f)
+                                                            else currentSurfaceColor(SurfaceLevel.CARD),
+                                                        ),
+                                                ) {
+                                                    MusicTrackRow(
+                                                        item = track,
+                                                        isActive = active,
+                                                        onClick = { onPlayMusic(track, tracks) },
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        MusicViewMode.ALBUMS -> {
+                                            albumBuckets.chunked(2).forEach { pair ->
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
+                                                ) {
+                                                    pair.forEach { bucket ->
+                                                        AlbumGridCard(
+                                                            bucket = bucket,
+                                                            sharedTransitionScope = this@SharedTransitionLayout,
+                                                            animatedVisibilityScope = expandVisibilityScope,
+                                                            onClick = { selectedGroupKey = bucket.key },
+                                                            onPlay = { onPlayMusic(bucket.tracks.first(), bucket.tracks) },
+                                                            modifier = Modifier.weight(1f),
+                                                        )
+                                                    }
+                                                    if (pair.size == 1) {
+                                                        Spacer(Modifier.weight(1f))
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        MusicViewMode.ARTISTS -> {
+                                            artistBuckets.forEach { bucket ->
+                                                val albCount = bucket.subtitle.toIntOrNull() ?: 0
+                                                val artistSub = if (albCount > 0) {
+                                                    stringResource(R.string.player_artist_summary, albCount, bucket.tracks.size)
+                                                } else {
+                                                    stringResource(R.string.player_tracks_count, bucket.tracks.size)
+                                                }
+                                                MusicGroupListCard(
+                                                    bucketKey = bucket.key,
+                                                    title = bucket.title,
+                                                    subtitle = artistSub,
+                                                    coverItem = bucket.coverItem,
+                                                    circularCover = true,
+                                                    sharedTransitionScope = this@SharedTransitionLayout,
+                                                    animatedVisibilityScope = expandVisibilityScope,
+                                                    onClick = { selectedGroupKey = bucket.key },
+                                                    onPlay = { onPlayMusic(bucket.tracks.first(), bucket.tracks) },
+                                                )
+                                            }
+                                        }
+
+                                        MusicViewMode.FOLDERS -> {
+                                            folderBuckets.forEach { bucket ->
+                                                MusicGroupListCard(
+                                                    bucketKey = bucket.key,
+                                                    title = bucket.title,
+                                                    subtitle = stringResource(R.string.player_tracks_count, bucket.tracks.size),
+                                                    coverItem = bucket.coverItem,
+                                                    circularCover = false,
+                                                    sharedTransitionScope = this@SharedTransitionLayout,
+                                                    animatedVisibilityScope = expandVisibilityScope,
+                                                    onClick = { selectedGroupKey = bucket.key },
+                                                    onPlay = { onPlayMusic(bucket.tracks.first(), bucket.tracks) },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
-                    }
-                }
-
-                MusicViewMode.ARTISTS -> {
-                    items(artistBuckets, key = { it.key }) { bucket ->
-                        val albCount = bucket.subtitle.toIntOrNull() ?: 0
-                        val artistSub = if (albCount > 0) {
-                            stringResource(R.string.player_artist_summary, albCount, bucket.tracks.size)
-                        } else {
-                            stringResource(R.string.player_tracks_count, bucket.tracks.size)
-                        }
-                        MusicGroupListCard(
-                            title = bucket.title,
-                            subtitle = artistSub,
-                            coverItem = bucket.coverItem,
-                            circularCover = true,
-                            onClick = { selectedGroupKey = bucket.key },
-                            onPlay = { onPlayMusic(bucket.tracks.first(), bucket.tracks) },
-                        )
-                    }
-                }
-
-                MusicViewMode.FOLDERS -> {
-                    items(folderBuckets, key = { it.key }) { bucket ->
-                        MusicGroupListCard(
-                            title = bucket.title,
-                            subtitle = stringResource(R.string.player_tracks_count, bucket.tracks.size),
-                            coverItem = bucket.coverItem,
-                            circularCover = false,
-                            onClick = { selectedGroupKey = bucket.key },
-                            onPlay = { onPlayMusic(bucket.tracks.first(), bucket.tracks) },
-                        )
                     }
                 }
             }
@@ -1824,8 +1927,21 @@ private fun MusicViewModeChip(
     modifier: Modifier = Modifier,
 ) {
     val scheme = AppTheme.colorScheme
-    val bg = if (selected) scheme.primaryContainer else Color.Transparent
-    val fg = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant
+    val bg by animateColorAsState(
+        targetValue = if (selected) scheme.primaryContainer else Color.Transparent,
+        animationSpec = tween(220, easing = AppEasing.standard),
+        label = "modeChipBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = if (selected) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+        animationSpec = tween(200, easing = AppEasing.standard),
+        label = "modeChipFg",
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1.1f else 1f,
+        animationSpec = AppSprings.cardPress(),
+        label = "modeChipIconScale",
+    )
     Row(
         modifier = modifier
             .clip(AppShapes.Full)
@@ -1835,7 +1951,17 @@ private fun MusicViewModeChip(
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = fg, modifier = Modifier.size(14.dp))
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = fg,
+            modifier = Modifier
+                .size(14.dp)
+                .graphicsLayer {
+                    scaleX = iconScale
+                    scaleY = iconScale
+                },
+        )
         Spacer(Modifier.width(AppSpace.space4))
         Text(
             text = label,
@@ -1847,116 +1973,131 @@ private fun MusicViewModeChip(
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun AlbumGridCard(
     bucket: MusicGroupBucket,
+    sharedTransitionScope: SharedTransitionScope,
+    animatedVisibilityScope: AnimatedVisibilityScope,
     onClick: () -> Unit,
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = AppTheme.colorScheme
     val isDark = AppTheme.isDark
-    DashboardCard(
-        modifier = modifier,
-        padding = PaddingValues(0.dp),
-        clipContent = true,
-        onClick = onClick,
-    ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            // Edge-to-edge square cover with subtle corner scrim + quick play button
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(1f),
-            ) {
-                FileThumbnail(
-                    item = bucket.coverItem,
-                    size = null,
-                    shape = androidx.compose.ui.graphics.RectangleShape,
-                    modifier = Modifier.fillMaxSize(),
-                )
+    with(sharedTransitionScope) {
+        DashboardCard(
+            modifier = modifier,
+            padding = PaddingValues(0.dp),
+            clipContent = true,
+            onClick = onClick,
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // Edge-to-edge square cover with subtle corner scrim + quick play button
                 Box(
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(54.dp)
-                        .background(
-                            Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.36f)),
-                            ),
+                        .aspectRatio(1f)
+                        .sharedElement(
+                            sharedContentState = rememberSharedContentState(key = "cover_${bucket.key}"),
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            boundsTransform = { _, _ -> spring(dampingRatio = 0.84f, stiffness = 360f) },
                         ),
-                )
-                // Floating translucent play button (plays entire album immediately)
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(AppSpace.space8)
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (isDark) Color.Black.copy(alpha = 0.52f)
-                            else Color.White.copy(alpha = 0.90f),
-                        )
-                        .border(
-                            0.75.dp,
-                            if (isDark) Color.White.copy(alpha = 0.22f)
-                            else Color.Black.copy(alpha = 0.06f),
-                            CircleShape,
-                        )
-                        .clickable(onClick = onPlay),
-                    contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(R.string.player_play_all),
-                        tint = if (isDark) Color.White else scheme.primary,
-                        modifier = Modifier.size(20.dp),
+                    FileThumbnail(
+                        item = bucket.coverItem,
+                        size = null,
+                        shape = androidx.compose.ui.graphics.RectangleShape,
+                        modifier = Modifier.fillMaxSize(),
                     )
-                }
-            }
-
-            // Album title + [track count on LEFT (never truncated) | scrolling marquee artist on RIGHT]
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AppSpace.space12, vertical = AppSpace.space10),
-                verticalArrangement = Arrangement.spacedBy(AppSpace.space4),
-            ) {
-                Text(
-                    text = bucket.title,
-                    style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
-                ) {
-                    Text(
-                        text = stringResource(R.string.player_tracks_count, bucket.tracks.size),
-                        style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                        color = scheme.primary,
-                        maxLines = 1,
-                        softWrap = false,
+                    Box(
                         modifier = Modifier
-                            .clip(AppShapes.Full)
-                            .background(scheme.primaryContainer.copy(alpha = if (isDark) 0.48f else 0.65f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
-                    )
-                    Text(
-                        text = bucket.subtitle,
-                        style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        modifier = Modifier
-                            .weight(1f)
-                            .basicMarquee(
-                                iterations = Int.MAX_VALUE,
-                                velocity = 28.dp,
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(54.dp)
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.36f)),
+                                ),
                             ),
                     )
+                    // Floating translucent play button (plays entire album immediately)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(AppSpace.space8)
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(
+                                if (isDark) Color.Black.copy(alpha = 0.52f)
+                                else Color.White.copy(alpha = 0.90f),
+                            )
+                            .border(
+                                0.75.dp,
+                                if (isDark) Color.White.copy(alpha = 0.22f)
+                                else Color.Black.copy(alpha = 0.06f),
+                                CircleShape,
+                            )
+                            .clickable(onClick = onPlay),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = stringResource(R.string.player_play_all),
+                            tint = if (isDark) Color.White else scheme.primary,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+
+                // Album title + [track count on LEFT (never truncated) | scrolling marquee artist on RIGHT]
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AppSpace.space12, vertical = AppSpace.space10),
+                    verticalArrangement = Arrangement.spacedBy(AppSpace.space4),
+                ) {
+                    Text(
+                        text = bucket.title,
+                        style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.sharedBounds(
+                            sharedContentState = rememberSharedContentState(key = "title_${bucket.key}"),
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            boundsTransform = { _, _ -> spring(dampingRatio = 0.86f, stiffness = 360f) },
+                        ),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.player_tracks_count, bucket.tracks.size),
+                            style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = scheme.primary,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier
+                                .clip(AppShapes.Full)
+                                .background(scheme.primaryContainer.copy(alpha = if (isDark) 0.48f else 0.65f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        )
+                        Text(
+                            text = bucket.subtitle,
+                            style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .weight(1f)
+                                .basicMarquee(
+                                    iterations = Int.MAX_VALUE,
+                                    velocity = 28.dp,
+                                ),
+                        )
+                    }
                 }
             }
         }
@@ -2034,63 +2175,79 @@ private fun AlbumDetailTrackRow(
     }
 }
 
+@OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 private fun MusicGroupListCard(
+    bucketKey: String,
     title: String,
     subtitle: String,
     coverItem: FileItem,
     circularCover: Boolean,
+    sharedTransitionScope: SharedTransitionScope,
+    animatedVisibilityScope: AnimatedVisibilityScope,
     onClick: () -> Unit,
     onPlay: () -> Unit,
 ) {
     val scheme = AppTheme.colorScheme
-    DashboardCard(
-        padding = PaddingValues(horizontal = AppSpace.space14, vertical = AppSpace.space10),
-        onClick = onClick,
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
+    with(sharedTransitionScope) {
+        DashboardCard(
+            padding = PaddingValues(horizontal = AppSpace.space14, vertical = AppSpace.space10),
+            onClick = onClick,
         ) {
-            FileThumbnail(
-                item = coverItem,
-                size = 50.dp,
-                shape = if (circularCover) CircleShape else AppShapes.Sm,
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
             ) {
-                Text(
-                    text = title,
-                    style = AppText.BODY.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                FileThumbnail(
+                    item = coverItem,
+                    size = 50.dp,
+                    shape = if (circularCover) CircleShape else AppShapes.Sm,
+                    modifier = Modifier.sharedElement(
+                        sharedContentState = rememberSharedContentState(key = "cover_$bucketKey"),
+                        animatedVisibilityScope = animatedVisibilityScope,
+                        boundsTransform = { _, _ -> spring(dampingRatio = 0.84f, stiffness = 360f) },
+                    ),
                 )
-                Text(
-                    text = subtitle,
-                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            IconButton(onClick = onPlay, modifier = Modifier.size(36.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = AppText.BODY.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.sharedBounds(
+                            sharedContentState = rememberSharedContentState(key = "title_$bucketKey"),
+                            animatedVisibilityScope = animatedVisibilityScope,
+                            boundsTransform = { _, _ -> spring(dampingRatio = 0.86f, stiffness = 360f) },
+                        ),
+                    )
+                    Text(
+                        text = subtitle,
+                        style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = onPlay, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(R.string.media_play),
+                        tint = scheme.primary,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
                 Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = stringResource(R.string.media_play),
-                    tint = scheme.primary,
-                    modifier = Modifier.size(22.dp),
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
                 )
             }
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
         }
     }
 }
