@@ -470,7 +470,7 @@
     <string name="about_oss_datastore">テーマ、並べ替え、クイックバー、再生履歴設定を保存する非同期ストレージ。</string>
     <string name="about_oss_coroutines">スキャン、転送、ストリーミング、ドキュメント解析を駆動する構造化並行処理。</string>
     <string name="about_oss_prism_ver">デザイン参考</string>
-    <string name="about_oss_prism_lic">オープンソース参考</string>
+    <string name="about_oss_prism_lic">GPL-3.0</string>
     <string name="about_oss_prism_desc">ビジュアル仕様、角丸レイヤー、リスト余白設計の参考。</string>
     <string name="about_title">アプリ情報</string>
     <string name="about_developer">開発者</string>

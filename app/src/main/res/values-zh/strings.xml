@@ -470,7 +470,7 @@
     <string name="about_oss_datastore">异步偏好设置存储，用于主题、排序、快捷栏与播放历史设置。</string>
     <string name="about_oss_coroutines">结构化并发框架，驱动扫描、传输、流媒体与文档解析任务。</string>
     <string name="about_oss_prism_ver">设计参考</string>
-    <string name="about_oss_prism_lic">开源参考</string>
+    <string name="about_oss_prism_lic">GPL-3.0</string>
     <string name="about_oss_prism_desc">视觉规范、圆角分层与列表留白体系参考。</string>
     <string name="about_title">关于</string>
     <string name="about_developer">开发者</string>

@@ -10,6 +10,10 @@
 </p>
 
 <p align="center">
+  <a href="README.en.md">English</a> · <strong>简体中文</strong>
+</p>
+
+<p align="center">
   <a href="https://github.com/qwasd7680/OrigamiFiles/releases/latest"><strong>下载 APK</strong></a> ·
   <a href="#安装与更新">安装说明</a> ·
   <a href="https://github.com/qwasd7680/OrigamiFiles/issues">反馈问题</a>
@@ -67,10 +71,10 @@
 - **整理存储空间**　自定义首页卡片，按类型浏览文件，扫描大文件、临时文件和 APK。
 - **浏览本地文件**　访问内部存储与外置存储，直接浏览 ZIP 内容，支持压缩与解压。已 Root 的设备可在授权后访问受保护目录。
 - **快速定位目录**　把常用的本地、Root 或远程目录固定在文件页顶部。按序号排列文件名，识别 `EP03`、`S01E04` 和 `第12话` 等集数。
-- **连接 NAS**　从「文件 → 远程」添加 SMB、FTP 或 SFTP 服务器，直接预览图片、播放音视频，或批量下载文件和整个文件夹。连接凭据加密保存，SFTP 支持校验主机指纹。
+- **连接 NAS**　从「文件 → 远程」添加 SMB、FTP、SFTP 或 WebDAV 服务器，直接预览图片、播放音视频，或批量下载文件和整个文件夹。连接凭据加密保存，SFTP 支持校验主机指纹。
 - **预览文档**　内置 PDF 分页与缩放、文本与代码预览，也能查看 DOCX、XLSX、PPTX、CSV 等文件。
 - **跟踪传输进度**　复制、移动、压缩、解压或下载时，悬浮进度条会显示任务进度。点开「设置 → 传输任务队列」可查看详情。
-- **调整外观**　支持动态取色、深色与 OLED 纯黑模式，可在悬浮和停靠式底部导航之间切换。
+- **调整外观与语言**　支持动态取色、深色与 OLED 纯黑模式，可在悬浮和停靠式底部导航之间切换，并内置简体中文、English、日本語界面。
 
 <sub>以上界面均截自运行 Origami Files 的 Android 模拟器。歌曲、歌词和视频为演示素材，专辑图与视频画面由 AI 生成。</sub>
 
@@ -85,3 +89,7 @@
 ## 技术与致谢
 
 Origami Files 使用 Kotlin、Jetpack Compose 和 Material 3 Expressive 构建，界面设计参考 [prism_ui](https://github.com/chen08209/prism_ui)。项目的[设计规范](DESIGN.md)和[依赖版本](gradle/libs.versions.toml)可在仓库中查看。第三方组件的许可信息见「设置 → 关于 → Origami Files → 核心开源组件」。
+
+## 许可证
+
+本项目基于 [GNU General Public License v3.0](LICENSE) 协议开源。

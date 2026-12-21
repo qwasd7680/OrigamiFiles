@@ -471,7 +471,7 @@
     <string name="about_oss_datastore">Async preferences storage for theme, sorting, quick bar, and history.</string>
     <string name="about_oss_coroutines">Structured concurrency for scanning, transfers, streaming, and parsing.</string>
     <string name="about_oss_prism_ver">Design ref</string>
-    <string name="about_oss_prism_lic">Open source ref</string>
+    <string name="about_oss_prism_lic">GPL-3.0</string>
     <string name="about_oss_prism_desc">Reference for visual language, corner layering, and list spacing.</string>
     <string name="about_title">About</string>
     <string name="about_developer">Developer</string>
