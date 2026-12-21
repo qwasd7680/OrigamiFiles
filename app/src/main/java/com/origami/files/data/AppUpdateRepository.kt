@@ -324,7 +324,9 @@ class AppUpdateRepository(private val context: Context) {
 
             for (abi in supportedAbis) {
                 val abiLower = abi.lowercase()
-                val match = apks.firstOrNull { it.name.lowercase().contains(abiLower) }
+                // Use token boundaries so "x86" never falsely matches "x86_64"
+                val abiPattern = Regex("(^|[^a-z0-9_])${Regex.escape(abiLower)}([^a-z0-9_]|$)")
+                val match = apks.firstOrNull { abiPattern.containsMatchIn(it.name.lowercase()) }
                 if (match != null) return match
             }
 

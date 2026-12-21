@@ -141,5 +141,29 @@ class AppUpdateRepositoryTest {
             "app-armeabi-v7a.apk",
             AppUpdateRepository.selectBestApkAsset(abiMismatchFallback, listOf("arm64-v8a"))?.name,
         )
+
+        val x86VsX8664 = listOf(
+            AppReleaseAsset("OrigamiFiles-v1.1.0-x86_64.apk", "https://example.com/x86_64.apk", 200L),
+            AppReleaseAsset("OrigamiFiles-v1.1.0-x86.apk", "https://example.com/x86.apk", 180L),
+            AppReleaseAsset("OrigamiFiles-v1.1.0-arm64-v8a.apk", "https://example.com/arm64.apk", 210L),
+            AppReleaseAsset("OrigamiFiles-v1.1.0-armeabi-v7a.apk", "https://example.com/armv7.apk", 190L),
+            AppReleaseAsset("OrigamiFiles-v1.1.0-universal.apk", "https://example.com/uni.apk", 350L),
+        )
+        assertEquals(
+            "OrigamiFiles-v1.1.0-x86.apk",
+            AppUpdateRepository.selectBestApkAsset(x86VsX8664, listOf("x86"))?.name,
+        )
+        assertEquals(
+            "OrigamiFiles-v1.1.0-x86_64.apk",
+            AppUpdateRepository.selectBestApkAsset(x86VsX8664, listOf("x86_64", "x86"))?.name,
+        )
+        assertEquals(
+            "OrigamiFiles-v1.1.0-arm64-v8a.apk",
+            AppUpdateRepository.selectBestApkAsset(x86VsX8664, listOf("arm64-v8a", "armeabi-v7a"))?.name,
+        )
+        assertEquals(
+            "OrigamiFiles-v1.1.0-armeabi-v7a.apk",
+            AppUpdateRepository.selectBestApkAsset(x86VsX8664, listOf("armeabi-v7a", "armeabi"))?.name,
+        )
     }
 }
