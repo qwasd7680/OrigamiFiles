@@ -58,10 +58,19 @@ class PipelinedChunkStream(
     companion object {
         const val DEFAULT_CHUNK_SIZE: Int = 1024 * 1024 // 1 MB aligned to SMB2 large MTU reads
         const val DEFAULT_PREFETCH_CHUNKS: Int = 6 // 6 MB read-ahead window
+        const val PROBE_CHUNK_SIZE: Int = 256 * 1024 // 256 KB lightweight probe reads
+        const val PROBE_PREFETCH_CHUNKS: Int = 1 // 256 KB read-ahead so thumbnails never starve playback
         private val workerId = AtomicInteger(1)
+        private val probeWorkerId = AtomicInteger(1)
         internal val sharedExecutor: ExecutorService = Executors.newFixedThreadPool(4) { runnable ->
             Thread(runnable, "origami-smb-prefetch-${workerId.getAndIncrement()}").apply {
                 isDaemon = true
+            }
+        }
+        internal val probeExecutor: ExecutorService = Executors.newFixedThreadPool(2) { runnable ->
+            Thread(runnable, "origami-smb-probe-${probeWorkerId.getAndIncrement()}").apply {
+                isDaemon = true
+                priority = Thread.MIN_PRIORITY
             }
         }
     }

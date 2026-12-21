@@ -90,7 +90,7 @@ class RemoteRandomAccessByteSource(
         }
         val buf = ByteArray(clamped)
         var filled = 0
-        repository.openBlockingStreamAt(connectionId, remotePath, offset, cache).use { stream ->
+        repository.openProbeStreamAt(connectionId, remotePath, offset, cache).use { stream ->
             if (this.length < 0L && stream.totalLength >= 0L) {
                 this.length = stream.totalLength
             }

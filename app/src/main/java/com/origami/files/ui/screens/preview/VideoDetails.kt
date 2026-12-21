@@ -98,8 +98,16 @@ internal fun VideoDetails(
                         style = AppText.FOOTNOTE.style(fontFamily = font),
                         modifier = Modifier.padding(start = margin, top = AppSpace.space8))
                 }
-                if (state.withoutSidecars) {
-                    Text("已跳过外挂字幕重试", style = AppText.FOOTNOTE.style(fontFamily = font),
+                if (state.withoutSidecars || state.mutedCaptions) {
+                    val captionHint = if (state.mutedCaptions && state.withoutSidecars) {
+                        "已关闭字幕重试"
+                    } else if (state.withoutSidecars) {
+                        "已跳过外挂字幕重试"
+                    } else {
+                        "已关闭字幕"
+                    }
+                    Text(captionHint, style = AppText.FOOTNOTE.style(fontFamily = font),
+                        color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = margin, top = AppSpace.space8))
                 }
             }

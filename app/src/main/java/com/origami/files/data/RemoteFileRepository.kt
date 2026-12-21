@@ -19,6 +19,17 @@ interface RemoteFileRepository {
         chunkCache: ChunkBlockCache?,
     ): RemoteStream = openBlockingStreamAt(connectionId, remotePath, offset)
 
+    /**
+     * Lightweight stream for background metadata/thumbnail probes. Implementations should keep
+     * this isolated from live playback connections, prefetch windows, and executors.
+     */
+    fun openProbeStreamAt(
+        connectionId: String,
+        remotePath: String,
+        offset: Long,
+        chunkCache: ChunkBlockCache? = null,
+    ): RemoteStream = openBlockingStreamAt(connectionId, remotePath, offset, chunkCache)
+
     suspend fun testConnection(config: SmbConnectionConfig): Result<Int>
 
     suspend fun listDirectory(

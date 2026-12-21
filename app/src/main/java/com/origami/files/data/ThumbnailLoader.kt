@@ -25,8 +25,11 @@ import coil3.key.Keyer
 import coil3.memory.MemoryCache
 import coil3.request.Options
 import com.origami.files.ui.theme.FileCategory
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.nio.ByteBuffer
@@ -470,6 +473,25 @@ private fun isNearlyBlackFrame(bmp: Bitmap): Boolean {
 }
 
 /**
+ * Coordinates background remote video thumbnail probes with active ExoPlayer initialization
+ * so MediaMetadataRetriever never competes with live playback for SMB bandwidth or decoders.
+ */
+object PlaybackProbeGate {
+    private val initializing = MutableStateFlow(false)
+
+    fun setInitializing(active: Boolean) {
+        initializing.value = active
+    }
+
+    suspend fun awaitReady(timeoutMs: Long = 6_000L) {
+        if (!initializing.value) return
+        withTimeoutOrNull(timeoutMs) {
+            initializing.first { !it }
+        }
+    }
+}
+
+/**
  * Bounded MediaDataSource allowing MediaMetadataRetriever to extract the first frame of a
  * remote SMB / FTP / SFTP video without downloading the full file.
  */
@@ -478,7 +500,7 @@ private class RemoteMediaMetadataDataSource(
     private val connectionId: String,
     private val remotePath: String,
     private val knownSize: Long,
-    private val maxTotalBytesRead: Long = 24L * 1024L * 1024L,
+    private val maxTotalBytesRead: Long = 12L * 1024L * 1024L,
 ) : MediaDataSource() {
     private val chunkCache = ChunkBlockCache(maxChunks = 4)
     private var stream: RemoteStream? = null
@@ -489,7 +511,7 @@ private class RemoteMediaMetadataDataSource(
     override fun getSize(): Long {
         if (resolvedSize > 0L) return resolvedSize
         return runCatching {
-            val s = repository.openBlockingStreamAt(connectionId, remotePath, 0L, chunkCache)
+            val s = repository.openProbeStreamAt(connectionId, remotePath, 0L, chunkCache)
             resolvedSize = s.totalLength
             stream = s
             streamPos = 0L
@@ -506,7 +528,7 @@ private class RemoteMediaMetadataDataSource(
                 stream!!
             } else {
                 closeStream()
-                val opened = repository.openBlockingStreamAt(connectionId, remotePath, position, chunkCache)
+                val opened = repository.openProbeStreamAt(connectionId, remotePath, position, chunkCache)
                 if (resolvedSize <= 0L && opened.totalLength > 0L) {
                     resolvedSize = opened.totalLength
                 }
@@ -541,21 +563,26 @@ class RemoteMediaThumbFetcher(
     private val data: RemoteMediaThumbRequest,
 ) : Fetcher {
     companion object {
-        // Bound concurrent SMB/FTP/SFTP thumbnail probes so fast scrolling never saturates the NAS
-        private val probeSemaphore = Semaphore(2)
+        // Strictly serialize remote video thumbnail probes so SMB & hardware decoders stay responsive
+        private val probeSemaphore = Semaphore(1)
     }
 
-    override suspend fun fetch(): FetchResult? = probeSemaphore.withPermit {
-        val bmp = when (data.category) {
-            FileCategory.AUDIO -> fetchRemoteAudioCover()
-            FileCategory.VIDEO -> fetchRemoteVideoFrame()
-            else -> null
-        } ?: return@withPermit null
-        ImageFetchResult(
-            image = bmp.asImage(),
-            isSampled = true,
-            dataSource = DataSource.NETWORK,
-        )
+    override suspend fun fetch(): FetchResult? {
+        if (data.category == FileCategory.VIDEO) {
+            PlaybackProbeGate.awaitReady()
+        }
+        return probeSemaphore.withPermit {
+            val bmp = when (data.category) {
+                FileCategory.AUDIO -> fetchRemoteAudioCover()
+                FileCategory.VIDEO -> fetchRemoteVideoFrame()
+                else -> null
+            } ?: return@withPermit null
+            ImageFetchResult(
+                image = bmp.asImage(),
+                isSampled = true,
+                dataSource = DataSource.NETWORK,
+            )
+        }
     }
 
     private fun fetchRemoteAudioCover(): Bitmap? = runCatching {

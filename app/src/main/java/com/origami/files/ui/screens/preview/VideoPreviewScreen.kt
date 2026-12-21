@@ -3,8 +3,13 @@
 package com.origami.files.ui.screens.preview
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.ActivityInfo
+import android.util.Log
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.animateDpAsState
@@ -52,6 +57,7 @@ import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
 import com.origami.files.data.PlaybackHistoryRetention
 import com.origami.files.data.PlaybackHistoryStore
+import com.origami.files.data.PlaybackProbeGate
 import com.origami.files.data.RemoteFiles
 import com.origami.files.data.VideoLibrary
 import com.origami.files.media.ActivePlaybackNotification
@@ -90,6 +96,8 @@ internal class VideoState(val player: ExoPlayer) : Player.Listener {
     var buffering by mutableStateOf(true)
     var ended by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
+    var errorDetail by mutableStateOf<String?>(null)
+    var errorTrace by mutableStateOf<String?>(null)
     var lastErrorCode by mutableIntStateOf(0)
     var tracks by mutableStateOf(Tracks.EMPTY)
     var speed by mutableFloatStateOf(1f)
@@ -130,21 +138,36 @@ internal class VideoState(val player: ExoPlayer) : Player.Listener {
 
     override fun onPlayerError(error: PlaybackException) {
         lastErrorCode = error.errorCode
+        Log.e("VideoPreview", "onPlayerError code=${error.errorCodeName}(${error.errorCode})", error)
         val rootCause = generateSequence<Throwable>(error.cause) { it.cause }.lastOrNull()
-        val detail = listOfNotNull(
+        val causeLine = listOfNotNull(
             rootCause?.javaClass?.simpleName,
-            rootCause?.message?.trim()?.take(90),
+            rootCause?.message?.trim()?.take(160)?.takeIf { it.isNotBlank() },
         ).joinToString(": ").takeIf { it.isNotBlank() }
+        val topFrame = (rootCause ?: error.cause ?: error).stackTrace
+            .firstOrNull { frame ->
+                !frame.className.startsWith("com.google.common.") &&
+                    !frame.className.startsWith("java.lang.Thread")
+            }
+            ?.let { frame ->
+                "${frame.className.substringAfterLast('.')}.${frame.methodName}:${frame.lineNumber}"
+            }
+        this.errorDetail = listOfNotNull(causeLine, topFrame).joinToString("\n").takeIf { it.isNotBlank() }
+        this.errorTrace = buildString {
+            appendLine("${error.errorCodeName} (${error.errorCode})")
+            videoDecoderName?.let { appendLine("videoDecoder=$it") }
+            audioDecoderName?.let { appendLine("audioDecoder=$it") }
+            append(Log.getStackTraceString(error))
+        }
         this.error = when (error.errorCode) {
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
             PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-            PlaybackException.ERROR_CODE_DECODING_FAILED ->
-                "当前设备无法解码此视频" + (detail?.let { "\n$it" } ?: "")
+            PlaybackException.ERROR_CODE_DECODING_FAILED -> "当前设备无法解码此视频"
             PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "文件已移动或不存在"
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "无法连接服务器"
             PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK ->
-                "播放引擎异常，可点击重试（自动关闭字幕）或使用外部播放" + (detail?.let { "\n$it" } ?: "")
-            else -> "无法播放 · ${error.errorCodeName.removePrefix("ERROR_CODE_")}" + (detail?.let { "\n$it" } ?: "")
+                "播放引擎异常，可点击重试或使用外部播放"
+            else -> "无法播放 · ${error.errorCodeName.removePrefix("ERROR_CODE_")}"
         }
         controls = true
     }
@@ -249,6 +272,7 @@ internal fun VideoPreviewScreen(
         player.addListener(state)
         player.addAnalyticsListener(state.analytics)
         onDispose {
+            PlaybackProbeGate.setInitializing(false)
             flushProgress(latestItem, player.currentPosition, player.duration)
             state.stopLongPressBoost()
             PlaybackBridge.syncBackgroundService(context, null)
@@ -330,6 +354,10 @@ internal fun VideoPreviewScreen(
             PlaybackBridge.syncBackgroundService(context, null)
         }
     }
+    LaunchedEffect(state.buffering, state.firstFrameRendered, state.error, item.path) {
+        val initializing = state.buffering && !state.firstFrameRendered && state.error == null
+        PlaybackProbeGate.setInitializing(initializing)
+    }
     LaunchedEffect(item.path, retry) {
         state.stopLongPressBoost()
         state.tracks = Tracks.EMPTY
@@ -340,6 +368,8 @@ internal fun VideoPreviewScreen(
         state.videoHeight = 0
         state.buffering = true
         state.error = null
+        state.errorDetail = null
+        state.errorTrace = null
         state.lastErrorCode = 0
         state.ended = false
         state.controls = true
@@ -657,13 +687,52 @@ private fun VideoSurface(
         }
         if (state.buffering && error == null) LoadingIndicator(Modifier.align(Alignment.Center))
         if (error != null) {
+            val ctx = LocalContext.current
             Column(
-                Modifier.align(Alignment.Center).padding(horizontal = AppSpace.space16),
+                Modifier
+                    .align(Alignment.Center)
+                    .padding(
+                        start = AppSpace.space16,
+                        end = AppSpace.space16,
+                        top = if (theater) 0.dp else AppSpace.space32,
+                    ),
                 horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(AppSpace.space4),
             ) {
-                Text(error, style = AppText.FOOTNOTE.style(), color = Color.White, textAlign = TextAlign.Center, maxLines = 2)
-                Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space12)) {
+                Text(
+                    error,
+                    style = AppText.FOOTNOTE.style(emphasized = true),
+                    color = Color.White,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                state.errorDetail?.let { detailText ->
+                    Text(
+                        detailText,
+                        style = AppText.CAPTION2.style(fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                        color = Color.White.copy(alpha = 0.82f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 5,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     TextButton(onClick = onRetry) { Text("重试", color = Color.White) }
+                    if (state.errorTrace != null) {
+                        TextButton(
+                            onClick = {
+                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(ClipData.newPlainText("播放错误详情", state.errorTrace))
+                                Toast.makeText(ctx, "已复制错误详情", Toast.LENGTH_SHORT).show()
+                            },
+                        ) {
+                            Text("复制详情", color = Color.White.copy(alpha = 0.9f))
+                        }
+                    }
                     Button(onClick = external) { Text("外部播放") }
                 }
             }

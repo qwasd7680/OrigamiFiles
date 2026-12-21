@@ -307,6 +307,7 @@ fun MediaPreviewScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                android.util.Log.e("MediaPreview", "onPlayerError code=${error.errorCodeName}(${error.errorCode})", error)
                 isBuffering = false
                 errorMessage = "内置播放器暂不支持此编码或格式（${error.errorCodeName.removePrefix("ERROR_CODE_")}）"
             }

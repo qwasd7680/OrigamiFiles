@@ -530,25 +530,31 @@ class SmbRepository : RemoteFileRepository {
         }
     }
 
-    /**
-     * Opens a high-throughput pipelined random-access stream for Media3 DataSource
-     * (called on ExoPlayer loader thread). Uses a dedicated SMB stream connection,
-     * reconnects once if a stale share fails, and prefetches 1 MB chunks in parallel.
-     */
-    override fun openBlockingStreamAt(connectionId: String, remotePath: String, offset: Long): RemoteStream =
-        openBlockingStreamAt(connectionId, remotePath, offset, chunkCache = null)
+    private fun isFileLevelSmbError(t: Throwable): Boolean {
+        val msg = t.message.orEmpty()
+        return msg.contains("STATUS_OBJECT_NAME_NOT_FOUND", ignoreCase = true) ||
+            msg.contains("STATUS_OBJECT_PATH_NOT_FOUND", ignoreCase = true) ||
+            msg.contains("STATUS_ACCESS_DENIED", ignoreCase = true) ||
+            msg.contains("STATUS_SHARING_VIOLATION", ignoreCase = true) ||
+            msg.contains("STATUS_FILE_IS_A_DIRECTORY", ignoreCase = true)
+    }
 
-    override fun openBlockingStreamAt(
+    private fun openPipelinedStream(
         connectionId: String,
         remotePath: String,
         offset: Long,
         chunkCache: ChunkBlockCache?,
+        pool: ConcurrentHashMap<String, ActiveSession>,
+        mutex: Mutex,
+        chunkSize: Int,
+        prefetchChunks: Int,
+        executor: java.util.concurrent.ExecutorService,
     ): RemoteStream {
         val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
         val smbPath = SmbPathUtils.toSmbPath(remotePath)
 
         fun openHandle(): com.hierynomus.smbj.share.File {
-            val share = runBlocking { getOrOpenStreamShare(config) }
+            val share = runBlocking { getOrOpenShareFromPool(config, pool, mutex) }
             return share.openFile(
                 smbPath,
                 EnumSet.of(AccessMask.GENERIC_READ),
@@ -561,9 +567,14 @@ class SmbRepository : RemoteFileRepository {
 
         val remoteFile = try {
             openHandle()
-        } catch (_: Throwable) {
-            // Reconnect once if the cached stream session went stale after NAS idle timeout
-            streamSessions.remove(config.id)?.closeQuietly()
+        } catch (t: Throwable) {
+            if (isFileLevelSmbError(t)) throw t
+            // Only drop the exact stale session that failed, and never tear down a newer session
+            val current = pool[config.id]
+            if (current != null && (!current.isAlive || pool.remove(config.id, current))) {
+                pool.remove(config.id, current)
+                current.closeQuietly()
+            }
             openHandle()
         }
 
@@ -574,6 +585,9 @@ class SmbRepository : RemoteFileRepository {
             initialPosition = offset,
             cacheKey = cacheKey,
             chunkCache = chunkCache,
+            chunkSize = chunkSize,
+            prefetchChunks = prefetchChunks,
+            executor = executor,
             readAt = { fileOffset, dest, destOffset, readLen ->
                 try {
                     val count = remoteFile.read(dest, fileOffset, destOffset, readLen)
@@ -590,6 +604,53 @@ class SmbRepository : RemoteFileRepository {
             onClose = { runCatching { remoteFile.close() } },
         )
     }
+
+    /**
+     * Opens a high-throughput pipelined random-access stream for Media3 DataSource
+     * (called on ExoPlayer loader thread). Uses a dedicated SMB stream connection,
+     * reconnects once if a stale share fails, and prefetches 1 MB chunks in parallel.
+     */
+    override fun openBlockingStreamAt(connectionId: String, remotePath: String, offset: Long): RemoteStream =
+        openBlockingStreamAt(connectionId, remotePath, offset, chunkCache = null)
+
+    override fun openBlockingStreamAt(
+        connectionId: String,
+        remotePath: String,
+        offset: Long,
+        chunkCache: ChunkBlockCache?,
+    ): RemoteStream = openPipelinedStream(
+        connectionId = connectionId,
+        remotePath = remotePath,
+        offset = offset,
+        chunkCache = chunkCache,
+        pool = streamSessions,
+        mutex = streamMutexFor(connectionId),
+        chunkSize = PipelinedChunkStream.DEFAULT_CHUNK_SIZE,
+        prefetchChunks = PipelinedChunkStream.DEFAULT_PREFETCH_CHUNKS,
+        executor = PipelinedChunkStream.sharedExecutor,
+    )
+
+    /**
+     * Lightweight isolated stream for thumbnail/metadata probes: uses the general browsing pool,
+     * smaller 256 KB chunks, minimal read-ahead, and a low-priority executor so it never contends
+     * with or resets active video/audio playback connections.
+     */
+    override fun openProbeStreamAt(
+        connectionId: String,
+        remotePath: String,
+        offset: Long,
+        chunkCache: ChunkBlockCache?,
+    ): RemoteStream = openPipelinedStream(
+        connectionId = connectionId,
+        remotePath = remotePath,
+        offset = offset,
+        chunkCache = chunkCache,
+        pool = sessions,
+        mutex = mutexFor(connectionId),
+        chunkSize = PipelinedChunkStream.PROBE_CHUNK_SIZE,
+        prefetchChunks = PipelinedChunkStream.PROBE_PREFETCH_CHUNKS,
+        executor = PipelinedChunkStream.probeExecutor,
+    )
 
     override suspend fun readTextInMemory(
         connectionId: String,
