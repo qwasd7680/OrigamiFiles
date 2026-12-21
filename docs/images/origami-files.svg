@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+  <title>Origami Files</title>
+  <!-- Adaptive launcher icon from app/src/main/res/drawable/ic_launcher_foreground.xml -->
+  <rect width="108" height="108" rx="26" fill="#f44847"/>
+  <path fill="#fff" d="M28 36C28 31.6 31.6 28 36 28H49L55 35H72C76.4 35 80 38.6 80 43V72C80 76.4 76.4 80 72 80H36C31.6 80 28 76.4 28 72Z"/>
+  <path fill="#fce4e4" d="M55 35H80V52H55Z"/>
+  <path fill="#f44847" opacity=".22" d="M28 52L55 35V80H36C31.6 80 28 76.4 28 72Z"/>
+  <path fill="#f44847" opacity=".12" d="M55 52H80L55 80Z"/>
+</svg>
