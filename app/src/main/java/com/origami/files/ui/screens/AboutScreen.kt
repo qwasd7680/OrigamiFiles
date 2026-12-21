@@ -267,16 +267,6 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
         url = "https://github.com/chen08209/prism_ui",
         accentColor = Color(0xFFAF52DE),
     ),
-    ),
-    OpenSourceComponent(
-        name = "MG Aide",
-        version = "设计参考",
-        license = "开源参考",
-        category = OpenSourceCategory.DESIGN,
-        description = "音频播放器氛围背景与同步歌词交互参考。",
-        url = "https://github.com/Sennagi/mgaide",
-        accentColor = Color(0xFFFF9F0A),
-    ),
 )
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -468,20 +458,13 @@ fun AboutScreen(
                             modifier = Modifier.weight(1f),
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { onOpenUrl("https://github.com/${AppUpdateRepository.REPO_OWNER}") },
-                            shape = AppShapes.Full,
-                        ) {
-                            Icon(Icons.Rounded.Person, null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("GitHub 主页")
-                        }
-                        TextButton(
-                            onClick = { onOpenUrl(AppUpdateRepository.ISSUES_URL) },
-                        ) {
-                            Text("提交建议 / 反馈")
-                        }
+                    OutlinedButton(
+                        onClick = { onOpenUrl("https://github.com/${AppUpdateRepository.REPO_OWNER}") },
+                        shape = AppShapes.Full,
+                    ) {
+                        Icon(Icons.Rounded.Person, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("GitHub 主页")
                     }
                 }
             }
