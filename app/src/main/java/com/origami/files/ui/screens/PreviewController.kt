@@ -5,9 +5,11 @@ import com.origami.files.data.AudioLibrary
 import com.origami.files.data.BannerTone
 import com.origami.files.data.FileItem
 import com.origami.files.data.RemoteFiles
+import com.origami.files.data.RootModuleInspector
 import com.origami.files.data.RootRepository
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.StorageRepository
+import com.origami.files.data.SukiSuModuleInfo
 import com.origami.files.data.VideoLibrary
 import com.origami.files.data.PreferencesRepository
 import com.origami.files.data.office.OfficeFormats
@@ -31,6 +33,7 @@ sealed interface PreviewRequest {
     data class Office(val item: FileItem, val remoteLoader: (suspend () -> Result<FileItem>)? = null) : PreviewRequest
     data class TextCode(val item: FileItem, val forcePreview: Boolean = false) : PreviewRequest
     data class Apk(val item: FileItem, val metadata: ApkMetadata?) : PreviewRequest
+    data class SukiSuModule(val item: FileItem, val info: SukiSuModuleInfo) : PreviewRequest
 }
 
 internal class PreviewController(
@@ -341,7 +344,22 @@ internal class PreviewController(
             return
         }
         if (item.isArchive && !item.isVirtualZipEntry) {
-            openZipArchive(item.path, "")
+            if (item.extension.equals("zip", ignoreCase = true)) {
+                previewJob = scope.launch {
+                    val moduleInfo = withContext(Dispatchers.IO) {
+                        RootModuleInspector.inspectZip(File(item.path))
+                    }
+                    ensureActive()
+                    if (moduleInfo != null) {
+                        closeInsight()
+                        _activePreview.value = PreviewRequest.SukiSuModule(item, moduleInfo)
+                    } else {
+                        openZipArchive(item.path, "")
+                    }
+                }
+            } else {
+                openZipArchive(item.path, "")
+            }
             return
         }
         if (item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null) {
@@ -452,6 +470,11 @@ internal class PreviewController(
                 if (!opened) showBanner("未找到支持此格式的应用", BannerTone.WARNING)
             }
         }
+    }
+
+    fun openZipDirect(item: FileItem) {
+        closePreview()
+        openZipArchive(item.path, "")
     }
 
     fun closePreview() {

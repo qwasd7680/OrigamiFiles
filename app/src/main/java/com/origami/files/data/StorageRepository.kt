@@ -679,6 +679,81 @@ class StorageRepository(private val context: Context) {
         }.getOrNull()
     }
 
+    enum class SukiSuLaunchResult {
+        LAUNCHED_DIRECT,
+        LAUNCHED_CHOOSER,
+        FAILED,
+    }
+
+    fun openWithSukiSu(path: String): SukiSuLaunchResult = runCatching {
+        val file = File(path)
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val pm = context.packageManager
+
+        fun buildViewIntent(targetPkg: String? = null): Intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/zip")
+            if (targetPkg != null) setPackage(targetPkg)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+        fun buildSendIntent(targetPkg: String? = null): Intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/zip"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            if (targetPkg != null) setPackage(targetPkg)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+        // 1. Try known SukiSU manager packages directly (Ultra / Nova)
+        for (pkg in RootModuleInspector.SUKISU_PACKAGES) {
+            val viewIntent = buildViewIntent(pkg)
+            if (viewIntent.resolveActivity(pm) != null) {
+                context.startActivity(viewIntent)
+                return@runCatching SukiSuLaunchResult.LAUNCHED_DIRECT
+            }
+            val sendIntent = buildSendIntent(pkg)
+            if (sendIntent.resolveActivity(pm) != null) {
+                context.startActivity(sendIntent)
+                return@runCatching SukiSuLaunchResult.LAUNCHED_DIRECT
+            }
+        }
+
+        // 2. Match spoofed/renamed SukiSU manager package by label or package hint
+        val viewMatches = pm.queryIntentActivities(buildViewIntent(), 0)
+        val matchedView = viewMatches.firstOrNull { info ->
+            val pkg = info.activityInfo.packageName.lowercase()
+            val label = info.loadLabel(pm).toString().lowercase()
+            pkg.contains("sukisu") || label.contains("sukisu")
+        }
+        if (matchedView != null) {
+            val intent = buildViewIntent(matchedView.activityInfo.packageName).apply {
+                setClassName(matchedView.activityInfo.packageName, matchedView.activityInfo.name)
+            }
+            context.startActivity(intent)
+            return@runCatching SukiSuLaunchResult.LAUNCHED_DIRECT
+        }
+
+        val sendMatches = pm.queryIntentActivities(buildSendIntent(), 0)
+        val matchedSend = sendMatches.firstOrNull { info ->
+            val pkg = info.activityInfo.packageName.lowercase()
+            val label = info.loadLabel(pm).toString().lowercase()
+            pkg.contains("sukisu") || label.contains("sukisu")
+        }
+        if (matchedSend != null) {
+            val intent = buildSendIntent(matchedSend.activityInfo.packageName).apply {
+                setClassName(matchedSend.activityInfo.packageName, matchedSend.activityInfo.name)
+            }
+            context.startActivity(intent)
+            return@runCatching SukiSuLaunchResult.LAUNCHED_DIRECT
+        }
+
+        // 3. Fallback to system chooser so user can pick a disguised manager manually
+        context.startActivity(
+            Intent.createChooser(buildViewIntent(), "选择 SukiSU 安装模块")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        SukiSuLaunchResult.LAUNCHED_CHOOSER
+    }.getOrDefault(SukiSuLaunchResult.FAILED)
+
     fun openWithExternalApp(path: String): Boolean = runCatching {
         val file = File(path)
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)

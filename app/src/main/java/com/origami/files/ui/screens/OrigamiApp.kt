@@ -53,11 +53,13 @@ import com.origami.files.ui.components.LocalHazeState
 import com.origami.files.ui.components.OrigamiBottomNav
 import com.origami.files.ui.components.OrigamiNavRail
 import com.origami.files.ui.components.WavyMeter
+import com.origami.files.data.StorageRepository.SukiSuLaunchResult
 import com.origami.files.ui.screens.preview.ApkPreviewSheet
 import com.origami.files.ui.screens.preview.CodeTextPreviewScreen
 import com.origami.files.ui.screens.preview.ImagePreviewScreen
 import com.origami.files.ui.screens.preview.MediaPreviewScreen
 import com.origami.files.ui.screens.preview.OfficePreviewScreen
+import com.origami.files.ui.screens.preview.SukiSuModuleSheet
 import com.origami.files.ui.screens.preview.VideoPreviewScreen
 import com.origami.files.ui.screens.preview.PdfPreviewScreen
 import com.origami.files.ui.theme.AppEasing
@@ -454,6 +456,26 @@ fun OrigamiApp(
                         item = apkPreview.item,
                         metadata = apkPreview.metadata,
                         onInstall = { viewModel.storageRepository.installApk(apkPreview.item.path) },
+                        onDismiss = viewModel.previews::closePreview,
+                    )
+                }
+
+                // SukiSU Module Preview Sheet
+                (activePreview as? PreviewRequest.SukiSuModule)?.let { modPreview ->
+                    SukiSuModuleSheet(
+                        item = modPreview.item,
+                        info = modPreview.info,
+                        onInstallWithSukiSu = {
+                            when (viewModel.storageRepository.openWithSukiSu(modPreview.item.path)) {
+                                SukiSuLaunchResult.LAUNCHED_DIRECT -> Unit
+                                SukiSuLaunchResult.LAUNCHED_CHOOSER ->
+                                    viewModel.showBanner("未直接检测到 SukiSU，请在列表中选择安装", com.origami.files.data.BannerTone.INFO)
+                                SukiSuLaunchResult.FAILED ->
+                                    viewModel.showBanner("未找到可安装模块的应用，请确认已安装 SukiSU", com.origami.files.data.BannerTone.WARNING)
+                            }
+                        },
+                        onBrowseZip = { viewModel.previews.openZipDirect(modPreview.item) },
+                        onExtractZip = { viewModel.extractZipItem(modPreview.item) },
                         onDismiss = viewModel.previews::closePreview,
                     )
                 }
