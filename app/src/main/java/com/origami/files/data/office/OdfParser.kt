@@ -1,5 +1,7 @@
 package com.origami.files.data.office
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import com.origami.files.data.office.OfficeXmlUtils.MAX_SHEET_COLS
 import com.origami.files.data.office.OfficeXmlUtils.MAX_SHEET_ROWS
 import com.origami.files.data.office.OfficeXmlUtils.attr
@@ -18,7 +20,7 @@ internal object OdfParser {
     fun parseOdt(file: File): ParsedDocument.Word {
         ZipFile(file).use { zip ->
             val doc = OfficeXmlUtils.parseXmlEntry(zip, "content.xml")
-                ?: throw IllegalStateException("无效的 ODT 文档：缺少 content.xml")
+                ?: throw IllegalStateException(AppStrings.get(R.string.err_odt_invalid))
             val textRoot = doc.documentElement.descendantElements("text").firstOrNull()
                 ?: doc.documentElement
             val blocks = mutableListOf<DocBlock>()
@@ -59,7 +61,7 @@ internal object OdfParser {
             }
             return ParsedDocument.Word(
                 blocks = blocks,
-                subtitle = "ODT · ${blocks.size} 个段落/元素",
+                subtitle = AppStrings.get(R.string.office_sub_odt, blocks.size),
             )
         }
     }
@@ -67,7 +69,7 @@ internal object OdfParser {
     fun parseOds(file: File): ParsedDocument.Spreadsheet {
         ZipFile(file).use { zip ->
             val doc = OfficeXmlUtils.parseXmlEntry(zip, "content.xml")
-                ?: throw IllegalStateException("无效的 ODS 表格：缺少 content.xml")
+                ?: throw IllegalStateException(AppStrings.get(R.string.err_ods_invalid))
             val tables = doc.documentElement.descendantElements("table")
             val sheets = tables.mapIndexedNotNull { idx, tableEl ->
                 val name = tableEl.attr("name") ?: "Sheet${idx + 1}"
@@ -116,10 +118,10 @@ internal object OdfParser {
                 }
                 SheetData(name = name, rows = normalized, columnCount = colCount, colWidthsDp = widths, truncated = truncated)
             }
-            if (sheets.isEmpty()) throw IllegalStateException("此 ODS 文件中没有可显示的工作表")
+            if (sheets.isEmpty()) throw IllegalStateException(AppStrings.get(R.string.err_ods_empty))
             return ParsedDocument.Spreadsheet(
                 sheets = sheets,
-                subtitle = "ODS · ${sheets.size} 个工作表 · ${sheets.sumOf { it.rows.size }} 行",
+                subtitle = AppStrings.get(R.string.office_sub_ods, sheets.size, sheets.sumOf { it.rows.size }),
             )
         }
     }
@@ -127,7 +129,7 @@ internal object OdfParser {
     fun parseOdp(file: File): ParsedDocument.Presentation {
         ZipFile(file).use { zip ->
             val doc = OfficeXmlUtils.parseXmlEntry(zip, "content.xml")
-                ?: throw IllegalStateException("无效的 ODP 演示文稿：缺少 content.xml")
+                ?: throw IllegalStateException(AppStrings.get(R.string.err_odp_invalid))
             val pages = doc.documentElement.descendantElements("page")
             val slides = pages.mapIndexed { idx, pageEl ->
                 val elements = mutableListOf<SlideElement>()
@@ -154,10 +156,10 @@ internal object OdfParser {
                     ?.takeIf { it.isNotBlank() }
                 SlideData(index = idx, elements = elements, notes = notes)
             }
-            if (slides.isEmpty()) throw IllegalStateException("此 ODP 文件中没有可显示的幻灯片")
+            if (slides.isEmpty()) throw IllegalStateException(AppStrings.get(R.string.err_odp_empty))
             return ParsedDocument.Presentation(
                 slides = slides,
-                subtitle = "ODP · ${slides.size} 页幻灯片",
+                subtitle = AppStrings.get(R.string.office_sub_odp, slides.size),
             )
         }
     }

@@ -1,6 +1,8 @@
 package com.origami.files.data
 
 import android.util.LruCache
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import com.hierynomus.msdtyp.AccessMask
 import com.hierynomus.msfscc.FileAttributes
 import com.hierynomus.mssmb2.SMB2CreateDisposition
@@ -51,25 +53,25 @@ class SmbRepository : RemoteFileRepository {
             val msg = t.message.orEmpty()
             return when {
                 t is UnknownHostException || t.cause is UnknownHostException ->
-                    "找不到主机地址，请检查 IP 或主机名"
+                    AppStrings.get(R.string.err_host_not_found)
                 t is ConnectException || t.cause is ConnectException ->
-                    "连接被拒绝，请确认 SMB 服务已开启且端口正确（默认 445）"
+                    AppStrings.get(R.string.err_conn_refused_smb)
                 t is SocketTimeoutException || t.cause is SocketTimeoutException ->
-                    "连接超时，请确认设备与 NAS 在同一局域网"
+                    AppStrings.get(R.string.err_conn_timeout_nas)
                 msg.contains("STATUS_LOGON_FAILURE", ignoreCase = true) ->
-                    "用户名或密码错误"
+                    AppStrings.get(R.string.err_auth_failed)
                 msg.contains("STATUS_BAD_NETWORK_NAME", ignoreCase = true) ->
-                    "共享名不存在，请检查 Share 名称"
+                    AppStrings.get(R.string.err_share_missing)
                 msg.contains("STATUS_ACCESS_DENIED", ignoreCase = true) ->
-                    "没有访问权限，请检查账号权限"
+                    AppStrings.get(R.string.err_no_permission_account)
                 msg.contains("STATUS_OBJECT_NAME_NOT_FOUND", ignoreCase = true) ->
-                    "目标文件或文件夹不存在"
+                    AppStrings.get(R.string.err_target_missing)
                 msg.contains("Broken pipe", ignoreCase = true) ||
                     msg.contains("Connection reset", ignoreCase = true) ||
                     msg.contains("TransportException", ignoreCase = true) ->
-                    "SMB 连接已断开，请重试连接"
+                    AppStrings.get(R.string.err_smb_disconnected)
                 msg.isNotBlank() -> msg
-                else -> "SMB 连接失败"
+                else -> AppStrings.get(R.string.err_smb_failed)
             }
         }
 
@@ -251,7 +253,7 @@ class SmbRepository : RemoteFileRepository {
             val cleanShare = config.shareName.trim('/', '\\')
             val share = try {
                 session.connectShare(cleanShare) as? DiskShare
-                    ?: error("目标共享不是文件共享（DiskShare）")
+                    ?: error(AppStrings.get(R.string.err_smb_not_disk_share))
             } catch (e: Throwable) {
                 runCatching { session.close() }
                 runCatching { connection.close() }
@@ -318,7 +320,7 @@ class SmbRepository : RemoteFileRepository {
                 connection.authenticate(authContextFor(config)).use { session ->
                     val cleanShare = config.shareName.trim('/', '\\')
                     val share = session.connectShare(cleanShare) as? DiskShare
-                        ?: error("目标共享不是文件共享（DiskShare）")
+                        ?: error(AppStrings.get(R.string.err_smb_not_disk_share))
                     share.use { ds ->
                         ds.list("").count { it.fileName != "." && it.fileName != ".." }
                     }
@@ -421,7 +423,7 @@ class SmbRepository : RemoteFileRepository {
     ): Result<T> = withContext(Dispatchers.IO) {
         withReadPriority(SmbReadPriority.THUMBNAIL) {
             runCatching {
-                val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
+                val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_smb_config_missing))
                 val smbPath = SmbPathUtils.toSmbPath(remotePath)
                 withFreshShareRetry(config) { share ->
                 share.openFile(
@@ -455,7 +457,7 @@ class SmbRepository : RemoteFileRepository {
                             remoteFile.fileInformation.standardInformation.endOfFile
                         }.getOrDefault(0L)
                         if (expectedSize > maxFullBytes) {
-                            error("缩略图原图过大（${expectedSize / (1024 * 1024)} MB）")
+                            error(AppStrings.get(R.string.err_thumb_source_too_large, expectedSize / (1024 * 1024)))
                         }
                         val initialCap = if (expectedSize > 0L) {
                             expectedSize.coerceAtMost(maxFullBytes.toLong()).toInt()
@@ -472,7 +474,7 @@ class SmbRepository : RemoteFileRepository {
                             val read = input.read(buf)
                             if (read <= 0) break
                             total += read
-                            if (total > maxFullBytes) error("文件超过缩略图预览上限（${maxFullBytes / (1024 * 1024)} MB）")
+                            if (total > maxFullBytes) error(AppStrings.get(R.string.err_thumb_limit, maxFullBytes / (1024 * 1024)))
                             out.write(buf, 0, read)
                         }
                         currentCoroutineContext().ensureActive()
@@ -480,7 +482,7 @@ class SmbRepository : RemoteFileRepository {
                         if (fullBytes.size <= 8 * 1024 * 1024) {
                             rawBytesCache.put(rawCacheKey(connectionId, remotePath, version), fullBytes)
                         }
-                        decodeFull(fullBytes) ?: error("无法解码缩略图")
+                        decodeFull(fullBytes) ?: error(AppStrings.get(R.string.err_thumb_decode))
                     }
                 }
                 }
@@ -511,7 +513,7 @@ class SmbRepository : RemoteFileRepository {
                 rawBytesCache.get(cacheKey)?.let { cached ->
                     if (cached.size <= maxBytes) return@runCatching cached
                 }
-                val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
+                val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_smb_config_missing))
                 val pool = if (priority == SmbReadPriority.HIGH) previewSessions else sessions
                 val mutex = if (priority == SmbReadPriority.HIGH) previewMutexFor(config.id) else mutexFor(config.id)
                 val smbPath = SmbPathUtils.toSmbPath(remotePath)
@@ -526,7 +528,7 @@ class SmbRepository : RemoteFileRepository {
                 ).use { remoteFile ->
                     val fileLength = runCatching { remoteFile.length }.getOrDefault(0L)
                     if (fileLength > maxBytes) {
-                        error("文件超过内存预览上限（${maxBytes / (1024 * 1024)} MB）")
+                        error(AppStrings.get(R.string.err_preview_mem_limit, "${maxBytes / (1024 * 1024)} MB"))
                     }
 
                     val data: ByteArray = if (fileLength in (1024L * 1024L)..maxBytes.toLong()) {
@@ -573,7 +575,7 @@ class SmbRepository : RemoteFileRepository {
                                 val read = input.read(buf)
                                 if (read <= 0) break
                                 total += read
-                                if (total > maxBytes) error("文件超过内存预览上限（${maxBytes / (1024 * 1024)} MB）")
+                                if (total > maxBytes) error(AppStrings.get(R.string.err_preview_mem_limit, "${maxBytes / (1024 * 1024)} MB"))
                                 out.write(buf, 0, read)
                             }
                             out.toByteArray()
@@ -617,7 +619,7 @@ class SmbRepository : RemoteFileRepository {
         prefetchChunks: Int,
         executor: java.util.concurrent.ExecutorService,
     ): RemoteStream {
-        val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
+        val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_smb_config_missing))
         val smbPath = SmbPathUtils.toSmbPath(remotePath)
 
         fun openHandle(): com.hierynomus.smbj.share.File {
@@ -729,7 +731,7 @@ class SmbRepository : RemoteFileRepository {
         remotePath: String,
         knownLength: Long,
     ): RemoteRandomAccessHandle {
-        val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
+        val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_smb_config_missing))
         val smbPath = SmbPathUtils.toSmbPath(remotePath)
 
         fun openHandle(): com.hierynomus.smbj.share.File {
@@ -782,7 +784,7 @@ class SmbRepository : RemoteFileRepository {
         maxBytes: Int,
     ): Result<TextPreview> = withContext(Dispatchers.IO) {
         runCatching {
-            val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
+            val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_smb_config_missing))
             val smbPath = SmbPathUtils.toSmbPath(remotePath)
             withFreshShareRetry(config) { share ->
                 share.openFile(
@@ -807,7 +809,7 @@ class SmbRepository : RemoteFileRepository {
         content: String,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
+            val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_smb_config_missing))
             val smbPath = SmbPathUtils.toSmbPath(remotePath)
             withFreshShareRetry(config) { share ->
                 share.openFile(
@@ -833,7 +835,7 @@ class SmbRepository : RemoteFileRepository {
         name: String,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            require(name.isNotBlank()) { "名称不能为空" }
+            require(name.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val smbPath = SmbPathUtils.toSmbPath(SmbPathUtils.childPath(parentRelativePath, name.trim()))
             withFreshShareRetry(config) { share -> share.mkdir(smbPath) }
         }
@@ -845,7 +847,7 @@ class SmbRepository : RemoteFileRepository {
         name: String,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            require(name.isNotBlank()) { "名称不能为空" }
+            require(name.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val smbPath = SmbPathUtils.toSmbPath(SmbPathUtils.childPath(parentRelativePath, name.trim()))
             withFreshShareRetry(config) { share ->
                 share.openFile(
@@ -867,7 +869,7 @@ class SmbRepository : RemoteFileRepository {
         isDirectory: Boolean,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            require(newName.isNotBlank()) { "名称不能为空" }
+            require(newName.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val oldSmb = SmbPathUtils.toSmbPath(relativePath)
             val parent = SmbPathUtils.parentPath(relativePath)
             val newSmb = SmbPathUtils.toSmbPath(SmbPathUtils.childPath(parent, newName.trim()))

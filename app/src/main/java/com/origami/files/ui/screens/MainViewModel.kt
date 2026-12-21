@@ -8,6 +8,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.origami.files.BuildConfig
 import com.origami.files.OrigamiApplication
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import com.origami.files.data.AppBannerMessage
 import com.origami.files.data.AppPreferences
 import com.origami.files.data.AppReleaseInfo
@@ -138,7 +140,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             preferences.map { it.smbConnections to it.connectionStorageError }
                 .distinctUntilChanged()
                 .collect { (connections, error) ->
-                    if (error) showBanner("无法读取加密连接，已保留原配置", BannerTone.ERROR)
+                    if (error) showBanner(AppStrings.get(R.string.banner_conn_read_fail), BannerTone.ERROR)
                     withContext(Dispatchers.IO) { remoteFiles.register(connections) }
                 }
         }
@@ -198,18 +200,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             when (result) {
                 is AppUpdateState.UpdateAvailable -> {
                     showBanner(
-                        message = "发现新版本 ${result.release.tagName}",
+                        message = AppStrings.get(R.string.banner_update_available, result.release.tagName),
                         tone = BannerTone.SUCCESS,
-                        actionLabel = "查看",
+                        actionLabel = AppStrings.get(R.string.common_view),
                         onAction = { settings.openAboutScreen() },
                     )
                     if (openAboutIfAvailable) settings.openAboutScreen()
                 }
                 is AppUpdateState.UpToDate -> {
-                    showBanner("当前已是最新版本 v${result.currentVersion}", BannerTone.INFO)
+                    showBanner(AppStrings.get(R.string.banner_update_uptodate, result.currentVersion), BannerTone.INFO)
                 }
                 is AppUpdateState.NoReleaseYet -> {
-                    showBanner("仓库暂未发布 Release 版本", BannerTone.INFO)
+                    showBanner(AppStrings.get(R.string.banner_update_none), BannerTone.INFO)
                 }
                 is AppUpdateState.Error -> {
                     showBanner(result.message, BannerTone.WARNING)
@@ -248,15 +250,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             )
             result.onSuccess { file ->
                 _updateState.value = AppUpdateState.ReadyToInstall(release, file.absolutePath)
-                showBanner("更新包下载完成，正在调起安装器", BannerTone.SUCCESS)
+                showBanner(AppStrings.get(R.string.banner_update_ready), BannerTone.SUCCESS)
                 installDownloadedUpdate(file.absolutePath)
             }.onFailure { err ->
                 if (updateDownloadCancelled) {
                     _updateState.value = AppUpdateState.UpdateAvailable(release)
-                    showBanner("已取消更新下载", BannerTone.INFO)
+                    showBanner(AppStrings.get(R.string.banner_update_cancelled), BannerTone.INFO)
                 } else {
-                    _updateState.value = AppUpdateState.Error(err.message ?: "下载更新包失败")
-                    showBanner(err.message ?: "下载更新包失败", BannerTone.ERROR)
+                    _updateState.value = AppUpdateState.Error(err.message ?: AppStrings.get(R.string.banner_update_dl_fail))
+                    showBanner(err.message ?: AppStrings.get(R.string.banner_update_dl_fail), BannerTone.ERROR)
                 }
             }
         }
@@ -264,7 +266,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun installDownloadedUpdate(apkPath: String) {
         if (!storageRepository.installApk(apkPath)) {
-            showBanner("无法调起系统安装器，请检查安装未知应用权限", BannerTone.WARNING)
+            showBanner(AppStrings.get(R.string.banner_installer_fail), BannerTone.WARNING)
         }
     }
 
@@ -275,7 +277,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openExternalUrl(url: String) {
         if (!appUpdateRepository.openUrl(url)) {
-            showBanner("无法打开浏览器，请复制链接手动访问", BannerTone.WARNING)
+            showBanner(AppStrings.get(R.string.banner_browser_fail), BannerTone.WARNING)
         }
     }
     fun openTransferSheet() { _showTransferSheet.value = true }
@@ -328,7 +330,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             if (!enabled) {
                 preferencesRepository.setRootModeEnabled(false)
-                showBanner("已关闭 ROOT 完整访问", BannerTone.INFO)
+                showBanner(AppStrings.get(R.string.banner_root_off), BannerTone.INFO)
                 if (_browser.value.isRootBrowsing) {
                     openDirectory(storageRepository.primaryRootPath())
                 }
@@ -337,11 +339,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val granted = rootRepository.checkRootAccess()
             if (granted) {
                 preferencesRepository.setRootModeEnabled(true)
-                showBanner("ROOT 权限已授予，可访问系统根目录 /", BannerTone.SUCCESS)
+                showBanner(AppStrings.get(R.string.banner_root_granted), BannerTone.SUCCESS)
                 refreshBrowser()
             } else {
                 preferencesRepository.setRootModeEnabled(false)
-                showBanner("未检测到 ROOT 权限或授权被拒绝", BannerTone.WARNING)
+                showBanner(AppStrings.get(R.string.banner_root_denied), BannerTone.WARNING)
             }
         }
     }
@@ -567,7 +569,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _clipboard.value = ClipboardState(mode = mode, paths = paths)
         directory.clearSelection()
         showBanner(
-            "已准备${if (mode == ClipboardMode.COPY) "复制" else "移动"} ${paths.size} 项，前往目标目录粘贴",
+            AppStrings.get(if (mode == ClipboardMode.COPY) R.string.banner_clip_copy else R.string.banner_clip_move, paths.size),
             BannerTone.INFO,
         )
     }
@@ -576,7 +578,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cb = _clipboard.value ?: return
         val state = _browser.value
         if (state.inZipMode || state.inSmbMode) {
-            showBanner("暂不支持直接粘贴到压缩包或 SMB 共享", BannerTone.WARNING)
+            showBanner(AppStrings.get(R.string.banner_paste_unsupported), BannerTone.WARNING)
             return
         }
         val dest = state.currentPath
@@ -585,10 +587,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch {
                 rootRepository.copyOrMove(cb.paths, dest, isMove = cb.mode == ClipboardMode.MOVE)
                     .onSuccess {
-                        showBanner("ROOT 操作完成", BannerTone.SUCCESS)
+                        showBanner(AppStrings.get(R.string.banner_root_op_done), BannerTone.SUCCESS)
                         refreshBrowser()
                     }
-                    .onFailure { showBanner("ROOT 操作失败：${it.message}", BannerTone.ERROR) }
+                    .onFailure { showBanner(AppStrings.get(R.string.banner_root_op_fail, it.message ?: ""), BannerTone.ERROR) }
             }
         } else {
             transferManager.copyOrMove(cb.paths, dest, isMove = cb.mode == ClipboardMode.MOVE)
@@ -599,7 +601,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun createFolder(name: String) {
         if (!validLeaf(name.trim())) {
-            showBanner("请输入有效的名称", BannerTone.WARNING)
+            showBanner(AppStrings.get(R.string.banner_invalid_name), BannerTone.WARNING)
             return
         }
         val state = _browser.value
@@ -617,15 +619,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             res.onSuccess {
-                showBanner("已创建文件夹：$name", BannerTone.SUCCESS)
+                showBanner(AppStrings.get(R.string.banner_folder_created, name), BannerTone.SUCCESS)
                 if (state.inSmbMode) refreshBrowser() else refreshLocalChanges(setOf(state.currentPath))
-            }.onFailure { showBanner(it.message ?: "创建失败", BannerTone.ERROR) }
+            }.onFailure { showBanner(it.message ?: AppStrings.get(R.string.banner_create_fail), BannerTone.ERROR) }
         }
     }
 
     fun createTextFile(name: String) {
         if (!validLeaf(name.trim())) {
-            showBanner("请输入有效的名称", BannerTone.WARNING)
+            showBanner(AppStrings.get(R.string.banner_invalid_name), BannerTone.WARNING)
             return
         }
         val state = _browser.value
@@ -643,15 +645,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             res.onSuccess {
-                showBanner("已创建文件：$name", BannerTone.SUCCESS)
+                showBanner(AppStrings.get(R.string.banner_file_created, name), BannerTone.SUCCESS)
                 if (state.inSmbMode) refreshBrowser() else refreshLocalChanges(setOf(state.currentPath))
-            }.onFailure { showBanner(it.message ?: "创建失败", BannerTone.ERROR) }
+            }.onFailure { showBanner(it.message ?: AppStrings.get(R.string.banner_create_fail), BannerTone.ERROR) }
         }
     }
 
     fun renameItem(item: FileItem, newName: String) {
         if (!validLeaf(newName.trim())) {
-            showBanner("请输入有效的名称", BannerTone.WARNING)
+            showBanner(AppStrings.get(R.string.banner_invalid_name), BannerTone.WARNING)
             return
         }
         val smbCfg = _browser.value.activeSmbConfig
@@ -672,10 +674,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (!item.isRemoteSmb && !item.isVirtualZipEntry) {
                     dashboard.rename(item.path, newName)
                 }
-                showBanner("已重命名为 $newName", BannerTone.SUCCESS)
+                showBanner(AppStrings.get(R.string.banner_renamed, newName), BannerTone.SUCCESS)
                 if (item.isRemoteSmb) refreshBrowser()
                 else refreshLocalChanges(setOfNotNull(File(item.path).parent))
-            }.onFailure { showBanner(it.message ?: "重命名失败", BannerTone.ERROR) }
+            }.onFailure { showBanner(it.message ?: AppStrings.get(R.string.banner_rename_fail), BannerTone.ERROR) }
         }
     }
 
@@ -691,7 +693,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (isRemoteBatch) {
                     val smbCfg = state.activeSmbConfig
                     if (smbCfg == null) {
-                        showBanner("远程连接已失效，请重新打开服务器", BannerTone.ERROR)
+                        showBanner(AppStrings.get(R.string.banner_remote_expired), BannerTone.ERROR)
                         return@launch
                     }
                     runCatching {
@@ -707,9 +709,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }.onSuccess { deletedRemote ->
                         directory.clearSelection()
                         pruneDeletedFromState(deletedRemote)
-                        showBanner("已删除 ${deletedRemote.size} 项", BannerTone.SUCCESS)
+                        showBanner(AppStrings.get(R.string.banner_deleted_count, deletedRemote.size), BannerTone.SUCCESS)
                         refreshBrowser()
-                    }.onFailure { showBanner(it.message ?: "删除失败", BannerTone.ERROR) }
+                    }.onFailure { showBanner(it.message ?: AppStrings.get(R.string.banner_delete_fail), BannerTone.ERROR) }
                     return@launch
                 }
 
@@ -746,16 +748,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                 when {
                     stillFailed.isEmpty() -> {
-                        showBanner("已删除 ${deleted.size} 项", BannerTone.SUCCESS)
+                        showBanner(AppStrings.get(R.string.banner_deleted_count, deleted.size), BannerTone.SUCCESS)
                     }
                     deleted.isNotEmpty() -> {
-                        showBanner("已删除 ${deleted.size} 项，${stillFailed.size} 项删除失败（可能受系统保护）", BannerTone.WARNING)
+                        showBanner(AppStrings.get(R.string.banner_deleted_partial, deleted.size, stillFailed.size), BannerTone.WARNING)
                     }
                     !rootEnabled -> {
-                        showBanner("无法删除：权限不足，请授予所有文件权限或开启 ROOT 模式", BannerTone.ERROR)
+                        showBanner(AppStrings.get(R.string.banner_delete_no_perm), BannerTone.ERROR)
                     }
                     else -> {
-                        showBanner("ROOT 删除失败：目标可能只读或被占用", BannerTone.ERROR)
+                        showBanner(AppStrings.get(R.string.banner_root_delete_fail), BannerTone.ERROR)
                     }
                 }
             } finally {
@@ -766,7 +768,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun compressPaths(paths: List<String>, archiveName: String) {
         if (!validLeaf(archiveName.trim())) {
-            showBanner("请输入有效的名称", BannerTone.WARNING)
+            showBanner(AppStrings.get(R.string.banner_invalid_name), BannerTone.WARNING)
             return
         }
         val clean = archiveName.trim().let { if (it.endsWith(".zip", ignoreCase = true)) it else "$it.zip" }
@@ -784,7 +786,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun extractZipItem(item: FileItem) {
         if (item.isRemoteSmb || item.isVirtualZipEntry) {
-            showBanner("请先将压缩包下载到本地", BannerTone.WARNING)
+            showBanner(AppStrings.get(R.string.banner_download_zip_first), BannerTone.WARNING)
             return
         }
         val zipFile = File(item.path)
@@ -793,7 +795,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onTextSaved(item: FileItem) {
-        showBanner("已保存：${item.name}", BannerTone.SUCCESS)
+        showBanner(AppStrings.get(R.string.banner_saved_item, item.name), BannerTone.SUCCESS)
         if (item.isRemoteSmb) {
             if (item.smbConnectionId == browser.value.activeSmbConfig?.id) refreshBrowser()
         } else {
@@ -804,12 +806,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun copyTextToSystemClipboard(label: String, text: String) {
         val cm = getApplication<Application>().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText(label, text))
-        showBanner("已复制：$label", BannerTone.SUCCESS)
+        showBanner(AppStrings.get(R.string.banner_copied_label, label), BannerTone.SUCCESS)
     }
 
     fun sharePaths(paths: List<String>) {
         if (!storageRepository.shareFiles(paths)) {
-            showBanner("没有可分享的本地文件", BannerTone.WARNING)
+            showBanner(AppStrings.get(R.string.banner_no_local_share), BannerTone.WARNING)
         }
     }
 

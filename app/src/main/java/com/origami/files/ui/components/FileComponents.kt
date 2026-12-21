@@ -1,5 +1,8 @@
 package com.origami.files.ui.components
 
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -291,7 +294,7 @@ fun FileRow(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                    contentDescription = if (selected) "已选中" else "未选中",
+                    contentDescription = stringResource(if (selected) R.string.common_selected else R.string.common_unselected),
                     tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
                     modifier = Modifier
                         .size(AppSpace.space24)
@@ -321,7 +324,7 @@ fun FileRow(
                 overflow = TextOverflow.MiddleEllipsis,
             )
             val meta = if (item.isDirectory) {
-                val countPart = item.childCount?.let { "$it 项" } ?: "文件夹"
+                val countPart = item.childCount?.let { stringResource(R.string.common_items_count, it) } ?: stringResource(R.string.common_folder)
                 if (item.lastModifiedMs > 0L) "$countPart · ${FileFormatters.formatRelativeDate(item.lastModifiedMs)}" else countPart
             } else {
                 "${FileFormatters.formatBytes(item.sizeBytes)} · ${FileFormatters.formatRelativeDate(item.lastModifiedMs)}"
@@ -417,7 +420,7 @@ fun FileGridCell(
             ) {
                 Icon(
                     imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                    contentDescription = if (selected) "已选中" else "未选中",
+                    contentDescription = stringResource(if (selected) R.string.common_selected else R.string.common_unselected),
                     tint = if (selected) scheme.primary else Color.White,
                     modifier = Modifier.size(AppSpace.space22),
                 )

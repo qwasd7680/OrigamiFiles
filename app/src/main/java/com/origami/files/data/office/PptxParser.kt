@@ -1,5 +1,7 @@
 package com.origami.files.data.office
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import com.origami.files.data.office.OfficeXmlUtils.MAX_IMAGE_BYTES
 import com.origami.files.data.office.OfficeXmlUtils.MAX_TOTAL_IMAGE_BYTES
 import com.origami.files.data.office.OfficeXmlUtils.attr
@@ -38,7 +40,7 @@ internal object PptxParser {
     fun parse(file: File): ParsedDocument.Presentation {
         ZipFile(file).use { zip ->
             val presDoc = OfficeXmlUtils.parseXmlEntry(zip, "ppt/presentation.xml")
-                ?: throw IllegalStateException("无效的 PPTX 文件：缺少 presentation.xml")
+                ?: throw IllegalStateException(AppStrings.get(R.string.err_pptx_invalid))
             val presRoot = presDoc.documentElement
             val presRels = OfficeXmlUtils.parseRels(zip, "ppt/_rels/presentation.xml.rels")
             val theme = parseTheme(zip)
@@ -119,7 +121,7 @@ internal object PptxParser {
             }
 
             if (slides.isEmpty()) {
-                throw IllegalStateException("此演示文稿中没有可显示的幻灯片")
+                throw IllegalStateException(AppStrings.get(R.string.err_pptx_empty))
             }
 
             return ParsedDocument.Presentation(
@@ -127,8 +129,8 @@ internal object PptxParser {
                 aspectRatio = aspectRatio,
                 imageBytes = mediaBytes,
                 subtitle = buildString {
-                    append("PPTX · ${slides.size} 页幻灯片")
-                    if (mediaBytes.isNotEmpty()) append(" · ${mediaBytes.size} 张图片")
+                    append(AppStrings.get(R.string.office_sub_pptx, slides.size))
+                    if (mediaBytes.isNotEmpty()) append(AppStrings.get(R.string.office_sub_images_suffix, mediaBytes.size))
                 },
             )
         }

@@ -1,5 +1,9 @@
 package com.origami.files.ui.screens.preview
 
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
+
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.pdf.PdfRenderer
@@ -97,7 +101,7 @@ fun PdfPreviewScreen(
             val targetItem = if (remoteLoader != null) {
                 val loaded = remoteLoader()
                 if (loaded.isFailure) {
-                    error = loaded.exceptionOrNull()?.message ?: "无法加载远程 PDF"
+                    error = loaded.exceptionOrNull()?.message ?: AppStrings.get(R.string.pdf_err_remote)
                     return@LaunchedEffect
                 }
                 loaded.getOrThrow()
@@ -114,7 +118,7 @@ fun PdfPreviewScreen(
                     throw e
                 }
                 renderer.use { pdf ->
-                    check(pdf.pageCount > 0) { "PDF 没有可显示的页面" }
+                    check(pdf.pageCount > 0) { AppStrings.get(R.string.pdf_err_empty) }
                     val cache = object : android.util.LruCache<Int, Bitmap>(16 * 1024 * 1024) {
                         override fun sizeOf(key: Int, value: Bitmap): Int = value.allocationByteCount
                     }
@@ -141,9 +145,9 @@ fun PdfPreviewScreen(
         } catch (e: CancellationException) {
             throw e
         } catch (_: SecurityException) {
-            error = "此 PDF 已加密，请用外部应用输入密码打开"
+            error = AppStrings.get(R.string.pdf_err_encrypted)
         } catch (e: Exception) {
-            error = e.message ?: "无法打开 PDF 文件"
+            error = e.message ?: AppStrings.get(R.string.pdf_err_open)
         }
     }
 
@@ -165,7 +169,7 @@ fun PdfPreviewScreen(
                 ) {
                     EmptyStateView(
                         icon = Icons.Rounded.PictureAsPdf,
-                        title = "无法预览 PDF",
+                        title = stringResource(R.string.pdf_err_title),
                         description = error!!,
                     )
                     if (onOpenExternal != null && !resolvedItem.isRemoteSmb) {
@@ -175,7 +179,7 @@ fun PdfPreviewScreen(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("用外部应用打开")
+                            Text(stringResource(R.string.office_open_external_btn))
                         }
                     }
                 }
@@ -186,7 +190,7 @@ fun PdfPreviewScreen(
             else -> {
                 Image(
                     bitmap = pageBitmap!!.asImageBitmap(),
-                    contentDescription = "第 ${pageIndex + 1} 页",
+                    contentDescription = stringResource(R.string.pdf_page_cd, pageIndex + 1),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
@@ -225,7 +229,7 @@ fun PdfPreviewScreen(
         ) {
             GlassCircleButton(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "返回",
+                contentDescription = stringResource(R.string.common_back),
                 onClick = onClose,
                 useLiveBlur = false,
             )
@@ -257,7 +261,7 @@ fun PdfPreviewScreen(
             if (onOpenExternal != null && !resolvedItem.isRemoteSmb) {
                 GlassCircleButton(
                     icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                    contentDescription = "外部应用打开",
+                    contentDescription = stringResource(R.string.office_open_external_cd),
                     onClick = { onOpenExternal(resolvedItem) },
                     useLiveBlur = false,
                 )
@@ -286,7 +290,7 @@ fun PdfPreviewScreen(
                         enabled = pageIndex > 0,
                         onClick = { pageIndex = (pageIndex - 1).coerceAtLeast(0) },
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "上一页")
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, stringResource(R.string.office_prev_page))
                     }
                     Slider(
                         value = pageIndex.toFloat(),
@@ -298,7 +302,7 @@ fun PdfPreviewScreen(
                         enabled = pageIndex < pageCount - 1,
                         onClick = { pageIndex = (pageIndex + 1).coerceAtMost(pageCount - 1) },
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "下一页")
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.office_next_page))
                     }
                 }
             }

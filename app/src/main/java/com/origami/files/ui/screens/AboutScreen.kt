@@ -87,6 +87,8 @@ import com.origami.files.ui.components.GroupedListSection
 import com.origami.files.ui.components.HeroBackdropLobedShape
 import com.origami.files.ui.components.ListRowDivider
 import com.origami.files.ui.components.ListSectionHeader
+import androidx.annotation.StringRes
+import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.components.PrismListRow
 import com.origami.files.ui.components.WavyMeter
 import com.origami.files.ui.theme.AppShapes
@@ -95,12 +97,14 @@ import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
 
-private enum class OpenSourceCategory(val label: String) {
-    ALL("全部"),
-    UI("UI 与视觉"),
-    MEDIA("媒体与图像"),
-    NETWORK("网络与存储"),
-    DESIGN("设计参考"),
+private enum class OpenSourceCategory(@StringRes val labelRes: Int) {
+    ALL(R.string.about_cat_all),
+    UI(R.string.about_cat_ui),
+    MEDIA(R.string.about_cat_media),
+    NETWORK(R.string.about_cat_network),
+    DESIGN(R.string.about_cat_design);
+
+    val label: String get() = AppStrings.get(labelRes)
 }
 
 private data class OpenSourceComponent(
@@ -113,13 +117,14 @@ private data class OpenSourceComponent(
     val accentColor: Color,
 )
 
-private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
+private val CoreOpenSourceComponents: List<OpenSourceComponent>
+    get() = listOf(
     OpenSourceComponent(
         name = "Jetpack Compose",
         version = "BOM 2026.11.01",
         license = "Apache-2.0",
         category = OpenSourceCategory.UI,
-        description = "Android 声明式 UI 工具包，驱动全部界面与手势动画。",
+        description = AppStrings.get(R.string.about_oss_compose),
         url = "https://developer.android.com/compose",
         accentColor = Color(0xFF4285F4),
     ),
@@ -128,7 +133,7 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
         version = "1.5.0-alpha22",
         license = "Apache-2.0",
         category = OpenSourceCategory.UI,
-        description = "提供动态配色、弹簧动效、组件规范与形状系统。",
+        description = AppStrings.get(R.string.about_oss_m3),
         url = "https://m3.material.io",
         accentColor = Color(0xFF6750A4),
     ),
@@ -137,7 +142,7 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
         version = "1.1.0",
         license = "Apache-2.0",
         category = OpenSourceCategory.UI,
-        description = "用于首页扫描装饰与动态多边形圆角变形。",
+        description = AppStrings.get(R.string.about_oss_shapes),
         url = "https://developer.android.com/jetpack/androidx/releases/graphics",
         accentColor = Color(0xFF00C7BE),
     ),
@@ -146,7 +151,7 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
         version = "2.2.0",
         license = "Apache-2.0",
         category = OpenSourceCategory.UI,
-        description = "实时背景毛玻璃模糊效果，用于浮动导航栏与玻璃胶囊。",
+        description = AppStrings.get(R.string.about_oss_haze),
         url = "https://github.com/chrisbanes/haze",
         accentColor = Color(0xFF5856D6),
     ),
@@ -155,7 +160,7 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
         version = "2.1.3",
         license = "Apache-2.0",
         category = OpenSourceCategory.UI,
-        description = "连续曲率圆角形状库，提供柔和的卡片与按钮轮廓。",
+        description = AppStrings.get(R.string.about_oss_capsule),
         url = "https://github.com/Kyant0/Capsule",
         accentColor = Color(0xFF007AFF),
     ),
@@ -164,7 +169,7 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
         version = "6.1.0",
         license = "MIT",
         category = OpenSourceCategory.UI,
-        description = "基于种子色的动态调色盘生成工具，支撑多套配色风格。",
+        description = AppStrings.get(R.string.about_oss_kolor),
         url = "https://github.com/jordond/MaterialKolor",
         accentColor = Color(0xFFAF52DE),
     ),
@@ -173,7 +178,7 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
         version = "3.7.0",
         license = "Apache-2.0",
         category = OpenSourceCategory.MEDIA,
-        description = "Kotlin 异步图片加载库，支持自定义远程内存直连解码。",
+        description = AppStrings.get(R.string.about_oss_coil),
         url = "https://github.com/coil-kt/coil",
         accentColor = Color(0xFF34C759),
     ),
@@ -182,7 +187,7 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
         version = "1.11.1",
         license = "Apache-2.0",
         category = OpenSourceCategory.MEDIA,
-        description = "ExoPlayer 音视频播放内核，支持多音轨、字幕与后台流式播放。",
+        description = AppStrings.get(R.string.about_oss_media3),
         url = "https://github.com/androidx/media",
         accentColor = Color(0xFFFF2D55),
     ),
@@ -191,7 +196,7 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
         version = "1.11.1+2",
         license = "LGPL / Apache-2.0",
         category = OpenSourceCategory.MEDIA,
-        description = "提供 ALAC、FLAC、AC-3、E-AC-3、TrueHD 等音频软解支持。",
+        description = AppStrings.get(R.string.about_oss_ffmpeg),
         url = "https://github.com/androidx/media",
         accentColor = Color(0xFFFF6B00),
     ),
@@ -200,7 +205,7 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
         version = "1.3.7",
         license = "Apache-2.0",
         category = OpenSourceCategory.MEDIA,
-        description = "读取照片拍摄参数与方向信息，并用于快速提取缩略图。",
+        description = AppStrings.get(R.string.about_oss_exif),
         url = "https://developer.android.com/jetpack/androidx/releases/exifinterface",
         accentColor = Color(0xFF30B158),
     ),
@@ -209,7 +214,7 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
         version = "0.15.0",
         license = "Apache-2.0",
         category = OpenSourceCategory.NETWORK,
-        description = "SMB2/SMB3 客户端库，支撑局域网 NAS 连接与高速分块流读。",
+        description = AppStrings.get(R.string.about_oss_smbj),
         url = "https://github.com/hierynomus/smbj",
         accentColor = Color(0xFF0A84FF),
     ),
@@ -218,7 +223,7 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
         version = "1.78.1",
         license = "MIT",
         category = OpenSourceCategory.NETWORK,
-        description = "加密算法提供者，用于 SMB/SFTP 安全握手与凭据保护。",
+        description = AppStrings.get(R.string.about_oss_bc),
         url = "https://github.com/bcgit/bc-java",
         accentColor = Color(0xFF8E8E93),
     ),
@@ -227,7 +232,7 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
         version = "3.11.1",
         license = "Apache-2.0",
         category = OpenSourceCategory.NETWORK,
-        description = "提供 FTP 协议连接、目录遍历与传输能力。",
+        description = AppStrings.get(R.string.about_oss_ftp),
         url = "https://github.com/apache/commons-net",
         accentColor = Color(0xFFFF8D28),
     ),
@@ -236,7 +241,7 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
         version = "0.2.26",
         license = "BSD-3-Clause",
         category = OpenSourceCategory.NETWORK,
-        description = "维护活跃的 SSH/SFTP 客户端，支持主机密钥指纹校验。",
+        description = AppStrings.get(R.string.about_oss_jsch),
         url = "https://github.com/mwiede/jsch",
         accentColor = Color(0xFF5AC8FA),
     ),
@@ -245,7 +250,7 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
         version = "4.12.0",
         license = "Apache-2.0",
         category = OpenSourceCategory.NETWORK,
-        description = "现代 HTTP 客户端，支撑 WebDAV 连接池、Range 分块流媒体与认证。",
+        description = AppStrings.get(R.string.about_oss_okhttp),
         url = "https://square.github.io/okhttp/",
         accentColor = Color(0xFF00C7BE),
     ),
@@ -254,7 +259,7 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
         version = "1.1.1",
         license = "Apache-2.0",
         category = OpenSourceCategory.NETWORK,
-        description = "异步偏好设置存储，用于主题、排序、快捷栏与播放历史设置。",
+        description = AppStrings.get(R.string.about_oss_datastore),
         url = "https://developer.android.com/topic/libraries/architecture/datastore",
         accentColor = Color(0xFF64D2FF),
     ),
@@ -263,16 +268,16 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent> = listOf(
         version = "1.10.1",
         license = "Apache-2.0",
         category = OpenSourceCategory.NETWORK,
-        description = "结构化并发框架，驱动扫描、传输、流媒体与文档解析任务。",
+        description = AppStrings.get(R.string.about_oss_coroutines),
         url = "https://github.com/Kotlin/kotlinx.coroutines",
         accentColor = Color(0xFF7F52FF),
     ),
     OpenSourceComponent(
         name = "prism_ui",
-        version = "设计参考",
-        license = "开源参考",
+        version = AppStrings.get(R.string.about_oss_prism_ver),
+        license = AppStrings.get(R.string.about_oss_prism_lic),
         category = OpenSourceCategory.DESIGN,
-        description = "视觉规范、圆角分层与列表留白体系参考。",
+        description = AppStrings.get(R.string.about_oss_prism_desc),
         url = "https://github.com/chen08209/prism_ui",
         accentColor = Color(0xFFAF52DE),
     ),
@@ -323,7 +328,7 @@ fun AboutScreen(
 
         val spacing = AppTheme.spacing
         val scheme = AppTheme.colorScheme
-        val primaryAbi = Build.SUPPORTED_ABIS?.firstOrNull().orEmpty().ifBlank { "未知" }
+        val primaryAbi = Build.SUPPORTED_ABIS?.firstOrNull().orEmpty().ifBlank { AppStrings.get(R.string.common_unknown) }
         val diagnosticsSummary = buildString {
             appendLine("Origami Files v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})")
             appendLine("Package: ${BuildConfig.APPLICATION_ID}")
@@ -354,11 +359,11 @@ fun AboutScreen(
             ) {
                 GlassCircleButton(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = AppStrings.get(R.string.common_back),
                     onClick = onBack,
                 )
                 Text(
-                    text = "关于",
+                    text = AppStrings.get(R.string.about_title),
                     style = AppText.PAGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurface,
                 )
@@ -412,7 +417,7 @@ fun AboutScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = "Material You + M3 Expressive · 多格式文件管理器",
+                                    text = AppStrings.get(R.string.settings_about_tagline),
                                     style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                                     color = scheme.onSurfaceVariant,
                                 )
@@ -443,7 +448,7 @@ fun AboutScreen(
 
         // Developer Introduction
         item {
-            ListSectionHeader(title = "开发者")
+            ListSectionHeader(title = AppStrings.get(R.string.about_developer))
             DashboardCard(
                 modifier = Modifier.padding(horizontal = spacing.listInsets.margin),
             ) {
@@ -454,7 +459,7 @@ fun AboutScreen(
                     ) {
                         Image(
                             painter = painterResource(R.drawable.author_avatar),
-                            contentDescription = "${AppUpdateRepository.REPO_OWNER} 头像",
+                            contentDescription = AppStrings.get(R.string.about_avatar_cd, AppUpdateRepository.REPO_OWNER),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
                                 .size(48.dp)
@@ -473,7 +478,7 @@ fun AboutScreen(
                     ) {
                         Icon(Icons.Rounded.Person, null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("GitHub 主页")
+                        Text(AppStrings.get(R.string.about_github_profile))
                     }
                 }
             }
@@ -481,10 +486,10 @@ fun AboutScreen(
 
         // Project & Repository Links
         item {
-            ListSectionHeader(title = "项目与反馈")
+            ListSectionHeader(title = AppStrings.get(R.string.about_project_feedback))
             GroupedListSection {
                 PrismListRow(
-                    title = "GitHub 仓库",
+                    title = AppStrings.get(R.string.about_github_repo),
                     subtitle = "${AppUpdateRepository.REPO_OWNER}/${AppUpdateRepository.REPO_NAME}",
                     leadingIcon = Icons.Rounded.Code,
                     leadingPlateColor = Color(0xFF1C1C1E),
@@ -500,8 +505,8 @@ fun AboutScreen(
                 )
                 ListRowDivider()
                 PrismListRow(
-                    title = "版本发布（Releases）",
-                    subtitle = "查看历史版本与安装包下载",
+                    title = AppStrings.get(R.string.about_releases_title),
+                    subtitle = AppStrings.get(R.string.about_releases_sub),
                     leadingIcon = Icons.Rounded.NewReleases,
                     leadingPlateColor = scheme.primary,
                     showChevron = true,
@@ -509,8 +514,8 @@ fun AboutScreen(
                 )
                 ListRowDivider()
                 PrismListRow(
-                    title = "问题反馈（Issues）",
-                    subtitle = "提交 Bug 报告或功能建议",
+                    title = AppStrings.get(R.string.about_issues_title),
+                    subtitle = AppStrings.get(R.string.about_issues_sub),
                     leadingIcon = Icons.Rounded.BugReport,
                     leadingPlateColor = Color(0xFFFF8D28),
                     showChevron = true,
@@ -518,43 +523,43 @@ fun AboutScreen(
                 )
                 ListRowDivider()
                 PrismListRow(
-                    title = "复制仓库地址",
+                    title = AppStrings.get(R.string.about_copy_repo),
                     subtitle = AppUpdateRepository.REPO_URL,
                     leadingIcon = Icons.Rounded.ContentCopy,
                     leadingPlateColor = Color(0xFF5856D6),
-                    onClick = { onCopyText("GitHub 仓库地址", AppUpdateRepository.REPO_URL) },
+                    onClick = { onCopyText(AppStrings.get(R.string.about_copy_repo_label), AppUpdateRepository.REPO_URL) },
                 )
             }
         }
 
         // Key Highlights
         item {
-            ListSectionHeader(title = "核心特性")
+            ListSectionHeader(title = AppStrings.get(R.string.about_core_features))
             GroupedListSection {
                 PrismListRow(
-                    title = "本地存储与 ROOT 完整访问",
-                    subtitle = "支持外部存储、压缩包虚拟浏览及 su 权限管理受保护目录",
+                    title = AppStrings.get(R.string.about_feat_storage_title),
+                    subtitle = AppStrings.get(R.string.about_feat_storage_sub),
                     leadingIcon = Icons.Rounded.Storage,
                     leadingPlateColor = Color(0xFF34C759),
                 )
                 ListRowDivider()
                 PrismListRow(
-                    title = "SMB / FTP / SFTP / WebDAV 远程互联",
-                    subtitle = "凭据加密存储与 SFTP 主机指纹校验，图片免下载直连预览",
+                    title = AppStrings.get(R.string.about_feat_remote_title),
+                    subtitle = AppStrings.get(R.string.about_feat_remote_sub),
                     leadingIcon = Icons.Rounded.CloudQueue,
                     leadingPlateColor = Color(0xFF007AFF),
                 )
                 ListRowDivider()
                 PrismListRow(
-                    title = "多格式内置预览与播放器",
-                    subtitle = "分栏视频页（MKV 内封/外挂字幕、多音轨与 FFmpeg 杜比软解）、图片缩放、PDF 与代码高亮",
+                    title = AppStrings.get(R.string.about_feat_media_title),
+                    subtitle = AppStrings.get(R.string.about_feat_media_sub),
                     leadingIcon = Icons.Rounded.AutoAwesome,
                     leadingPlateColor = Color(0xFF00C7BE),
                 )
                 ListRowDivider()
                 PrismListRow(
-                    title = "Material 3 Expressive 设计",
-                    subtitle = "动态取色、纯黑 OLED、可拖动液态玻璃底部导航与弹簧动效",
+                    title = AppStrings.get(R.string.about_feat_m3_title),
+                    subtitle = AppStrings.get(R.string.about_feat_m3_sub),
                     leadingIcon = Icons.Rounded.Palette,
                     leadingPlateColor = scheme.primary,
                 )
@@ -563,12 +568,12 @@ fun AboutScreen(
 
         // Acknowledgements
         item {
-            ListSectionHeader(title = "开源致谢")
+            ListSectionHeader(title = AppStrings.get(R.string.about_oss_section))
             GroupedListSection {
                 PrismListRow(
-                    title = "核心开源组件与许可详情",
-                    subtitle = "共 ${CoreOpenSourceComponents.size} 个核心依赖与设计参考，点击查看详情",
-                    value = "查看",
+                    title = AppStrings.get(R.string.about_oss_row_title),
+                    subtitle = AppStrings.get(R.string.about_oss_row_sub, CoreOpenSourceComponents.size),
+                    value = AppStrings.get(R.string.common_view),
                     leadingIcon = Icons.Rounded.Info,
                     leadingPlateColor = scheme.primary,
                     showChevron = true,
@@ -579,24 +584,24 @@ fun AboutScreen(
 
         // Build & Device Diagnostics
         item {
-            ListSectionHeader(title = "构建与设备信息")
+            ListSectionHeader(title = AppStrings.get(R.string.about_build_info))
             GroupedListSection {
                 PrismListRow(
-                    title = "应用包名",
+                    title = AppStrings.get(R.string.about_package_name),
                     subtitle = BuildConfig.APPLICATION_ID,
                     leadingIcon = Icons.Rounded.Smartphone,
                     leadingPlateColor = Color(0xFF8E8E93),
                 )
                 ListRowDivider()
                 PrismListRow(
-                    title = "版本信息",
+                    title = AppStrings.get(R.string.about_version_info),
                     value = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                     leadingIcon = Icons.Rounded.SystemUpdate,
                     leadingPlateColor = Color(0xFF8E8E93),
                 )
                 ListRowDivider()
                 PrismListRow(
-                    title = "主架构 ABI / 系统",
+                    title = AppStrings.get(R.string.about_abi_os),
                     subtitle = "${Build.MANUFACTURER} ${Build.MODEL}",
                     value = "$primaryAbi · API ${Build.VERSION.SDK_INT}",
                     leadingIcon = Icons.Rounded.Code,
@@ -604,11 +609,11 @@ fun AboutScreen(
                 )
                 ListRowDivider()
                 PrismListRow(
-                    title = "复制诊断信息",
-                    subtitle = "反馈问题时可直接粘贴",
+                    title = AppStrings.get(R.string.about_copy_diag),
+                    subtitle = AppStrings.get(R.string.about_copy_diag_sub),
                     leadingIcon = Icons.Rounded.ContentCopy,
                     leadingPlateColor = scheme.primary,
-                    onClick = { onCopyText("诊断信息", diagnosticsSummary) },
+                    onClick = { onCopyText(AppStrings.get(R.string.about_copy_diag_label), diagnosticsSummary) },
                 )
             }
             Spacer(Modifier.height(16.dp))
@@ -651,17 +656,17 @@ private fun OpenSourceComponentsScreen(
             ) {
                 GlassCircleButton(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "返回关于页面",
+                    contentDescription = AppStrings.get(R.string.about_oss_back_cd),
                     onClick = onBack,
                 )
                 Column {
                     Text(
-                        text = "核心开源组件",
+                        text = AppStrings.get(R.string.about_oss_title),
                         style = AppText.PAGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurface,
                     )
                     Text(
-                        text = "共 ${CoreOpenSourceComponents.size} 项依赖与设计参考 · 点击可访问项目主页",
+                        text = AppStrings.get(R.string.about_oss_header_sub, CoreOpenSourceComponents.size),
                         style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurfaceVariant,
                     )
@@ -715,7 +720,7 @@ private fun OpenSourceComponentsScreen(
                         trailing = {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                                contentDescription = "打开链接",
+                                contentDescription = AppStrings.get(R.string.about_open_link_cd),
                                 tint = scheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp),
                             )
@@ -779,12 +784,12 @@ private fun UpdateActionPanel(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "应用更新",
+                                text = AppStrings.get(R.string.about_update_card_title),
                                 style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                                 color = scheme.onSurface,
                             )
                             Text(
-                                text = "从 GitHub Releases 检查新版本",
+                                text = AppStrings.get(R.string.about_update_card_idle_sub),
                                 style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                                 color = scheme.onSurfaceVariant,
                             )
@@ -795,7 +800,7 @@ private fun UpdateActionPanel(
                                 Text("Releases")
                             }
                             Button(onClick = onCheckUpdate, shape = AppShapes.Full) {
-                                Text("检查更新")
+                                Text(AppStrings.get(R.string.settings_update_title))
                             }
                         }
                     }
@@ -813,7 +818,7 @@ private fun UpdateActionPanel(
                             color = scheme.primary,
                         )
                         Text(
-                            text = "正在检查 GitHub Releases…",
+                            text = AppStrings.get(R.string.about_update_checking_msg),
                             style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
                             color = scheme.onSurface,
                         )
@@ -839,12 +844,12 @@ private fun UpdateActionPanel(
                             )
                             Column {
                                 Text(
-                                    text = "已是最新版本",
+                                    text = AppStrings.get(R.string.about_update_uptodate_title),
                                     style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                                     color = scheme.onSurface,
                                 )
                                 Text(
-                                    text = "当前 v${state.currentVersion}${state.latestTag?.let { " · 远端 $it" }.orEmpty()}",
+                                    text = AppStrings.get(R.string.about_update_uptodate_sub, state.currentVersion, state.latestTag?.let { AppStrings.get(R.string.about_update_remote_tag, it) }.orEmpty()),
                                     style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                                     color = scheme.onSurfaceVariant,
                                 )
@@ -853,7 +858,7 @@ private fun UpdateActionPanel(
                         OutlinedButton(onClick = onCheckUpdate, shape = AppShapes.Full) {
                             Icon(Icons.Rounded.Refresh, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("重新检查")
+                            Text(AppStrings.get(R.string.about_recheck))
                         }
                     }
                 }
@@ -872,12 +877,12 @@ private fun UpdateActionPanel(
                             )
                             Column {
                                 Text(
-                                    text = "仓库暂未发布 Release",
+                                    text = AppStrings.get(R.string.settings_update_none),
                                     style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                                     color = scheme.onSurface,
                                 )
                                 Text(
-                                    text = "推送代码并发布 Release 后即可在此处一键检查与更新",
+                                    text = AppStrings.get(R.string.about_no_release_sub),
                                     style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                                     color = scheme.onSurfaceVariant,
                                 )
@@ -885,13 +890,13 @@ private fun UpdateActionPanel(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = onCheckUpdate, shape = AppShapes.Full) {
-                                Text("重新检查")
+                                Text(AppStrings.get(R.string.about_recheck))
                             }
                             OutlinedButton(
                                 onClick = { onOpenUrl(AppUpdateRepository.REPO_URL) },
                                 shape = AppShapes.Full,
                             ) {
-                                Text("查看仓库")
+                                Text(AppStrings.get(R.string.about_view_repo))
                             }
                         }
                     }
@@ -908,7 +913,7 @@ private fun UpdateActionPanel(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "发现新版本 ${release.tagName}",
+                                    text = AppStrings.get(R.string.about_new_version, release.tagName),
                                     style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                                     color = AppTheme.status.success,
                                 )
@@ -953,14 +958,14 @@ private fun UpdateActionPanel(
                                 ) {
                                     Icon(Icons.Rounded.Download, null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("下载并安装")
+                                    Text(AppStrings.get(R.string.about_download_install))
                                 }
                             }
                             OutlinedButton(
                                 onClick = { onOpenUrl(release.htmlUrl) },
                                 shape = AppShapes.Full,
                             ) {
-                                Text("前往 Releases")
+                                Text(AppStrings.get(R.string.about_open_releases))
                             }
                         }
                     }
@@ -974,7 +979,7 @@ private fun UpdateActionPanel(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "正在下载 ${state.release.tagName}",
+                                text = AppStrings.get(R.string.about_downloading_tag, state.release.tagName),
                                 style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                                 color = scheme.onSurface,
                             )
@@ -1001,7 +1006,7 @@ private fun UpdateActionPanel(
                                 color = scheme.onSurfaceVariant,
                             )
                             TextButton(onClick = onCancelDownload) {
-                                Text("取消")
+                                Text(AppStrings.get(R.string.common_cancel))
                             }
                         }
                     }
@@ -1015,7 +1020,7 @@ private fun UpdateActionPanel(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "更新包已下载完成",
+                                text = AppStrings.get(R.string.about_ready_title),
                                 style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                                 color = AppTheme.status.success,
                             )
@@ -1027,7 +1032,7 @@ private fun UpdateActionPanel(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = onCheckUpdate) {
-                                Text("重新检查")
+                                Text(AppStrings.get(R.string.about_recheck))
                             }
                             Button(
                                 onClick = { onInstallUpdate(state.apkPath) },
@@ -1035,7 +1040,7 @@ private fun UpdateActionPanel(
                             ) {
                                 Icon(Icons.Rounded.InstallMobile, null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(6.dp))
-                                Text("立即安装")
+                                Text(AppStrings.get(R.string.about_install_now))
                             }
                         }
                     }
@@ -1061,13 +1066,13 @@ private fun UpdateActionPanel(
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = onCheckUpdate, shape = AppShapes.Full) {
-                                Text("重试")
+                                Text(AppStrings.get(R.string.common_retry))
                             }
                             OutlinedButton(
                                 onClick = { onOpenUrl(AppUpdateRepository.RELEASES_URL) },
                                 shape = AppShapes.Full,
                             ) {
-                                Text("前往 Releases")
+                                Text(AppStrings.get(R.string.about_open_releases))
                             }
                         }
                     }

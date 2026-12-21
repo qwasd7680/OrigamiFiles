@@ -1,5 +1,8 @@
 package com.origami.files.ui.screens.preview
 
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -80,14 +83,14 @@ fun RootModuleSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Extension,
-                        contentDescription = "模块包",
+                        contentDescription = stringResource(R.string.mod_icon_cd),
                         tint = scheme.onPrimaryContainer,
                         modifier = Modifier.size(AppSpace.space36),
                     )
                 }
                 Spacer(Modifier.height(AppSpace.space12))
                 Text(
-                    text = "Root 模块包",
+                    text = stringResource(R.string.mod_label),
                     style = AppText.CAPTION1.style(emphasized = true, fontFamily = font),
                     color = scheme.primary,
                     modifier = Modifier
@@ -117,9 +120,9 @@ fun RootModuleSheet(
 
                 val singleManager = managers.singleOrNull()
                 val primaryLabel = when {
-                    singleManager != null -> "在 ${singleManager.label} 中安装"
-                    managers.size > 1 -> "选择管理器安装"
-                    else -> "安装模块"
+                    singleManager != null -> stringResource(R.string.mod_install_in, singleManager.label)
+                    managers.size > 1 -> stringResource(R.string.mod_choose_manager)
+                    else -> stringResource(R.string.mod_install)
                 }
                 Button(
                     onClick = {
@@ -150,7 +153,7 @@ fun RootModuleSheet(
                     ) {
                         Icon(Icons.Rounded.FolderZip, null, modifier = Modifier.size(AppSpace.space18))
                         Spacer(Modifier.width(AppSpace.space6))
-                        Text("浏览压缩包", maxLines = 1)
+                        Text(stringResource(R.string.mod_browse_zip), maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = {
@@ -162,36 +165,36 @@ fun RootModuleSheet(
                     ) {
                         Icon(Icons.Rounded.Unarchive, null, modifier = Modifier.size(AppSpace.space18))
                         Spacer(Modifier.width(AppSpace.space6))
-                        Text("解压", maxLines = 1)
+                        Text(stringResource(R.string.common_extract), maxLines = 1)
                     }
                 }
 
-                ListSectionHeader(title = "模块信息", topPadding = AppSpace.space22)
+                ListSectionHeader(title = stringResource(R.string.mod_section_info), topPadding = AppSpace.space22)
                 GroupedListSection {
-                    PrismListRow(title = "模块 ID", value = info.id)
+                    PrismListRow(title = stringResource(R.string.mod_id), value = info.id)
                     ListRowDivider()
                     val versionText = listOfNotNull(
                         info.version.takeIf { it.isNotBlank() },
                         info.versionCode.takeIf { it.isNotBlank() }?.let { "($it)" },
-                    ).joinToString(" ").ifBlank { "未知" }
-                    PrismListRow(title = "版本", value = versionText)
+                    ).joinToString(" ").ifBlank { stringResource(R.string.common_unknown) }
+                    PrismListRow(title = stringResource(R.string.apk_version), value = versionText)
                     if (info.author.isNotBlank()) {
                         ListRowDivider()
-                        PrismListRow(title = "作者", value = info.author)
+                        PrismListRow(title = stringResource(R.string.mod_author), value = info.author)
                     }
                     ListRowDivider()
-                    PrismListRow(title = "文件大小", value = FileFormatters.formatBytes(item.sizeBytes))
+                    PrismListRow(title = stringResource(R.string.apk_file_size), value = FileFormatters.formatBytes(item.sizeBytes))
                     if (info.componentsSummary.isNotEmpty()) {
                         ListRowDivider()
                         PrismListRow(
-                            title = "包含内容",
+                            title = stringResource(R.string.mod_contents),
                             subtitle = info.componentsSummary.joinToString(" · "),
                         )
                     }
                     if (info.description.isNotBlank()) {
                         ListRowDivider()
                         PrismListRow(
-                            title = "简介",
+                            title = stringResource(R.string.mod_description),
                             subtitle = info.description,
                         )
                     }

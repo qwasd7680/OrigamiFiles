@@ -1,5 +1,6 @@
 package com.origami.files.ui.theme
 
+import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Android
 import androidx.compose.material.icons.rounded.Code
@@ -21,9 +22,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 
 enum class FileCategory(
-    val displayName: String,
+    @StringRes val displayNameRes: Int,
     val lightPlate: Color,
     val darkPlate: Color,
     val icon: ImageVector,
@@ -31,7 +34,7 @@ enum class FileCategory(
     val monochromeDarkTone: Double,
 ) {
     FOLDER(
-        displayName = "文件夹",
+        displayNameRes = R.string.cat_folder,
         lightPlate = Color(0xFF007AFF),
         darkPlate = Color(0xFF0A84FF),
         icon = Icons.Rounded.Folder,
@@ -39,7 +42,7 @@ enum class FileCategory(
         monochromeDarkTone = 88.0,
     ),
     IMAGE(
-        displayName = "图片",
+        displayNameRes = R.string.cat_image,
         lightPlate = Color(0xFF34C759),
         darkPlate = Color(0xFF30D158),
         icon = Icons.Rounded.Image,
@@ -47,7 +50,7 @@ enum class FileCategory(
         monochromeDarkTone = 80.0,
     ),
     VIDEO(
-        displayName = "视频",
+        displayNameRes = R.string.cat_video,
         lightPlate = Color(0xFFFF2D55),
         darkPlate = Color(0xFFFF375F),
         icon = Icons.Rounded.Movie,
@@ -55,7 +58,7 @@ enum class FileCategory(
         monochromeDarkTone = 84.0,
     ),
     AUDIO(
-        displayName = "音频",
+        displayNameRes = R.string.cat_audio,
         lightPlate = Color(0xFFFF8D28),
         darkPlate = Color(0xFFFF9F0A),
         icon = Icons.Rounded.MusicNote,
@@ -63,7 +66,7 @@ enum class FileCategory(
         monochromeDarkTone = 74.0,
     ),
     PDF(
-        displayName = "PDF",
+        displayNameRes = R.string.cat_document,
         lightPlate = Color(0xFFFF3B30),
         darkPlate = Color(0xFFFF453A),
         icon = Icons.Rounded.PictureAsPdf,
@@ -71,7 +74,7 @@ enum class FileCategory(
         monochromeDarkTone = 82.0,
     ),
     DOCUMENT(
-        displayName = "文档",
+        displayNameRes = R.string.cat_document,
         lightPlate = Color(0xFF007AFF),
         darkPlate = Color(0xFF0A84FF),
         icon = Icons.Rounded.Description,
@@ -79,7 +82,7 @@ enum class FileCategory(
         monochromeDarkTone = 78.0,
     ),
     SPREADSHEET(
-        displayName = "表格",
+        displayNameRes = R.string.cat_spreadsheet,
         lightPlate = Color(0xFF30B158),
         darkPlate = Color(0xFF32D74B),
         icon = Icons.Rounded.TableChart,
@@ -87,7 +90,7 @@ enum class FileCategory(
         monochromeDarkTone = 72.0,
     ),
     PRESENTATION(
-        displayName = "演示",
+        displayNameRes = R.string.cat_presentation,
         lightPlate = Color(0xFFFF6B00),
         darkPlate = Color(0xFFFF7A1A),
         icon = Icons.Rounded.Slideshow,
@@ -95,7 +98,7 @@ enum class FileCategory(
         monochromeDarkTone = 69.0,
     ),
     ARCHIVE(
-        displayName = "压缩包",
+        displayNameRes = R.string.cat_archive,
         lightPlate = Color(0xFFA2845E),
         darkPlate = Color(0xFFAC8E68),
         icon = Icons.Rounded.FolderZip,
@@ -103,7 +106,7 @@ enum class FileCategory(
         monochromeDarkTone = 66.0,
     ),
     CODE(
-        displayName = "代码",
+        displayNameRes = R.string.cat_code,
         lightPlate = Color(0xFF5856D6),
         darkPlate = Color(0xFF5E5CE6),
         icon = Icons.Rounded.Code,
@@ -111,7 +114,7 @@ enum class FileCategory(
         monochromeDarkTone = 90.0,
     ),
     APK(
-        displayName = "安装包",
+        displayNameRes = R.string.cat_apk,
         lightPlate = Color(0xFF00C7BE),
         darkPlate = Color(0xFF63E6E2),
         icon = Icons.Rounded.Android,
@@ -119,7 +122,7 @@ enum class FileCategory(
         monochromeDarkTone = 76.0,
     ),
     EBOOK(
-        displayName = "电子书",
+        displayNameRes = R.string.cat_ebook,
         lightPlate = Color(0xFFCB30E0),
         darkPlate = Color(0xFFBF5AF2),
         icon = Icons.Rounded.MenuBook,
@@ -127,7 +130,7 @@ enum class FileCategory(
         monochromeDarkTone = 81.0,
     ),
     FONT(
-        displayName = "字体",
+        displayNameRes = R.string.cat_font,
         lightPlate = Color(0xFF8E8E93),
         darkPlate = Color(0xFF98989D),
         icon = Icons.Rounded.FontDownload,
@@ -135,13 +138,15 @@ enum class FileCategory(
         monochromeDarkTone = 62.0,
     ),
     OTHER(
-        displayName = "其他",
+        displayNameRes = R.string.cat_other,
         lightPlate = Color(0xFF8E8E93),
         darkPlate = Color(0xFF98989D),
         icon = Icons.Rounded.InsertDriveFile,
         monochromeLightTone = 58.0,
         monochromeDarkTone = 56.0,
     );
+
+    val displayName: String get() = if (this == PDF) "PDF" else AppStrings.get(displayNameRes)
 
     companion object {
         private val extensionMap: Map<String, FileCategory> = mapOf(

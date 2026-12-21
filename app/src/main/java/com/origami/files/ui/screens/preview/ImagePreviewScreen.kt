@@ -1,5 +1,8 @@
 package com.origami.files.ui.screens.preview
 
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.fadeIn
@@ -308,7 +311,7 @@ fun ImagePreviewScreen(
                                     val protoLabel = (item.remoteProtocol ?: RemoteProtocol.SMB).label
                                     Spacer(Modifier.height(AppSpace.space10))
                                     Text(
-                                        text = "$protoLabel 高速直连加载中…",
+                                        text = stringResource(R.string.img_loading_direct, protoLabel),
                                         style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                                         color = Color.White.copy(alpha = 0.8f),
                                     )
@@ -321,13 +324,13 @@ fun ImagePreviewScreen(
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(
                                     imageVector = Icons.Rounded.BrokenImage,
-                                    contentDescription = "加载失败",
+                                    contentDescription = stringResource(R.string.img_load_fail_cd),
                                     tint = Color.White.copy(alpha = 0.65f),
                                     modifier = Modifier.size(AppSpace.space48),
                                 )
                                 Spacer(Modifier.height(AppSpace.space8))
                                 Text(
-                                    text = "图片加载失败",
+                                    text = stringResource(R.string.img_load_fail_text),
                                     style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
                                     color = Color.White.copy(alpha = 0.75f),
                                 )
@@ -355,7 +358,7 @@ fun ImagePreviewScreen(
             ) {
                 GlassCircleButton(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = stringResource(R.string.common_back),
                     onClick = onClose,
                     useLiveBlur = false,
                 )
@@ -388,7 +391,7 @@ fun ImagePreviewScreen(
                                         .padding(horizontal = AppSpace.space6, vertical = AppSpace.space1),
                                 ) {
                                     Text(
-                                        text = "${(currentItem.remoteProtocol ?: RemoteProtocol.SMB).label} 直连",
+                                        text = stringResource(R.string.img_direct_badge, (currentItem.remoteProtocol ?: RemoteProtocol.SMB).label),
                                         style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                                         color = AppTheme.colorScheme.onPrimaryContainer,
                                     )
@@ -412,21 +415,21 @@ fun ImagePreviewScreen(
                         if (!currentItem.isRemoteSmb && !currentItem.isRootProtected) {
                             GlassCircleButton(
                                 icon = Icons.Rounded.Share,
-                                contentDescription = "分享",
+                                contentDescription = stringResource(R.string.common_share),
                                 onClick = { onShare(currentItem) },
                                 useLiveBlur = false,
                             )
                         } else if (currentItem.isRemoteSmb && onDownloadSmb != null) {
                             GlassCircleButton(
                                 icon = Icons.Rounded.Download,
-                                contentDescription = "下载到本地",
+                                contentDescription = stringResource(R.string.common_download),
                                 onClick = { onDownloadSmb(currentItem) },
                                 useLiveBlur = false,
                             )
                         }
                         GlassCircleButton(
                             icon = Icons.Rounded.Info,
-                            contentDescription = "详情",
+                            contentDescription = stringResource(R.string.common_details),
                             onClick = { onShowDetails(currentItem) },
                             useLiveBlur = false,
                         )
@@ -461,7 +464,7 @@ fun ImagePreviewScreen(
                     }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.RotateRight,
-                            contentDescription = "旋转 90°",
+                            contentDescription = stringResource(R.string.img_rotate_cd),
                             tint = AppTheme.colorScheme.onSurface,
                         )
                     }
@@ -478,7 +481,7 @@ fun ImagePreviewScreen(
                         }) {
                             Icon(
                                 imageVector = Icons.Rounded.FitScreen,
-                                contentDescription = "还原缩放",
+                                contentDescription = stringResource(R.string.img_reset_zoom_cd),
                                 tint = AppTheme.colorScheme.onSurface,
                             )
                         }

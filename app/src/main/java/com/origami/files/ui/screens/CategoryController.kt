@@ -1,5 +1,7 @@
 package com.origami.files.ui.screens
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import com.origami.files.data.BannerTone
 import com.origami.files.data.FileItem
 import com.origami.files.data.FileSorter
@@ -84,7 +86,7 @@ internal class CategoryController(
                 throw e
             } catch (_: Exception) {
                 _categoryFiles.value = emptyList()
-                showBanner("无法读取分类文件", BannerTone.ERROR)
+                showBanner(AppStrings.get(R.string.banner_cat_read_fail), BannerTone.ERROR)
             } finally {
                 if (coroutineContext[Job]?.isActive == true) _categoryLoading.value = false
             }

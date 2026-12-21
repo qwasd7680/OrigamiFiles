@@ -1,5 +1,8 @@
 package com.origami.files.data
 
+import androidx.annotation.StringRes
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -9,11 +12,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
 
-enum class PlaybackHistoryRetention(val days: Int, val label: String) {
-    DAYS_7(7, "7 天"),
-    DAYS_30(30, "30 天"),
-    DAYS_90(90, "90 天"),
-    FOREVER(0, "永久");
+enum class PlaybackHistoryRetention(val days: Int, @StringRes val labelRes: Int) {
+    DAYS_7(7, R.string.retention_7_days),
+    DAYS_30(30, R.string.retention_30_days),
+    DAYS_90(90, R.string.retention_90_days),
+    FOREVER(0, R.string.retention_forever);
+
+    val label: String get() = AppStrings.get(labelRes)
 
     companion object {
         fun fromDays(days: Int): PlaybackHistoryRetention = when {

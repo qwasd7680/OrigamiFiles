@@ -1,5 +1,8 @@
 package com.origami.files.ui.components
 
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -129,7 +132,7 @@ fun BannerHost(
                             }
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "关闭",
+                                contentDescription = stringResource(R.string.common_close),
                                 tint = AppTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier
                                     .size(AppSpace.space32)

@@ -1,5 +1,7 @@
 package com.origami.files.ui.screens
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import com.origami.files.data.AppPreferences
 import com.origami.files.data.BannerTone
 import com.origami.files.data.PinnedFolder
@@ -77,7 +79,7 @@ internal class SettingsController(
         scope.launch {
             preferencesRepository.setFtpQuickToggle(enabled)
             showBanner(
-                if (enabled) "局域网共享已模拟开启（端口 2121）" else "局域网共享已关闭",
+                AppStrings.get(if (enabled) R.string.banner_lan_on else R.string.banner_lan_off),
                 BannerTone.INFO,
             )
         }
@@ -119,7 +121,7 @@ internal class SettingsController(
     fun clearPlaybackHistory() {
         scope.launch(Dispatchers.IO) {
             playbackHistoryStore.clearAll()
-            showBanner("已清除本地播放历史记录", BannerTone.SUCCESS)
+            showBanner(AppStrings.get(R.string.banner_history_cleared), BannerTone.SUCCESS)
         }
     }
 
@@ -128,9 +130,9 @@ internal class SettingsController(
             val next = PinnedFolderStore.add(preferences.value.pinnedFolders, folder)
             if (next != preferences.value.pinnedFolders) {
                 preferencesRepository.setPinnedFolders(next)
-                showBanner("已固定「${folder.label}」到顶部栏", BannerTone.SUCCESS)
+                showBanner(AppStrings.get(R.string.banner_pinned, folder.label), BannerTone.SUCCESS)
             } else {
-                showBanner("「${folder.label}」已在顶部栏中", BannerTone.INFO)
+                showBanner(AppStrings.get(R.string.banner_already_pinned, folder.label), BannerTone.INFO)
             }
         }
     }
@@ -141,7 +143,7 @@ internal class SettingsController(
             val next = PinnedFolderStore.toggle(preferences.value.pinnedFolders, folder)
             preferencesRepository.setPinnedFolders(next)
             showBanner(
-                if (wasPinned) "已取消固定「${folder.label}」" else "已固定「${folder.label}」到顶部栏",
+                AppStrings.get(if (wasPinned) R.string.banner_unpinned else R.string.banner_pinned, folder.label),
                 BannerTone.INFO,
             )
         }

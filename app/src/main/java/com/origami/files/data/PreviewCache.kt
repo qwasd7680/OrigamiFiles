@@ -1,5 +1,7 @@
 package com.origami.files.data
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -47,8 +49,8 @@ class PreviewCache(
             StagedOutput(destination).use { stage ->
                 write(stage.file)
                 currentCoroutineContext().ensureActive()
-                check(stage.file.isFile && (size <= 0 || stage.file.length() == size)) { "预览文件未完整写入" }
-                if (destination.exists()) check(destination.delete()) { "无法更新预览缓存" }
+                check(stage.file.isFile && (size <= 0 || stage.file.length() == size)) { AppStrings.get(R.string.err_preview_incomplete_write) }
+                if (destination.exists()) check(destination.delete()) { AppStrings.get(R.string.err_preview_cache_update) }
                 stage.publish()
             }
         }

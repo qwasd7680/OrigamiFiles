@@ -1,5 +1,9 @@
 package com.origami.files.ui.screens
 
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -99,6 +103,7 @@ fun SmbConnectionSheet(
     val scope = rememberCoroutineScope()
     val scheme = AppTheme.colorScheme
     val spacing = AppTheme.spacing
+    val context = LocalContext.current
     val pageBg = currentSurfaceColor(SurfaceLevel.PAGE)
 
     var protocol by remember(initial?.id) { mutableStateOf(initial?.protocol ?: RemoteProtocol.SMB) }
@@ -154,12 +159,14 @@ fun SmbConnectionSheet(
     val isValid = host.isNotBlank() && (protocol != RemoteProtocol.SMB || shareName.isNotBlank()) &&
         (protocol != RemoteProtocol.SFTP || username.isNotBlank())
 
-    val protocolHint = when (protocol) {
-        RemoteProtocol.SMB -> "SMB2/3 局域网共享 · 图片免下载内存直连预览"
-        RemoteProtocol.FTP -> "FTP 文件传输协议 · 支持被动/主动模式"
-        RemoteProtocol.SFTP -> "SFTP SSH 加密传输 · 并发读取缩略图与大图"
-        RemoteProtocol.WEBDAV -> "WebDAV HTTP/HTTPS · 兼容 Alist / Nextcloud / NAS，支持流式播放"
-    }
+    val protocolHint = stringResource(
+        when (protocol) {
+            RemoteProtocol.SMB -> R.string.remote_desc_smb
+            RemoteProtocol.FTP -> R.string.remote_desc_ftp
+            RemoteProtocol.SFTP -> R.string.remote_desc_sftp
+            RemoteProtocol.WEBDAV -> R.string.remote_desc_webdav
+        },
+    )
 
     Column(
         modifier = Modifier
@@ -178,12 +185,12 @@ fun SmbConnectionSheet(
         ) {
             GlassCircleButton(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "返回",
+                contentDescription = stringResource(R.string.common_back),
                 onClick = onDismiss,
                 useLiveBlur = false,
             )
             Text(
-                text = if (initial == null) "添加远程服务器" else "编辑远程服务器",
+                text = stringResource(if (initial == null) R.string.remote_title_add else R.string.remote_title_edit),
                 style = AppText.PAGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                 color = scheme.onSurface,
                 maxLines = 1,
@@ -232,17 +239,17 @@ fun SmbConnectionSheet(
 
             // Server info section
             item(key = "server_info") {
-                ListSectionHeader(title = "服务器信息", topPadding = AppSpace.space18)
+                ListSectionHeader(title = stringResource(R.string.remote_section_server), topPadding = AppSpace.space18)
                 GroupedListSection {
                     GroupedFormInputRow(
-                        label = "别名",
+                        label = stringResource(R.string.remote_label_alias),
                         value = name,
                         onValueChange = { name = it },
-                        placeholder = "可选，例如：家庭 NAS",
+                        placeholder = stringResource(R.string.remote_ph_alias),
                     )
                     ListRowDivider()
                     GroupedFormInputRow(
-                        label = "主机 / IP",
+                        label = stringResource(R.string.remote_label_host),
                         value = host,
                         onValueChange = { input ->
                             val parsed = SmbPathUtils.parseEndpoint(input)
@@ -260,16 +267,18 @@ fun SmbConnectionSheet(
                                 host = input
                             }
                         },
-                        placeholder = when (protocol) {
-                            RemoteProtocol.SMB -> "192.168.1.100 或 \\\\IP\\共享名"
-                            RemoteProtocol.FTP -> "192.168.1.100 或 ftp://IP/目录"
-                            RemoteProtocol.SFTP -> "192.168.1.100 或 sftp://IP/目录"
-                            RemoteProtocol.WEBDAV -> "192.168.1.100 或 https://域名/dav"
-                        },
+                        placeholder = stringResource(
+                            when (protocol) {
+                                RemoteProtocol.SMB -> R.string.remote_ph_host_smb
+                                RemoteProtocol.FTP -> R.string.remote_ph_host_ftp
+                                RemoteProtocol.SFTP -> R.string.remote_ph_host_sftp
+                                RemoteProtocol.WEBDAV -> R.string.remote_ph_host_webdav
+                            },
+                        ),
                     )
                     ListRowDivider()
                     GroupedFormInputRow(
-                        label = "端口",
+                        label = stringResource(R.string.remote_label_port),
                         value = port,
                         onValueChange = { port = it.filter(Char::isDigit).take(5) },
                         placeholder = defaultPortFor(protocol, useHttps).toString(),
@@ -277,33 +286,37 @@ fun SmbConnectionSheet(
                     )
                     ListRowDivider()
                     GroupedFormInputRow(
-                        label = when (protocol) {
-                            RemoteProtocol.SMB -> "共享名"
-                            RemoteProtocol.WEBDAV -> "WebDAV 路径"
-                            else -> "初始路径"
-                        },
+                        label = stringResource(
+                            when (protocol) {
+                                RemoteProtocol.SMB -> R.string.remote_label_share
+                                RemoteProtocol.WEBDAV -> R.string.remote_label_webdav_path
+                                else -> R.string.remote_label_init_path
+                            },
+                        ),
                         value = shareName,
                         onValueChange = { shareName = it },
-                        placeholder = when (protocol) {
-                            RemoteProtocol.SMB -> "必填，例如：Photos"
-                            RemoteProtocol.FTP -> "可选，默认根目录 /"
-                            RemoteProtocol.SFTP -> "可选，例如：/home/user"
-                            RemoteProtocol.WEBDAV -> "可选，例如：dav"
-                        },
+                        placeholder = stringResource(
+                            when (protocol) {
+                                RemoteProtocol.SMB -> R.string.remote_ph_share_smb
+                                RemoteProtocol.FTP -> R.string.remote_ph_path_ftp
+                                RemoteProtocol.SFTP -> R.string.remote_ph_path_sftp
+                                RemoteProtocol.WEBDAV -> R.string.remote_ph_path_webdav
+                            },
+                        ),
                     )
                 }
             }
 
             // Connection & auth section
             item(key = "auth_info") {
-                ListSectionHeader(title = "连接与认证", topPadding = AppSpace.space22)
+                ListSectionHeader(title = stringResource(R.string.remote_section_auth), topPadding = AppSpace.space22)
                 GroupedListSection {
                     var needsDivider = false
 
                     if (protocol == RemoteProtocol.WEBDAV) {
                         GroupedFormSwitchRow(
-                            title = "HTTPS 加密连接",
-                            subtitle = "公网或坚果云/Nextcloud 建议开启（默认端口 443）",
+                            title = stringResource(R.string.remote_https_title),
+                            subtitle = stringResource(R.string.remote_https_sub),
                             checked = useHttps,
                             onCheckedChange = { enabled ->
                                 val currentPortInt = port.toIntOrNull()
@@ -320,8 +333,8 @@ fun SmbConnectionSheet(
                     if (protocol != RemoteProtocol.SFTP) {
                         if (needsDivider) ListRowDivider()
                         GroupedFormSwitchRow(
-                            title = "匿名访问",
-                            subtitle = "不使用账号密码连接",
+                            title = stringResource(R.string.remote_anon_title),
+                            subtitle = stringResource(R.string.remote_anon_sub),
                             checked = anonymous,
                             onCheckedChange = { anonymous = it },
                         )
@@ -331,8 +344,8 @@ fun SmbConnectionSheet(
                     if (protocol == RemoteProtocol.FTP) {
                         if (needsDivider) ListRowDivider()
                         GroupedFormSwitchRow(
-                            title = "被动模式（PASV）",
-                            subtitle = "兼容大多数路由器与 NAS，推荐开启",
+                            title = stringResource(R.string.remote_pasv_title),
+                            subtitle = stringResource(R.string.remote_pasv_sub),
                             checked = passiveMode,
                             onCheckedChange = { passiveMode = it },
                         )
@@ -343,26 +356,26 @@ fun SmbConnectionSheet(
                         if (protocol == RemoteProtocol.SMB) {
                             if (needsDivider) ListRowDivider()
                             GroupedFormInputRow(
-                                label = "域",
+                                label = stringResource(R.string.remote_label_domain),
                                 value = domain,
                                 onValueChange = { domain = it },
-                                placeholder = "可选，例如：WORKGROUP",
+                                placeholder = stringResource(R.string.remote_ph_domain),
                             )
                             needsDivider = true
                         }
                         if (needsDivider) ListRowDivider()
                         GroupedFormInputRow(
-                            label = "用户名",
+                            label = stringResource(R.string.remote_label_user),
                             value = username,
                             onValueChange = { username = it },
-                            placeholder = if (protocol == RemoteProtocol.SFTP) "必填，例如：root" else "输入账号",
+                            placeholder = stringResource(if (protocol == RemoteProtocol.SFTP) R.string.remote_ph_user_sftp else R.string.remote_ph_user),
                         )
                         ListRowDivider()
                         GroupedFormInputRow(
-                            label = "密码",
+                            label = stringResource(R.string.remote_label_pass),
                             value = password,
                             onValueChange = { password = it },
-                            placeholder = "输入密码",
+                            placeholder = stringResource(R.string.remote_ph_pass),
                             visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                             trailing = {
                                 IconButton(
@@ -371,7 +384,7 @@ fun SmbConnectionSheet(
                                 ) {
                                     Icon(
                                         imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                        contentDescription = "切换密码可见性",
+                                        contentDescription = stringResource(R.string.remote_toggle_pass_cd),
                                         tint = scheme.onSurfaceVariant,
                                         modifier = Modifier.size(AppSpace.space18),
                                     )
@@ -403,8 +416,8 @@ fun SmbConnectionSheet(
                                     testing = true
                                     testStatus = null
                                     onTest(buildConfig())
-                                        .onSuccess { count -> testStatus = true to "已连通（$count 项）" }
-                                        .onFailure { err -> testStatus = false to (err.message?.take(20) ?: "连接失败") }
+                                        .onSuccess { count -> testStatus = true to context.getString(R.string.remote_test_ok, count) }
+                                        .onFailure { err -> testStatus = false to (err.message?.take(20) ?: context.getString(R.string.remote_test_fail)) }
                                     testing = false
                                 }
                             },
@@ -419,7 +432,7 @@ fun SmbConnectionSheet(
                                 Icon(Icons.Rounded.NetworkCheck, null, modifier = Modifier.size(AppSpace.space18))
                             }
                             Spacer(Modifier.width(AppSpace.space6))
-                            Text("测试连接")
+                            Text(stringResource(R.string.remote_btn_test))
                         }
 
                         Button(
@@ -433,7 +446,7 @@ fun SmbConnectionSheet(
                                 .weight(1f)
                                 .height(AppSpace.space48),
                         ) {
-                            Text("保存并打开")
+                            Text(stringResource(R.string.remote_btn_save_open))
                         }
                     }
 
@@ -444,7 +457,7 @@ fun SmbConnectionSheet(
                             onDismiss()
                         },
                     ) {
-                        Text("仅保存配置")
+                        Text(stringResource(R.string.remote_btn_save_only))
                     }
 
                     if (initial != null && onDelete != null) {
@@ -464,7 +477,7 @@ fun SmbConnectionSheet(
                         ) {
                             Icon(Icons.Rounded.Delete, null, modifier = Modifier.size(AppSpace.space18))
                             Spacer(Modifier.width(AppSpace.space6))
-                            Text("删除此连接")
+                            Text(stringResource(R.string.remote_btn_delete))
                         }
                     }
                 }

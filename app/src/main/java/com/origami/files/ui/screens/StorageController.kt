@@ -1,5 +1,7 @@
 package com.origami.files.ui.screens
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import com.origami.files.data.BannerTone
 import com.origami.files.data.CategorySummary
 import com.origami.files.data.FileItem
@@ -106,7 +108,7 @@ internal class StorageController(
             _scanResult.value = result
             _isScanning.value = false
             showBanner(
-                "扫描完成：发现 ${result.largeFilesCount} 个大文件，${result.tempFilesCount} 个临时文件",
+                AppStrings.get(R.string.banner_scan_done, result.largeFilesCount, result.tempFilesCount),
                 BannerTone.SUCCESS,
             )
         }

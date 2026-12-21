@@ -1,5 +1,7 @@
 package com.origami.files.data
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -15,7 +17,7 @@ internal fun validLeaf(name: String): Boolean =
 
 internal fun requireOutside(source: File, destination: File) {
     require(!destination.canonicalFile.toPath().startsWith(source.canonicalFile.toPath())) {
-        "不能将文件夹复制或移动到自身或子目录"
+        AppStrings.get(R.string.err_copy_into_self)
     }
 }
 
@@ -23,8 +25,8 @@ internal fun requireOutside(source: File, destination: File) {
 internal class StagedOutput(val desired: File) : AutoCloseable {
     private val parent = requireNotNull(desired.absoluteFile.parentFile)
     init {
-        require(validLeaf(desired.name)) { "无效文件名" }
-        check(parent.isDirectory || parent.mkdirs() || parent.isDirectory) { "无法创建目标目录" }
+        require(validLeaf(desired.name)) { AppStrings.get(R.string.err_invalid_filename) }
+        check(parent.isDirectory || parent.mkdirs() || parent.isDirectory) { AppStrings.get(R.string.err_cannot_create_dest_dir) }
     }
     private val staging = Files.createTempDirectory(parent.toPath(), ".origami-").toFile()
     val file = File(staging, "payload")
@@ -71,7 +73,7 @@ internal class LocalTransfers(
         fun verify() {
             check(!Files.isSymbolicLink(file.toPath()) &&
                 (if (directory) file.isDirectory else file.isFile && file.length() == size) &&
-                file.lastModified() == modified) { "源文件已变化：${file.name}" }
+                file.lastModified() == modified) { AppStrings.get(R.string.err_source_changed, file.name) }
         }
     }
 
@@ -81,16 +83,16 @@ internal class LocalTransfers(
         val trees = sources.map { src ->
             src.walkTopDown().onEnter {
                 checkpoint()
-                check(!Files.isSymbolicLink(it.toPath())) { "不支持递归处理符号链接" }
+                check(!Files.isSymbolicLink(it.toPath())) { AppStrings.get(R.string.err_no_symlink_recurse) }
                 true
             }.onFail { _, e -> throw e }.map {
                 checkpoint()
                 check(!Files.isSymbolicLink(it.toPath()) && (it.isDirectory || it.isFile)) {
-                    "文件不可读或不受支持：${it.name}"
+                    AppStrings.get(R.string.err_file_unreadable, it.name)
                 }
                 val dir = it.isDirectory
                 Entry(it, dir, if (dir) 0L else it.length(), it.lastModified())
-            }.toList().also { check(it.isNotEmpty()) { "源文件不存在：${src.name}" } }
+            }.toList().also { check(it.isNotEmpty()) { AppStrings.get(R.string.err_source_missing, src.name) } }
         }
         onTotal(trees.sumOf { tree -> tree.sumOf { it.size } })
         return trees
@@ -104,13 +106,13 @@ internal class LocalTransfers(
             val n = input.read(buffer)
             if (n < 0) break
             bytes += n
-            check(size < 0 || bytes <= size) { "文件长度不符" }
+            check(size < 0 || bytes <= size) { AppStrings.get(R.string.err_file_size_mismatch) }
             output.write(buffer, 0, n)
             checksum?.update(buffer, 0, n)
             onBytes(n.toLong())
         }
-        check(size < 0 || bytes == size) { "文件未完整读取" }
-        check(checksum == null || checksum.value == crc) { "压缩包校验失败" }
+        check(size < 0 || bytes == size) { AppStrings.get(R.string.err_file_incomplete_read) }
+        check(checksum == null || checksum.value == crc) { AppStrings.get(R.string.err_zip_checksum) }
     }
 
     fun copyOrMove(paths: List<String>, parent: File, move: Boolean, allowRename: Boolean = true) {
@@ -130,13 +132,13 @@ internal class LocalTransfers(
                     checkpoint()
                     val out = if (entry.file == src) stage.file else stage.file.resolve(entry.file.relativeTo(src))
                     if (entry.directory) {
-                        check(out.mkdir()) { "无法创建目录：${entry.file.name}" }
+                        check(out.mkdir()) { AppStrings.get(R.string.err_cannot_create_dir, entry.file.name) }
                     } else {
-                        check(out.createNewFile()) { "目标文件重名" }
+                        check(out.createNewFile()) { AppStrings.get(R.string.err_dest_name_exists) }
                         entry.file.inputStream().use { input ->
                             out.outputStream().buffered().use { transfer(input, it, entry.size) }
                         }
-                        check(out.length() == entry.size) { "写入不完整" }
+                        check(out.length() == entry.size) { AppStrings.get(R.string.err_incomplete_write) }
                     }
                 }
                 tree.forEach { checkpoint(); it.verify() }
@@ -146,7 +148,7 @@ internal class LocalTransfers(
                     // Delete only copied entries, never newly arrived children.
                     for (entry in tree.asReversed()) {
                         if (!entry.directory) entry.verify()
-                        check(entry.file.delete()) { "已复制，源文件未完全删除：${entry.file.name}" }
+                        check(entry.file.delete()) { AppStrings.get(R.string.err_copied_delete_failed, entry.file.name) }
                     }
                 }
             }
@@ -178,7 +180,7 @@ internal class LocalTransfers(
     }
 
     fun extract(source: File, destination: File): File = StagedOutput(destination).use { stage ->
-        check(stage.file.mkdir()) { "无法创建解压目录" }
+        check(stage.file.mkdir()) { AppStrings.get(R.string.err_cannot_create_extract_dir) }
         val base = stage.file.canonicalFile.toPath()
         ZipFile(source).use { zip ->
             onTotal(zip.entries().asSequence().sumOf { checkpoint(); it.size.coerceAtLeast(0L) })
@@ -188,7 +190,7 @@ internal class LocalTransfers(
                 val path = base.resolve(name).normalize()
                 require(!name.startsWith('/') && path != base && path.startsWith(base) &&
                     ".." !in name.split('/') && path.toFile().canonicalFile.toPath().startsWith(base)) {
-                    "压缩包包含无效路径"
+                    AppStrings.get(R.string.err_zip_invalid_path)
                 }
                 if (entry.isDirectory) {
                     Files.createDirectories(path)

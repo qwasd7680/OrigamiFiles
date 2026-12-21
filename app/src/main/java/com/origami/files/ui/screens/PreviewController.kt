@@ -1,5 +1,7 @@
 package com.origami.files.ui.screens
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import com.origami.files.data.ApkMetadata
 import com.origami.files.data.AudioLibrary
 import com.origami.files.data.BannerTone
@@ -78,7 +80,7 @@ internal class PreviewController(
                         closeInsight()
                         _activePreview.value = PreviewRequest.TextCode(tempItem, forcePreview = true)
                     }
-                    .onFailure { showBanner("无法预览压缩包条目：${it.message}", BannerTone.ERROR) }
+                    .onFailure { showBanner(AppStrings.get(R.string.banner_preview_zip_fail, it.message ?: ""), BannerTone.ERROR) }
             }
             return
         }
@@ -104,15 +106,15 @@ internal class PreviewController(
                     storageRepository.extractZipEntryToTemp(item.zipContainerPath, item.zipEntryPath)
                         .onSuccess { extracted ->
                             if (!storageRepository.openWithExternalApp(extracted.absolutePath)) {
-                                showBanner("未找到可打开此文件的应用", BannerTone.WARNING)
+                                showBanner(AppStrings.get(R.string.banner_no_app_open), BannerTone.WARNING)
                             }
                         }
-                        .onFailure { showBanner("无法准备外部打开：${it.message}", BannerTone.ERROR) }
+                        .onFailure { showBanner(AppStrings.get(R.string.banner_prepare_ext_fail, it.message ?: ""), BannerTone.ERROR) }
                 }
             }
             else -> {
                 if (!storageRepository.openWithExternalApp(item.path)) {
-                    showBanner("未找到可打开此文件的应用", BannerTone.WARNING)
+                    showBanner(AppStrings.get(R.string.banner_no_app_open), BannerTone.WARNING)
                 }
             }
         }
@@ -124,7 +126,7 @@ internal class PreviewController(
             val readyFile = runCatching {
                 val file = cache.target("root", item.path, item.name, item.sizeBytes, item.lastModifiedMs)
                 cache.load(file, item.sizeBytes) { temp ->
-                    showBanner("正在准备打开：${item.name}", BannerTone.INFO)
+                    showBanner(AppStrings.get(R.string.banner_preparing_open, item.name), BannerTone.INFO)
                     temp.writeBytes(rootRepository.readFileBytes(item.path).getOrThrow())
                 }
             }
@@ -132,7 +134,7 @@ internal class PreviewController(
             readyFile.onSuccess { file ->
                 if (forceExternal) {
                     if (!storageRepository.openWithExternalApp(file.absolutePath)) {
-                        showBanner("未找到可打开此文件的应用", BannerTone.WARNING)
+                        showBanner(AppStrings.get(R.string.banner_no_app_open), BannerTone.WARNING)
                     }
                     return@onSuccess
                 }
@@ -143,7 +145,7 @@ internal class PreviewController(
                     launchPreviewForRealFile(localItem, listOf(localItem))
                 }
             }.onFailure { err ->
-                showBanner("无法读取受保护文件：${err.message ?: "未知错误"}", BannerTone.ERROR)
+                showBanner(AppStrings.get(R.string.banner_read_protected_fail, err.message ?: AppStrings.get(R.string.common_unknown_error)), BannerTone.ERROR)
             }
         }
     }
@@ -164,7 +166,7 @@ internal class PreviewController(
             ?: item.smbConnectionId?.let { id -> remoteFiles.config(id) }
         val relPath = item.smbRelativePath
         if (cfg == null || relPath == null) {
-            showBanner("远程连接已失效，请重新打开服务器", BannerTone.ERROR)
+            showBanner(AppStrings.get(R.string.banner_remote_expired), BannerTone.ERROR)
             return
         }
 
@@ -175,7 +177,7 @@ internal class PreviewController(
             if (request != generation) return
             if (forceExternal) {
                 if (!storageRepository.openWithExternalApp(file.absolutePath)) {
-                    showBanner("未找到可打开此文件的应用", BannerTone.WARNING)
+                    showBanner(AppStrings.get(R.string.banner_no_app_open), BannerTone.WARNING)
                 }
                 return
             }
@@ -197,7 +199,7 @@ internal class PreviewController(
                 openCachedFile(cached)
                 return@launch
             }
-            showBanner("正在准备打开：${item.name}", BannerTone.INFO)
+            showBanner(AppStrings.get(R.string.banner_preparing_open, item.name), BannerTone.INFO)
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     cache.load(cacheFile, item.sizeBytes) { temp ->
@@ -207,7 +209,7 @@ internal class PreviewController(
             }
             ensureActive()
             result.onSuccess(::openCachedFile).onFailure { err ->
-                showBanner("准备文件失败：${err.message ?: "未知错误"}", BannerTone.ERROR)
+                showBanner(AppStrings.get(R.string.banner_prepare_fail, err.message ?: AppStrings.get(R.string.common_unknown_error)), BannerTone.ERROR)
             }
         }
     }
@@ -225,7 +227,7 @@ internal class PreviewController(
             ?: item.smbConnectionId?.let { id -> remoteFiles.config(id) }
         val relPath = item.smbRelativePath
         if (cfg == null || relPath == null) {
-            showBanner("远程连接已失效，请重新打开服务器", BannerTone.ERROR)
+            showBanner(AppStrings.get(R.string.banner_remote_expired), BannerTone.ERROR)
             return
         }
         val cache = storageRepository.previewCache
@@ -369,7 +371,7 @@ internal class PreviewController(
                         val tempItem = item.copy(path = extracted.absolutePath, isVirtualZipEntry = false)
                         launchPreviewForRealFile(tempItem, listOf(tempItem))
                     }
-                    .onFailure { showBanner("无法预览压缩包条目：${it.message}", BannerTone.ERROR) }
+                    .onFailure { showBanner(AppStrings.get(R.string.banner_preview_zip_fail, it.message ?: ""), BannerTone.ERROR) }
             }
             return
         }
@@ -443,7 +445,7 @@ internal class PreviewController(
                     _activePreview.value = PreviewRequest.Office(item)
                 } else {
                     val opened = storageRepository.openWithExternalApp(item.path)
-                    if (!opened) showBanner("未找到可打开此文档的应用", BannerTone.WARNING)
+                    if (!opened) showBanner(AppStrings.get(R.string.banner_no_app_doc), BannerTone.WARNING)
                 }
             }
             FileCategory.CODE, FileCategory.DOCUMENT -> {
@@ -452,7 +454,7 @@ internal class PreviewController(
                     _activePreview.value = PreviewRequest.Office(item)
                 } else if (item.extension == "pages") {
                     val opened = storageRepository.openWithExternalApp(item.path)
-                    if (!opened) showBanner("未找到可打开此文档的应用", BannerTone.WARNING)
+                    if (!opened) showBanner(AppStrings.get(R.string.banner_no_app_doc), BannerTone.WARNING)
                 } else {
                     closeInsight()
                     _activePreview.value = PreviewRequest.TextCode(item)
@@ -467,7 +469,7 @@ internal class PreviewController(
             }
             else -> {
                 val opened = storageRepository.openWithExternalApp(item.path)
-                if (!opened) showBanner("未找到支持此格式的应用", BannerTone.WARNING)
+                if (!opened) showBanner(AppStrings.get(R.string.banner_no_app_format), BannerTone.WARNING)
             }
         }
     }

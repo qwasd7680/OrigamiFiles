@@ -3,6 +3,8 @@ package com.origami.files.data
 import android.content.Context
 import com.jcraft.jsch.HostKeyRepository
 import com.jcraft.jsch.JSch
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,12 +46,12 @@ internal class SftpTrust(context: Context) {
     suspend fun confirm(endpoint: String, previous: String?, fingerprint: String) = mutex.withLock {
         val current = known(endpoint)
         if (current == fingerprint) return@withLock
-        check(current == previous) { "主机密钥已变更，请重新连接" }
+        check(current == previous) { AppStrings.get(R.string.err_host_key_changed_reconnect) }
         val request = HostConfirmation(endpoint, previous, fingerprint)
         pending.value = request
         try {
-            check(withTimeoutOrNull(120_000) { request.decision.await() } == true) { "未信任此服务器" }
-            check(pins.edit().putString(endpoint, fingerprint).commit()) { "无法保存主机指纹" }
+            check(withTimeoutOrNull(120_000) { request.decision.await() } == true) { AppStrings.get(R.string.err_host_not_trusted) }
+            check(pins.edit().putString(endpoint, fingerprint).commit()) { AppStrings.get(R.string.err_host_fingerprint_save) }
         } finally {
             pending.value = null
         }

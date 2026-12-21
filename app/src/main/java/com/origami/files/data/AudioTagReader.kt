@@ -7,6 +7,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.charset.Charset
@@ -706,8 +708,8 @@ object AudioMetadataLoader {
             }.getOrNull()
         }
 
-        val sidecarParsed = sidecarLyricsText?.let { LyricsParser.parse(it, sourceLabel = "同目录歌词 · ${sidecarLyricFile.name}") }
-        val embeddedParsed = tags.lyrics?.let { LyricsParser.parse(it, sourceLabel = "内嵌歌词") }
+        val sidecarParsed = sidecarLyricsText?.let { LyricsParser.parse(it, sourceLabel = AppStrings.get(R.string.audio_source_sidecar_lyrics, sidecarLyricFile.name)) }
+        val embeddedParsed = tags.lyrics?.let { LyricsParser.parse(it, sourceLabel = AppStrings.get(R.string.audio_source_embedded_lyrics)) }
 
         val bestLyrics = when {
             sidecarParsed != null && sidecarParsed.isSynced -> sidecarParsed
@@ -719,7 +721,7 @@ object AudioMetadataLoader {
 
         // 4. Resolve album cover (embedded first, then same-folder cover)
         var artworkBytes = tags.artworkBytes
-        var artworkSource: String? = if (artworkBytes != null) "内嵌封面" else null
+        var artworkSource: String? = if (artworkBytes != null) AppStrings.get(R.string.audio_source_embedded_cover) else null
         if (artworkBytes == null) {
             val coverFile = library.coverFor(item)
             if (coverFile != null) {
@@ -741,7 +743,7 @@ object AudioMetadataLoader {
                     }
                 }.getOrNull()
                 if (artworkBytes != null) {
-                    artworkSource = "同目录封面 · ${coverFile.name}"
+                    artworkSource = AppStrings.get(R.string.audio_source_sidecar_cover, coverFile.name)
                 }
             }
         }

@@ -1,5 +1,8 @@
 package com.origami.files.ui.screens
 
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -108,12 +111,17 @@ fun CategoriesScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = selectedCategory?.displayName ?: "分类",
+                    text = selectedCategory?.displayName ?: stringResource(R.string.nav_categories),
                     style = AppText.LARGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurface,
                 )
                 Text(
-                    text = "共 ${files.size} 项 · ${sortField.label}（${if (sortAscending) "升序" else "降序"}）",
+                    text = stringResource(
+                        R.string.cat_summary_line,
+                        files.size,
+                        sortField.label,
+                        stringResource(if (sortAscending) R.string.common_ascending else R.string.common_descending),
+                    ),
                     style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurfaceVariant,
                 )
@@ -121,13 +129,13 @@ fun CategoriesScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
                 GlassCircleButton(
                     icon = if (gridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                    contentDescription = "切换视图",
+                    contentDescription = stringResource(R.string.common_switch_view),
                     onClick = onToggleGridView,
                 )
                 Box {
                     GlassCircleButton(
                         icon = Icons.AutoMirrored.Rounded.Sort,
-                        contentDescription = "排序",
+                        contentDescription = stringResource(R.string.common_sort),
                         onClick = { showSortMenu = true },
                     )
                     DropdownMenu(
@@ -140,7 +148,13 @@ fun CategoriesScreen(
                             DropdownMenuItem(
                                 text = {
                                     Text(
-                                        text = if (selected) "${field.label}（${if (sortAscending) "升序" else "降序"}）" else field.label,
+                                        text = if (selected) {
+                                            stringResource(
+                                                R.string.browser_sort_dir,
+                                                field.label,
+                                                stringResource(if (sortAscending) R.string.common_ascending else R.string.common_descending),
+                                            )
+                                        } else field.label,
                                     )
                                 },
                                 leadingIcon = {
@@ -165,12 +179,12 @@ fun CategoriesScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = spacing.listInsets.margin),
-            placeholder = { Text("搜索文件名…") },
+            placeholder = { Text(stringResource(R.string.cat_search_placeholder)) },
             leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
                     IconButton(onClick = { onSearchQueryChange("") }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "清除")
+                        Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.common_clear))
                     }
                 }
             },
@@ -195,7 +209,7 @@ fun CategoriesScreen(
                 FilterChip(
                     selected = selectedCategory == null,
                     onClick = { onSelectCategory(null) },
-                    label = { Text("全部") },
+                    label = { Text(stringResource(R.string.common_all)) },
                     shape = AppShapes.Full,
                 )
             }
@@ -220,8 +234,8 @@ fun CategoriesScreen(
             files.isEmpty() -> {
                 EmptyStateView(
                     icon = selectedCategory?.icon ?: Icons.Rounded.FolderOpen,
-                    title = "暂无匹配文件",
-                    description = if (searchQuery.isNotBlank()) "换个关键词试试看" else "当前分类下还没有文件",
+                    title = stringResource(R.string.cat_empty_title),
+                    description = stringResource(if (searchQuery.isNotBlank()) R.string.cat_empty_desc_search else R.string.cat_empty_desc_none),
                 )
             }
             else -> {

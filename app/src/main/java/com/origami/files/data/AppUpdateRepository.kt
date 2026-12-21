@@ -1,6 +1,8 @@
 package com.origami.files.data
 
 import android.content.Context
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -404,22 +406,22 @@ class AppUpdateRepository(private val context: Context) {
                             AppUpdateState.NoReleaseYet(currentVersion, System.currentTimeMillis())
                         }
                         403, 429 -> {
-                            AppUpdateState.Error("GitHub API 请求频率受限，请稍后再试或前往 Releases 页面查看")
+                            AppUpdateState.Error(AppStrings.get(R.string.err_update_rate_limited))
                         }
                         else -> {
-                            AppUpdateState.Error("检查更新失败（HTTP ${listResp.code}）")
+                            AppUpdateState.Error(AppStrings.get(R.string.err_update_check_http, listResp.code))
                         }
                     }
                 }
                 403, 429 -> {
-                    AppUpdateState.Error("GitHub API 请求频率受限，请稍后再试或前往 Releases 页面查看")
+                    AppUpdateState.Error(AppStrings.get(R.string.err_update_rate_limited))
                 }
                 else -> {
-                    AppUpdateState.Error("检查更新失败（HTTP ${latest.code}）")
+                    AppUpdateState.Error(AppStrings.get(R.string.err_update_check_http, latest.code))
                 }
             }
         } catch (e: Exception) {
-            AppUpdateState.Error("检查更新失败：${e.message ?: "请检查网络连接"}")
+            AppUpdateState.Error(AppStrings.get(R.string.err_update_check_network, e.message ?: AppStrings.get(R.string.err_check_network)))
         }
     }
 
@@ -444,7 +446,7 @@ class AppUpdateRepository(private val context: Context) {
         isCancelled: () -> Boolean,
     ): Result<File> = withContext(Dispatchers.IO) {
         val asset = release.apkAsset
-            ?: return@withContext Result.failure(IllegalStateException("当前版本未提供 APK 安装包"))
+            ?: return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.err_update_no_apk)))
 
         val updateDir = File(context.cacheDir, "updates").apply { mkdirs() }
         val safeName = asset.name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "update.apk" }
@@ -463,7 +465,7 @@ class AppUpdateRepository(private val context: Context) {
             }
             val code = conn.responseCode
             if (code !in 200..299) {
-                return@withContext Result.failure(IllegalStateException("下载失败（HTTP $code）"))
+                return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.err_update_download_http, code)))
             }
 
             val totalBytes = conn.contentLengthLong.takeIf { it > 0L } ?: asset.sizeBytes
@@ -475,7 +477,7 @@ class AppUpdateRepository(private val context: Context) {
                 BufferedOutputStream(FileOutputStream(partFile), DOWNLOAD_BUFFER_SIZE).use { output ->
                     while (true) {
                         if (isCancelled()) {
-                            throw IllegalStateException("下载已取消")
+                            throw IllegalStateException(AppStrings.get(R.string.err_download_cancelled))
                         }
                         val read = input.read(buffer)
                         if (read == -1) break

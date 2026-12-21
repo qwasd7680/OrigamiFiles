@@ -2,6 +2,11 @@
 
 package com.origami.files.ui.screens.preview
 
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
+
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -97,8 +102,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
-internal enum class VideoMenu(val title: String) {
-    AUDIO("音轨"), CAPTIONS("字幕"), SPEED("倍速"), ASPECT("画面比例"), EPISODES("选集"), INFO("播放信息")
+internal enum class VideoMenu(@StringRes val titleRes: Int) {
+    AUDIO(R.string.video_menu_audio),
+    CAPTIONS(R.string.video_menu_captions),
+    SPEED(R.string.video_menu_speed),
+    ASPECT(R.string.video_menu_aspect),
+    EPISODES(R.string.video_menu_episodes),
+    INFO(R.string.video_menu_info);
+
+    val title: String get() = AppStrings.get(titleRes)
 }
 
 internal sealed interface GestureHud {
@@ -212,12 +224,12 @@ internal class VideoState(val player: ExoPlayer) : Player.Listener {
         this.error = when (error.errorCode) {
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
             PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-            PlaybackException.ERROR_CODE_DECODING_FAILED -> "当前设备无法解码此视频"
-            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "文件已移动或不存在"
-            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "无法连接服务器"
+            PlaybackException.ERROR_CODE_DECODING_FAILED -> AppStrings.get(R.string.video_err_decode)
+            PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> AppStrings.get(R.string.video_err_not_found)
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> AppStrings.get(R.string.video_err_network)
             PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK ->
-                "播放引擎异常，可点击重试或使用外部播放"
-            else -> "无法播放 · ${error.errorCodeName.removePrefix("ERROR_CODE_")}"
+                AppStrings.get(R.string.video_err_engine)
+            else -> AppStrings.get(R.string.video_err_generic, error.errorCodeName.removePrefix("ERROR_CODE_"))
         }
         controls = true
     }
@@ -645,7 +657,7 @@ private fun VideoSurface(
         isBuffering = state.buffering,
         explicitError = state.error,
     )
-    val error = if (showUnsupported) (state.error ?: "视频编码不受支持，可尝试外部播放器") else null
+    val error = if (showUnsupported) (state.error ?: stringResource(R.string.video_err_codec)) else null
     val playerResizeMode = when (state.aspectMode) {
         VideoAspectMode.FILL_CROP -> AspectRatioFrameLayout.RESIZE_MODE_ZOOM
         VideoAspectMode.STRETCH,
@@ -722,18 +734,18 @@ private fun VideoSurface(
                                 when {
                                     point.x < size.width / 3f -> {
                                         player.seekBack()
-                                        state.flashHud(GestureHud.Flash("后退 10 秒", isForward = false))
+                                        state.flashHud(GestureHud.Flash(AppStrings.get(R.string.video_seek_back_10), isForward = false))
                                     }
                                     point.x > size.width * 2f / 3f -> {
                                         player.seekForward()
-                                        state.flashHud(GestureHud.Flash("快进 10 秒", isForward = true))
+                                        state.flashHud(GestureHud.Flash(AppStrings.get(R.string.video_seek_fwd_10), isForward = true))
                                     }
                                     else -> {
                                         val willPlay = !(player.playWhenReady && !state.ended)
                                         state.toggle()
                                         state.flashHud(
                                             GestureHud.Flash(
-                                                if (willPlay) "继续播放" else "已暂停",
+                                                AppStrings.get(if (willPlay) R.string.video_hud_resume else R.string.media_paused),
                                                 isPlaying = willPlay,
                                             ),
                                         )
@@ -904,12 +916,12 @@ private fun VideoSurface(
                 ) {
                     Icon(
                         Icons.Rounded.ZoomOutMap,
-                        contentDescription = "还原缩放",
+                        contentDescription = stringResource(R.string.img_reset_zoom_cd),
                         tint = Color.White,
                         modifier = Modifier.size(AppSpace.space16),
                     )
                     Text(
-                        text = "${String.format(Locale.US, "%.1f", state.zoomScale)}× · 还原",
+                        text = stringResource(R.string.video_zoom_reset_fmt, String.format(Locale.US, "%.1f", state.zoomScale)),
                         style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily).toTabular(),
                         color = Color.White,
                     )
@@ -938,7 +950,7 @@ private fun VideoSurface(
                     modifier = Modifier.size(AppSpace.space18),
                 )
                 Text(
-                    text = "${speedLabel(state.activeBoostSpeed)} 倍速快进中",
+                    text = stringResource(R.string.video_boost_fmt, speedLabel(state.activeBoostSpeed)),
                     style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                     color = Color.White,
                 )
@@ -962,7 +974,7 @@ private fun VideoSurface(
                     horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
                 ) {
                     Text(
-                        text = "已从 ${FileFormatters.formatDuration(resumedAt)} 续播",
+                        text = stringResource(R.string.audio_resumed_at, FileFormatters.formatDuration(resumedAt)),
                         style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                         color = Color.White,
                     )
@@ -972,7 +984,7 @@ private fun VideoSurface(
                         modifier = Modifier.height(28.dp),
                     ) {
                         Text(
-                            text = "从头播放",
+                            text = stringResource(R.string.audio_restart_from_start),
                             style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                             color = AppTheme.colorScheme.primary,
                         )
@@ -1016,19 +1028,19 @@ private fun VideoSurface(
                     horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = onRetry) { Text("重试", color = Color.White) }
+                    TextButton(onClick = onRetry) { Text(stringResource(R.string.common_retry), color = Color.White) }
                     if (state.errorTrace != null) {
                         TextButton(
                             onClick = {
                                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText("播放错误详情", state.errorTrace))
-                                Toast.makeText(ctx, "已复制错误详情", Toast.LENGTH_SHORT).show()
+                                cm.setPrimaryClip(ClipData.newPlainText(ctx.getString(R.string.video_error_details_label), state.errorTrace))
+                                Toast.makeText(ctx, ctx.getString(R.string.video_error_copied), Toast.LENGTH_SHORT).show()
                             },
                         ) {
-                            Text("复制详情", color = Color.White.copy(alpha = 0.9f))
+                            Text(stringResource(R.string.video_copy_details), color = Color.White.copy(alpha = 0.9f))
                         }
                     }
-                    Button(onClick = external) { Text("外部播放") }
+                    Button(onClick = external) { Text(stringResource(R.string.video_external_play)) }
                 }
             }
         }
@@ -1053,7 +1065,7 @@ private fun VideoSurface(
             ) {
                 Icon(
                     if (state.locked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                    contentDescription = if (state.locked) "解除锁定" else "锁定屏幕",
+                    contentDescription = stringResource(if (state.locked) R.string.video_unlock_cd else R.string.video_lock_cd),
                     tint = if (state.locked) AppTheme.colorScheme.primary else Color.White,
                     modifier = Modifier.size(AppSpace.space20),
                 )
@@ -1071,7 +1083,7 @@ private fun VideoSurface(
                     Modifier.fillMaxWidth().padding(horizontal = if (theater) AppSpace.space4 else 0.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(onClick = back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "返回", tint = Color.White) }
+                    IconButton(onClick = back) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.common_back), tint = Color.White) }
                     if (theater) {
                         Text(
                             item.name,
@@ -1088,14 +1100,14 @@ private fun VideoSurface(
                     IconButton(onClick = onToggleBackgroundPlay) {
                         Icon(
                             Icons.Rounded.Headphones,
-                            if (backgroundPlay) "关闭后台播放" else "开启后台播放",
+                            stringResource(if (backgroundPlay) R.string.video_bg_off_cd else R.string.video_bg_on_cd),
                             tint = if (backgroundPlay) AppTheme.colorScheme.primary else Color.White,
                         )
                     }
                     IconButton(onClick = onEnterPip) {
-                        Icon(Icons.Rounded.PictureInPictureAlt, "小窗播放", tint = Color.White)
+                        Icon(Icons.Rounded.PictureInPictureAlt, stringResource(R.string.video_pip_cd), tint = Color.White)
                     }
-                    IconButton(onClick = external) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, "外部播放器打开", tint = Color.White) }
+                    IconButton(onClick = external) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, stringResource(R.string.audio_open_external_cd), tint = Color.White) }
                 }
                 if (error == null) {
                     if (!state.playing && !state.buffering) {
@@ -1105,7 +1117,7 @@ private fun VideoSurface(
                                 .background(Color.Black.copy(alpha = 0.48f), AppShapes.Full),
                         ) {
                             Icon(if (state.ended) Icons.Rounded.Replay else Icons.Rounded.PlayArrow,
-                                if (state.ended) "重播" else "继续播放", Modifier.size(AppSpace.space34), tint = Color.White)
+                                stringResource(if (state.ended) R.string.video_replay else R.string.video_hud_resume), Modifier.size(AppSpace.space34), tint = Color.White)
                         }
                     }
                     VideoTransport(
@@ -1306,21 +1318,21 @@ private fun VideoTransport(
             ) {
                 IconButton(onClick = state::toggle) {
                     Icon(if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        if (state.playing) "暂停" else "播放", tint = Color.White)
+                        stringResource(if (state.playing) R.string.media_pause else R.string.media_play), tint = Color.White)
                 }
                 if (onNext != null) IconButton(onClick = onNext) {
-                    Icon(Icons.Rounded.SkipNext, "下一个视频", tint = Color.White)
+                    Icon(Icons.Rounded.SkipNext, stringResource(R.string.video_next_video_cd), tint = Color.White)
                 }
                 Spacer(Modifier.weight(1f))
                 if (episodeCount > 1) {
-                    TheaterTextAction("选集") { state.choose(VideoMenu.EPISODES) }
+                    TheaterTextAction(stringResource(R.string.video_menu_episodes)) { state.choose(VideoMenu.EPISODES) }
                 }
-                TheaterTextAction("音轨") { state.choose(VideoMenu.AUDIO) }
-                TheaterTextAction("字幕") { state.choose(VideoMenu.CAPTIONS) }
+                TheaterTextAction(stringResource(R.string.video_menu_audio)) { state.choose(VideoMenu.AUDIO) }
+                TheaterTextAction(stringResource(R.string.video_menu_captions)) { state.choose(VideoMenu.CAPTIONS) }
                 TheaterTextAction(speedLabel(state.speed)) { state.choose(VideoMenu.SPEED) }
-                TheaterTextAction(state.aspectMode.shortLabel) { state.choose(VideoMenu.ASPECT) }
+                TheaterTextAction(stringResource(state.aspectMode.shortLabelRes)) { state.choose(VideoMenu.ASPECT) }
                 IconButton(onClick = onFullscreen) {
-                    Icon(Icons.Rounded.FullscreenExit, "退出全屏", tint = Color.White)
+                    Icon(Icons.Rounded.FullscreenExit, stringResource(R.string.video_exit_fs_cd), tint = Color.White)
                 }
             }
         }
@@ -1331,10 +1343,10 @@ private fun VideoTransport(
         ) {
             IconButton(onClick = state::toggle) {
                 Icon(if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                    if (state.playing) "暂停" else "播放", tint = Color.White)
+                    stringResource(if (state.playing) R.string.media_pause else R.string.media_play), tint = Color.White)
             }
             if (onNext != null) IconButton(onClick = onNext) {
-                Icon(Icons.Rounded.SkipNext, "下一个视频", tint = Color.White)
+                Icon(Icons.Rounded.SkipNext, stringResource(R.string.video_next_video_cd), tint = Color.White)
             }
             Text(
                 text = FileFormatters.formatDuration(displayPosMs),
@@ -1378,7 +1390,7 @@ private fun VideoTransport(
                 modifier = Modifier.width(timeWidth),
             )
             IconButton(onClick = onFullscreen) {
-                Icon(Icons.Rounded.Fullscreen, "全屏", tint = Color.White)
+                Icon(Icons.Rounded.Fullscreen, stringResource(R.string.video_enter_fs_cd), tint = Color.White)
             }
         }
     }

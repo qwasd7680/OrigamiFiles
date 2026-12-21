@@ -1,5 +1,7 @@
 package com.origami.files.data.office
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import com.origami.files.data.office.OfficeXmlUtils.MAX_IMAGE_BYTES
 import com.origami.files.data.office.OfficeXmlUtils.MAX_TOTAL_IMAGE_BYTES
 import com.origami.files.data.office.OfficeXmlUtils.attr
@@ -48,7 +50,7 @@ internal object DocxParser {
     fun parse(file: File): ParsedDocument.Word {
         ZipFile(file).use { zip ->
             val docXml = OfficeXmlUtils.parseXmlEntry(zip, "word/document.xml")
-                ?: throw IllegalStateException("无效的 Word 文档：缺少 document.xml")
+                ?: throw IllegalStateException(AppStrings.get(R.string.err_docx_invalid))
             val rels = OfficeXmlUtils.parseRels(zip, "word/_rels/document.xml.rels")
             val rawStyles = parseStyles(zip)
             val styles = resolveStyleInheritance(rawStyles)
@@ -88,9 +90,9 @@ internal object DocxParser {
             }
             val pageCountEstimate = (blocks.count { it is DocBlock.PageBreak } + 1)
             val subtitle = buildString {
-                append("DOCX · ${blocks.size} 个元素")
-                if (pageCountEstimate > 1) append(" · $pageCountEstimate 页")
-                if (mediaBytes.isNotEmpty()) append(" · ${mediaBytes.size} 张图片")
+                append(AppStrings.get(R.string.office_sub_docx, blocks.size))
+                if (pageCountEstimate > 1) append(AppStrings.get(R.string.office_sub_pages_suffix, pageCountEstimate))
+                if (mediaBytes.isNotEmpty()) append(AppStrings.get(R.string.office_sub_images_suffix, mediaBytes.size))
             }
             return ParsedDocument.Word(
                 blocks = blocks,
@@ -619,8 +621,8 @@ internal object RtfParser {
             else DocBlock.Paragraph(listOf(DocRun(trimmed)))
         }
         return ParsedDocument.Word(
-            blocks = blocks.ifEmpty { listOf(DocBlock.Paragraph(listOf(DocRun("（空文档）")))) },
-            subtitle = "RTF · ${blocks.size} 段",
+            blocks = blocks.ifEmpty { listOf(DocBlock.Paragraph(listOf(DocRun(AppStrings.get(R.string.office_empty_doc))))) },
+            subtitle = AppStrings.get(R.string.office_sub_rtf, blocks.size),
         )
     }
 

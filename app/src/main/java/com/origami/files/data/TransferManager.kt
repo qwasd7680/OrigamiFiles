@@ -1,5 +1,7 @@
 package com.origami.files.data
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.FileCategory
 import java.io.File
 import java.util.UUID
@@ -101,14 +103,14 @@ class TransferManager(
             context.ensureActive()
             finishTask(id, TransferStatus.FAILED, processed, err.message)
             if (task.type == TransferType.MOVE || task.type == TransferType.COPY) onPartialChange(affected())
-            onBanner("${task.type.label}失败：${err.message ?: "未知错误"}", BannerTone.ERROR)
+            onBanner(AppStrings.get(R.string.transfer_failed_banner, task.type.label, err.message ?: AppStrings.get(R.string.common_unknown_error)), BannerTone.ERROR)
         }
     }
 
     fun copyOrMove(paths: List<String>, destinationDir: String, isMove: Boolean) {
         if (paths.isEmpty()) return
         val firstName = File(paths.first()).name
-        val title = if (paths.size == 1) firstName else "$firstName 等 ${paths.size} 项"
+        val title = if (paths.size == 1) firstName else AppStrings.get(R.string.transfer_title_multi, firstName, paths.size - 1)
         val type = if (isMove) TransferType.MOVE else TransferType.COPY
         val task = TransferTask(UUID.randomUUID().toString(), title, type, FileCategory.fromFileName(firstName, false))
         launchTracked(task, {
@@ -117,7 +119,7 @@ class TransferManager(
             val directory = File(paths.first()).isDirectory
             if (directory) _tasks.update { list -> list.map { if (it.id == task.id) it.copy(category = FileCategory.FOLDER) else it } }
             local.copyOrMove(paths, File(destinationDir), isMove)
-            "${type.label}完成：$title"
+            AppStrings.get(R.string.transfer_done_banner, type.label, title)
         }
     }
 
@@ -126,7 +128,7 @@ class TransferManager(
         val target = File(outputZipPath)
         val task = TransferTask(UUID.randomUUID().toString(), target.name, TransferType.COMPRESS, FileCategory.ARCHIVE)
         launchTracked(task, { setOfNotNull(target.parent) }) { local, _ ->
-            "已创建压缩包：${local.compress(paths, target).name}"
+            AppStrings.get(R.string.transfer_compressed_banner, local.compress(paths, target).name)
         }
     }
 
@@ -134,7 +136,7 @@ class TransferManager(
         val zip = File(zipPath)
         val task = TransferTask(UUID.randomUUID().toString(), zip.name, TransferType.EXTRACT, FileCategory.ARCHIVE)
         launchTracked(task, { setOfNotNull(File(destinationDir).parent) }) { local, _ ->
-            "解压完成：${local.extract(zip, File(destinationDir)).name}"
+            AppStrings.get(R.string.transfer_extracted_banner, local.extract(zip, File(destinationDir)).name)
         }
     }
 
@@ -157,11 +159,11 @@ class TransferManager(
             } else StagedOutput(destFile).use { stage ->
                 runner(stage.file, progress) { !isActiveJob(task.id) }.getOrThrow()
                 currentCoroutineContext().ensureActive()
-                check(totalBytes <= 0 || stage.file.length() == totalBytes) { "文件长度不符" }
+                check(totalBytes <= 0 || stage.file.length() == totalBytes) { AppStrings.get(R.string.err_file_size_mismatch) }
                 stage.publish()
             }
             if (onSuccessFile != null) withContext(Dispatchers.Main) { onSuccessFile(file) }
-            if (silentBanner) null else "已下载到 Download/Origami Files/${file.name}"
+            if (silentBanner) null else AppStrings.get(R.string.transfer_downloaded_banner, file.name)
         }
     }
 
@@ -190,9 +192,9 @@ class TransferManager(
             }
             val count = runner(destDir, onTotal, progress) { !isActiveJob(task.id) }
             if (count == 0) {
-                "已下载空文件夹到 Download/Origami Files/${destDir.name}"
+                AppStrings.get(R.string.transfer_downloaded_empty_folder, destDir.name)
             } else {
-                "已下载文件夹 $title（$count 个文件）到 Download/Origami Files/${destDir.name}"
+                AppStrings.get(R.string.transfer_downloaded_folder, title, count, destDir.name)
             }
         }
     }

@@ -187,6 +187,14 @@ class TransferManagerTest {
         val tempDir = Files.createTempDirectory("origami_folder_dl_test").toFile()
         val targetFolder = File(tempDir, "Photos")
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val prevResolver = com.origami.files.i18n.AppStrings.testResolver
+        com.origami.files.i18n.AppStrings.testResolver = { resId, args ->
+            when (resId) {
+                com.origami.files.R.string.transfer_downloaded_folder ->
+                    "Downloaded folder ${args[0]} (${args[1]} files) to Download/Origami Files/${args[2]}"
+                else -> ""
+            }
+        }
         try {
             val completed = CompletableDeferred<Unit>()
             var lastBanner: String? = null
@@ -215,8 +223,9 @@ class TransferManagerTest {
             assertEquals(3072L, task.totalBytes)
             assertEquals(3072L, task.bytesProcessed)
             assertEquals(100, task.progressPercent)
-            assertTrue(lastBanner?.contains("2 个文件") == true)
+            assertTrue(lastBanner?.contains("2 files") == true)
         } finally {
+            com.origami.files.i18n.AppStrings.testResolver = prevResolver
             scope.cancel()
             tempDir.deleteRecursively()
         }

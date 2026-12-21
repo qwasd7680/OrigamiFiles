@@ -1,5 +1,6 @@
 package com.origami.files.ui.components
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -58,7 +59,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import com.origami.files.R
 import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppEasing
 import com.origami.files.ui.theme.AppShapes
@@ -77,14 +80,14 @@ import kotlin.math.roundToInt
 import kotlin.math.sign
 
 enum class AppDestination(
-    val label: String,
+    @StringRes val labelRes: Int,
     val selectedIcon: ImageVector,
     val unselectedIcon: ImageVector,
 ) {
-    HOME("首页", Icons.Rounded.Home, Icons.Outlined.Home),
-    FILES("文件", Icons.Rounded.Folder, Icons.Outlined.Folder),
-    CATEGORIES("分类", Icons.Rounded.Category, Icons.Outlined.Category),
-    SETTINGS("设置", Icons.Rounded.Settings, Icons.Outlined.Settings),
+    HOME(R.string.nav_home, Icons.Rounded.Home, Icons.Outlined.Home),
+    FILES(R.string.nav_files, Icons.Rounded.Folder, Icons.Outlined.Folder),
+    CATEGORIES(R.string.nav_categories, Icons.Rounded.Category, Icons.Outlined.Category),
+    SETTINGS(R.string.nav_settings, Icons.Rounded.Settings, Icons.Outlined.Settings),
 }
 
 private fun rubberBand(overshoot: Float, limit: Float = 0.28f): Float {
@@ -322,9 +325,10 @@ private fun FloatingNavDock(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center,
                             ) {
+                                val destLabel = stringResource(dest.labelRes)
                                 Icon(
                                     imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                    contentDescription = dest.label,
+                                    contentDescription = destLabel,
                                     tint = tint,
                                     modifier = Modifier
                                         .size(spacing.navBarIconSize)
@@ -335,7 +339,7 @@ private fun FloatingNavDock(
                                 )
                                 Spacer(Modifier.height(AppSpace.space1))
                                 Text(
-                                    text = dest.label,
+                                    text = destLabel,
                                     style = AppText.CAPTION2.style(
                                         emphasized = selected,
                                         fontFamily = AppTheme.fontFamily,
@@ -502,9 +506,10 @@ private fun DockedBottomNav(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.Center,
                         ) {
+                            val destLabel = stringResource(dest.labelRes)
                             Icon(
                                 imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                                contentDescription = dest.label,
+                                contentDescription = destLabel,
                                 tint = tint,
                                 modifier = Modifier
                                     .size(AppSpace.space24)
@@ -515,7 +520,7 @@ private fun DockedBottomNav(
                             )
                             Spacer(Modifier.height(AppSpace.space2))
                             Text(
-                                text = dest.label,
+                                text = destLabel,
                                 style = AppText.CAPTION2.style(
                                     emphasized = selected,
                                     fontFamily = AppTheme.fontFamily,
@@ -544,18 +549,19 @@ fun OrigamiNavRail(
         Spacer(Modifier.height(AppSpace.space16))
         AppDestination.entries.forEach { dest ->
             val selected = dest == current
+            val destLabel = stringResource(dest.labelRes)
             NavigationRailItem(
                 selected = selected,
                 onClick = { onSelect(dest) },
                 icon = {
                     Icon(
                         imageVector = if (selected) dest.selectedIcon else dest.unselectedIcon,
-                        contentDescription = dest.label,
+                        contentDescription = destLabel,
                     )
                 },
                 label = {
                     Text(
-                        text = dest.label,
+                        text = destLabel,
                         style = AppText.CAPTION1.style(
                             emphasized = selected,
                             fontFamily = AppTheme.fontFamily,

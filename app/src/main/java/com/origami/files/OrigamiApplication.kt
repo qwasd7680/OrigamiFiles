@@ -1,6 +1,8 @@
 package com.origami.files
 
 import android.app.Application
+import android.content.Context
+import android.content.res.Configuration
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -12,6 +14,8 @@ import com.origami.files.data.RemoteFiles
 import com.origami.files.data.RootRepository
 import com.origami.files.data.SmbRepository
 import com.origami.files.data.WebDavRepository
+import com.origami.files.i18n.AppStrings
+import com.origami.files.i18n.LocaleHelper
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import java.io.File
 import java.security.Security
@@ -28,10 +32,21 @@ class OrigamiApplication : Application(), SingletonImageLoader.Factory {
         PlaybackHistoryStore(File(filesDir, "playback_history.tsv"))
     }
 
+    override fun attachBaseContext(base: Context) {
+        val wrapped = LocaleHelper.wrapContext(base)
+        super.attachBaseContext(wrapped)
+    }
+
     override fun onCreate() {
         super.onCreate()
+        AppStrings.init(this)
         Security.removeProvider(BouncyCastleProvider.PROVIDER_NAME)
         Security.addProvider(BouncyCastleProvider())
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        AppStrings.updateContext(LocaleHelper.wrapContext(this))
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =

@@ -1,5 +1,8 @@
 package com.origami.files.ui.screens
 
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -208,13 +211,13 @@ fun BrowserScreen(
 
     val subtitleText = buildString {
         when {
-            state.activeSmbConfig != null -> append("${state.activeSmbConfig.protocol.label} · ${filteredItems.size} 项")
-            state.isRootBrowsing -> append("ROOT · ${filteredItems.size} 项")
-            state.inZipMode -> append("ZIP · ${filteredItems.size} 项")
-            else -> append("${filteredItems.size} 项")
+            state.activeSmbConfig != null -> append(stringResource(R.string.browser_subtitle_items, "${state.activeSmbConfig.protocol.label} · ", filteredItems.size))
+            state.isRootBrowsing -> append(stringResource(R.string.browser_subtitle_items, "ROOT · ", filteredItems.size))
+            state.inZipMode -> append(stringResource(R.string.browser_subtitle_items, "ZIP · ", filteredItems.size))
+            else -> append(stringResource(R.string.common_items_count, filteredItems.size))
         }
         if (state.isNumericSortActive) {
-            append(" · 序号排序")
+            append(stringResource(R.string.browser_subtitle_numeric))
         }
     }
 
@@ -251,18 +254,18 @@ fun BrowserScreen(
                         ) {
                             GlassCircleButton(
                                 icon = Icons.Rounded.Close,
-                                contentDescription = "取消选择",
+                                contentDescription = stringResource(R.string.browser_deselect_cd),
                                 onClick = onClearSelection,
                             )
                             Text(
-                                text = "已选 ${state.selectedPaths.size} 项",
+                                text = stringResource(R.string.browser_selected_count, state.selectedPaths.size),
                                 style = AppText.PAGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                                 color = scheme.onSurface,
                             )
                         }
                         GlassCircleButton(
                             icon = Icons.Rounded.SelectAll,
-                            contentDescription = "全选",
+                            contentDescription = stringResource(R.string.common_select_all),
                             onClick = onSelectAll,
                         )
                     }
@@ -295,7 +298,7 @@ fun BrowserScreen(
                             if (showBackButton) {
                                 GlassCircleButton(
                                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                                    contentDescription = if (atHomeRoot) "返回主页" else "返回上一级",
+                                    contentDescription = stringResource(if (atHomeRoot) R.string.browser_nav_home_cd else R.string.browser_nav_up_cd),
                                     onClick = onNavigateUp,
                                 )
                             }
@@ -318,19 +321,19 @@ fun BrowserScreen(
                         Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
                             GlassCircleButton(
                                 icon = Icons.Rounded.Search,
-                                contentDescription = "搜索",
+                                contentDescription = stringResource(R.string.common_search),
                                 active = state.searchActive,
                                 onClick = { onSearchActiveChange(!state.searchActive) },
                             )
                             GlassCircleButton(
                                 icon = if (gridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                                contentDescription = "切换视图",
+                                contentDescription = stringResource(R.string.common_switch_view),
                                 onClick = onToggleGridView,
                             )
                             Box {
                                 GlassCircleButton(
                                     icon = Icons.AutoMirrored.Rounded.Sort,
-                                    contentDescription = "排序",
+                                    contentDescription = stringResource(R.string.common_sort),
                                     onClick = { showSortMenu = true },
                                 )
                                 DropdownMenu(
@@ -343,7 +346,13 @@ fun BrowserScreen(
                                         DropdownMenuItem(
                                             text = {
                                                 Text(
-                                                    text = if (selected) "${field.label}（${if (sortAscending) "升序" else "降序"}）" else field.label,
+                                                    text = if (selected) {
+                                                        stringResource(
+                                                            R.string.browser_sort_dir,
+                                                            field.label,
+                                                            stringResource(if (sortAscending) R.string.common_ascending else R.string.common_descending),
+                                                        )
+                                                    } else field.label,
                                                 )
                                             },
                                             leadingIcon = {
@@ -371,12 +380,12 @@ fun BrowserScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = spacing.listInsets.margin, vertical = AppSpace.space4),
-                    placeholder = { Text("在当前目录搜索…") },
+                    placeholder = { Text(stringResource(R.string.browser_search_placeholder)) },
                     leadingIcon = { Icon(Icons.Rounded.Search, null) },
                     trailingIcon = {
                         if (state.searchQuery.isNotEmpty()) {
                             IconButton(onClick = { onSearchQueryChange("") }) {
-                                Icon(Icons.Rounded.Close, "清除")
+                                Icon(Icons.Rounded.Close, stringResource(R.string.common_clear))
                             }
                         }
                     },
@@ -443,14 +452,14 @@ fun BrowserScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "压缩包虚拟浏览",
+                        text = stringResource(R.string.browser_zip_banner),
                         style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                         color = scheme.onPrimaryContainer,
                     )
                     TextButton(onClick = onExtractZipHere) {
                         Icon(Icons.Rounded.Unarchive, null, modifier = Modifier.size(AppSpace.space16))
                         Spacer(Modifier.width(AppSpace.space4))
-                        Text("解压到此处")
+                        Text(stringResource(R.string.browser_extract_here))
                     }
                 }
             }
@@ -473,12 +482,15 @@ fun BrowserScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "待${if (activeClipboard.mode == ClipboardMode.COPY) "复制" else "移动"} ${activeClipboard.paths.size} 项",
+                        text = stringResource(
+                            if (activeClipboard.mode == ClipboardMode.COPY) R.string.browser_clipboard_copy else R.string.browser_clipboard_move,
+                            activeClipboard.paths.size,
+                        ),
                         style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                         color = scheme.onPrimaryContainer,
                     )
                     Row {
-                        TextButton(onClick = onClearClipboard) { Text("取消") }
+                        TextButton(onClick = onClearClipboard) { Text(stringResource(R.string.common_cancel)) }
                         Button(
                             onClick = onPasteHere,
                             shape = AppShapes.Full,
@@ -486,7 +498,7 @@ fun BrowserScreen(
                         ) {
                             Icon(Icons.Rounded.ContentPaste, null, modifier = Modifier.size(AppSpace.space16))
                             Spacer(Modifier.width(AppSpace.space4))
-                            Text("粘贴")
+                            Text(stringResource(R.string.common_paste))
                         }
                     }
                 }
@@ -502,17 +514,17 @@ fun BrowserScreen(
                     state.error != null -> {
                         EmptyStateView(
                             icon = if (state.inSmbMode) Icons.Rounded.Dns else Icons.Rounded.FolderOpen,
-                            title = if (state.inSmbMode) "${state.activeSmbConfig?.protocol?.label} 连接失败" else "无法访问此目录",
+                            title = if (state.inSmbMode) stringResource(R.string.browser_err_remote, state.activeSmbConfig?.protocol?.label ?: "") else stringResource(R.string.browser_err_dir),
                             description = state.error,
-                            actionLabel = if (state.inSmbMode && state.activeSmbConfig != null) "重试连接" else "重试",
+                            actionLabel = stringResource(if (state.inSmbMode && state.activeSmbConfig != null) R.string.browser_retry_conn else R.string.common_retry),
                             onAction = onRefresh,
                         )
                     }
                     filteredItems.isEmpty() && !state.isLoading -> {
                         EmptyStateView(
                             icon = Icons.Rounded.FolderOpen,
-                            title = if (state.searchQuery.isNotBlank()) "未找到匹配项" else "空文件夹",
-                            description = if (state.searchQuery.isNotBlank()) "尝试缩短或更换搜索词" else "点击右下角 + 可以新建文件夹或文本文件",
+                            title = stringResource(if (state.searchQuery.isNotBlank()) R.string.browser_empty_search_title else R.string.browser_empty_folder_title),
+                            description = stringResource(if (state.searchQuery.isNotBlank()) R.string.browser_empty_search_desc else R.string.browser_empty_folder_desc),
                         )
                     }
                     else -> {
@@ -569,7 +581,7 @@ fun BrowserScreen(
                                 ) {
                                     if (folders.isNotEmpty()) {
                                         item(key = "header_folders", contentType = "header") {
-                                            ListSectionHeader(title = "文件夹（${folders.size}）", topPadding = AppSpace.space10)
+                                            ListSectionHeader(title = stringResource(R.string.browser_section_folders, folders.size), topPadding = AppSpace.space10)
                                         }
                                         itemsIndexed(
                                             items = folders,
@@ -603,7 +615,7 @@ fun BrowserScreen(
                                     if (files.isNotEmpty()) {
                                         item(key = "header_files", contentType = "header") {
                                             ListSectionHeader(
-                                                title = "文件（${files.size}）",
+                                                title = stringResource(R.string.browser_section_files, files.size),
                                                 topPadding = if (folders.isEmpty()) AppSpace.space10 else AppSpace.space22,
                                             )
                                         }
@@ -670,7 +682,7 @@ fun BrowserScreen(
                 ) {
                     Icon(
                         Icons.Rounded.Add,
-                        contentDescription = "新建",
+                        contentDescription = stringResource(R.string.browser_new_cd),
                         modifier = Modifier.graphicsLayer { rotationZ = fabRotation },
                     )
                 }
@@ -680,7 +692,7 @@ fun BrowserScreen(
                     shape = AppShapes.Xl,
                 ) {
                     DropdownMenuItem(
-                        text = { Text("新建文件夹") },
+                        text = { Text(stringResource(R.string.browser_new_folder)) },
                         leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, null) },
                         onClick = {
                             showCreateMenu = false
@@ -688,7 +700,7 @@ fun BrowserScreen(
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("新建文本文件") },
+                        text = { Text(stringResource(R.string.browser_new_text)) },
                         leadingIcon = { Icon(Icons.AutoMirrored.Rounded.NoteAdd, null) },
                         onClick = {
                             showCreateMenu = false
@@ -723,17 +735,17 @@ fun BrowserScreen(
                     val selected = state.selectedPaths.toList()
                     val local = !state.inSmbMode && !state.inZipMode
                     if (state.inSmbMode) {
-                        ToolbarAction(Icons.Rounded.Download, "下载", tint = scheme.primary) {
+                        ToolbarAction(Icons.Rounded.Download, stringResource(R.string.common_download), tint = scheme.primary) {
                             onDownloadSelectedSmb(selected)
                             onClearSelection()
                         }
                     } else {
-                        ToolbarAction(Icons.Rounded.ContentCopy, "复制", enabled = local) { onCopySelected(selected) }
-                        ToolbarAction(Icons.AutoMirrored.Rounded.DriveFileMove, "移动", enabled = local) { onMoveSelected(selected) }
-                        ToolbarAction(Icons.Rounded.Share, "分享", enabled = local) { onShareSelected(selected) }
-                        ToolbarAction(Icons.Rounded.FolderZip, "压缩", enabled = local) { showCompressDialog = true }
+                        ToolbarAction(Icons.Rounded.ContentCopy, stringResource(R.string.common_copy), enabled = local) { onCopySelected(selected) }
+                        ToolbarAction(Icons.AutoMirrored.Rounded.DriveFileMove, stringResource(R.string.common_move), enabled = local) { onMoveSelected(selected) }
+                        ToolbarAction(Icons.Rounded.Share, stringResource(R.string.common_share), enabled = local) { onShareSelected(selected) }
+                        ToolbarAction(Icons.Rounded.FolderZip, stringResource(R.string.common_compress), enabled = local) { showCompressDialog = true }
                     }
-                    ToolbarAction(Icons.Rounded.Delete, "删除", tint = AppTheme.status.destructive, enabled = !state.inZipMode) {
+                    ToolbarAction(Icons.Rounded.Delete, stringResource(R.string.common_delete), tint = AppTheme.status.destructive, enabled = !state.inZipMode) {
                         showDeleteConfirm = true
                     }
                 }
@@ -802,10 +814,10 @@ fun BrowserScreen(
 
     renameTarget?.let { target ->
         TextInputDialog(
-            title = "重命名",
+            title = stringResource(R.string.common_rename),
             initialValue = target.name,
-            placeholder = "输入新名称",
-            confirmLabel = "保存",
+            placeholder = stringResource(R.string.browser_rename_placeholder),
+            confirmLabel = stringResource(R.string.common_save),
             onConfirm = {
                 onRenameItem(target, it)
                 renameTarget = null
@@ -818,8 +830,8 @@ fun BrowserScreen(
         AlertDialog(
             onDismissRequest = { deleteSingleTarget = null },
             shape = AppShapes.Alert,
-            title = { Text("删除“${target.name}”？") },
-            text = { Text("此操作会永久删除该文件或文件夹，无法撤销。") },
+            title = { Text(stringResource(R.string.browser_delete_single_title, target.name)) },
+            text = { Text(stringResource(R.string.browser_delete_single_msg)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -831,20 +843,20 @@ fun BrowserScreen(
                         contentColor = Color.White,
                     ),
                     shape = AppShapes.Full,
-                ) { Text("删除") }
+                ) { Text(stringResource(R.string.common_delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { deleteSingleTarget = null }) { Text("取消") }
+                TextButton(onClick = { deleteSingleTarget = null }) { Text(stringResource(R.string.common_cancel)) }
             },
         )
     }
 
     if (showNewFolderDialog) {
         TextInputDialog(
-            title = "新建文件夹",
+            title = stringResource(R.string.browser_new_folder),
             initialValue = "",
-            placeholder = "输入文件夹名称",
-            confirmLabel = "创建",
+            placeholder = stringResource(R.string.browser_new_folder_placeholder),
+            confirmLabel = stringResource(R.string.common_create),
             onConfirm = {
                 onCreateFolder(it)
                 showNewFolderDialog = false
@@ -855,10 +867,10 @@ fun BrowserScreen(
 
     if (showNewFileDialog) {
         TextInputDialog(
-            title = "新建文本文件",
-            initialValue = "未命名.txt",
-            placeholder = "输入文件名（含扩展名）",
-            confirmLabel = "创建",
+            title = stringResource(R.string.browser_new_text),
+            initialValue = stringResource(R.string.browser_default_text_name),
+            placeholder = stringResource(R.string.browser_new_text_placeholder),
+            confirmLabel = stringResource(R.string.common_create),
             onConfirm = {
                 onCreateTextFile(it)
                 showNewFileDialog = false
@@ -869,10 +881,10 @@ fun BrowserScreen(
 
     if (showCompressDialog) {
         TextInputDialog(
-            title = "压缩为 ZIP",
-            initialValue = "归档.zip",
-            placeholder = "输入压缩包名称",
-            confirmLabel = "开始压缩",
+            title = stringResource(R.string.browser_compress_title),
+            initialValue = stringResource(R.string.browser_default_zip_name),
+            placeholder = stringResource(R.string.browser_compress_placeholder),
+            confirmLabel = stringResource(R.string.browser_compress_confirm),
             onConfirm = {
                 onCompressSelected(state.selectedPaths.toList(), it)
                 showCompressDialog = false
@@ -885,8 +897,8 @@ fun BrowserScreen(
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             shape = AppShapes.Alert,
-            title = { Text("删除 ${state.selectedPaths.size} 项？") },
-            text = { Text("此操作会永久删除所选文件或文件夹，无法撤销。") },
+            title = { Text(stringResource(R.string.browser_delete_multi_title, state.selectedPaths.size)) },
+            text = { Text(stringResource(R.string.browser_delete_multi_msg)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -899,11 +911,11 @@ fun BrowserScreen(
                     ),
                     shape = AppShapes.Full,
                 ) {
-                    Text("删除")
+                    Text(stringResource(R.string.common_delete))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) { Text("取消") }
+                TextButton(onClick = { showDeleteConfirm = false }) { Text(stringResource(R.string.common_cancel)) }
             },
         )
     }
@@ -990,7 +1002,7 @@ private fun QuickFileActionSheet(
                             overflow = TextOverflow.MiddleEllipsis,
                         )
                         Text(
-                            text = if (item.isDirectory) "文件夹" else "${item.category.displayName} · ${FileFormatters.formatBytes(item.sizeBytes)}",
+                            text = if (item.isDirectory) stringResource(R.string.common_folder) else "${item.category.displayName} · ${FileFormatters.formatBytes(item.sizeBytes)}",
                             style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                             color = scheme.onSurfaceVariant,
                         )
@@ -1000,20 +1012,20 @@ private fun QuickFileActionSheet(
                 Spacer(Modifier.height(AppSpace.space6))
                 GroupedListSection {
                     PrismListRow(
-                        title = if (item.isDirectory) "打开文件夹" else "预览 / 打开",
+                        title = stringResource(if (item.isDirectory) R.string.browser_action_open_folder else R.string.browser_action_preview_open),
                         leadingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
                         onClick = onOpen,
                     )
                     ListRowDivider()
                     PrismListRow(
-                        title = "多选模式",
+                        title = stringResource(R.string.browser_action_multiselect),
                         leadingIcon = Icons.Rounded.SelectAll,
                         onClick = onSelect,
                     )
                     if (onTogglePin != null) {
                         ListRowDivider()
                         PrismListRow(
-                            title = if (isPinnedToTopBar) "从顶部栏取消固定" else "固定到顶部栏",
+                            title = stringResource(if (isPinnedToTopBar) R.string.browser_action_unpin else R.string.browser_action_pin),
                             leadingIcon = Icons.Rounded.PushPin,
                             onClick = onTogglePin,
                         )
@@ -1022,7 +1034,7 @@ private fun QuickFileActionSheet(
                         if (item.isRemoteSmb) {
                             ListRowDivider()
                             PrismListRow(
-                                title = if (item.isDirectory) "下载文件夹到本地" else "下载到本地（Download）",
+                                title = stringResource(if (item.isDirectory) R.string.browser_action_download_folder else R.string.browser_action_download_file),
                                 leadingIcon = Icons.Rounded.Download,
                                 onClick = onDownloadSmb,
                             )
@@ -1030,27 +1042,27 @@ private fun QuickFileActionSheet(
                         if (!item.isRemoteSmb) {
                             ListRowDivider()
                             PrismListRow(
-                                title = "复制",
+                                title = stringResource(R.string.common_copy),
                                 leadingIcon = Icons.Rounded.ContentCopy,
                                 onClick = onCopy,
                             )
                             ListRowDivider()
                             PrismListRow(
-                                title = "移动",
+                                title = stringResource(R.string.common_move),
                                 leadingIcon = Icons.AutoMirrored.Rounded.DriveFileMove,
                                 onClick = onMove,
                             )
                         }
                         ListRowDivider()
                         PrismListRow(
-                            title = "重命名",
+                            title = stringResource(R.string.common_rename),
                             leadingIcon = Icons.Rounded.DriveFileRenameOutline,
                             onClick = onRename,
                         )
                         if (!item.isDirectory && !item.isRemoteSmb && !item.isRootProtected) {
                             ListRowDivider()
                             PrismListRow(
-                                title = "分享",
+                                title = stringResource(R.string.common_share),
                                 leadingIcon = Icons.Rounded.Share,
                                 onClick = onShare,
                             )
@@ -1058,7 +1070,7 @@ private fun QuickFileActionSheet(
                     }
                     ListRowDivider()
                     PrismListRow(
-                        title = "详细信息",
+                        title = stringResource(R.string.common_details),
                         leadingIcon = Icons.Rounded.Info,
                         onClick = onDetails,
                     )
@@ -1068,7 +1080,7 @@ private fun QuickFileActionSheet(
                     Spacer(Modifier.height(AppSpace.space12))
                     GroupedListSection {
                         PrismListRow(
-                            title = "删除",
+                            title = stringResource(R.string.common_delete),
                             leadingIcon = Icons.Rounded.Delete,
                             titleColor = AppTheme.status.destructive,
                             onClick = onDelete,
@@ -1144,7 +1156,7 @@ private fun SourceSwitcherBar(
         item(key = "src_local") {
             SourceChip(
                 icon = Icons.Rounded.Storage,
-                label = "内部存储",
+                label = stringResource(R.string.common_internal_storage),
                 selected = localSelected,
                 onClick = onOpenLocal,
             )
@@ -1183,7 +1195,7 @@ private fun SourceSwitcherBar(
         item(key = "src_manage") {
             SourceChip(
                 icon = Icons.Rounded.Tune,
-                label = "快捷栏",
+                label = stringResource(R.string.browser_quick_bar),
                 selected = false,
                 onClick = onManagePinned,
             )
@@ -1191,7 +1203,7 @@ private fun SourceSwitcherBar(
         item(key = "src_add_smb") {
             SourceChip(
                 icon = Icons.Rounded.Add,
-                label = "远程",
+                label = stringResource(R.string.browser_remote_tab),
                 selected = false,
                 onClick = onAddSmb,
             )
@@ -1239,13 +1251,13 @@ private fun ManagePinnedFoldersSheet(
             ) {
                 item {
                     Text(
-                        text = "自定义顶部快捷栏",
+                        text = stringResource(R.string.browser_pin_sheet_title),
                         style = AppText.TITLE3.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurface,
                         modifier = Modifier.padding(horizontal = AppSpace.space20, vertical = AppSpace.space10),
                     )
                     Text(
-                        text = "添加常用文件夹（如 Download）并调整显示顺序，长按顶部栏快捷项也可打开此菜单。",
+                        text = stringResource(R.string.browser_pin_sheet_desc),
                         style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = AppSpace.space20, vertical = AppSpace.space4),
@@ -1255,14 +1267,14 @@ private fun ManagePinnedFoldersSheet(
                 if (currentCandidate != null) {
                     val already = PinnedFolderStore.isPinned(pinnedFolders, currentCandidate.path)
                     item {
-                        ListSectionHeader(title = "当前目录", topPadding = AppSpace.space14)
+                        ListSectionHeader(title = stringResource(R.string.browser_pin_current_dir), topPadding = AppSpace.space14)
                         GroupedListSection {
                             PrismListRow(
                                 title = currentCandidate.label,
                                 subtitle = currentCandidate.path,
                                 leadingIcon = Icons.Rounded.PushPin,
                                 leadingPlateColor = if (already) scheme.outline else scheme.primary,
-                                value = if (already) "已固定" else "添加",
+                                value = stringResource(if (already) R.string.browser_pin_already else R.string.common_add),
                                 onClick = {
                                     if (already) onRemove(currentCandidate.path) else onAdd(currentCandidate)
                                 },
@@ -1272,12 +1284,12 @@ private fun ManagePinnedFoldersSheet(
                 }
 
                 item {
-                    ListSectionHeader(title = "已固定（${pinnedFolders.size}）", topPadding = AppSpace.space18)
+                    ListSectionHeader(title = stringResource(R.string.browser_pin_list_title, pinnedFolders.size), topPadding = AppSpace.space18)
                 }
                 if (pinnedFolders.isEmpty()) {
                     item {
                         Text(
-                            text = "尚未固定自定义文件夹，可从下方常用目录快速添加，或在文件列表中长按任意文件夹选择「固定到顶部栏」。",
+                            text = stringResource(R.string.browser_pin_empty),
                             style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                             color = scheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = AppSpace.space20, vertical = AppSpace.space8),
@@ -1302,7 +1314,7 @@ private fun ManagePinnedFoldersSheet(
                                             ) {
                                                 Icon(
                                                     Icons.Rounded.ArrowUpward,
-                                                    contentDescription = "上移",
+                                                    contentDescription = stringResource(R.string.common_move_up),
                                                     modifier = Modifier.size(AppSpace.space18),
                                                     tint = if (idx > 0) scheme.onSurface else scheme.outline.copy(alpha = 0.4f),
                                                 )
@@ -1314,7 +1326,7 @@ private fun ManagePinnedFoldersSheet(
                                             ) {
                                                 Icon(
                                                     Icons.Rounded.ArrowDownward,
-                                                    contentDescription = "下移",
+                                                    contentDescription = stringResource(R.string.common_move_down),
                                                     modifier = Modifier.size(AppSpace.space18),
                                                     tint = if (idx < pinnedFolders.lastIndex) scheme.onSurface else scheme.outline.copy(alpha = 0.4f),
                                                 )
@@ -1325,7 +1337,7 @@ private fun ManagePinnedFoldersSheet(
                                             ) {
                                                 Icon(
                                                     Icons.Rounded.Close,
-                                                    contentDescription = "移除",
+                                                    contentDescription = stringResource(R.string.common_remove),
                                                     modifier = Modifier.size(AppSpace.space18),
                                                     tint = AppTheme.status.destructive,
                                                 )
@@ -1340,7 +1352,7 @@ private fun ManagePinnedFoldersSheet(
 
                 if (presets.isNotEmpty()) {
                     item {
-                        ListSectionHeader(title = "常用目录快速添加", topPadding = AppSpace.space18)
+                        ListSectionHeader(title = stringResource(R.string.browser_pin_common_title), topPadding = AppSpace.space18)
                         GroupedListSection {
                             presets.forEachIndexed { idx, preset ->
                                 if (idx > 0) ListRowDivider()
@@ -1349,12 +1361,12 @@ private fun ManagePinnedFoldersSheet(
                                     title = preset.label,
                                     subtitle = preset.path,
                                     leadingIcon = Icons.Rounded.Folder,
-                                    value = if (pinned) "已添加" else "添加",
+                                    value = stringResource(if (pinned) R.string.common_added else R.string.common_add),
                                     trailing = if (pinned) {
                                         {
                                             Icon(
                                                 Icons.Rounded.Check,
-                                                contentDescription = "已添加",
+                                                contentDescription = stringResource(R.string.common_added),
                                                 tint = scheme.primary,
                                             )
                                         }
@@ -1372,7 +1384,7 @@ private fun ManagePinnedFoldersSheet(
                     Spacer(Modifier.height(AppSpace.space12))
                     GroupedListSection {
                         PrismListRow(
-                            title = "添加远程服务器（SMB / FTP / SFTP / WebDAV）",
+                            title = stringResource(R.string.browser_add_remote_server),
                             leadingIcon = Icons.Rounded.Dns,
                             showChevron = true,
                             onClick = onAddSmb,
@@ -1489,7 +1501,7 @@ private fun BreadcrumbBar(
                 add(Crumb(part) { onOpenDirectory(target) })
             }
         } else {
-            add(Crumb("内部存储") { onOpenDirectory(rootPath) })
+            add(Crumb(stringResource(R.string.common_internal_storage)) { onOpenDirectory(rootPath) })
             val rel = if (state.currentPath.startsWith(rootPath)) {
                 state.currentPath.removePrefix(rootPath).trimStart('/')
             } else {
@@ -1579,7 +1591,7 @@ fun TextInputDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_cancel)) }
         },
     )
 }

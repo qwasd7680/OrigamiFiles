@@ -1,5 +1,7 @@
 package com.origami.files.data
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -7,9 +9,13 @@ import java.util.Locale
 import kotlin.math.abs
 
 object FileFormatters {
-    private val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-    private val monthDayFormat = SimpleDateFormat("M月d日 HH:mm", Locale.getDefault())
-    private val fullDateFormat = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault())
+    private fun activeLocale(): Locale = AppStrings.activeLocale()
+    private fun timeFormat() = SimpleDateFormat("HH:mm", activeLocale())
+    private fun monthDayFormat(): SimpleDateFormat {
+        val pattern = AppStrings.get(R.string.fmt_month_day_pattern).ifEmpty { "MMM d HH:mm" }
+        return SimpleDateFormat(pattern, activeLocale())
+    }
+    private fun fullDateFormat() = SimpleDateFormat("yyyy-MM-dd HH:mm", activeLocale())
 
     data class ByteDisplay(val number: String, val unit: String)
 
@@ -51,35 +57,35 @@ object FileFormatters {
     }
 
     fun formatEta(seconds: Long): String = when {
-        seconds <= 0L -> "即将完成"
-        seconds < 60L -> "剩余 ${seconds} 秒"
-        seconds < 3600L -> "剩余 ${seconds / 60L} 分 ${seconds % 60L} 秒"
-        else -> "剩余 ${seconds / 3600L} 小时 ${(seconds % 3600L) / 60L} 分"
+        seconds <= 0L -> AppStrings.get(R.string.fmt_eta_soon)
+        seconds < 60L -> AppStrings.get(R.string.fmt_eta_sec, seconds)
+        seconds < 3600L -> AppStrings.get(R.string.fmt_eta_min_sec, seconds / 60L, seconds % 60L)
+        else -> AppStrings.get(R.string.fmt_eta_hr_min, seconds / 3600L, (seconds % 3600L) / 60L)
     }
 
     fun formatRelativeDate(epochMs: Long, nowMs: Long = System.currentTimeMillis()): String {
-        if (epochMs <= 0L) return "未知时间"
+        if (epochMs <= 0L) return AppStrings.get(R.string.fmt_unknown_time)
         val calNow = Calendar.getInstance().apply { timeInMillis = nowMs }
         val calTarget = Calendar.getInstance().apply { timeInMillis = epochMs }
         val diffMs = abs(nowMs - epochMs)
         return when {
-            diffMs < 60_000L -> "刚刚"
-            diffMs < 3_600_000L -> "${diffMs / 60_000L} 分钟前"
+            diffMs < 60_000L -> AppStrings.get(R.string.fmt_just_now)
+            diffMs < 3_600_000L -> AppStrings.get(R.string.fmt_minutes_ago, diffMs / 60_000L)
             calNow.get(Calendar.YEAR) == calTarget.get(Calendar.YEAR) &&
                 calNow.get(Calendar.DAY_OF_YEAR) == calTarget.get(Calendar.DAY_OF_YEAR) ->
-                "今天 ${timeFormat.format(Date(epochMs))}"
+                AppStrings.get(R.string.fmt_today_time, timeFormat().format(Date(epochMs)))
             calNow.get(Calendar.YEAR) == calTarget.get(Calendar.YEAR) &&
                 calNow.get(Calendar.DAY_OF_YEAR) - calTarget.get(Calendar.DAY_OF_YEAR) == 1 ->
-                "昨天 ${timeFormat.format(Date(epochMs))}"
+                AppStrings.get(R.string.fmt_yesterday_time, timeFormat().format(Date(epochMs)))
             calNow.get(Calendar.YEAR) == calTarget.get(Calendar.YEAR) ->
-                monthDayFormat.format(Date(epochMs))
-            else -> fullDateFormat.format(Date(epochMs))
+                monthDayFormat().format(Date(epochMs))
+            else -> fullDateFormat().format(Date(epochMs))
         }
     }
 
     fun formatFullDate(epochMs: Long): String {
-        if (epochMs <= 0L) return "未知"
-        return fullDateFormat.format(Date(epochMs))
+        if (epochMs <= 0L) return AppStrings.get(R.string.common_unknown)
+        return fullDateFormat().format(Date(epochMs))
     }
 
     /**
@@ -103,8 +109,15 @@ object FileFormatters {
         return "${name.take(head)}…${name.takeLast(tail)}"
     }
 
-    fun formatCount(count: Int): String = when {
-        count >= 100_000 -> String.format(Locale.US, "%.1f万", count / 10_000f)
-        else -> String.format(Locale.US, "%,d", count)
+    fun formatCount(count: Int): String {
+        val locale = activeLocale()
+        val lang = locale.language.lowercase(Locale.US)
+        return when {
+            count >= 100_000 && (lang == "zh" || lang == "ja") ->
+                AppStrings.get(R.string.fmt_count_10k, count / 10_000f)
+            count >= 100_000 ->
+                String.format(Locale.US, "%.0fK", count / 1_000f)
+            else -> String.format(Locale.US, "%,d", count)
+        }
     }
 }

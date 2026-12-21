@@ -1,5 +1,7 @@
 package com.origami.files.data.office
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import com.origami.files.data.office.OfficeXmlUtils.MAX_SHEET_COLS
 import com.origami.files.data.office.OfficeXmlUtils.MAX_SHEET_ROWS
 import com.origami.files.data.office.OfficeXmlUtils.attr
@@ -39,7 +41,7 @@ internal object XlsxParser {
     fun parse(file: File): ParsedDocument.Spreadsheet {
         ZipFile(file).use { zip ->
             val workbookDoc = OfficeXmlUtils.parseXmlEntry(zip, "xl/workbook.xml")
-                ?: throw IllegalStateException("无效的 Excel 文件：缺少 workbook.xml")
+                ?: throw IllegalStateException(AppStrings.get(R.string.err_xlsx_invalid))
             val rels = OfficeXmlUtils.parseRels(zip, "xl/_rels/workbook.xml.rels")
             val themeColors = parseThemeColors(zip)
             val sharedStrings = parseSharedStrings(zip)
@@ -59,13 +61,13 @@ internal object XlsxParser {
             }
 
             if (sheets.isEmpty()) {
-                throw IllegalStateException("此 Excel 文件中没有可显示的工作表")
+                throw IllegalStateException(AppStrings.get(R.string.err_xlsx_empty))
             }
 
             val totalRows = sheets.sumOf { it.rows.size }
             return ParsedDocument.Spreadsheet(
                 sheets = sheets,
-                subtitle = "${sheets.size} 个工作表 · $totalRows 行",
+                subtitle = AppStrings.get(R.string.office_sub_xlsx, sheets.size, totalRows),
             )
         }
     }
@@ -344,7 +346,7 @@ internal object CsvParser {
                     truncated = parsed.second,
                 ),
             ),
-            subtitle = "$label · ${normalized.size} 行 × $colCount 列",
+            subtitle = AppStrings.get(R.string.office_sub_csv, label, normalized.size, colCount),
         )
     }
 

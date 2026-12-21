@@ -1,5 +1,8 @@
 package com.origami.files.ui.screens
 
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -137,7 +140,7 @@ fun StorageInsightSheet(
                             color = scheme.onSurface,
                         )
                         Text(
-                            text = if (isScanning) "正在扫描存储…" else "共 ${items.size} 项 · ${FileFormatters.formatBytes(totalBytes)}",
+                            text = if (isScanning) stringResource(R.string.insight_scanning_sub) else stringResource(R.string.insight_summary_sub, items.size, FileFormatters.formatBytes(totalBytes)),
                             style = DashboardText.label(AppTheme.fontFamily),
                             color = scheme.onSurfaceVariant,
                         )
@@ -152,7 +155,7 @@ fun StorageInsightSheet(
                             ) {
                                 Icon(
                                     Icons.Rounded.SelectAll,
-                                    contentDescription = if (allSelected) "取消全选" else "全选",
+                                    contentDescription = stringResource(if (allSelected) R.string.common_deselect_all else R.string.common_select_all),
                                     tint = if (allSelected) scheme.primary else scheme.onSurfaceVariant,
                                 )
                             }
@@ -160,7 +163,7 @@ fun StorageInsightSheet(
                         IconButton(onClick = onRescan, enabled = !isScanning && !isDeleting) {
                             Icon(
                                 Icons.Rounded.Refresh,
-                                contentDescription = "重新扫描",
+                                contentDescription = stringResource(R.string.insight_rescan_cd),
                                 tint = scheme.primary,
                             )
                         }
@@ -181,7 +184,7 @@ fun StorageInsightSheet(
                             ) {
                                 LoadingIndicator()
                                 Text(
-                                    text = "正在扫描设备存储…",
+                                    text = stringResource(R.string.insight_scanning_body),
                                     style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
                                     color = scheme.onSurfaceVariant,
                                 )
@@ -191,9 +194,9 @@ fun StorageInsightSheet(
                     items.isEmpty() -> {
                         EmptyStateView(
                             icon = if (kind == StorageInsightKind.LARGE_FILES) Icons.Rounded.InsertDriveFile else Icons.Rounded.CleaningServices,
-                            title = if (kind == StorageInsightKind.LARGE_FILES) "没有发现大文件" else "空间很干净",
-                            description = if (kind == StorageInsightKind.LARGE_FILES) "未找到大于 50 MB 的文件" else "未发现临时文件或 APK 安装包",
-                            actionLabel = "重新扫描",
+                            title = stringResource(if (kind == StorageInsightKind.LARGE_FILES) R.string.insight_empty_large_title else R.string.insight_empty_clean_title),
+                            description = stringResource(if (kind == StorageInsightKind.LARGE_FILES) R.string.insight_empty_large_desc else R.string.insight_empty_clean_desc),
+                            actionLabel = stringResource(R.string.home_scan_btn_rescan),
                             onAction = onRescan,
                         )
                     }
@@ -215,7 +218,7 @@ fun StorageInsightSheet(
                                     .removePrefix(rootPath)
                                     .trimStart('/')
                                     .substringBeforeLast('/', "")
-                                    .ifBlank { "内部存储" }
+                                    .ifBlank { stringResource(R.string.common_internal_storage) }
 
                                 val rowBg by animateColorAsState(
                                     targetValue = if (selected) scheme.primary.copy(alpha = 0.08f) else Color.Transparent,
@@ -257,7 +260,7 @@ fun StorageInsightSheet(
                                         ) {
                                             Icon(
                                                 imageVector = if (selected) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                                                contentDescription = if (selected) "已选中" else "未选中",
+                                                contentDescription = stringResource(if (selected) R.string.common_selected else R.string.common_unselected),
                                                 tint = if (selected) scheme.primary else scheme.onSurfaceVariant,
                                                 modifier = Modifier
                                                     .size(AppSpace.space22)
@@ -292,7 +295,7 @@ fun StorageInsightSheet(
                                         IconButton(onClick = { onShowDetails(item) }) {
                                             Icon(
                                                 Icons.Rounded.MoreHoriz,
-                                                contentDescription = "详情",
+                                                contentDescription = stringResource(R.string.common_details),
                                                 tint = scheme.onSurfaceVariant,
                                             )
                                         }
@@ -327,11 +330,11 @@ fun StorageInsightSheet(
                                             color = Color.White,
                                         )
                                         Spacer(Modifier.width(AppSpace.space8))
-                                        Text("正在清理…")
+                                        Text(stringResource(R.string.insight_cleaning))
                                     } else {
                                         Icon(Icons.Rounded.Delete, null, modifier = Modifier.size(AppSpace.space18))
                                         Spacer(Modifier.width(AppSpace.space6))
-                                        Text("清理所选（${selectedPaths.size} 项 · ${FileFormatters.formatBytes(selectedBytes)}）")
+                                        Text(stringResource(R.string.insight_clean_selected, selectedPaths.size, FileFormatters.formatBytes(selectedBytes)))
                                     }
                                 }
                             }
@@ -346,8 +349,8 @@ fun StorageInsightSheet(
         AlertDialog(
             onDismissRequest = { showConfirmDelete = false },
             shape = AppShapes.Alert,
-            title = { Text("清理所选 ${selectedPaths.size} 项？") },
-            text = { Text("共释放约 ${FileFormatters.formatBytes(selectedBytes)}，删除后无法撤销。") },
+            title = { Text(stringResource(R.string.insight_confirm_title, selectedPaths.size)) },
+            text = { Text(stringResource(R.string.insight_confirm_msg, FileFormatters.formatBytes(selectedBytes))) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -361,10 +364,10 @@ fun StorageInsightSheet(
                         contentColor = Color.White,
                     ),
                     shape = AppShapes.Full,
-                ) { Text("清理") }
+                ) { Text(stringResource(R.string.insight_clean_btn)) }
             },
             dismissButton = {
-                TextButton(onClick = { showConfirmDelete = false }) { Text("取消") }
+                TextButton(onClick = { showConfirmDelete = false }) { Text(stringResource(R.string.common_cancel)) }
             },
         )
     }

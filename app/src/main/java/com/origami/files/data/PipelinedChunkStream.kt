@@ -1,5 +1,7 @@
 package com.origami.files.data
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import java.io.IOException
 import java.util.LinkedHashMap
 import java.util.concurrent.CompletableFuture
@@ -95,7 +97,7 @@ class PipelinedChunkStream(
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length <= 0) return 0
-        if (closed.get()) throw IOException("远程媒体流已关闭")
+        if (closed.get()) throw IOException(AppStrings.get(R.string.err_remote_stream_closed))
         if (totalLength >= 0L && position >= totalLength) return -1
 
         val chunkIndex = position / chunkSize
@@ -189,7 +191,7 @@ class PipelinedChunkStream(
         activeReads.incrementAndGet()
         try {
             while (filled < targetLen) {
-                if (closed.get()) throw IOException("远程媒体流已关闭")
+                if (closed.get()) throw IOException(AppStrings.get(R.string.err_remote_stream_closed))
                 val read = readAt(chunkStart + filled, buf, filled, targetLen - filled)
                 if (read <= 0) break
                 filled += read
@@ -208,10 +210,10 @@ class PipelinedChunkStream(
         } catch (e: ExecutionException) {
             val cause = e.cause ?: e
             if (cause is IOException) throw cause
-            throw IOException(cause.message ?: "读取远程媒体块失败", cause)
+            throw IOException(cause.message ?: AppStrings.get(R.string.err_remote_chunk_read), cause)
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
-            throw IOException("读取远程媒体流被中断", e)
+            throw IOException(AppStrings.get(R.string.err_remote_stream_interrupted), e)
         }
     }
 

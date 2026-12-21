@@ -1,5 +1,7 @@
 package com.origami.files.ui.screens
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import com.origami.files.data.AppPreferences
 import com.origami.files.data.BrowserLocation
 import com.origami.files.data.FileItem
@@ -65,10 +67,10 @@ data class BrowserState(
             activeSmbConfig != null -> SmbPathUtils.normalize(smbPath).substringAfterLast('/')
             activeZipPath != null && zipInnerPrefix.isEmpty() -> File(activeZipPath).name
             activeZipPath != null -> zipInnerPrefix.trimEnd('/').substringAfterLast('/')
-            currentPath == "/" -> "根目录 /"
-            currentPath.trimEnd('/').matches(Regex("/storage/emulated/\\d+")) -> "内部存储"
-            currentPath.isNotEmpty() -> File(currentPath).name.ifBlank { "内部存储" }
-            else -> "文件"
+            currentPath == "/" -> AppStrings.get(R.string.common_root_dir)
+            currentPath.trimEnd('/').matches(Regex("/storage/emulated/\\d+")) -> AppStrings.get(R.string.common_internal_storage)
+            currentPath.isNotEmpty() -> File(currentPath).name.ifBlank { AppStrings.get(R.string.common_internal_storage) }
+            else -> AppStrings.get(R.string.nav_files)
         }
 }
 
@@ -148,7 +150,7 @@ internal class BrowserController(
                 ensureActive()
                 _browser.update { it.copy(
                     isLoading = false, items = emptyList(), selectedPaths = emptySet(),
-                    isRootBrowsing = false, isNumericSortActive = false, error = e.message ?: "无法读取目录",
+                    isRootBrowsing = false, isNumericSortActive = false, error = e.message ?: AppStrings.get(R.string.browser_err_read_dir),
                 ) }
             }
         }

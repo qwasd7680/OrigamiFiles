@@ -1,5 +1,8 @@
 package com.origami.files.ui.screens.preview
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
+
 import android.content.Context
 import android.net.Uri
 import android.os.Handler
@@ -133,7 +136,7 @@ internal fun mediaSource(
         }
         MediaItem.SubtitleConfiguration.Builder(uri)
             .setMimeType(mime)
-            .setLabel("外挂 · ${file.name}")
+            .setLabel(AppStrings.get(R.string.video_ext_sub_label, file.name))
             .setLanguage(subtitleLanguage(file.name))
             .setSelectionFlags(if (file.name.substringBeforeLast('.') == item.name.substringBeforeLast('.'))
                 C.SELECTION_FLAG_DEFAULT else 0)
@@ -196,12 +199,12 @@ internal fun codecLabel(mime: String?, codecs: String? = null): String = when (m
 private fun languageName(language: String?): String? {
     if (language.isNullOrBlank() || language == "und") return null
     return when (language.lowercase()) {
-        "chi", "zho", "zh" -> "中文"
-        "eng", "en" -> "英语"
-        "jpn", "ja" -> "日语"
-        "kor", "ko" -> "韩语"
-        "yue" -> "粤语"
-        else -> Locale.forLanguageTag(language).getDisplayName(Locale.SIMPLIFIED_CHINESE).ifBlank { language }
+        "chi", "zho", "zh" -> AppStrings.get(R.string.lang_zh)
+        "eng", "en" -> AppStrings.get(R.string.lang_en)
+        "jpn", "ja" -> AppStrings.get(R.string.lang_ja)
+        "kor", "ko" -> AppStrings.get(R.string.lang_ko)
+        "yue" -> AppStrings.get(R.string.lang_yue)
+        else -> Locale.forLanguageTag(language).getDisplayName(AppStrings.activeLocale()).ifBlank { language }
     }
 }
 
@@ -213,18 +216,18 @@ internal fun Tracks.choices(type: Int): List<TrackChoice> = buildList {
             val language = languageName(format.language)
             val label = format.label?.takeIf { it.isNotBlank() && it != language }
             val name = listOfNotNull(language, label).joinToString(" · ").ifEmpty {
-                (if (type == C.TRACK_TYPE_AUDIO) "音轨 " else "字幕 ") + (size + 1)
+                AppStrings.get(if (type == C.TRACK_TYPE_AUDIO) R.string.video_track_audio_n else R.string.video_track_sub_n, size + 1)
             }
             val description = buildList {
                 codecLabel(format.sampleMimeType, format.codecs).takeIf { it.isNotBlank() }?.let { add(it) }
                 when (format.channelCount) {
-                    1 -> add("单声道")
-                    2 -> add("立体声")
-                    in 3..Int.MAX_VALUE -> add("${format.channelCount} 声道")
+                    1 -> add(AppStrings.get(R.string.audio_ch_mono))
+                    2 -> add(AppStrings.get(R.string.audio_ch_stereo))
+                    in 3..Int.MAX_VALUE -> add(AppStrings.get(R.string.audio_ch_n, format.channelCount))
                 }
                 if (format.sampleRate > 0) add("${format.sampleRate / 1000f} kHz")
-                if (format.selectionFlags and C.SELECTION_FLAG_FORCED != 0) add("强制")
-                if (!group.isTrackSupported(i)) add("当前设备不支持")
+                if (format.selectionFlags and C.SELECTION_FLAG_FORCED != 0) add(AppStrings.get(R.string.video_track_forced))
+                if (!group.isTrackSupported(i)) add(AppStrings.get(R.string.video_track_unsupported))
             }.joinToString(" · ")
             add(TrackChoice(group, i, name, description, group.isTrackSelected(i), group.isTrackSupported(i)))
         }

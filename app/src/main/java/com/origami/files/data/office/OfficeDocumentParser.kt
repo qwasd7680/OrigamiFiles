@@ -1,5 +1,7 @@
 package com.origami.files.data.office
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import java.io.File
 import java.io.FileInputStream
 import java.util.Locale
@@ -7,7 +9,7 @@ import java.util.Locale
 object OfficeDocumentParser {
 
     fun parse(file: File, extension: String = file.extension): Result<ParsedDocument> = runCatching {
-        require(file.exists() && file.isFile) { "文件不存在或已被移动" }
+        require(file.exists() && file.isFile) { AppStrings.get(R.string.err_office_file_missing) }
         val ext = extension.lowercase(Locale.US).removePrefix(".")
         val header = ByteArray(8)
         val readCount = FileInputStream(file).use { it.read(header) }
@@ -46,7 +48,7 @@ object OfficeDocumentParser {
                 else LegacyOleParser.parsePpt(file)
             }
             "odp" -> OdfParser.parseOdp(file)
-            else -> throw IllegalStateException("暂不支持内置预览 .$ext 格式")
+            else -> throw IllegalStateException(AppStrings.get(R.string.err_office_unsupported, ext))
         }
     }
 }

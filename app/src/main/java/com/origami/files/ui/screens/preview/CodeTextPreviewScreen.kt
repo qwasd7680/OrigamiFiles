@@ -1,5 +1,9 @@
 package com.origami.files.ui.screens.preview
 
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -92,7 +96,7 @@ fun CodeTextPreviewScreen(
     LaunchedEffect(item, forcePreview) {
         val result = when {
             item.isRemoteSmb && (item.smbConnectionId == null || item.smbRelativePath == null) ->
-                Result.failure(IllegalStateException("远程连接已失效"))
+                Result.failure(IllegalStateException(AppStrings.get(R.string.text_err_remote_expired)))
             item.isRemoteSmb -> {
                 val id = requireNotNull(item.smbConnectionId)
                 val path = requireNotNull(item.smbRelativePath)
@@ -115,8 +119,8 @@ fun CodeTextPreviewScreen(
                             }
                             TextPreview(
                                 text = String(buf, 0, filled, Charsets.UTF_8) +
-                                    if (item.sizeBytes > filled) "\n\n…（强制文本预览，含非文本或超长内容，仅只读显示前段）"
-                                    else "\n\n…（强制文本预览，只读模式）",
+                                    if (item.sizeBytes > filled) AppStrings.get(R.string.text_forced_truncated)
+                                    else AppStrings.get(R.string.text_forced_readonly),
                                 editable = false,
                             )
                         }
@@ -144,7 +148,7 @@ fun CodeTextPreviewScreen(
         result.onSuccess {
             content = it.text
             editable = it.editable && item.zipContainerPath == null && !item.isVirtualZipEntry
-        }.onFailure { content = "无法读取文件：${it.message ?: "读取失败"}" }
+        }.onFailure { content = AppStrings.get(R.string.text_read_failed, it.message ?: AppStrings.get(R.string.text_read_failed_short)) }
     }
 
     // Bound the work of each lazy row even for minified files with a single huge line.
@@ -180,7 +184,7 @@ fun CodeTextPreviewScreen(
         ) {
             GlassCircleButton(
                 icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "返回",
+                contentDescription = stringResource(R.string.common_back),
                 onClick = onClose,
             )
             Column(modifier = Modifier.weight(1f)) {
@@ -192,26 +196,26 @@ fun CodeTextPreviewScreen(
                     overflow = TextOverflow.MiddleEllipsis,
                 )
                 Text(
-                    text = "${lines.size} 行 · ${item.extension.uppercase().ifBlank { "TXT" }}",
+                    text = stringResource(R.string.text_lines_fmt, lines.size, item.extension.uppercase().ifBlank { "TXT" }),
                     style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurfaceVariant,
                 )
             }
             GlassCircleButton(
                 icon = Icons.Rounded.Search,
-                contentDescription = "查找",
+                contentDescription = stringResource(R.string.text_find_cd),
                 active = searchOpen,
                 onClick = { searchOpen = !searchOpen },
             )
             GlassCircleButton(
                 icon = Icons.AutoMirrored.Rounded.WrapText,
-                contentDescription = "自动换行",
+                contentDescription = stringResource(R.string.text_wrap_cd),
                 active = wrapText,
                 onClick = { wrapText = !wrapText },
             )
             GlassCircleButton(
                 icon = if (editing) Icons.Rounded.Save else Icons.Rounded.Edit,
-                contentDescription = if (!editable) "只读预览" else if (editing) "保存" else "编辑",
+                contentDescription = stringResource(if (!editable) R.string.text_readonly_cd else if (editing) R.string.common_save else R.string.common_edit),
                 enabled = editable && !saving,
                 active = editing,
                 onClick = {
@@ -238,7 +242,7 @@ fun CodeTextPreviewScreen(
                                 editing = false
                                 onSaved()
                             }.onFailure { err ->
-                                onError("保存失败：${err.message ?: "未知错误"}")
+                                onError(AppStrings.get(R.string.text_save_failed, err.message ?: AppStrings.get(R.string.common_unknown_error)))
                             }
                         }
                     } else {
@@ -253,11 +257,11 @@ fun CodeTextPreviewScreen(
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("查找文本…") },
+                placeholder = { Text(stringResource(R.string.text_find_placeholder)) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
                         IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Rounded.Close, "清除")
+                            Icon(Icons.Rounded.Close, stringResource(R.string.common_clear))
                         }
                     }
                 },

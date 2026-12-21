@@ -2,6 +2,11 @@
 
 package com.origami.files.ui.screens.preview
 
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
+
 import android.graphics.Bitmap
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -126,10 +131,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.random.Random
 
-private enum class AudioLoopMode(val label: String) {
-    LIST("列表循环"),
-    SINGLE("单曲循环"),
-    SHUFFLE("随机播放"),
+private enum class AudioLoopMode(@StringRes val labelRes: Int) {
+    LIST(R.string.repeat_list),
+    SINGLE(R.string.repeat_single),
+    SHUFFLE(R.string.repeat_shuffle);
+
+    val label: String get() = AppStrings.get(labelRes)
 }
 
 @Composable
@@ -291,9 +298,9 @@ fun MediaPreviewScreen(
                             add(khzText)
                         }
                         when (activeAudio.channelCount) {
-                            1 -> add("单声道")
-                            2 -> add("立体声")
-                            in 3..Int.MAX_VALUE -> add("${activeAudio.channelCount} 声道")
+                            1 -> add(AppStrings.get(R.string.audio_ch_mono))
+                            2 -> add(AppStrings.get(R.string.audio_ch_stereo))
+                            in 3..Int.MAX_VALUE -> add(AppStrings.get(R.string.audio_ch_n, activeAudio.channelCount))
                         }
                     }.joinToString(" · ").takeIf { it.isNotBlank() }
                 }
@@ -309,7 +316,7 @@ fun MediaPreviewScreen(
             override fun onPlayerError(error: PlaybackException) {
                 android.util.Log.e("MediaPreview", "onPlayerError code=${error.errorCodeName}(${error.errorCode})", error)
                 isBuffering = false
-                errorMessage = "内置播放器暂不支持此编码或格式（${error.errorCodeName.removePrefix("ERROR_CODE_")}）"
+                errorMessage = AppStrings.get(R.string.audio_unsupported_err, error.errorCodeName.removePrefix("ERROR_CODE_"))
             }
         }
         val analytics = object : AnalyticsListener {
@@ -319,7 +326,7 @@ fun MediaPreviewScreen(
                 initializedTimestampMs: Long,
                 initializationDurationMs: Long,
             ) {
-                decoderLabel = if (decoderName.contains("ffmpeg", ignoreCase = true)) "FFmpeg" else "系统解码"
+                decoderLabel = if (decoderName.contains("ffmpeg", ignoreCase = true)) "FFmpeg" else AppStrings.get(R.string.audio_decoder_system)
             }
         }
         player.addListener(listener)
@@ -436,7 +443,7 @@ fun MediaPreviewScreen(
                 resolvedMeta = resolvedMeta.copy(
                     artworkBitmap = decoded.first,
                     ambientColorArgb = decoded.second,
-                    artworkSourceLabel = "内嵌封面",
+                    artworkSourceLabel = AppStrings.get(R.string.audio_source_embedded_cover),
                 )
             }
         }
@@ -461,7 +468,7 @@ fun MediaPreviewScreen(
     val displaySubtitle = listOfNotNull(displayArtist, displayAlbum).joinToString(" · ").ifBlank {
         buildString {
             if (item.isRemoteSmb) {
-                append("${(item.remoteProtocol ?: RemoteProtocol.SMB).label} 流媒体 · ")
+                append(AppStrings.get(R.string.audio_remote_stream_prefix, (item.remoteProtocol ?: RemoteProtocol.SMB).label))
             }
             append(FileFormatters.formatBytes(item.sizeBytes))
         }
@@ -548,7 +555,7 @@ fun MediaPreviewScreen(
             ) {
                 GlassCircleButton(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = stringResource(R.string.common_back),
                     onClick = onClose,
                     useLiveBlur = false,
                 )
@@ -572,7 +579,7 @@ fun MediaPreviewScreen(
                             modifier = Modifier.size(16.dp),
                         )
                         Text(
-                            text = if (showLyricsFull) "封面" else if (lyrics.lines.isNotEmpty()) "歌词" else "${trackIndex + 1} / ${tracks.size}",
+                            text = if (showLyricsFull) stringResource(R.string.audio_toggle_cover) else if (lyrics.lines.isNotEmpty()) stringResource(R.string.audio_toggle_lyrics) else "${trackIndex + 1} / ${tracks.size}",
                             style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                             color = scheme.onSurface,
                         )
@@ -582,7 +589,7 @@ fun MediaPreviewScreen(
                 if (onOpenExternal != null) {
                     GlassCircleButton(
                         icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                        contentDescription = "外部播放器打开",
+                        contentDescription = stringResource(R.string.audio_open_external_cd),
                         onClick = {
                             player.pause()
                             onOpenExternal(item)
@@ -728,7 +735,7 @@ fun MediaPreviewScreen(
                         }
 
                         IconButton(onClick = ::previousTrack) {
-                            Icon(Icons.Rounded.SkipPrevious, "上一首", modifier = Modifier.size(28.dp))
+                            Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.media_prev), modifier = Modifier.size(28.dp))
                         }
 
                         FilledIconButton(
@@ -738,19 +745,19 @@ fun MediaPreviewScreen(
                         ) {
                             Icon(
                                 if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                if (isPlaying) "暂停" else "播放",
+                                stringResource(if (isPlaying) R.string.media_pause else R.string.media_play),
                                 modifier = Modifier.size(AppSpace.space30),
                             )
                         }
 
                         IconButton(onClick = { advanceTrack(manual = true) }) {
-                            Icon(Icons.Rounded.SkipNext, "下一首", modifier = Modifier.size(28.dp))
+                            Icon(Icons.Rounded.SkipNext, stringResource(R.string.media_next), modifier = Modifier.size(28.dp))
                         }
 
                         IconButton(onClick = { showPlaylistSheet = true }) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                                contentDescription = "播放列表",
+                                contentDescription = stringResource(R.string.audio_playlist_cd),
                                 tint = scheme.onSurfaceVariant,
                             )
                         }
@@ -779,12 +786,12 @@ fun MediaPreviewScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
-                            text = "已从 ${FileFormatters.formatDuration(resumedAt)} 自动续播",
+                            text = stringResource(R.string.audio_resumed_at, FileFormatters.formatDuration(resumedAt)),
                             style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                             color = scheme.onSurface,
                         )
                         Text(
-                            text = "从头播放",
+                            text = stringResource(R.string.audio_restart_from_start),
                             style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                             color = scheme.primary,
                             modifier = Modifier
@@ -817,7 +824,7 @@ fun MediaPreviewScreen(
                     ) {
                         LoadingIndicator(modifier = Modifier.size(24.dp))
                         Text(
-                            text = if (item.isRemoteSmb) "${(item.remoteProtocol ?: RemoteProtocol.SMB).label} 音频缓冲中…" else "加载中…",
+                            text = if (item.isRemoteSmb) stringResource(R.string.audio_buffering_remote, (item.remoteProtocol ?: RemoteProtocol.SMB).label) else stringResource(R.string.common_loading),
                             style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                             color = scheme.onSurface,
                         )
@@ -858,7 +865,7 @@ fun MediaPreviewScreen(
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(AppSpace.space18))
                             Spacer(Modifier.size(AppSpace.space6))
-                            Text("用外部播放器打开")
+                            Text(stringResource(R.string.audio_open_external_btn))
                         }
                     }
                 }
@@ -1016,7 +1023,7 @@ private fun CoverStageContent(
                 }
             } else {
                 Text(
-                    text = "暂无歌词（支持内嵌歌词或同目录 .lrc）",
+                    text = stringResource(R.string.audio_no_lyrics_inline),
                     style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -1133,12 +1140,12 @@ private fun LyricsStageContent(
                         modifier = Modifier.size(44.dp),
                     )
                     Text(
-                        text = "未找到歌词",
+                        text = stringResource(R.string.audio_no_lyrics_title),
                         style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurfaceVariant,
                     )
                     Text(
-                        text = "支持音频内嵌歌词（ID3 / FLAC / ALAC / OGG）\n以及同目录同名 .lrc / .txt 歌词文件",
+                        text = stringResource(R.string.audio_no_lyrics_desc),
                         style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
                         textAlign = TextAlign.Center,
@@ -1238,7 +1245,7 @@ private fun AudioPlaylistSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "同目录音频（${tracks.size} 首）",
+                    text = stringResource(R.string.audio_folder_tracks, tracks.size),
                     style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurface,
                 )

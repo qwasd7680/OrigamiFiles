@@ -7,6 +7,8 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import java.io.IOException
 
 /**
@@ -28,8 +30,8 @@ class RemoteMediaDataSource(
 
     override fun open(dataSpec: DataSpec): Long {
         val source = sidecars[dataSpec.uri] ?: item
-        val connId = source.smbConnectionId ?: throw IOException("远程连接 ID 缺失")
-        val relPath = source.smbRelativePath ?: throw IOException("远程文件路径缺失")
+        val connId = source.smbConnectionId ?: throw IOException(AppStrings.get(R.string.err_remote_conn_id_missing))
+        val relPath = source.smbRelativePath ?: throw IOException(AppStrings.get(R.string.err_remote_path_missing))
 
         currentUri = dataSpec.uri
         transferInitializing(dataSpec)
@@ -49,7 +51,7 @@ class RemoteMediaDataSource(
             return bytesRemaining
         } catch (t: Throwable) {
             closeQuietly()
-            throw IOException(t.message ?: "无法打开远程媒体流", t)
+            throw IOException(t.message ?: AppStrings.get(R.string.err_remote_stream_open), t)
         }
     }
 
@@ -64,10 +66,10 @@ class RemoteMediaDataSource(
         }
 
         val read = try {
-            val stream = streamHandle ?: throw IOException("媒体流尚未打开")
+            val stream = streamHandle ?: throw IOException(AppStrings.get(R.string.err_remote_stream_not_open))
             stream.read(buffer, offset, toRead)
         } catch (t: Throwable) {
-            throw IOException(t.message ?: "读取远程媒体流失败", t)
+            throw IOException(t.message ?: AppStrings.get(R.string.err_remote_stream_read), t)
         }
 
         if (read <= 0) {

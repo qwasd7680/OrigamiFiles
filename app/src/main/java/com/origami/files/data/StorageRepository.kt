@@ -1,5 +1,7 @@
 package com.origami.files.data
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -138,7 +140,7 @@ class StorageRepository(private val context: Context) {
             result.add(
                 StorageVolumeInfo(
                     id = "primary",
-                    label = "内部存储",
+                    label = AppStrings.get(R.string.common_internal_storage),
                     rootPath = primaryDir.absolutePath,
                     totalBytes = stat.totalBytes,
                     freeBytes = stat.availableBytes,
@@ -157,7 +159,7 @@ class StorageRepository(private val context: Context) {
                         result.add(
                             StorageVolumeInfo(
                                 id = "ext_$idx",
-                                label = "外部存储 ${idx + 1}",
+                                label = AppStrings.get(R.string.common_external_storage_n, idx + 1),
                                 rootPath = root,
                                 totalBytes = stat.totalBytes,
                                 freeBytes = stat.availableBytes,
@@ -177,31 +179,22 @@ class StorageRepository(private val context: Context) {
         val root = File(primaryRootPath())
         if (root.listFiles()?.isNotEmpty() == true) return@withContext
         runCatching {
-            File(root, "文档").mkdirs()
-            File(root, "代码笔记").mkdirs()
-            File(root, "下载").mkdirs()
-            File(root, "文档/欢迎使用 Origami Files.md").writeText(
-                """
-                # Origami Files
-
-                欢迎体验 **Origami Files** — 一款融合 Material You 动态取色、Material 3 Expressive 形状动效与 iOS 式连续圆角的 Android 文件管理器。
-
-                ## 核心特性
-                - 多格式预览：图片缩放、视频/音频波形播放、PDF 分页、代码高亮、ZIP 虚拟浏览、APK 信息解析
-                - 便当式仪表盘首页：可编辑排序卡片，形状变形扫描按钮
-                - 液态玻璃悬浮导航：支持 无 / 标准 / 超高 三档切换
-                - 4 种配色风格：鲜明 / 沉浸 / 柔和 / 单色 + 纯黑 OLED 模式
-
-                提示：在“设置”中授予所有文件访问权限后即可浏览完整设备存储。
-                """.trimIndent(),
+            val docsDir = AppStrings.get(R.string.sandbox_dir_docs).ifEmpty { "Documents" }
+            val codeDir = AppStrings.get(R.string.sandbox_dir_code).ifEmpty { "Code Notes" }
+            val dlDir = AppStrings.get(R.string.sandbox_dir_downloads).ifEmpty { "Downloads" }
+            File(root, docsDir).mkdirs()
+            File(root, codeDir).mkdirs()
+            File(root, dlDir).mkdirs()
+            File(root, "$docsDir/${AppStrings.get(R.string.sandbox_welcome_filename).ifEmpty { "Welcome to Origami Files.md" }}").writeText(
+                "# Origami Files\n\n" + AppStrings.get(R.string.sandbox_welcome_body),
             )
-            File(root, "代码笔记/ThemeSample.kt").writeText(
+            File(root, "$codeDir/ThemeSample.kt").writeText(
                 """
                 package com.origami.files.demo
 
                 import androidx.compose.runtime.Composable
 
-                // 示例 Kotlin 文件：展示代码高亮与行号功能
+                // Sample Kotlin file demonstrating syntax highlighting and line numbers
                 data class OrigamiFile(
                     val name: String,
                     val sizeBytes: Long,
@@ -210,11 +203,11 @@ class StorageRepository(private val context: Context) {
 
                 fun formatSummary(items: List<OrigamiFile>): String {
                     val total = items.sumOf { it.sizeBytes }
-                    return "共 ${'$'}{items.size} 项，总计 ${'$'}total 字节"
+                    return "${'$'}{items.size} items, ${'$'}total bytes total"
                 }
                 """.trimIndent(),
             )
-            File(root, "代码笔记/config.json").writeText(
+            File(root, "$codeDir/config.json").writeText(
                 """
                 {
                   "app": "Origami Files",
@@ -225,13 +218,13 @@ class StorageRepository(private val context: Context) {
                 """.trimIndent(),
             )
             // Create a sample ZIP file for virtual archive browsing demonstration
-            val sampleZip = File(root, "下载/示例压缩包.zip")
+            val sampleZip = File(root, "$dlDir/${AppStrings.get(R.string.sandbox_sample_zip_name).ifEmpty { "Sample Archive.zip" }}")
             ZipOutputStream(BufferedOutputStream(FileOutputStream(sampleZip))).use { zos ->
-                zos.putNextEntry(ZipEntry("说明.txt"))
-                zos.write("这是一个内置的示例 ZIP 文件，支持直接作为虚拟文件夹浏览与解压。\n".toByteArray())
+                zos.putNextEntry(ZipEntry(AppStrings.get(R.string.sandbox_sample_readme_name).ifEmpty { "README.txt" }))
+                zos.write(AppStrings.get(R.string.sandbox_sample_readme_body).toByteArray())
                 zos.closeEntry()
                 zos.putNextEntry(ZipEntry("notes/design.md"))
-                zos.write("# 设计语言\n连续曲率圆角 + 弹簧动效 + 动态取色\n".toByteArray())
+                zos.write(AppStrings.get(R.string.sandbox_sample_design_body).toByteArray())
                 zos.closeEntry()
             }
         }
@@ -249,7 +242,7 @@ class StorageRepository(private val context: Context) {
             if (!dir.exists() || !dir.isDirectory) {
                 return@runCatching emptyList()
             }
-            val files = dir.listFiles() ?: error("目录不可读，请检查访问权限")
+            val files = dir.listFiles() ?: error(AppStrings.get(R.string.err_dir_unreadable))
             val mapped = files
                 .filter { showHidden || !it.name.startsWith(".") }
                 .map { file ->
@@ -337,11 +330,11 @@ class StorageRepository(private val context: Context) {
         withContext(Dispatchers.IO) {
             runCatching {
                 val safeName = entryPath.substringAfterLast('/')
-                require(validLeaf(safeName)) { "无效的压缩包文件名" }
+                require(validLeaf(safeName)) { AppStrings.get(R.string.err_invalid_zip_entry_name) }
                 val archive = File(zipPath)
                 val cached = previewCache.target("zip", "$zipPath!/$entryPath", safeName, archive.length(), archive.lastModified())
                 ZipFile(archive).use { zip ->
-                    val entry = zip.getEntry(entryPath) ?: error("压缩包条目不存在")
+                    val entry = zip.getEntry(entryPath) ?: error(AppStrings.get(R.string.err_zip_entry_missing))
                     previewCache.load(cached, entry.size, protect = archive) { temp ->
                         zip.getInputStream(entry).use { input ->
                             temp.outputStream().use { output ->
@@ -534,9 +527,9 @@ class StorageRepository(private val context: Context) {
     suspend fun createFolder(parentPath: String, name: String): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val target = File(parentPath, name.trim())
-            require(name.isNotBlank()) { "名称不能为空" }
-            require(!target.exists()) { "同名文件夹已存在" }
-            check(target.mkdirs()) { "创建文件夹失败" }
+            require(name.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
+            require(!target.exists()) { AppStrings.get(R.string.err_folder_exists) }
+            check(target.mkdirs()) { AppStrings.get(R.string.err_create_folder_failed) }
             target
         }
     }
@@ -544,10 +537,10 @@ class StorageRepository(private val context: Context) {
     suspend fun createTextFile(parentPath: String, name: String): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val clean = name.trim()
-            require(clean.isNotBlank()) { "名称不能为空" }
+            require(clean.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val target = File(parentPath, clean)
-            require(!target.exists()) { "同名文件已存在" }
-            check(target.createNewFile()) { "创建文件失败" }
+            require(!target.exists()) { AppStrings.get(R.string.err_file_exists) }
+            check(target.createNewFile()) { AppStrings.get(R.string.err_create_file_failed) }
             target
         }
     }
@@ -556,10 +549,10 @@ class StorageRepository(private val context: Context) {
         runCatching {
             val src = File(path)
             val clean = newName.trim()
-            require(clean.isNotBlank()) { "名称不能为空" }
+            require(clean.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val dest = File(src.parentFile, clean)
-            require(!dest.exists()) { "目标名称已存在" }
-            check(src.renameTo(dest)) { "重命名失败" }
+            require(!dest.exists()) { AppStrings.get(R.string.err_target_name_exists) }
+            check(src.renameTo(dest)) { AppStrings.get(R.string.err_rename_failed) }
             dest
         }
     }
@@ -616,14 +609,14 @@ class StorageRepository(private val context: Context) {
             val entries = buildList {
                 val w = exif.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0)
                 val h = exif.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH, 0)
-                if (w > 0 && h > 0) add("分辨率" to "$w × $h")
-                exif.getAttribute(ExifInterface.TAG_MAKE)?.let { add("设备制造商" to it) }
-                exif.getAttribute(ExifInterface.TAG_MODEL)?.let { add("设备型号" to it) }
-                exif.getAttribute(ExifInterface.TAG_F_NUMBER)?.let { add("光圈" to "f/$it") }
-                exif.getAttribute(ExifInterface.TAG_EXPOSURE_TIME)?.let { add("曝光时间" to "${it}s") }
+                if (w > 0 && h > 0) add(AppStrings.get(R.string.exif_resolution) to "$w × $h")
+                exif.getAttribute(ExifInterface.TAG_MAKE)?.let { add(AppStrings.get(R.string.exif_make) to it) }
+                exif.getAttribute(ExifInterface.TAG_MODEL)?.let { add(AppStrings.get(R.string.exif_model) to it) }
+                exif.getAttribute(ExifInterface.TAG_F_NUMBER)?.let { add(AppStrings.get(R.string.exif_aperture) to "f/$it") }
+                exif.getAttribute(ExifInterface.TAG_EXPOSURE_TIME)?.let { add(AppStrings.get(R.string.exif_exposure) to "${it}s") }
                 exif.getAttribute(ExifInterface.TAG_ISO_SPEED_RATINGS)?.let { add("ISO" to it) }
-                exif.getAttribute(ExifInterface.TAG_FOCAL_LENGTH)?.let { add("焦距" to it) }
-                exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)?.let { add("拍摄时间" to it) }
+                exif.getAttribute(ExifInterface.TAG_FOCAL_LENGTH)?.let { add(AppStrings.get(R.string.exif_focal_length) to it) }
+                exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)?.let { add(AppStrings.get(R.string.exif_date_taken) to it) }
             }
             if (entries.isEmpty()) null else ExifMetadata(entries)
         }.getOrNull()
@@ -636,16 +629,16 @@ class StorageRepository(private val context: Context) {
                 retriever.setDataSource(path)
                 buildList {
                     retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                        ?.toLongOrNull()?.let { add("时长" to FileFormatters.formatDuration(it)) }
+                        ?.toLongOrNull()?.let { add(AppStrings.get(R.string.media_meta_duration) to FileFormatters.formatDuration(it)) }
                     val w = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
                     val h = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-                    if (!w.isNullOrBlank() && !h.isNullOrBlank()) add("分辨率" to "$w × $h")
+                    if (!w.isNullOrBlank() && !h.isNullOrBlank()) add(AppStrings.get(R.string.exif_resolution) to "$w × $h")
                     retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)
-                        ?.toLongOrNull()?.let { add("码率" to "${it / 1000} kbps") }
+                        ?.toLongOrNull()?.let { add(AppStrings.get(R.string.media_meta_bitrate) to "${it / 1000} kbps") }
                     retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-                        ?.takeIf { it.isNotBlank() }?.let { add("艺术家" to it) }
+                        ?.takeIf { it.isNotBlank() }?.let { add(AppStrings.get(R.string.media_meta_artist) to it) }
                     retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
-                        ?.takeIf { it.isNotBlank() }?.let { add("专辑" to it) }
+                        ?.takeIf { it.isNotBlank() }?.let { add(AppStrings.get(R.string.media_meta_album) to it) }
                 }
             } finally {
                 retriever.release()
@@ -671,7 +664,7 @@ class StorageRepository(private val context: Context) {
             ApkMetadata(
                 appName = label,
                 packageName = info.packageName,
-                versionName = info.versionName ?: "未知",
+                versionName = info.versionName ?: AppStrings.get(R.string.common_unknown),
                 versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong(),
                 minSdk = appInfo?.minSdkVersion ?: 0,
                 permissions = info.requestedPermissions?.toList().orEmpty(),
@@ -771,7 +764,7 @@ class StorageRepository(private val context: Context) {
         }
 
         context.startActivity(
-            Intent.createChooser(buildViewIntent(), "选择管理器安装模块")
+            Intent.createChooser(buildViewIntent(), AppStrings.get(R.string.chooser_install_module))
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
         ModuleLaunchResult.LAUNCHED_CHOOSER
@@ -785,7 +778,7 @@ class StorageRepository(private val context: Context) {
             setDataAndType(uri, mime)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(Intent.createChooser(intent, "打开方式").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent.createChooser(intent, AppStrings.get(R.string.chooser_open_with)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
     }.getOrDefault(false)
 
@@ -810,7 +803,7 @@ class StorageRepository(private val context: Context) {
         }.apply {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        context.startActivity(Intent.createChooser(intent, "分享").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        context.startActivity(Intent.createChooser(intent, AppStrings.get(R.string.chooser_share)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         true
     }.getOrDefault(false)
 

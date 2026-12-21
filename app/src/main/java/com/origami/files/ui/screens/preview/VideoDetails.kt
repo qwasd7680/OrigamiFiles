@@ -2,6 +2,9 @@
 
 package com.origami.files.ui.screens.preview
 
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -73,7 +76,7 @@ internal fun VideoDetails(
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                     IconButton(onClick = { state.choose(VideoMenu.INFO) }) {
-                        Icon(Icons.Rounded.Info, "播放信息", tint = scheme.onSurfaceVariant)
+                        Icon(Icons.Rounded.Info, stringResource(R.string.video_menu_info), tint = scheme.onSurfaceVariant)
                     }
                 }
                 Spacer(Modifier.height(AppSpace.space12))
@@ -81,31 +84,29 @@ internal fun VideoDetails(
                     Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = margin),
                     horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                 ) {
-                    ActionPill(Icons.Rounded.Audiotrack, "音轨", audio.size.takeIf { it > 1 }?.toString()) {
+                    ActionPill(Icons.Rounded.Audiotrack, stringResource(R.string.video_menu_audio), audio.size.takeIf { it > 1 }?.toString()) {
                         state.choose(VideoMenu.AUDIO)
                     }
-                    ActionPill(Icons.Rounded.Subtitles, "字幕",
-                        if (state.mutedCaptions) "关" else text.size.takeIf { it > 0 }?.toString()) {
+                    ActionPill(Icons.Rounded.Subtitles, stringResource(R.string.video_menu_captions),
+                        if (state.mutedCaptions) stringResource(R.string.common_off) else text.size.takeIf { it > 0 }?.toString()) {
                         state.choose(VideoMenu.CAPTIONS)
                     }
-                    ActionPill(Icons.Rounded.Speed, "倍速", speedLabel(state.speed)) { state.choose(VideoMenu.SPEED) }
-                    ActionPill(Icons.Rounded.AspectRatio, "比例", state.aspectMode.shortLabel) { state.choose(VideoMenu.ASPECT) }
-                    ActionPill(Icons.Rounded.PictureInPictureAlt, "小窗", null, onEnterPip)
-                    ActionPill(Icons.Rounded.Headphones, "后台", if (backgroundPlay) "开" else null, onToggleBackgroundPlay)
+                    ActionPill(Icons.Rounded.Speed, stringResource(R.string.video_menu_speed), speedLabel(state.speed)) { state.choose(VideoMenu.SPEED) }
+                    ActionPill(Icons.Rounded.AspectRatio, stringResource(R.string.video_menu_aspect), stringResource(state.aspectMode.shortLabelRes)) { state.choose(VideoMenu.ASPECT) }
+                    ActionPill(Icons.Rounded.PictureInPictureAlt, stringResource(R.string.video_pill_pip), null, onEnterPip)
+                    ActionPill(Icons.Rounded.Headphones, stringResource(R.string.video_pill_bg), if (backgroundPlay) stringResource(R.string.common_on) else null, onToggleBackgroundPlay)
                 }
                 if (state.audioDecoderName == null && audio.isNotEmpty() && audio.none { it.supported }) {
-                    Text("没有可解码的音轨，可使用外部播放器", color = AppTheme.status.warning,
+                    Text(stringResource(R.string.video_no_audio_decoder), color = AppTheme.status.warning,
                         style = AppText.FOOTNOTE.style(fontFamily = font),
                         modifier = Modifier.padding(start = margin, top = AppSpace.space8))
                 }
                 if (state.withoutSidecars || state.mutedCaptions) {
-                    val captionHint = if (state.mutedCaptions && state.withoutSidecars) {
-                        "已关闭字幕重试"
-                    } else if (state.withoutSidecars) {
-                        "已跳过外挂字幕重试"
-                    } else {
-                        "已关闭字幕"
-                    }
+                    val captionHint = stringResource(
+                        if (state.mutedCaptions && state.withoutSidecars) R.string.video_retry_muted_captions
+                        else if (state.withoutSidecars) R.string.video_retry_no_ext_captions
+                        else R.string.video_captions_off,
+                    )
                     Text(captionHint, style = AppText.FOOTNOTE.style(fontFamily = font),
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(start = margin, top = AppSpace.space8))
@@ -117,12 +118,12 @@ internal fun VideoDetails(
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, null, tint = scheme.primary)
                 Spacer(Modifier.width(AppSpace.space6))
-                Text("同目录视频", style = AppText.HEADLINE.style(true, font), color = scheme.onSurface)
+                Text(stringResource(R.string.video_folder_videos), style = AppText.HEADLINE.style(true, font), color = scheme.onSurface)
                 Spacer(Modifier.width(AppSpace.space8))
                 Text("${index + 1} / ${videos.size}", style = DashboardText.label(font), color = scheme.onSurfaceVariant)
                 Spacer(Modifier.weight(1f))
                 if (videos.size > 1) {
-                    Text("连播", style = AppText.FOOTNOTE.style(fontFamily = font), color = scheme.onSurfaceVariant)
+                    Text(stringResource(R.string.video_autoplay), style = AppText.FOOTNOTE.style(fontFamily = font), color = scheme.onSurfaceVariant)
                     Spacer(Modifier.width(AppSpace.space6))
                     Switch(checked = autoNext, onCheckedChange = onAutoNext)
                 }
@@ -130,7 +131,7 @@ internal fun VideoDetails(
         }
         if (videos.size < 2) {
             item {
-                Text("此目录没有其他视频", style = AppText.SUBHEADLINE.style(fontFamily = font),
+                Text(stringResource(R.string.video_no_other_videos), style = AppText.SUBHEADLINE.style(fontFamily = font),
                     color = scheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = margin, vertical = AppSpace.space16))
             }
         }
@@ -150,7 +151,7 @@ internal fun VideoDetails(
                         Text(item.name, style = AppText.SUBHEADLINE.style(true, font), color = scheme.onSurface,
                             maxLines = 2, overflow = TextOverflow.MiddleEllipsis)
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSpace.space6)) {
-                            if (number == index + 1) Text("接下来", style = AppText.CAPTION1.style(true, font), color = scheme.primary)
+                            if (number == index + 1) Text(stringResource(R.string.video_up_next), style = AppText.CAPTION1.style(true, font), color = scheme.primary)
                             Text("${item.extension.uppercase()} · ${FileFormatters.formatBytes(item.sizeBytes)}",
                                 style = AppText.CAPTION1.style(fontFamily = font), color = scheme.onSurfaceVariant,
                                 maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -191,13 +192,13 @@ internal fun VideoOptions(
     val overrides = player.trackSelectionParameters.overrides.values
     val automatic = overrides.none { it.mediaTrackGroup.type == type } && (audio || !state.mutedCaptions)
     val info = if (menu == VideoMenu.INFO) buildList {
-        add("文件" to video.name)
-        add("视频" to (player.videoFormat?.videoDescription()?.ifBlank { "识别中" } ?: "未选择视频轨道"))
-        add("视频解码器" to (state.videoDecoderName ?: "未启用"))
-        add("音频" to (state.tracks.choices(C.TRACK_TYPE_AUDIO).firstOrNull { it.selected }?.description ?: "未选择音轨"))
-        add("音频解码器" to (state.audioDecoderName ?: "未启用"))
-        add("字幕" to (choices.firstOrNull { it.selected }?.name ?: "关闭"))
-        add("来源" to (video.remoteProtocol?.label ?: "本地文件"))
+        add(stringResource(R.string.video_info_file) to video.name)
+        add(stringResource(R.string.video_info_video) to (player.videoFormat?.videoDescription()?.ifBlank { stringResource(R.string.video_info_detecting) } ?: stringResource(R.string.video_info_no_video_track)))
+        add(stringResource(R.string.video_info_video_decoder) to (state.videoDecoderName ?: stringResource(R.string.video_info_not_enabled)))
+        add(stringResource(R.string.video_info_audio) to (state.tracks.choices(C.TRACK_TYPE_AUDIO).firstOrNull { it.selected }?.description ?: stringResource(R.string.video_info_no_audio_track)))
+        add(stringResource(R.string.video_info_audio_decoder) to (state.audioDecoderName ?: stringResource(R.string.video_info_not_enabled)))
+        add(stringResource(R.string.video_menu_captions) to (choices.firstOrNull { it.selected }?.name ?: stringResource(R.string.common_off)))
+        add(stringResource(R.string.video_info_source) to (video.remoteProtocol?.label ?: stringResource(R.string.video_info_local_file)))
     } else emptyList()
     ModalBottomSheet(
         onDismissRequest = dismiss, shape = AppShapes.SheetTop,
@@ -219,7 +220,7 @@ internal fun VideoOptions(
                             horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                         ) {
                             Text(
-                                "长按倍速",
+                                stringResource(R.string.video_long_press_speed),
                                 style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                                 modifier = Modifier.weight(1f),
                             )
@@ -234,7 +235,7 @@ internal fun VideoOptions(
                         }
                     }
                     itemsIndexed(listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 3f)) { _, rate ->
-                        OptionRow(speedLabel(rate), if (rate == 1f) "正常速度" else "", state.speed == rate) {
+                        OptionRow(speedLabel(rate), if (rate == 1f) stringResource(R.string.video_normal_speed) else "", state.speed == rate) {
                             player.setPlaybackSpeed(rate)
                             dismiss()
                         }
@@ -251,7 +252,7 @@ internal fun VideoOptions(
                 }
                 VideoMenu.EPISODES -> {
                     if (videos.isEmpty()) item {
-                        OptionRow("此目录没有其他视频", "", false, action = null)
+                        OptionRow(stringResource(R.string.video_no_other_videos), "", false, action = null)
                     } else {
                         itemsIndexed(videos) { idx, ep ->
                             OptionRow(
@@ -272,9 +273,13 @@ internal fun VideoOptions(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                         ) {
-                            Text("字幕大小", style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                            Text(stringResource(R.string.video_subtitle_size), style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                                 modifier = Modifier.weight(1f))
-                            listOf("小", "标准", "大").forEachIndexed { i, name ->
+                            listOf(
+                                stringResource(R.string.video_size_small),
+                                stringResource(R.string.video_size_medium),
+                                stringResource(R.string.video_size_large),
+                            ).forEachIndexed { i, name ->
                                 FilterChip(selected = state.subtitleSize == i, onClick = { state.subtitleSize = i },
                                     label = { Text(name) }, shape = AppShapes.Full)
                             }
@@ -283,26 +288,30 @@ internal fun VideoOptions(
                     item {
                         val current = choices.firstOrNull { it.selected }?.name
                         val hint = when {
-                            automatic && current != null -> "正在使用 · $current"
-                            audio -> "优先选择设备可播放的音轨"
-                            else -> "优先中文和默认字幕"
+                            automatic && current != null -> stringResource(R.string.video_track_using, current)
+                            audio -> stringResource(R.string.video_track_auto_audio)
+                            else -> stringResource(R.string.video_track_auto_sub)
                         }
-                        OptionRow("自动选择", hint, automatic) {
+                        OptionRow(stringResource(R.string.video_track_auto), hint, automatic) {
                             player.selectTrack(type, null)
                             if (!audio) state.mutedCaptions = false
                             dismiss()
                         }
                     }
                     if (!audio) item {
-                        OptionRow("关闭字幕", "", state.mutedCaptions) {
+                        OptionRow(stringResource(R.string.video_turn_off_sub), "", state.mutedCaptions) {
                             state.mutedCaptions = true
                             player.selectTrack(type, null, disabled = true)
                             dismiss()
                         }
                     }
                     if (choices.isEmpty()) item {
-                        OptionRow(if (audio) "未发现音轨" else "未发现内封或同名外挂字幕",
-                            if (audio) "" else "支持 SRT、ASS、SSA、VTT、TTML", false, action = null)
+                        OptionRow(
+                            stringResource(if (audio) R.string.video_no_audio_tracks else R.string.video_no_sub_tracks),
+                            if (audio) "" else stringResource(R.string.video_sub_formats),
+                            false,
+                            action = null,
+                        )
                     }
                     itemsIndexed(choices) { _, choice ->
                         OptionRow(choice.name, choice.description, choice.selected && !automatic, choice.supported) {
@@ -331,6 +340,6 @@ private fun OptionRow(title: String, description: String, selected: Boolean, ena
             if (description.isNotBlank()) Text(description, style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                 color = scheme.onSurfaceVariant)
         }
-        if (selected) Icon(Icons.Rounded.Check, "已选择", tint = scheme.primary)
+        if (selected) Icon(Icons.Rounded.Check, stringResource(R.string.common_selected), tint = scheme.primary)
     }
 }

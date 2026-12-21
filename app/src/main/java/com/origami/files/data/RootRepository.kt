@@ -1,5 +1,7 @@
 package com.origami.files.data
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.FileCategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -124,10 +126,10 @@ class RootRepository {
         val finished = process.waitFor(timeoutSec, TimeUnit.SECONDS)
         if (!finished) {
             process.destroyForcibly()
-            error("Root 命令超时")
+            error(AppStrings.get(R.string.err_root_timeout))
         }
         if (process.exitValue() != 0 && stdout.isBlank()) {
-            error(stderr.ifBlank { "Root 命令执行失败（退出码 ${process.exitValue()}）" })
+            error(stderr.ifBlank { AppStrings.get(R.string.err_root_exit_code, process.exitValue()) })
         }
         stdout
     }
@@ -162,7 +164,7 @@ class RootRepository {
                         if (read <= 0) break
                         if (out.size() + read > maxBytes) {
                             process.destroyForcibly()
-                            error("文件超过内存预览上限（${FileFormatters.formatBytes(maxBytes.toLong())}）")
+                            error(AppStrings.get(R.string.err_preview_mem_limit, FileFormatters.formatBytes(maxBytes.toLong())))
                         }
                         out.write(buf, 0, read)
                     }
@@ -170,11 +172,11 @@ class RootRepository {
                 val finished = process.waitFor(20, TimeUnit.SECONDS)
                 if (!finished) {
                     process.destroyForcibly()
-                    error("读取超时")
+                    error(AppStrings.get(R.string.err_read_timeout))
                 }
                 if (process.exitValue() != 0) {
                     val err = process.errorStream.bufferedReader().readText()
-                    error(err.ifBlank { "无法读取文件（Root 权限）" })
+                    error(err.ifBlank { AppStrings.get(R.string.err_root_read_failed) })
                 }
                 out.toByteArray()
             } finally {
@@ -202,10 +204,10 @@ class RootRepository {
             val finished = process.waitFor(15, TimeUnit.SECONDS)
             if (!finished) {
                 process.destroyForcibly()
-                error("写入超时")
+                error(AppStrings.get(R.string.err_write_timeout))
             }
             if (process.exitValue() != 0) {
-                error(process.errorStream.bufferedReader().readText().ifBlank { "写入失败" })
+                error(process.errorStream.bufferedReader().readText().ifBlank { AppStrings.get(R.string.err_write_failed) })
             }
         }
     }

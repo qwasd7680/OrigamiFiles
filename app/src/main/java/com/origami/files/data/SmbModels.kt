@@ -2,6 +2,8 @@ package com.origami.files.data
 
 import androidx.compose.runtime.Immutable
 import org.json.JSONArray
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import org.json.JSONObject
 import java.util.UUID
 
@@ -69,7 +71,7 @@ data class SmbConnectionConfig(
             val trimmedShare = shareName.trim('/')
             if (trimmedShare.isNotEmpty()) append("/$trimmedShare")
             if (anonymous && protocol != RemoteProtocol.SFTP) {
-                append(" · 匿名")
+                append(" · ${AppStrings.get(R.string.common_anonymous).ifEmpty { "Anonymous" }}")
             } else if (username.isNotBlank()) {
                 append(" · $username")
             }

@@ -1,13 +1,18 @@
 package com.origami.files.data
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.FileCategory
 
-enum class SortField(val label: String) {
-    NAME("名称"),
-    DATE("修改时间"),
-    SIZE("大小"),
-    TYPE("类型"),
+enum class SortField(@StringRes val labelRes: Int) {
+    NAME(R.string.sort_name),
+    DATE(R.string.sort_date),
+    SIZE(R.string.sort_size),
+    TYPE(R.string.sort_type);
+
+    val label: String get() = AppStrings.get(labelRes)
 }
 
 @Immutable
@@ -66,9 +71,11 @@ data class CategorySummary(
     val totalBytes: Long,
 )
 
-enum class StorageInsightKind(val title: String) {
-    LARGE_FILES("大文件 (>50MB)"),
-    CLEANABLE("可清理 / 安装包"),
+enum class StorageInsightKind(@StringRes val titleRes: Int) {
+    LARGE_FILES(R.string.insight_large_files),
+    CLEANABLE(R.string.insight_cleanable);
+
+    val title: String get() = AppStrings.get(titleRes)
 }
 
 @Immutable
@@ -98,13 +105,15 @@ data class ClipboardState(
     val paths: List<String>,
 )
 
-enum class TransferType(val label: String) {
-    COPY("复制"),
-    MOVE("移动"),
-    COMPRESS("压缩"),
-    EXTRACT("解压"),
-    DOWNLOAD("下载"),
-    DELETE("删除"),
+enum class TransferType(@StringRes val labelRes: Int) {
+    COPY(R.string.transfer_copy),
+    MOVE(R.string.transfer_move),
+    COMPRESS(R.string.transfer_compress),
+    EXTRACT(R.string.transfer_extract),
+    DOWNLOAD(R.string.transfer_download),
+    DELETE(R.string.transfer_delete);
+
+    val label: String get() = AppStrings.get(labelRes)
 }
 
 enum class TransferStatus {

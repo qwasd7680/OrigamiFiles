@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SwapVert
@@ -41,7 +42,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import com.origami.files.BuildConfig
+import com.origami.files.R
+import com.origami.files.i18n.AppLanguage
 import com.origami.files.data.AppPreferences
 import com.origami.files.data.AppUpdateState
 import com.origami.files.data.PlaybackHistoryRetention
@@ -64,6 +68,8 @@ fun SettingsScreen(
     hasAllFilesAccess: Boolean,
     updateState: AppUpdateState,
     playbackHistoryCount: Int,
+    currentLanguage: AppLanguage = AppLanguage.SYSTEM,
+    onSelectLanguage: (AppLanguage) -> Unit = {},
     onOpenAppearance: () -> Unit,
     onToggleShowHidden: (Boolean) -> Unit,
     onToggleGridView: () -> Unit,
@@ -84,6 +90,7 @@ fun SettingsScreen(
     val spacing = AppTheme.spacing
     val scheme = AppTheme.colorScheme
     var showRetentionSheet by remember { mutableStateOf(false) }
+    var showLanguageSheet by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     val currentRetention = PlaybackHistoryRetention.fromDays(preferences.playbackHistoryRetentionDays)
 
@@ -104,7 +111,7 @@ fun SettingsScreen(
                     .padding(horizontal = spacing.listInsets.margin, vertical = AppSpace.space12),
             ) {
                 Text(
-                    text = "设置",
+                    text = stringResource(R.string.nav_settings),
                     style = AppText.LARGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurface,
                 )
@@ -112,25 +119,40 @@ fun SettingsScreen(
         }
 
         item {
-            ListSectionHeader(title = "个性化", topPadding = AppSpace.space8)
+            ListSectionHeader(title = stringResource(R.string.settings_section_personalization), topPadding = AppSpace.space8)
             GroupedListSection {
                 PrismListRow(
-                    title = "外观与主题",
-                    subtitle = "${preferences.themeSettings.themeMode.label} · ${preferences.themeSettings.colorStyle.label} · 玻璃${preferences.themeSettings.liquidGlass.label}",
+                    title = stringResource(R.string.settings_appearance_title),
+                    subtitle = stringResource(
+                        R.string.settings_appearance_subtitle,
+                        stringResource(preferences.themeSettings.themeMode.labelRes),
+                        stringResource(preferences.themeSettings.colorStyle.labelRes),
+                        stringResource(preferences.themeSettings.liquidGlass.labelRes),
+                    ),
                     leadingIcon = Icons.Rounded.ColorLens,
                     leadingPlateColor = scheme.primary,
                     showChevron = true,
                     onClick = onOpenAppearance,
                 )
+                ListRowDivider()
+                PrismListRow(
+                    title = stringResource(R.string.language_title),
+                    subtitle = stringResource(R.string.language_subtitle),
+                    value = currentLanguage.nativeName ?: stringResource(R.string.language_follow_system),
+                    leadingIcon = Icons.Rounded.Language,
+                    leadingPlateColor = AppAccents.indigo,
+                    showChevron = true,
+                    onClick = { showLanguageSheet = true },
+                )
             }
         }
 
         item {
-            ListSectionHeader(title = "浏览偏好")
+            ListSectionHeader(title = stringResource(R.string.settings_section_browsing))
             GroupedListSection {
                 PrismListRow(
-                    title = "显示隐藏文件",
-                    subtitle = "显示以 . 开头的系统文件和目录",
+                    title = stringResource(R.string.settings_show_hidden_title),
+                    subtitle = stringResource(R.string.settings_show_hidden_sub),
                     leadingIcon = Icons.Rounded.VisibilityOff,
                     leadingPlateColor = AppAccents.indigo,
                     trailing = {
@@ -143,8 +165,8 @@ fun SettingsScreen(
                 )
                 ListRowDivider()
                 PrismListRow(
-                    title = "默认网格视图",
-                    subtitle = "以缩略图网格展示文件",
+                    title = stringResource(R.string.settings_grid_view_title),
+                    subtitle = stringResource(R.string.settings_grid_view_sub),
                     leadingIcon = Icons.Rounded.GridView,
                     leadingPlateColor = AppAccents.green,
                     trailing = {
@@ -157,8 +179,8 @@ fun SettingsScreen(
                 )
                 ListRowDivider()
                 PrismListRow(
-                    title = "数字文件名按序号排序",
-                    subtitle = "自动识别 1.jpg、2.jpg、10.jpg 按数值顺序排列",
+                    title = stringResource(R.string.settings_smart_sort_title),
+                    subtitle = stringResource(R.string.settings_smart_sort_sub),
                     leadingIcon = Icons.Rounded.FormatListNumbered,
                     leadingPlateColor = AppAccents.teal,
                     trailing = {
@@ -171,8 +193,8 @@ fun SettingsScreen(
                 )
                 ListRowDivider()
                 PrismListRow(
-                    title = "传输任务队列",
-                    subtitle = "查看复制、移动、压缩与解压进度",
+                    title = stringResource(R.string.settings_transfers_title),
+                    subtitle = stringResource(R.string.settings_transfers_sub),
                     leadingIcon = Icons.Rounded.SwapVert,
                     leadingPlateColor = AppAccents.orange,
                     showChevron = true,
@@ -182,11 +204,11 @@ fun SettingsScreen(
         }
 
         item {
-            ListSectionHeader(title = "播放设置")
+            ListSectionHeader(title = stringResource(R.string.settings_section_playback))
             GroupedListSection {
                 PrismListRow(
-                    title = "播放历史与自动续播",
-                    subtitle = "记录本地与远程音视频进度，下次播放自动续播",
+                    title = stringResource(R.string.settings_history_title),
+                    subtitle = stringResource(R.string.settings_history_sub),
                     leadingIcon = Icons.Rounded.History,
                     leadingPlateColor = AppAccents.purple,
                     trailing = {
@@ -199,13 +221,12 @@ fun SettingsScreen(
                 )
                 ListRowDivider()
                 PrismListRow(
-                    title = "历史保存时间",
-                    subtitle = if (preferences.playbackHistoryEnabled) {
-                        "超出保存时间的记录将自动清理"
-                    } else {
-                        "已关闭自动记录，重新开启后生效"
-                    },
-                    value = currentRetention.label,
+                    title = stringResource(R.string.settings_retention_title),
+                    subtitle = stringResource(
+                        if (preferences.playbackHistoryEnabled) R.string.settings_retention_sub_on
+                        else R.string.settings_retention_sub_off,
+                    ),
+                    value = stringResource(currentRetention.labelRes),
                     leadingIcon = Icons.Rounded.Schedule,
                     leadingPlateColor = AppAccents.teal,
                     showChevron = true,
@@ -213,13 +234,13 @@ fun SettingsScreen(
                 )
                 ListRowDivider()
                 PrismListRow(
-                    title = "清除播放历史",
+                    title = stringResource(R.string.settings_clear_history_title),
                     subtitle = if (playbackHistoryCount > 0) {
-                        "已保存 $playbackHistoryCount 条本地续播记录"
+                        stringResource(R.string.settings_clear_history_sub_count, playbackHistoryCount)
                     } else {
-                        "暂无播放历史记录"
+                        stringResource(R.string.settings_clear_history_sub_empty)
                     },
-                    value = if (playbackHistoryCount > 0) "清除" else null,
+                    value = if (playbackHistoryCount > 0) stringResource(R.string.common_clear) else null,
                     leadingIcon = Icons.Rounded.DeleteSweep,
                     leadingPlateColor = if (playbackHistoryCount > 0) AppTheme.status.warning else AppAccents.gray,
                     onClick = {
@@ -230,12 +251,12 @@ fun SettingsScreen(
         }
 
         item {
-            ListSectionHeader(title = "权限与存储")
+            ListSectionHeader(title = stringResource(R.string.settings_section_storage))
             GroupedListSection {
                 PrismListRow(
-                    title = "所有文件访问权限",
-                    subtitle = if (hasAllFilesAccess) "已授予，可完整管理设备存储" else "未授予，当前运行于沙盒演示目录",
-                    value = if (hasAllFilesAccess) "已开启" else "去开启",
+                    title = stringResource(R.string.settings_all_files_title),
+                    subtitle = stringResource(if (hasAllFilesAccess) R.string.settings_all_files_sub_on else R.string.settings_all_files_sub_off),
+                    value = stringResource(if (hasAllFilesAccess) R.string.settings_all_files_val_on else R.string.settings_all_files_val_off),
                     leadingIcon = Icons.Rounded.Security,
                     leadingPlateColor = if (hasAllFilesAccess) AppTheme.status.success else AppTheme.status.warning,
                     showChevron = !hasAllFilesAccess,
@@ -243,8 +264,8 @@ fun SettingsScreen(
                 )
                 ListRowDivider()
                 PrismListRow(
-                    title = "ROOT 完整访问",
-                    subtitle = if (preferences.rootModeEnabled) "已开启，可浏览 / 与 /data 及 Android/data" else "需要已 Root 的设备并授予 su 权限",
+                    title = stringResource(R.string.settings_root_title),
+                    subtitle = stringResource(if (preferences.rootModeEnabled) R.string.settings_root_sub_on else R.string.settings_root_sub_off),
                     leadingIcon = Icons.Rounded.AdminPanelSettings,
                     leadingPlateColor = if (preferences.rootModeEnabled) AppTheme.status.warning else AppAccents.gray,
                     trailing = {
@@ -257,9 +278,9 @@ fun SettingsScreen(
                 )
                 ListRowDivider()
                 PrismListRow(
-                    title = "远程服务器（SMB / FTP / SFTP / WebDAV）",
-                    subtitle = "已配置 ${preferences.smbConnections.size} 个连接，支持图片免下载滑动预览",
-                    value = "添加",
+                    title = stringResource(R.string.settings_remote_title),
+                    subtitle = stringResource(R.string.settings_remote_sub, preferences.smbConnections.size),
+                    value = stringResource(R.string.common_add),
                     leadingIcon = Icons.Rounded.Dns,
                     leadingPlateColor = AppAccents.blue,
                     showChevron = true,
@@ -269,11 +290,11 @@ fun SettingsScreen(
         }
 
         item {
-            ListSectionHeader(title = "关于")
+            ListSectionHeader(title = stringResource(R.string.settings_section_about))
             GroupedListSection {
                 PrismListRow(
                     title = "Origami Files",
-                    subtitle = "Material You + M3 Expressive · 多格式文件管理器",
+                    subtitle = stringResource(R.string.settings_about_tagline),
                     value = "v${BuildConfig.VERSION_NAME}",
                     leadingIcon = Icons.Rounded.Info,
                     leadingPlateColor = AppAccents.gray,
@@ -282,24 +303,24 @@ fun SettingsScreen(
                 )
                 ListRowDivider()
                 val updateSubtitle = when (updateState) {
-                    AppUpdateState.Idle -> "从 GitHub Releases 检查最新版本"
-                    AppUpdateState.Checking -> "正在检查更新…"
-                    is AppUpdateState.UpToDate -> "已是最新版本（${updateState.latestTag ?: "v${updateState.currentVersion}"}）"
-                    is AppUpdateState.NoReleaseYet -> "仓库暂未发布 Release"
-                    is AppUpdateState.UpdateAvailable -> "发现新版本 ${updateState.release.tagName}，点击查看更新日志"
-                    is AppUpdateState.Downloading -> "正在下载更新包 ${(updateState.progress * 100).toInt()}%"
-                    is AppUpdateState.ReadyToInstall -> "更新包已就绪（${updateState.release.tagName}）"
+                    AppUpdateState.Idle -> stringResource(R.string.settings_update_idle)
+                    AppUpdateState.Checking -> stringResource(R.string.settings_update_checking)
+                    is AppUpdateState.UpToDate -> stringResource(R.string.settings_update_uptodate, updateState.latestTag ?: "v${updateState.currentVersion}")
+                    is AppUpdateState.NoReleaseYet -> stringResource(R.string.settings_update_none)
+                    is AppUpdateState.UpdateAvailable -> stringResource(R.string.settings_update_avail, updateState.release.tagName)
+                    is AppUpdateState.Downloading -> stringResource(R.string.settings_update_downloading, (updateState.progress * 100).toInt())
+                    is AppUpdateState.ReadyToInstall -> stringResource(R.string.settings_update_ready, updateState.release.tagName)
                     is AppUpdateState.Error -> updateState.message
                 }
                 val updateValue = when (updateState) {
-                    AppUpdateState.Idle -> "检查"
-                    AppUpdateState.Checking -> "检查中"
-                    is AppUpdateState.UpToDate -> "最新"
-                    is AppUpdateState.NoReleaseYet -> "无发布"
+                    AppUpdateState.Idle -> stringResource(R.string.settings_update_val_check)
+                    AppUpdateState.Checking -> stringResource(R.string.settings_update_val_checking)
+                    is AppUpdateState.UpToDate -> stringResource(R.string.settings_update_val_latest)
+                    is AppUpdateState.NoReleaseYet -> stringResource(R.string.settings_update_val_none)
                     is AppUpdateState.UpdateAvailable -> updateState.release.tagName
                     is AppUpdateState.Downloading -> "${(updateState.progress * 100).toInt()}%"
-                    is AppUpdateState.ReadyToInstall -> "安装"
-                    is AppUpdateState.Error -> "重试"
+                    is AppUpdateState.ReadyToInstall -> stringResource(R.string.settings_update_val_install)
+                    is AppUpdateState.Error -> stringResource(R.string.common_retry)
                 }
                 val updateTint = when (updateState) {
                     is AppUpdateState.UpdateAvailable, is AppUpdateState.ReadyToInstall -> AppTheme.status.success
@@ -307,7 +328,7 @@ fun SettingsScreen(
                     else -> scheme.primary
                 }
                 PrismListRow(
-                    title = "检查更新",
+                    title = stringResource(R.string.settings_update_title),
                     subtitle = updateSubtitle,
                     value = updateValue,
                     leadingIcon = Icons.Rounded.SystemUpdate,
@@ -328,6 +349,53 @@ fun SettingsScreen(
         }
     }
 
+    if (showLanguageSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showLanguageSheet = false },
+            containerColor = currentSurfaceColor(SurfaceLevel.CARD),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = AppSpace.space24),
+            ) {
+                Text(
+                    text = stringResource(R.string.language_title),
+                    style = AppText.TITLE3.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    color = scheme.onSurface,
+                    modifier = Modifier.padding(horizontal = spacing.listInsets.margin, vertical = AppSpace.space12),
+                )
+                GroupedListSection {
+                    AppLanguage.entries.forEachIndexed { idx, lang ->
+                        if (idx > 0) ListRowDivider()
+                        val selected = lang == currentLanguage
+                        val title = lang.nativeName ?: stringResource(R.string.language_follow_system)
+                        val subtitle = if (lang == AppLanguage.SYSTEM) {
+                            stringResource(R.string.language_follow_system_desc)
+                        } else null
+                        PrismListRow(
+                            title = title,
+                            subtitle = subtitle,
+                            trailing = if (selected) {
+                                {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Check,
+                                        contentDescription = stringResource(R.string.common_selected),
+                                        tint = scheme.primary,
+                                    )
+                                }
+                            } else null,
+                            onClick = {
+                                showLanguageSheet = false
+                                onSelectLanguage(lang)
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     if (showRetentionSheet) {
         ModalBottomSheet(
             onDismissRequest = { showRetentionSheet = false },
@@ -339,7 +407,7 @@ fun SettingsScreen(
                     .padding(bottom = AppSpace.space24),
             ) {
                 Text(
-                    text = "历史保存时间",
+                    text = stringResource(R.string.settings_retention_title),
                     style = AppText.TITLE3.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurface,
                     modifier = Modifier.padding(horizontal = spacing.listInsets.margin, vertical = AppSpace.space12),
@@ -349,16 +417,16 @@ fun SettingsScreen(
                         if (idx > 0) ListRowDivider()
                         val selected = option == currentRetention
                         PrismListRow(
-                            title = option.label,
+                            title = stringResource(option.labelRes),
                             subtitle = when (option) {
-                                PlaybackHistoryRetention.FOREVER -> "除非手动清除，否则永久保留续播记录"
-                                else -> "自动清理超过 ${option.days} 天未播放的记录"
+                                PlaybackHistoryRetention.FOREVER -> stringResource(R.string.settings_retention_desc_forever)
+                                else -> stringResource(R.string.settings_retention_desc_days, option.days)
                             },
                             trailing = if (selected) {
                                 {
                                     Icon(
                                         imageVector = Icons.Rounded.Check,
-                                        contentDescription = "已选中",
+                                        contentDescription = stringResource(R.string.common_selected),
                                         tint = scheme.primary,
                                     )
                                 }
@@ -380,8 +448,8 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showClearHistoryDialog = false },
             shape = AppShapes.Alert,
-            title = { Text("清除播放历史") },
-            text = { Text("确定要清除全部 $playbackHistoryCount 条本地播放进度记录吗？清除后音视频将从头播放。") },
+            title = { Text(stringResource(R.string.settings_clear_history_title)) },
+            text = { Text(stringResource(R.string.settings_clear_history_dialog, playbackHistoryCount)) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -389,12 +457,12 @@ fun SettingsScreen(
                         onClearPlaybackHistory()
                     },
                 ) {
-                    Text("清除", color = AppTheme.status.destructive)
+                    Text(stringResource(R.string.common_clear), color = AppTheme.status.destructive)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearHistoryDialog = false }) {
-                    Text("取消")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
         )

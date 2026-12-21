@@ -203,6 +203,7 @@ fun StatusPill(
     label: String,
     isWarning: Boolean = false,
     isNeutral: Boolean = false,
+    isPulsing: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val status = AppTheme.status
@@ -235,7 +236,7 @@ fun StatusPill(
         animationSpec = tween(AppDurations.FADE_TAB_MS),
         label = "statusDot",
     )
-    val dotAlpha = if (label == "扫描中") {
+    val dotAlpha = if (isPulsing) {
         val pulseTransition = rememberInfiniteTransition(label = "statusPulse")
         pulseTransition.animateFloat(
             initialValue = 0.35f,

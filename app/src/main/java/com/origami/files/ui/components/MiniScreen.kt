@@ -1,5 +1,8 @@
 package com.origami.files.ui.components
 
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -245,7 +248,7 @@ fun <T> PreviewChoiceGroup(
                     if (isSelected) {
                         Icon(
                             imageVector = Icons.Rounded.CheckCircle,
-                            contentDescription = "已选",
+                            contentDescription = stringResource(R.string.common_selected_short),
                             tint = scheme.primary,
                             modifier = Modifier
                                 .align(Alignment.TopEnd)

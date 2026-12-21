@@ -20,6 +20,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import com.origami.files.i18n.AppStrings
+import com.origami.files.i18n.LocaleHelper
 import com.origami.files.media.PipSpec
 import com.origami.files.media.PlaybackBridge
 import com.origami.files.media.PlaybackDisplayPolicy
@@ -37,6 +39,11 @@ class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
 
+    override fun attachBaseContext(newBase: Context) {
+        val wrapped = LocaleHelper.wrapContext(newBase)
+        super.attachBaseContext(wrapped)
+    }
+
     private val legacyAccess = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         viewModel.onResumeCheckPermission()
     }
@@ -53,6 +60,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppStrings.updateContext(this)
         enableEdgeToEdge()
 
         val filter = IntentFilter().apply {
@@ -79,8 +87,15 @@ class MainActivity : ComponentActivity() {
             OrigamiApp(
                 viewModel = viewModel,
                 onRequestStoragePermission = ::requestAllFilesAccess,
+                currentLanguage = LocaleHelper.getSavedLanguage(this),
+                onSelectLanguage = { lang -> LocaleHelper.setLanguage(this, lang) },
             )
         }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        AppStrings.updateContext(this)
     }
 
     override fun onResume() {
@@ -116,18 +131,18 @@ class MainActivity : ComponentActivity() {
     private fun buildPipParams(spec: PipSpec): PictureInPictureParams {
         val actions = buildList {
             if (spec.hasPrev) {
-                add(pipRemoteAction(android.R.drawable.ic_media_previous, "上一首", ACTION_PIP_PREV, 201))
+                add(pipRemoteAction(android.R.drawable.ic_media_previous, getString(R.string.media_prev), ACTION_PIP_PREV, 201))
             }
             add(
                 pipRemoteAction(
                     if (spec.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-                    if (spec.isPlaying) "暂停" else "播放",
+                    getString(if (spec.isPlaying) R.string.media_pause else R.string.media_play),
                     ACTION_PIP_TOGGLE,
                     202,
                 ),
             )
             if (spec.hasNext) {
-                add(pipRemoteAction(android.R.drawable.ic_media_next, "下一首", ACTION_PIP_NEXT, 203))
+                add(pipRemoteAction(android.R.drawable.ic_media_next, getString(R.string.media_next), ACTION_PIP_NEXT, 203))
             }
         }
         val builder = PictureInPictureParams.Builder()

@@ -1,5 +1,9 @@
 package com.origami.files.ui.screens
 
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+import com.origami.files.i18n.AppLanguage
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -87,6 +91,8 @@ private enum class SettingsSubPage {
 fun OrigamiApp(
     viewModel: MainViewModel,
     onRequestStoragePermission: () -> Unit,
+    currentLanguage: AppLanguage = AppLanguage.SYSTEM,
+    onSelectLanguage: (AppLanguage) -> Unit = {},
 ) {
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val destination by viewModel.currentDestination.collectAsStateWithLifecycle()
@@ -317,6 +323,8 @@ fun OrigamiApp(
                                     hasAllFilesAccess = hasAccess,
                                     updateState = updateState,
                                     playbackHistoryCount = playbackHistoryCount,
+                                    currentLanguage = currentLanguage,
+                                    onSelectLanguage = onSelectLanguage,
                                     onOpenAppearance = viewModel.settings::openAppearanceScreen,
                                     onToggleShowHidden = viewModel.settings::setShowHiddenFiles,
                                     onToggleGridView = viewModel.settings::toggleGridView,
@@ -394,7 +402,7 @@ fun OrigamiApp(
                                             viewModel.previews.closePreview()
                                             viewModel.previews.openRemoteViaTempCache(video, forceExternal = true)
                                         } else if (!viewModel.storageRepository.openWithExternalApp(video.path)) {
-                                            viewModel.showBanner("未找到外部播放器")
+                                            viewModel.showBanner(viewModel.getApplication<android.app.Application>().getString(R.string.banner_no_app_player))
                                         }
                                     },
                                 )
@@ -421,7 +429,7 @@ fun OrigamiApp(
                                     onClose = viewModel.previews::closePreview,
                                     onOpenExternal = { pdf ->
                                         if (!viewModel.storageRepository.openWithExternalApp(pdf.path)) {
-                                            viewModel.showBanner("未找到可打开 PDF 的外部应用")
+                                            viewModel.showBanner(viewModel.getApplication<android.app.Application>().getString(R.string.banner_no_app_pdf))
                                         }
                                     },
                                 )
@@ -431,7 +439,7 @@ fun OrigamiApp(
                                     onClose = viewModel.previews::closePreview,
                                     onOpenExternal = { doc ->
                                         if (!viewModel.storageRepository.openWithExternalApp(doc.path)) {
-                                            viewModel.showBanner("未找到可打开此文档的外部应用")
+                                            viewModel.showBanner(viewModel.getApplication<android.app.Application>().getString(R.string.banner_no_app_doc))
                                         }
                                     },
                                 )
@@ -475,10 +483,10 @@ fun OrigamiApp(
                                 ModuleLaunchResult.LAUNCHED_DIRECT -> Unit
                                 ModuleLaunchResult.LAUNCHED_CHOOSER ->
                                     if (managers.isEmpty()) {
-                                        viewModel.showBanner("未直接检测到 Root 管理器，请在列表中选择安装", com.origami.files.data.BannerTone.INFO)
+                                        viewModel.showBanner(viewModel.getApplication<android.app.Application>().getString(R.string.banner_module_chooser_hint), com.origami.files.data.BannerTone.INFO)
                                     }
                                 ModuleLaunchResult.FAILED ->
-                                    viewModel.showBanner("未找到可安装模块的管理器", com.origami.files.data.BannerTone.WARNING)
+                                    viewModel.showBanner(viewModel.getApplication<android.app.Application>().getString(R.string.banner_module_no_manager), com.origami.files.data.BannerTone.WARNING)
                             }
                         },
                         onBrowseZip = { viewModel.previews.openZipDirect(modPreview.item) },
@@ -505,7 +513,7 @@ fun OrigamiApp(
                         onRename = { viewModel.renameItem(item, it) },
                         onDelete = { viewModel.deletePaths(listOf(item.path)) },
                         onExtractZip = { viewModel.extractZipItem(item) },
-                        onCopyPath = { viewModel.copyTextToSystemClipboard("路径", item.path) },
+                        onCopyPath = { viewModel.copyTextToSystemClipboard(viewModel.getApplication<android.app.Application>().getString(R.string.detail_path), item.path) },
                         onDismiss = viewModel.details::dismissDetails,
                     )
                 }
@@ -567,21 +575,24 @@ fun OrigamiApp(
                     AlertDialog(
                         onDismissRequest = { request.answer(false) },
                         shape = AppShapes.Alert,
-                        title = { Text(if (request.previous == null) "确认 SFTP 服务器" else "SFTP 主机密钥已改变") },
+                        title = { Text(stringResource(if (request.previous == null) R.string.sftp_confirm_title_new else R.string.sftp_confirm_title_changed)) },
                         text = {
+                            val prevText = request.previous?.let { stringResource(R.string.sftp_prev_fp, it) }
+                            val currText = stringResource(R.string.sftp_curr_fp, request.fingerprint)
+                            val bodyText = stringResource(R.string.sftp_confirm_body)
                             Text(buildString {
                                 appendLine(request.endpoint)
-                                request.previous?.let { appendLine("原指纹\n$it") }
-                                appendLine("当前指纹\n${request.fingerprint}")
-                                append("请通过可信渠道与服务器管理员核对指纹。无法确认时请取消连接。")
+                                prevText?.let { appendLine(it) }
+                                appendLine(currText)
+                                append(bodyText)
                             })
                         },
                         confirmButton = {
                             TextButton(onClick = { request.answer(true) }) {
-                                Text(if (request.previous == null) "核对并信任" else "确认更换密钥")
+                                Text(stringResource(if (request.previous == null) R.string.sftp_trust_new else R.string.sftp_trust_changed))
                             }
                         },
-                        dismissButton = { TextButton(onClick = { request.answer(false) }) { Text("取消") } },
+                        dismissButton = { TextButton(onClick = { request.answer(false) }) { Text(stringResource(R.string.common_cancel)) } },
                     )
                 }
 

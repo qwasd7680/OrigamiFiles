@@ -5,6 +5,8 @@ import android.security.keystore.KeyProperties
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOn
@@ -44,7 +46,7 @@ internal class ConnectionVault(directory: File) {
     suspend fun migrate(raw: String) {
         store.edit { prefs ->
             if (prefs[record] == null) prefs[record] = encrypt(raw, key)
-            check(decrypt(requireNotNull(prefs[record]), key) == raw) { "连接配置迁移失败" }
+            check(decrypt(requireNotNull(prefs[record]), key) == raw) { AppStrings.get(R.string.err_conn_migration_failed) }
         }
     }
 

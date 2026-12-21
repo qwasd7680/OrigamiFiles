@@ -121,7 +121,7 @@ class SmbPathTest {
         assertEquals("WebDAV · https://dav.example.com/dav · alice", httpsCfg.endpointSubtitle)
 
         val httpCfg = httpsCfg.copy(port = 5244, useHttps = false, anonymous = true, username = "")
-        assertEquals("WebDAV · http://dav.example.com:5244/dav · 匿名", httpCfg.endpointSubtitle)
+        assertEquals("WebDAV · http://dav.example.com:5244/dav · Anonymous", httpCfg.endpointSubtitle)
     }
 
     @Test
@@ -178,10 +178,18 @@ class SmbPathTest {
             java.net.SocketException("Broken pipe"),
         )
         assertTrue(com.origami.files.data.SmbRepository.isStaleTransportError(brokenPipe))
-        assertEquals(
-            "SMB 连接已断开，请重试连接",
-            com.origami.files.data.SmbRepository.friendlySmbError(brokenPipe),
-        )
+        val prevResolver = com.origami.files.i18n.AppStrings.testResolver
+        com.origami.files.i18n.AppStrings.testResolver = { resId, _ ->
+            if (resId == com.origami.files.R.string.err_smb_disconnected) "SMB connection dropped. Please reconnect." else ""
+        }
+        try {
+            assertEquals(
+                "SMB connection dropped. Please reconnect.",
+                com.origami.files.data.SmbRepository.friendlySmbError(brokenPipe),
+            )
+        } finally {
+            com.origami.files.i18n.AppStrings.testResolver = prevResolver
+        }
 
         val fileNotFound = RuntimeException("STATUS_OBJECT_NAME_NOT_FOUND")
         org.junit.Assert.assertFalse(com.origami.files.data.SmbRepository.isStaleTransportError(fileNotFound))

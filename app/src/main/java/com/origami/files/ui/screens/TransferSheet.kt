@@ -1,5 +1,8 @@
 package com.origami.files.ui.screens
 
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -72,7 +75,7 @@ fun TransferSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = "传输任务",
+                        text = stringResource(R.string.transfer_sheet_title),
                         style = AppText.TITLE3.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurface,
                     )
@@ -80,7 +83,7 @@ fun TransferSheet(
                         TextButton(onClick = onClearFinished) {
                             Icon(Icons.Rounded.DeleteSweep, null, modifier = Modifier.size(AppSpace.space18))
                             Spacer(Modifier.size(AppSpace.space4))
-                            Text("清除已完成")
+                            Text(stringResource(R.string.transfer_clear_finished))
                         }
                     }
                 }
@@ -88,8 +91,8 @@ fun TransferSheet(
                 if (tasks.isEmpty()) {
                     EmptyStateView(
                         icon = Icons.Rounded.SwapVert,
-                        title = "暂无传输任务",
-                        description = "复制、移动、压缩或解压文件时，进度会显示在这里",
+                        title = stringResource(R.string.transfer_empty_title),
+                        description = stringResource(R.string.transfer_empty_desc),
                     )
                 } else {
                     LazyColumn(modifier = Modifier.fillMaxWidth()) {
@@ -132,12 +135,12 @@ private fun TransferTaskRow(
                     overflow = TextOverflow.MiddleEllipsis,
                 )
                 val statusText = when (task.status) {
-                    TransferStatus.QUEUED -> "等待传输"
+                    TransferStatus.QUEUED -> stringResource(R.string.home_transfer_queued)
                     TransferStatus.RUNNING ->
                         "${task.progressPercent}% · ${FileFormatters.formatBytes(task.bytesProcessed)} / ${FileFormatters.formatBytes(task.totalBytes)} · ${FileFormatters.formatSpeed(task.speedBytesPerSec)} · ${FileFormatters.formatEta(task.etaSeconds)}"
-                    TransferStatus.COMPLETED -> "已完成 · ${FileFormatters.formatBytes(task.totalBytes)}"
-                    TransferStatus.FAILED -> "失败：${task.errorMessage ?: "未知错误"}"
-                    TransferStatus.CANCELLED -> "已取消"
+                    TransferStatus.COMPLETED -> stringResource(R.string.transfer_status_completed, FileFormatters.formatBytes(task.totalBytes))
+                    TransferStatus.FAILED -> stringResource(R.string.transfer_status_failed, task.errorMessage ?: stringResource(R.string.common_unknown_error))
+                    TransferStatus.CANCELLED -> stringResource(R.string.home_transfer_cancelled)
                 }
                 Text(
                     text = statusText,
@@ -153,7 +156,7 @@ private fun TransferTaskRow(
             when (task.status) {
                 TransferStatus.QUEUED, TransferStatus.RUNNING -> {
                     IconButton(onClick = onCancel) {
-                        Icon(Icons.Rounded.Cancel, "取消", tint = scheme.onSurfaceVariant)
+                        Icon(Icons.Rounded.Cancel, stringResource(R.string.common_cancel), tint = scheme.onSurfaceVariant)
                     }
                 }
                 TransferStatus.COMPLETED -> Icon(Icons.Rounded.CheckCircle, null, tint = AppTheme.status.success)

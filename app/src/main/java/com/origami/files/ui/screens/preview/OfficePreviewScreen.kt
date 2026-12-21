@@ -1,5 +1,9 @@
 package com.origami.files.ui.screens.preview
 
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
+
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -158,7 +162,7 @@ fun OfficePreviewScreen(
         val targetItem = if (remoteLoader != null) {
             val loaded = remoteLoader()
             if (loaded.isFailure) {
-                errorMessage = loaded.exceptionOrNull()?.message ?: "无法加载远程文档，请检查网络或服务器连接"
+                errorMessage = loaded.exceptionOrNull()?.message ?: AppStrings.get(R.string.office_err_remote)
                 loading = false
                 return@LaunchedEffect
             }
@@ -173,7 +177,7 @@ fun OfficePreviewScreen(
         result.onSuccess { doc ->
             parsed = doc
         }.onFailure { err ->
-            errorMessage = err.message ?: "无法解析此文档，建议用外部应用打开"
+            errorMessage = err.message ?: AppStrings.get(R.string.office_err_parse)
         }
         loading = false
     }
@@ -203,7 +207,7 @@ fun OfficePreviewScreen(
             ) {
                 GlassCircleButton(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = stringResource(R.string.common_back),
                     onClick = onClose,
                     useLiveBlur = false,
                 )
@@ -245,19 +249,19 @@ fun OfficePreviewScreen(
                     is ParsedDocument.Word -> {
                         GlassCircleButton(
                             icon = if (wordDarkPaper) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                            contentDescription = if (wordDarkPaper) "切换白纸模式" else "切换夜间护眼纸张",
+                            contentDescription = stringResource(if (wordDarkPaper) R.string.office_paper_light else R.string.office_paper_dark),
                             onClick = { wordDarkPaper = !wordDarkPaper },
                             useLiveBlur = false,
                         )
                         GlassCircleButton(
                             icon = Icons.Rounded.TextDecrease,
-                            contentDescription = "缩小字号",
+                            contentDescription = stringResource(R.string.office_font_smaller),
                             onClick = { wordFontScale = (wordFontScale - 0.1f).coerceAtLeast(0.75f) },
                             useLiveBlur = false,
                         )
                         GlassCircleButton(
                             icon = Icons.Rounded.TextIncrease,
-                            contentDescription = "放大字号",
+                            contentDescription = stringResource(R.string.office_font_larger),
                             onClick = { wordFontScale = (wordFontScale + 0.1f).coerceAtMost(1.7f) },
                             useLiveBlur = false,
                         )
@@ -265,7 +269,7 @@ fun OfficePreviewScreen(
                     is ParsedDocument.Spreadsheet -> {
                         GlassCircleButton(
                             icon = if (showSearch) Icons.Rounded.Close else Icons.Rounded.Search,
-                            contentDescription = if (showSearch) "关闭搜索" else "搜索单元格",
+                            contentDescription = stringResource(if (showSearch) R.string.office_search_close else R.string.office_search_cells),
                             onClick = {
                                 showSearch = !showSearch
                                 if (!showSearch) searchQuery = ""
@@ -276,7 +280,7 @@ fun OfficePreviewScreen(
                     is ParsedDocument.Presentation -> {
                         GlassCircleButton(
                             icon = Icons.Rounded.SpeakerNotes,
-                            contentDescription = if (showNotes) "隐藏备注" else "显示备注",
+                            contentDescription = stringResource(if (showNotes) R.string.office_notes_hide else R.string.office_notes_show),
                             onClick = { showNotes = !showNotes },
                             useLiveBlur = false,
                         )
@@ -287,7 +291,7 @@ fun OfficePreviewScreen(
                 if (onOpenExternal != null && !resolvedItem.isRemoteSmb) {
                     GlassCircleButton(
                         icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                        contentDescription = "外部应用打开",
+                        contentDescription = stringResource(R.string.office_open_external_cd),
                         onClick = { onOpenExternal(resolvedItem) },
                         useLiveBlur = false,
                     )
@@ -309,7 +313,7 @@ fun OfficePreviewScreen(
                             .padding(horizontal = 12.dp, vertical = 5.dp),
                     ) {
                         Text(
-                            text = "旧版二进制格式基础预览 · 复杂排版建议用外部应用打开",
+                            text = stringResource(R.string.office_legacy_banner),
                             style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                             color = AppTheme.status.onWarningContainer,
                             maxLines = 1,
@@ -335,7 +339,7 @@ fun OfficePreviewScreen(
                         ) {
                             LoadingIndicator()
                             Text(
-                                text = if (remoteLoader != null) "正在加载远程 $badgeLabel 文档…" else "正在解析 $badgeLabel 文档…",
+                                text = stringResource(if (remoteLoader != null) R.string.office_loading_remote else R.string.office_loading_local, badgeLabel),
                                 style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                                 color = scheme.onSurfaceVariant,
                             )
@@ -351,7 +355,7 @@ fun OfficePreviewScreen(
                         ) {
                             EmptyStateView(
                                 icon = Icons.Rounded.Description,
-                                title = "无法内置预览此文档",
+                                title = stringResource(R.string.office_err_title),
                                 description = errorMessage.orEmpty(),
                             )
                             if (onOpenExternal != null && !resolvedItem.isRemoteSmb) {
@@ -361,7 +365,7 @@ fun OfficePreviewScreen(
                                 ) {
                                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("用外部应用打开")
+                                    Text(stringResource(R.string.office_open_external_btn))
                                 }
                             }
                         }
@@ -502,7 +506,7 @@ private fun SpreadsheetContent(
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = onSearchQueryChange,
-                placeholder = { Text("在当前工作表中搜索…") },
+                placeholder = { Text(stringResource(R.string.office_sheet_search_ph)) },
                 singleLine = true,
                 shape = AppShapes.Full,
                 modifier = Modifier
@@ -520,7 +524,7 @@ private fun SpreadsheetContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "${sheet.name} · ${sheet.rows.size} 行 × ${sheet.columnCount} 列 · 双指可缩放",
+                text = stringResource(R.string.office_sheet_meta, sheet.name, sheet.rows.size, sheet.columnCount),
                 style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
@@ -528,7 +532,7 @@ private fun SpreadsheetContent(
             )
             if (sheet.truncated) {
                 Text(
-                    text = "已截断显示前段",
+                    text = stringResource(R.string.office_truncated_badge),
                     style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                     color = AppTheme.status.warning,
                 )
@@ -704,7 +708,7 @@ private fun SpreadsheetContent(
                         onClick = { zoom = SpreadsheetLayout.clampZoom(zoom - 0.2f) },
                         modifier = Modifier.size(30.dp),
                     ) {
-                        Icon(Icons.Rounded.Remove, "缩小表格", modifier = Modifier.size(16.dp), tint = scheme.onSurface)
+                        Icon(Icons.Rounded.Remove, stringResource(R.string.office_zoom_out), modifier = Modifier.size(16.dp), tint = scheme.onSurface)
                     }
                     Text(
                         text = "${(zoom * 100).roundToInt()}%",
@@ -719,7 +723,7 @@ private fun SpreadsheetContent(
                         onClick = { zoom = SpreadsheetLayout.clampZoom(zoom + 0.2f) },
                         modifier = Modifier.size(30.dp),
                     ) {
-                        Icon(Icons.Rounded.Add, "放大表格", modifier = Modifier.size(16.dp), tint = scheme.onSurface)
+                        Icon(Icons.Rounded.Add, stringResource(R.string.office_zoom_in), modifier = Modifier.size(16.dp), tint = scheme.onSurface)
                     }
                 }
             }
@@ -808,7 +812,7 @@ private fun SurfaceInspectorBar(
                 )
             }
             Text(
-                text = value.ifEmpty { "（空）" },
+                text = value.ifEmpty { stringResource(R.string.common_empty_parens) },
                 style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                 color = scheme.onSurface,
                 maxLines = 3,
@@ -816,7 +820,7 @@ private fun SurfaceInspectorBar(
             )
         }
         IconButton(onClick = onClear, modifier = Modifier.size(28.dp)) {
-            Icon(Icons.Rounded.Close, "关闭详情", modifier = Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
+            Icon(Icons.Rounded.Close, stringResource(R.string.office_close_detail), modifier = Modifier.size(16.dp), tint = scheme.onSurfaceVariant)
         }
     }
 }
@@ -905,7 +909,7 @@ private fun PresentationContent(
                 ) {
                     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                         Text(
-                            text = "演讲者备注",
+                            text = stringResource(R.string.office_speaker_notes),
                             style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                             color = scheme.primary,
                         )
@@ -939,7 +943,7 @@ private fun PresentationContent(
                     enabled = pagerState.currentPage > 0,
                     onClick = { scope.launch { pagerState.animateScrollToPage((pagerState.currentPage - 1).coerceAtLeast(0)) } },
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, "上一页")
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, stringResource(R.string.office_prev_page))
                 }
                 if (doc.slides.size > 1) {
                     Slider(
@@ -961,7 +965,7 @@ private fun PresentationContent(
                     enabled = pagerState.currentPage < doc.slides.lastIndex,
                     onClick = { scope.launch { pagerState.animateScrollToPage((pagerState.currentPage + 1).coerceAtMost(doc.slides.lastIndex)) } },
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, "下一页")
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, stringResource(R.string.office_next_page))
                 }
             }
         }

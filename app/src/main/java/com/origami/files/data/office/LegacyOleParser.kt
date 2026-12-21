@@ -1,5 +1,7 @@
 package com.origami.files.data.office
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import com.origami.files.data.office.OfficeXmlUtils.MAX_SHEET_COLS
 import com.origami.files.data.office.OfficeXmlUtils.MAX_SHEET_ROWS
 import java.io.ByteArrayOutputStream
@@ -43,7 +45,7 @@ internal object LegacyOleParser {
         private val miniStream: ByteArray
 
         init {
-            require(isOle2(data) && data.size >= 512) { "不是有效的旧版 Office (OLE2) 文档" }
+            require(isOle2(data) && data.size >= 512) { AppStrings.get(R.string.err_ole_invalid) }
             val sectorShift = buf.getShort(30).toInt() and 0xFFFF
             val miniShift = buf.getShort(32).toInt() and 0xFFFF
             sectorSize = 1 shl sectorShift.coerceIn(7, 16)
@@ -170,21 +172,21 @@ internal object LegacyOleParser {
     }
 
     private fun readBoundedFile(file: File): ByteArray {
-        require(file.length() <= MAX_FILE_BYTES) { "旧版 Office 文件过大，请使用外部应用打开" }
+        require(file.length() <= MAX_FILE_BYTES) { AppStrings.get(R.string.err_ole_too_large) }
         return file.readBytes()
     }
 
     fun parseXls(file: File): ParsedDocument.Spreadsheet {
         val ole = OleFile(readBoundedFile(file))
         val workbook = ole.readStream("Workbook", "Book")
-            ?: throw IllegalStateException("此 .xls 文件可能已加密或已损坏，请使用外部应用打开")
+            ?: throw IllegalStateException(AppStrings.get(R.string.err_xls_corrupt))
         val sheets = parseBiff8(workbook)
         if (sheets.isEmpty()) {
-            throw IllegalStateException("无法解析旧版 Excel (.xls) 内容，建议使用外部应用打开")
+            throw IllegalStateException(AppStrings.get(R.string.err_xls_parse))
         }
         return ParsedDocument.Spreadsheet(
             sheets = sheets,
-            subtitle = "XLS (旧版基础预览) · ${sheets.size} 个工作表 · ${sheets.sumOf { it.rows.size }} 行",
+            subtitle = AppStrings.get(R.string.office_sub_xls, sheets.size, sheets.sumOf { it.rows.size }),
             isLegacyFallback = true,
         )
     }
@@ -485,15 +487,15 @@ internal object LegacyOleParser {
     fun parseDoc(file: File): ParsedDocument.Word {
         val ole = OleFile(readBoundedFile(file))
         val wordStream = ole.readStream("WordDocument")
-            ?: throw IllegalStateException("此 .doc 文件可能已加密或已损坏，请使用外部应用打开")
+            ?: throw IllegalStateException(AppStrings.get(R.string.err_doc_corrupt))
         val extracted = extractReadableParagraphs(wordStream)
         val blocks = extracted.map { DocBlock.Paragraph(listOf(DocRun(it))) }
         if (blocks.isEmpty()) {
-            throw IllegalStateException("无法提取旧版 Word (.doc) 文本内容，建议使用外部应用打开")
+            throw IllegalStateException(AppStrings.get(R.string.err_doc_parse))
         }
         return ParsedDocument.Word(
             blocks = blocks,
-            subtitle = "DOC (旧版基础预览) · ${blocks.size} 段",
+            subtitle = AppStrings.get(R.string.office_sub_doc, blocks.size),
             isLegacyFallback = true,
         )
     }
@@ -501,7 +503,7 @@ internal object LegacyOleParser {
     fun parsePpt(file: File): ParsedDocument.Presentation {
         val ole = OleFile(readBoundedFile(file))
         val pptStream = ole.readStream("PowerPoint Document")
-            ?: throw IllegalStateException("此 .ppt 文件可能已加密或已损坏，请使用外部应用打开")
+            ?: throw IllegalStateException(AppStrings.get(R.string.err_ppt_corrupt))
         val buf = ByteBuffer.wrap(pptStream).order(ByteOrder.LITTLE_ENDIAN)
         val slides = mutableListOf<SlideData>()
         val slideTexts = mutableListOf<String>()
@@ -553,7 +555,7 @@ internal object LegacyOleParser {
         if (slides.isEmpty()) {
             val fallback = extractReadableParagraphs(pptStream)
             if (fallback.isEmpty()) {
-                throw IllegalStateException("无法解析旧版 PPT (.ppt) 内容，建议使用外部应用打开")
+                throw IllegalStateException(AppStrings.get(R.string.err_ppt_parse))
             }
             slides.add(
                 SlideData(
@@ -570,7 +572,7 @@ internal object LegacyOleParser {
         return ParsedDocument.Presentation(
             slides = slides,
             aspectRatio = 4f / 3f,
-            subtitle = "PPT (旧版基础预览) · ${slides.size} 页",
+            subtitle = AppStrings.get(R.string.office_sub_ppt, slides.size),
             isLegacyFallback = true,
         )
     }

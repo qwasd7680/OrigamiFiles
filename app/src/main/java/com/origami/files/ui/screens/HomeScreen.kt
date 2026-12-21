@@ -1,5 +1,8 @@
 package com.origami.files.ui.screens
 
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -188,9 +191,9 @@ fun HomeScreen(
                     ) {
                         Text(
                             text = if (editMode) {
-                                "编辑仪表盘 · 调整顺序或显示状态"
+                                stringResource(R.string.home_edit_subtitle)
                             } else {
-                                "内部存储剩余 ${FileFormatters.formatBytes(primaryVolume?.freeBytes ?: 0L)}"
+                                stringResource(R.string.home_free_space, FileFormatters.formatBytes(primaryVolume?.freeBytes ?: 0L))
                             },
                             style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                             color = if (editMode) scheme.primary else scheme.onSurfaceVariant,
@@ -200,12 +203,12 @@ fun HomeScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
                     GlassCircleButton(
                         icon = Icons.Rounded.Search,
-                        contentDescription = "搜索",
+                        contentDescription = stringResource(R.string.common_search),
                         onClick = onSearchClick,
                     )
                     GlassCircleButton(
                         icon = if (editMode) Icons.Rounded.Done else Icons.Rounded.Edit,
-                        contentDescription = if (editMode) "完成" else "编辑卡片",
+                        contentDescription = stringResource(if (editMode) R.string.common_done else R.string.home_edit_cards),
                         active = editMode,
                         onClick = onToggleEditMode,
                     )
@@ -225,9 +228,9 @@ fun HomeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
                     ) {
-                        StatusPill(label = "沙盒模式", isWarning = true)
+                        StatusPill(label = stringResource(R.string.home_sandbox_mode), isWarning = true)
                         Text(
-                            text = "点击授予所有文件访问权限",
+                            text = stringResource(R.string.home_grant_access_hint),
                             style = AppText.SUBHEADLINE.style(
                                 emphasized = true,
                                 fontFamily = AppTheme.fontFamily,
@@ -347,13 +350,13 @@ fun HomeScreen(
                                         onClick = { onMoveCard(cardId, -1) },
                                         modifier = Modifier.size(AppSpace.space34),
                                     ) {
-                                        Icon(Icons.Rounded.ArrowUpward, "上移", modifier = Modifier.size(AppSpace.space16))
+                                        Icon(Icons.Rounded.ArrowUpward, stringResource(R.string.common_move_up), modifier = Modifier.size(AppSpace.space16))
                                     }
                                     IconButton(
                                         onClick = { onMoveCard(cardId, 1) },
                                         modifier = Modifier.size(AppSpace.space34),
                                     ) {
-                                        Icon(Icons.Rounded.ArrowDownward, "下移", modifier = Modifier.size(AppSpace.space16))
+                                        Icon(Icons.Rounded.ArrowDownward, stringResource(R.string.common_move_down), modifier = Modifier.size(AppSpace.space16))
                                     }
                                     IconButton(
                                         onClick = { onToggleCardVisibility(cardId) },
@@ -361,7 +364,7 @@ fun HomeScreen(
                                     ) {
                                         Icon(
                                             if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                            if (isHidden) "显示" else "隐藏",
+                                            stringResource(if (isHidden) R.string.common_show else R.string.common_hide),
                                             tint = if (isHidden) scheme.onSurfaceVariant else scheme.primary,
                                             modifier = Modifier.size(AppSpace.space16),
                                         )
@@ -526,16 +529,19 @@ private fun StorageHeroCard(
                 verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
             ) {
                 DashboardCardHeader(
-                    title = volume?.label ?: "内部存储",
+                    title = volume?.label ?: stringResource(R.string.common_internal_storage),
                     icon = Icons.Rounded.Storage,
                     leading = {
                         StatusPill(
-                            label = when {
-                                isScanning -> "扫描中"
-                                isLow -> "空间不足"
-                                else -> "健康"
-                            },
+                            label = stringResource(
+                                when {
+                                    isScanning -> R.string.home_status_scanning
+                                    isLow -> R.string.home_status_low
+                                    else -> R.string.home_status_healthy
+                                },
+                            ),
                             isWarning = isLow,
+                            isPulsing = isScanning,
                         )
                     },
                 )
@@ -551,12 +557,12 @@ private fun StorageHeroCard(
                     ) {
                         FigureText(
                             value = usedSplit.number,
-                            unit = "${usedSplit.unit} 已用",
+                            unit = stringResource(R.string.home_unit_used, usedSplit.unit),
                             valueToken = AppText.DISPLAY,
                             valueColor = if (isLow) AppTheme.status.warning else scheme.onSurface,
                         )
                         Text(
-                            text = "共 $totalStr · 剩余 $freeStr",
+                            text = stringResource(R.string.home_total_free, totalStr, freeStr),
                             style = DashboardText.label(AppTheme.fontFamily),
                             color = scheme.onSurfaceVariant,
                         )
@@ -565,7 +571,7 @@ private fun StorageHeroCard(
                         isActive = isScanning,
                         icon = Icons.Rounded.Radar,
                         activeIcon = Icons.Rounded.Stop,
-                        contentDescription = if (isScanning) "正在扫描" else "开始扫描",
+                        contentDescription = stringResource(if (isScanning) R.string.home_scan_scanning_cd else R.string.home_scan_start_cd),
                         onClick = onScanClick,
                         size = AppSizes.scanButton,
                     )
@@ -640,7 +646,7 @@ private fun StorageInsightsCard(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space12)) {
             DashboardCardHeader(
-                title = "存储分析",
+                title = stringResource(R.string.card_insights),
                 icon = Icons.Rounded.Insights,
                 trailing = {
                     Box(
@@ -651,7 +657,7 @@ private fun StorageInsightsCard(
                             .padding(horizontal = AppSpace.space10, vertical = AppSpace.space4),
                     ) {
                         Text(
-                            text = if (isScanning) "扫描中…" else if (scanResult == null) "扫描" else "重新扫描",
+                            text = stringResource(if (isScanning) R.string.home_scan_btn_scanning else if (scanResult == null) R.string.home_scan_btn_scan else R.string.home_scan_btn_rescan),
                             style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                             color = scheme.onPrimaryContainer,
                         )
@@ -665,20 +671,20 @@ private fun StorageInsightsCard(
                 val largeSplit = FileFormatters.splitBytes(scanResult?.largeFilesBytes ?: 0L)
                 val cleanSplit = FileFormatters.splitBytes(scanResult?.reclaimableBytes ?: 0L)
                 InsightSubBlock(
-                    title = "大文件 (>50MB)",
+                    title = stringResource(R.string.insight_large_files),
                     number = if (scanResult == null) "—" else largeSplit.number,
                     unit = if (scanResult == null) "" else largeSplit.unit,
-                    footer = if (scanResult == null) "点击查看并扫描" else "${scanResult.largeFilesCount} 个文件",
+                    footer = if (scanResult == null) stringResource(R.string.home_tap_to_scan) else stringResource(R.string.home_files_count, scanResult.largeFilesCount),
                     shape = blockShape,
                     bgColor = blockColor,
                     onClick = onOpenLargeFiles,
                     modifier = Modifier.weight(1f),
                 )
                 InsightSubBlock(
-                    title = "可清理 / APK",
+                    title = stringResource(R.string.home_cleanable_apk),
                     number = if (scanResult == null) "—" else cleanSplit.number,
                     unit = if (scanResult == null) "" else cleanSplit.unit,
-                    footer = if (scanResult == null) "点击查看并扫描" else "${scanResult.tempFilesCount + scanResult.apkCount} 项",
+                    footer = if (scanResult == null) stringResource(R.string.home_tap_to_scan) else stringResource(R.string.common_items_count, scanResult.tempFilesCount + scanResult.apkCount),
                     shape = blockShape,
                     bgColor = blockColor,
                     onClick = onOpenCleanableFiles,
@@ -780,7 +786,7 @@ private fun CategoriesGridCard(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space14)) {
             DashboardCardHeader(
-                title = "分类",
+                title = stringResource(R.string.nav_categories),
                 icon = Icons.Rounded.Category,
             )
             displayList.chunked(4).forEach { rowItems ->
@@ -827,7 +833,7 @@ private fun CategoriesGridCard(
                                 maxLines = 1,
                             )
                             Text(
-                                text = "${summary.count} 项",
+                                text = stringResource(R.string.common_items_count, summary.count),
                                 style = DashboardText.label(AppTheme.fontFamily),
                                 color = scheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -859,26 +865,26 @@ private fun QuickTogglesCard(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space12)) {
             DashboardCardHeader(
-                title = "快捷开关",
+                title = stringResource(R.string.card_quick_toggles),
                 icon = Icons.Rounded.ToggleOn,
             )
             MorphToggleTile(
-                title = "ROOT 完整访问",
-                subtitle = if (rootModeEnabled) "已授权 · 可浏览 / 与 /data" else "关闭 · 需要已 Root 设备",
+                title = stringResource(R.string.home_toggle_root_title),
+                subtitle = stringResource(if (rootModeEnabled) R.string.home_toggle_root_on else R.string.home_toggle_root_off),
                 icon = Icons.Rounded.AdminPanelSettings,
                 checked = rootModeEnabled,
                 onCheckedChange = onToggleRoot,
             )
             MorphToggleTile(
-                title = "显示隐藏文件",
-                subtitle = if (showHiddenFiles) "已显示 . 开头的文件" else "已隐藏系统与点文件",
+                title = stringResource(R.string.home_toggle_hidden_title),
+                subtitle = stringResource(if (showHiddenFiles) R.string.home_toggle_hidden_on else R.string.home_toggle_hidden_off),
                 icon = if (showHiddenFiles) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
                 checked = showHiddenFiles,
                 onCheckedChange = onToggleHidden,
             )
             MorphToggleTile(
-                title = "局域网共享",
-                subtitle = if (ftpEnabled) "FTP · 等待连接" else "未开启",
+                title = stringResource(R.string.home_toggle_lan_title),
+                subtitle = stringResource(if (ftpEnabled) R.string.home_toggle_lan_on else R.string.home_toggle_lan_off),
                 icon = Icons.Rounded.Wifi,
                 checked = ftpEnabled,
                 onCheckedChange = onToggleFtp,
@@ -905,13 +911,13 @@ private fun StorageVolumesCard(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space14)) {
             DashboardCardHeader(
-                title = "存储设备",
+                title = stringResource(R.string.card_volumes),
                 icon = Icons.Rounded.Storage,
                 showChevron = true,
             )
             if (volumes.isEmpty()) {
                 Text(
-                    text = "未检测到存储卷",
+                    text = stringResource(R.string.home_no_volumes),
                     style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurfaceVariant,
                 )
@@ -942,7 +948,7 @@ private fun StorageVolumesCard(
                                 )
                             }
                             Text(
-                                text = "${vol.usedPercent}% 已用",
+                                text = stringResource(R.string.home_percent_used, vol.usedPercent),
                                 style = DashboardText.label(AppTheme.fontFamily),
                                 color = if (vol.isLowSpace) AppTheme.status.warning else scheme.primary,
                             )
@@ -964,7 +970,7 @@ private fun StorageVolumesCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                 ) {
-                    listOf("/" to "根目录 /", "/data/data" to "/data/data", "/sdcard/Android/data" to "Android/data").forEach { (p, label) ->
+                    listOf("/" to stringResource(R.string.common_root_dir), "/data/data" to "/data/data", "/sdcard/Android/data" to "Android/data").forEach { (p, label) ->
                         Box(
                             modifier = Modifier
                                 .clip(AppShapes.Full)
@@ -1006,7 +1012,7 @@ private fun NetworkSmbCard(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space10)) {
             DashboardCardHeader(
-                title = "远程服务器",
+                title = stringResource(R.string.home_remote_servers),
                 icon = Icons.Rounded.Dns,
                 leading = { if (connections.isNotEmpty()) CountPill(connections.size) },
                 trailing = {
@@ -1021,7 +1027,7 @@ private fun NetworkSmbCard(
                     ) {
                         Icon(Icons.Rounded.Add, null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(AppSpace.space14))
                         Text(
-                            text = "添加",
+                            text = stringResource(R.string.common_add),
                             style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                             color = scheme.onPrimaryContainer,
                         )
@@ -1038,7 +1044,7 @@ private fun NetworkSmbCard(
                         .padding(horizontal = AppSpace.space12, vertical = AppSpace.space14),
                 ) {
                     Text(
-                        text = "添加 SMB / FTP / SFTP / WebDAV 服务器，图片免下载直连滑动预览",
+                        text = stringResource(R.string.home_remote_empty),
                         style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurfaceVariant,
                     )
@@ -1086,7 +1092,7 @@ private fun NetworkSmbCard(
                             onClick = { onEditConnection(cfg) },
                             modifier = Modifier.size(AppSpace.space36),
                         ) {
-                            Icon(Icons.Rounded.Edit, "编辑", tint = scheme.onSurfaceVariant, modifier = Modifier.size(AppSpace.space18))
+                            Icon(Icons.Rounded.Edit, stringResource(R.string.common_edit), tint = scheme.onSurfaceVariant, modifier = Modifier.size(AppSpace.space18))
                         }
                     }
                 }
@@ -1116,7 +1122,7 @@ private fun TransfersSummaryCard(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space10)) {
             DashboardCardHeader(
-                title = "传输任务",
+                title = stringResource(R.string.card_transfers),
                 icon = Icons.Rounded.SwapVert,
                 leading = {
                     val running = tasks.count { it.active }
@@ -1132,7 +1138,7 @@ private fun TransfersSummaryCard(
                         .padding(horizontal = AppSpace.space12, vertical = AppSpace.space12),
                 ) {
                     Text(
-                        text = "当前无进行中的复制、移动或解压任务",
+                        text = stringResource(R.string.home_no_active_transfers),
                         style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurfaceVariant,
                     )
@@ -1161,12 +1167,12 @@ private fun TransfersSummaryCard(
                             )
                             Text(
                                 text = when (task.status) {
-                                    TransferStatus.QUEUED -> "等待传输"
+                                    TransferStatus.QUEUED -> stringResource(R.string.home_transfer_queued)
                                     TransferStatus.RUNNING ->
                                         "${task.progressPercent}% · ${FileFormatters.formatSpeed(task.speedBytesPerSec)}"
-                                    TransferStatus.COMPLETED -> "${task.type.label}完成"
-                                    TransferStatus.FAILED -> "${task.type.label}失败"
-                                    TransferStatus.CANCELLED -> "已取消"
+                                    TransferStatus.COMPLETED -> stringResource(R.string.home_transfer_completed, task.type.label)
+                                    TransferStatus.FAILED -> stringResource(R.string.home_transfer_failed, task.type.label)
+                                    TransferStatus.CANCELLED -> stringResource(R.string.home_transfer_cancelled)
                                 },
                                 style = DashboardText.label(AppTheme.fontFamily),
                                 color = when (task.status) {
@@ -1215,14 +1221,14 @@ private fun RecentFilesCard(
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space10)) {
             DashboardCardHeader(
-                title = "最近文件",
+                title = stringResource(R.string.card_recent),
                 icon = Icons.Rounded.History,
                 leading = { CountPill(files.size) },
                 showChevron = true,
             )
             if (files.isEmpty()) {
                 Text(
-                    text = "暂无最近访问的文件",
+                    text = stringResource(R.string.home_no_recent),
                     style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurfaceVariant,
                 )

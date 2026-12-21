@@ -1,5 +1,7 @@
 package com.origami.files.data.office
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.w3c.dom.Node
@@ -58,7 +60,7 @@ internal object OfficeXmlUtils {
                 if (read <= 0) break
                 total += read
                 if (total > maxBytes) {
-                    throw IllegalStateException("文档内容过大，建议使用外部应用打开")
+                    throw IllegalStateException(AppStrings.get(R.string.err_office_too_large))
                 }
                 out.write(buffer, 0, read)
             }

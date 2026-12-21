@@ -1,5 +1,7 @@
 package com.origami.files.data
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipFile
@@ -23,11 +25,11 @@ data class RootModuleInfo(
 
     val componentsSummary: List<String>
         get() = buildList {
-            if (hasSystemOverlay) add("系统挂载")
-            if (hasCustomizeSh) add("安装脚本")
-            if (hasPostFsDataSh) add("早期启动脚本")
-            if (hasServiceSh) add("服务脚本")
-            if (hasActionSh) add("Action 脚本")
+            if (hasSystemOverlay) add(AppStrings.get(R.string.mod_comp_system_overlay))
+            if (hasCustomizeSh) add(AppStrings.get(R.string.mod_comp_customize_sh))
+            if (hasPostFsDataSh) add(AppStrings.get(R.string.mod_comp_post_fs_data))
+            if (hasServiceSh) add(AppStrings.get(R.string.mod_comp_service_sh))
+            if (hasActionSh) add(AppStrings.get(R.string.mod_comp_action_sh))
             if (hasWebUi) add("WebUI")
         }
 }

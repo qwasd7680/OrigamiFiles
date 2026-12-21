@@ -1,5 +1,8 @@
 package com.origami.files.ui.screens
 
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -111,7 +114,7 @@ fun FileDetailSheet(
                 )
                 Spacer(Modifier.height(AppSpace.space4))
                 Text(
-                    text = if (item.isDirectory) "文件夹" else "${item.category.displayName} · ${FileFormatters.formatBytes(item.sizeBytes)}",
+                    text = if (item.isDirectory) stringResource(R.string.common_folder) else "${item.category.displayName} · ${FileFormatters.formatBytes(item.sizeBytes)}",
                     style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurfaceVariant,
                 )
@@ -130,7 +133,7 @@ fun FileDetailSheet(
                     if (item.isDirectory) {
                         DetailActionButton(
                             icon = Icons.Rounded.FolderOpen,
-                            label = "打开",
+                            label = stringResource(R.string.common_open),
                             primary = true,
                             onClick = {
                                 onDismiss()
@@ -141,7 +144,7 @@ fun FileDetailSheet(
                     } else {
                         DetailActionButton(
                             icon = Icons.Rounded.Description,
-                            label = "预览",
+                            label = stringResource(R.string.common_preview),
                             primary = true,
                             onClick = {
                                 onDismiss()
@@ -151,7 +154,7 @@ fun FileDetailSheet(
                         )
                         DetailActionButton(
                             icon = Icons.Rounded.OpenInNew,
-                            label = "打开",
+                            label = stringResource(R.string.common_open),
                             onClick = {
                                 onDismiss()
                                 onOpen()
@@ -162,14 +165,14 @@ fun FileDetailSheet(
                     if (!item.isDirectory && !item.isVirtualZipEntry && !item.isRemoteSmb && !item.isRootProtected) {
                         DetailActionButton(
                             icon = Icons.Rounded.Share,
-                            label = "分享",
+                            label = stringResource(R.string.common_share),
                             onClick = onShare,
                             modifier = Modifier.weight(1f),
                         )
                     } else if (item.isRemoteSmb && onDownloadSmb != null) {
                         DetailActionButton(
                             icon = Icons.Rounded.Download,
-                            label = if (item.isDirectory) "下载文件夹" else "下载",
+                            label = stringResource(if (item.isDirectory) R.string.detail_download_folder else R.string.common_download),
                             onClick = {
                                 onDownloadSmb()
                                 onDismiss()
@@ -180,7 +183,7 @@ fun FileDetailSheet(
                     if (!item.isVirtualZipEntry) {
                         DetailActionButton(
                             icon = Icons.Rounded.DriveFileRenameOutline,
-                            label = "重命名",
+                            label = stringResource(R.string.common_rename),
                             onClick = { showRenameDialog = true },
                             modifier = Modifier.weight(1f),
                         )
@@ -188,49 +191,49 @@ fun FileDetailSheet(
                 }
 
                 // Basic Metadata Group
-                ListSectionHeader(title = "基本信息", topPadding = AppSpace.space22)
+                ListSectionHeader(title = stringResource(R.string.detail_section_basic), topPadding = AppSpace.space22)
                 GroupedListSection {
                     if (item.isRemoteSmb || item.isRootProtected) {
                         PrismListRow(
-                            title = "来源",
-                            value = if (item.isRemoteSmb) "${(item.remoteProtocol ?: RemoteProtocol.SMB).label} 远程服务器" else "ROOT 系统路径",
+                            title = stringResource(R.string.detail_source),
+                            value = if (item.isRemoteSmb) stringResource(R.string.detail_source_remote, (item.remoteProtocol ?: RemoteProtocol.SMB).label) else stringResource(R.string.detail_source_root),
                         )
                         ListRowDivider()
                     }
                     PrismListRow(
-                        title = "类型",
+                        title = stringResource(R.string.detail_type),
                         value = if (item.extension.isNotEmpty()) "${item.category.displayName} (.${item.extension})" else item.category.displayName,
                     )
                     if (!item.permissions.isNullOrBlank()) {
                         ListRowDivider()
                         PrismListRow(
-                            title = "权限",
+                            title = stringResource(R.string.detail_permissions),
                             value = item.permissions,
                         )
                     }
                     ListRowDivider()
                     PrismListRow(
-                        title = "大小",
+                        title = stringResource(R.string.detail_size),
                         value = if (item.isDirectory) {
-                            item.childCount?.let { "$it 项" } ?: "—"
+                            item.childCount?.let { stringResource(R.string.common_items_count, it) } ?: "—"
                         } else FileFormatters.formatBytes(item.sizeBytes),
                     )
                     ListRowDivider()
                     PrismListRow(
-                        title = "修改时间",
+                        title = stringResource(R.string.detail_modified),
                         value = FileFormatters.formatFullDate(item.lastModifiedMs),
                     )
                     ListRowDivider()
                     PrismListRow(
-                        title = "路径",
+                        title = stringResource(R.string.detail_path),
                         subtitle = item.path,
-                        trailing = { Icon(Icons.Rounded.ContentCopy, "复制路径", modifier = Modifier.size(AppSpace.space18), tint = scheme.primary) },
+                        trailing = { Icon(Icons.Rounded.ContentCopy, stringResource(R.string.detail_copy_path_cd), modifier = Modifier.size(AppSpace.space18), tint = scheme.primary) },
                         onClick = onCopyPath,
                     )
                 }
 
                 if (exif != null && exif.entries.isNotEmpty()) {
-                    ListSectionHeader(title = "图片 EXIF 信息", topPadding = AppSpace.space22)
+                    ListSectionHeader(title = stringResource(R.string.detail_section_exif), topPadding = AppSpace.space22)
                     GroupedListSection {
                         exif.entries.forEachIndexed { idx, (k, v) ->
                             PrismListRow(title = k, value = v)
@@ -240,7 +243,7 @@ fun FileDetailSheet(
                 }
 
                 if (mediaMeta.isNotEmpty()) {
-                    ListSectionHeader(title = "媒体信息", topPadding = AppSpace.space22)
+                    ListSectionHeader(title = stringResource(R.string.detail_section_media), topPadding = AppSpace.space22)
                     GroupedListSection {
                         mediaMeta.forEachIndexed { idx, (k, v) ->
                             PrismListRow(title = k, value = v)
@@ -254,7 +257,7 @@ fun FileDetailSheet(
                     GroupedListSection {
                         if (item.isArchive) {
                             PrismListRow(
-                                title = "解压到当前目录",
+                                title = stringResource(R.string.detail_extract_here),
                                 leadingIcon = Icons.Rounded.Unarchive,
                                 leadingPlateColor = scheme.primary,
                                 onClick = {
@@ -265,7 +268,7 @@ fun FileDetailSheet(
                             ListRowDivider()
                         }
                         PrismListRow(
-                            title = "删除",
+                            title = stringResource(R.string.common_delete),
                             leadingIcon = Icons.Rounded.Delete,
                             titleColor = AppTheme.status.destructive,
                             onClick = { showDeleteConfirm = true },
@@ -278,10 +281,10 @@ fun FileDetailSheet(
 
     if (showRenameDialog) {
         TextInputDialog(
-            title = "重命名",
+            title = stringResource(R.string.common_rename),
             initialValue = item.name,
-            placeholder = "输入新名称",
-            confirmLabel = "保存",
+            placeholder = stringResource(R.string.browser_rename_placeholder),
+            confirmLabel = stringResource(R.string.common_save),
             onConfirm = {
                 onRename(it)
                 showRenameDialog = false
@@ -295,8 +298,8 @@ fun FileDetailSheet(
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             shape = AppShapes.Alert,
-            title = { Text("删除“${item.name}”？") },
-            text = { Text("此操作会永久删除该文件，无法撤销。") },
+            title = { Text(stringResource(R.string.browser_delete_single_title, item.name)) },
+            text = { Text(stringResource(R.string.detail_delete_msg)) },
             confirmButton = {
                 Button(
                     onClick = {
@@ -309,10 +312,10 @@ fun FileDetailSheet(
                         contentColor = Color.White,
                     ),
                     shape = AppShapes.Full,
-                ) { Text("删除") }
+                ) { Text(stringResource(R.string.common_delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) { Text("取消") }
+                TextButton(onClick = { showDeleteConfirm = false }) { Text(stringResource(R.string.common_cancel)) }
             },
         )
     }

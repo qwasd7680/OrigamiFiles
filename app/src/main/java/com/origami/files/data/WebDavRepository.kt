@@ -1,5 +1,7 @@
 package com.origami.files.data
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.FileCategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -89,28 +91,28 @@ class WebDavRepository : RemoteFileRepository {
             val msg = t.message.orEmpty()
             return when {
                 t is UnknownHostException || t.cause is UnknownHostException ->
-                    "找不到主机地址，请检查 IP 或域名"
+                    AppStrings.get(R.string.err_host_not_found)
                 t is ConnectException || t.cause is ConnectException ->
-                    "连接被拒绝，请确认 WebDAV 服务已开启且端口正确"
+                    AppStrings.get(R.string.err_conn_refused_webdav)
                 t is SocketTimeoutException || t.cause is SocketTimeoutException ->
-                    "连接超时，请确认设备与服务器网络互通"
+                    AppStrings.get(R.string.err_conn_timeout)
                 t is SSLException || t.cause is SSLException ->
-                    "HTTPS/TLS 握手失败，请检查端口或 HTTPS 开关"
+                    AppStrings.get(R.string.err_tls_handshake)
                 msg.isNotBlank() -> msg
-                else -> "WebDAV 连接失败"
+                else -> AppStrings.get(R.string.err_webdav_conn_failed)
             }
         }
 
         fun httpStatusMessage(code: Int): String = when (code) {
-            401 -> "用户名或密码错误（HTTP 401）"
-            403 -> "没有访问权限（HTTP 403）"
-            404 -> "目标路径或文件夹不存在（HTTP 404）"
-            405 -> "服务器不支持此 WebDAV 操作（HTTP 405）"
-            409 -> "父目录不存在或存在冲突（HTTP 409）"
-            412 -> "目标名称已存在（HTTP 412）"
-            423 -> "目标文件已被锁定（HTTP 423）"
-            507 -> "服务器存储空间不足（HTTP 507）"
-            else -> "WebDAV 请求失败（HTTP $code）"
+            401 -> AppStrings.get(R.string.err_webdav_401)
+            403 -> AppStrings.get(R.string.err_webdav_403)
+            404 -> AppStrings.get(R.string.err_webdav_404)
+            405 -> AppStrings.get(R.string.err_webdav_405)
+            409 -> AppStrings.get(R.string.err_webdav_409)
+            412 -> AppStrings.get(R.string.err_webdav_412)
+            423 -> AppStrings.get(R.string.err_webdav_423)
+            507 -> AppStrings.get(R.string.err_webdav_507)
+            else -> AppStrings.get(R.string.err_webdav_http, code)
         }
 
         fun buildUrl(
@@ -724,7 +726,7 @@ class WebDavRepository : RemoteFileRepository {
                 if (!resp.isSuccessful) {
                     throw WebDavHttpException(resp.code, httpStatusMessage(resp.code))
                 }
-                val body = resp.body ?: error("响应体为空")
+                val body = resp.body ?: error(AppStrings.get(R.string.err_empty_response_body))
                 body.byteStream().use { input ->
                     BufferedOutputStream(FileOutputStream(destFile), 256 * 1024).use { output ->
                         val buf = ByteArray(256 * 1024)
@@ -756,7 +758,7 @@ class WebDavRepository : RemoteFileRepository {
     ): Result<T> = withContext(Dispatchers.IO) {
         withReadPriority(SmbReadPriority.THUMBNAIL) {
             runCatching {
-                val config = configRegistry[connectionId] ?: error("远程连接配置不存在")
+                val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_remote_config_missing))
                 val url = buildUrl(config, remotePath, isDirectory = false)
                 val req = requestBuilder(config, url).get().build()
                 val call = clientFor(config).newCall(req)
@@ -764,7 +766,7 @@ class WebDavRepository : RemoteFileRepository {
                     if (!resp.isSuccessful) {
                         throw WebDavHttpException(resp.code, httpStatusMessage(resp.code))
                     }
-                    val body = resp.body ?: error("响应体为空")
+                    val body = resp.body ?: error(AppStrings.get(R.string.err_empty_response_body))
                     val input = body.byteStream()
                     val headerOut = ByteArrayOutputStream(maxHeaderBytes)
                     val headerBuf = ByteArray(16 * 1024)
@@ -786,7 +788,7 @@ class WebDavRepository : RemoteFileRepository {
                     val expectedLen = body.contentLength()
                     if (expectedLen > maxFullBytes.toLong()) {
                         call.cancel()
-                        error("文件超过缩略图预览上限（${maxFullBytes / (1024 * 1024)} MB）")
+                        error(AppStrings.get(R.string.err_thumb_limit, maxFullBytes / (1024 * 1024)))
                     }
 
                     val out = ByteArrayOutputStream(maxOf(headerBytes.size, 256 * 1024))
@@ -801,12 +803,12 @@ class WebDavRepository : RemoteFileRepository {
                         total += read
                         if (total > maxFullBytes) {
                             call.cancel()
-                            error("文件超过缩略图预览上限（${maxFullBytes / (1024 * 1024)} MB）")
+                            error(AppStrings.get(R.string.err_thumb_limit, maxFullBytes / (1024 * 1024)))
                         }
                         out.write(buf, 0, read)
                     }
                     currentCoroutineContext().ensureActive()
-                    decodeFull(out.toByteArray()) ?: error("无法解码缩略图")
+                    decodeFull(out.toByteArray()) ?: error(AppStrings.get(R.string.err_thumb_decode))
                 }
             }
         }
@@ -821,7 +823,7 @@ class WebDavRepository : RemoteFileRepository {
     ): Result<ByteArray> = withContext(Dispatchers.IO) {
         withReadPriority(priority) {
             runCatching {
-                val config = configRegistry[connectionId] ?: error("远程连接配置不存在")
+                val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_remote_config_missing))
                 val url = buildUrl(config, remotePath, isDirectory = false)
                 val req = requestBuilder(config, url).get().build()
                 val call = clientFor(config).newCall(req)
@@ -829,11 +831,11 @@ class WebDavRepository : RemoteFileRepository {
                     if (!resp.isSuccessful) {
                         throw WebDavHttpException(resp.code, httpStatusMessage(resp.code))
                     }
-                    val body = resp.body ?: error("响应体为空")
+                    val body = resp.body ?: error(AppStrings.get(R.string.err_empty_response_body))
                     val expectedLen = body.contentLength()
                     if (expectedLen > maxBytes.toLong()) {
                         call.cancel()
-                        error("文件超过内存预览上限（${FileFormatters.formatBytes(maxBytes.toLong())}）")
+                        error(AppStrings.get(R.string.err_preview_mem_limit, FileFormatters.formatBytes(maxBytes.toLong())))
                     }
                     val cap = if (expectedLen > 0L) expectedLen.toInt() else 256 * 1024
                     val out = ByteArrayOutputStream(cap)
@@ -848,7 +850,7 @@ class WebDavRepository : RemoteFileRepository {
                         total += read
                         if (total > maxBytes) {
                             call.cancel()
-                            error("文件超过内存预览上限（${FileFormatters.formatBytes(maxBytes.toLong())}）")
+                            error(AppStrings.get(R.string.err_preview_mem_limit, FileFormatters.formatBytes(maxBytes.toLong())))
                         }
                         out.write(buf, 0, read)
                     }
@@ -863,7 +865,7 @@ class WebDavRepository : RemoteFileRepository {
         remotePath: String,
         offset: Long,
     ): RemoteStream {
-        val config = configRegistry[connectionId] ?: error("远程连接配置不存在")
+        val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_remote_config_missing))
         val url = buildUrl(config, remotePath, isDirectory = false)
         val start = offset.coerceAtLeast(0L)
         val builder = requestBuilder(config, url).get()
@@ -886,7 +888,7 @@ class WebDavRepository : RemoteFileRepository {
             if (code !in 200..299) {
                 throw WebDavHttpException(code, httpStatusMessage(code))
             }
-            val body = resp.body ?: throw IOException("响应体为空")
+            val body = resp.body ?: throw IOException(AppStrings.get(R.string.err_empty_response_body))
             val totalLength = if (code == 206) {
                 parseContentRangeTotal(resp.header("Content-Range")).let { parsed ->
                     if (parsed >= 0L) parsed else {
@@ -942,7 +944,7 @@ class WebDavRepository : RemoteFileRepository {
         remotePath: String,
         knownLength: Long,
     ): RemoteRandomAccessHandle {
-        val config = configRegistry[connectionId] ?: error("远程连接配置不存在")
+        val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_remote_config_missing))
         val url = buildUrl(config, remotePath, isDirectory = false)
         val client = clientFor(config)
         return object : RemoteRandomAccessHandle {
@@ -1101,7 +1103,7 @@ class WebDavRepository : RemoteFileRepository {
         content: String,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val config = configRegistry[connectionId] ?: error("远程连接配置不存在")
+            val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_remote_config_missing))
             val url = buildUrl(config, remotePath, isDirectory = false)
             val body = content.toByteArray(Charsets.UTF_8).toRequestBody(TEXT_MEDIA_TYPE)
             val req = requestBuilder(config, url).put(body).build()
@@ -1119,7 +1121,7 @@ class WebDavRepository : RemoteFileRepository {
         name: String,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            require(name.isNotBlank()) { "名称不能为空" }
+            require(name.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val relPath = SmbPathUtils.childPath(parentRelativePath, name.trim())
             val url = buildUrl(config, relPath, isDirectory = true)
             val req = requestBuilder(config, url).method("MKCOL", EMPTY_BODY).build()
@@ -1137,7 +1139,7 @@ class WebDavRepository : RemoteFileRepository {
         name: String,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            require(name.isNotBlank()) { "名称不能为空" }
+            require(name.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val relPath = SmbPathUtils.childPath(parentRelativePath, name.trim())
             val url = buildUrl(config, relPath, isDirectory = false)
             val req = requestBuilder(config, url).put(EMPTY_BODY).build()
@@ -1157,7 +1159,7 @@ class WebDavRepository : RemoteFileRepository {
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val clean = newName.trim()
-            require(clean.isNotBlank()) { "名称不能为空" }
+            require(clean.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val srcUrl = buildUrl(config, relativePath, isDirectory = isDirectory)
             val parent = SmbPathUtils.parentPath(relativePath)
             val destUrl = buildUrl(config, SmbPathUtils.childPath(parent, clean), isDirectory = isDirectory)

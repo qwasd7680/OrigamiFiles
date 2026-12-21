@@ -1,5 +1,8 @@
 package com.origami.files.ui.screens.preview
 
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -74,7 +77,7 @@ fun ApkPreviewSheet(
                 )
                 Spacer(Modifier.height(AppSpace.space4))
                 Text(
-                    text = metadata?.packageName ?: "安装包文件",
+                    text = metadata?.packageName ?: stringResource(R.string.apk_default_sub),
                     style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurfaceVariant,
                 )
@@ -92,20 +95,20 @@ fun ApkPreviewSheet(
                 ) {
                     Icon(Icons.Rounded.InstallMobile, null)
                     Spacer(Modifier.padding(AppSpace.space4))
-                    Text("安装应用")
+                    Text(stringResource(R.string.apk_install_btn))
                 }
 
-                ListSectionHeader(title = "安装包信息", topPadding = AppSpace.space22)
+                ListSectionHeader(title = stringResource(R.string.apk_section_info), topPadding = AppSpace.space22)
                 GroupedListSection {
-                    PrismListRow(title = "版本", value = metadata?.let { "${it.versionName} (${it.versionCode})" } ?: "未知")
+                    PrismListRow(title = stringResource(R.string.apk_version), value = metadata?.let { "${it.versionName} (${it.versionCode})" } ?: stringResource(R.string.common_unknown))
                     ListRowDivider()
-                    PrismListRow(title = "文件大小", value = FileFormatters.formatBytes(item.sizeBytes))
+                    PrismListRow(title = stringResource(R.string.apk_file_size), value = FileFormatters.formatBytes(item.sizeBytes))
                     ListRowDivider()
-                    PrismListRow(title = "最低系统", value = metadata?.minSdk?.takeIf { it > 0 }?.let { "API $it" } ?: "未知")
+                    PrismListRow(title = stringResource(R.string.apk_min_sdk), value = metadata?.minSdk?.takeIf { it > 0 }?.let { "API $it" } ?: stringResource(R.string.common_unknown))
                 }
 
                 if (!metadata?.permissions.isNullOrEmpty()) {
-                    ListSectionHeader(title = "申请权限（${metadata!!.permissions.size}）", topPadding = AppSpace.space22)
+                    ListSectionHeader(title = stringResource(R.string.apk_permissions, metadata!!.permissions.size), topPadding = AppSpace.space22)
                     GroupedListSection {
                         metadata.permissions.take(15).forEachIndexed { idx, perm ->
                             PrismListRow(

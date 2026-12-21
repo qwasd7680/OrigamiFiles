@@ -1,5 +1,7 @@
 package com.origami.files.ui.screens
 
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import com.origami.files.data.BannerTone
 import com.origami.files.data.FileItem
 import com.origami.files.data.PreferencesRepository
@@ -45,7 +47,7 @@ internal class ConnectionController(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (_: Exception) {
-            showBanner("无法安全保存连接，原配置未更改", BannerTone.ERROR)
+            showBanner(AppStrings.get(R.string.banner_conn_save_fail), BannerTone.ERROR)
             false
         }
 
@@ -55,7 +57,7 @@ internal class ConnectionController(
                 if (old.any { it.id == config.id }) old.map { if (it.id == config.id) config else it }
                 else old + config
             }) return@launch
-            showBanner("已保存 ${config.protocol.label} 连接：${config.displayLabel}", BannerTone.SUCCESS)
+            showBanner(AppStrings.get(R.string.banner_conn_saved, config.protocol.label, config.displayLabel), BannerTone.SUCCESS)
             if (openAfterSave) {
                 openSaved(config)
             }
@@ -70,7 +72,7 @@ internal class ConnectionController(
             downloadSmbFile(item, announce = targets.size == 1)
         }
         if (targets.size > 1) {
-            showBanner("已加入 ${targets.size} 项下载队列", BannerTone.INFO)
+            showBanner(AppStrings.get(R.string.banner_dl_queued_multi, targets.size), BannerTone.INFO)
         }
     }
 
@@ -102,7 +104,7 @@ internal class ConnectionController(
                 queue.addLast(Triple(SmbPathUtils.normalize(relPath), rootDir, 0))
                 while (queue.isNotEmpty()) {
                     currentCoroutineContext().ensureActive()
-                    if (isCancelled()) throw kotlinx.coroutines.CancellationException("下载已取消")
+                    if (isCancelled()) throw kotlinx.coroutines.CancellationException(AppStrings.get(R.string.err_download_cancelled))
                     val (curRemote, curLocal, depth) = queue.removeFirst()
                     if (depth > 16) continue
                     if (!visited.add(curRemote)) continue
@@ -135,7 +137,7 @@ internal class ConnectionController(
                 var downloaded = 0
                 for ((childRemote, localTarget, expectedSize) in filesToDownload) {
                     currentCoroutineContext().ensureActive()
-                    if (isCancelled()) throw kotlinx.coroutines.CancellationException("下载已取消")
+                    if (isCancelled()) throw kotlinx.coroutines.CancellationException(AppStrings.get(R.string.err_download_cancelled))
                     localTarget.parentFile?.mkdirs()
                     StagedOutput(localTarget).use { stage ->
                         repo.downloadToLocal(
@@ -146,14 +148,14 @@ internal class ConnectionController(
                             isCancelled = isCancelled,
                         ).getOrThrow()
                         currentCoroutineContext().ensureActive()
-                        check(expectedSize <= 0L || stage.file.length() == expectedSize) { "文件长度不符：${localTarget.name}" }
+                        check(expectedSize <= 0L || stage.file.length() == expectedSize) { "${AppStrings.get(R.string.err_file_size_mismatch)}: ${localTarget.name}" }
                         stage.publish()
                     }
                     downloaded++
                 }
                 downloaded
             }
-            if (announce) showBanner("已加入文件夹下载队列：${item.name}", BannerTone.INFO)
+            if (announce) showBanner(AppStrings.get(R.string.banner_dl_queued_folder, item.name), BannerTone.INFO)
             return
         }
 
@@ -166,7 +168,7 @@ internal class ConnectionController(
         ) { temp, onBytes, isCancelled ->
             remoteFiles[smbCfg.protocol].downloadToLocal(smbCfg, relPath, temp, onBytes = onBytes, isCancelled = isCancelled)
         }
-        if (announce) showBanner("已加入下载队列：${item.name}", BannerTone.INFO)
+        if (announce) showBanner(AppStrings.get(R.string.banner_dl_queued_file, item.name), BannerTone.INFO)
     }
 
     fun deleteSmbConnection(id: String) {
@@ -174,7 +176,7 @@ internal class ConnectionController(
             if (!changeConnections { old -> old.filterNot { it.id == id } }) return@launch
             withContext(Dispatchers.IO) { remoteFiles.close(id) }
             onDeleted(id)
-            showBanner("已删除远程连接", BannerTone.INFO)
+            showBanner(AppStrings.get(R.string.banner_conn_deleted), BannerTone.INFO)
         }
     }
 

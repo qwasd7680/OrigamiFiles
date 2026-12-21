@@ -1,53 +1,71 @@
 package com.origami.files.ui.theme
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 
-enum class ThemeMode(val label: String) {
-    SYSTEM("自动"),
-    LIGHT("浅色"),
-    DARK("深色"),
+enum class ThemeMode(@StringRes val labelRes: Int) {
+    SYSTEM(R.string.theme_mode_system),
+    LIGHT(R.string.theme_mode_light),
+    DARK(R.string.theme_mode_dark);
+
+    val label: String get() = AppStrings.get(labelRes)
 }
 
-enum class ColorStyle(val label: String, val description: String) {
-    VIVID("鲜明", "种子色为主角"),
-    TINTED("沉浸", "背景带主题色相"),
-    SOFT("柔和", "温和低饱和"),
-    MONOCHROME("单色", "纯粹灰阶明度"),
+enum class ColorStyle(@StringRes val labelRes: Int, @StringRes val descriptionRes: Int) {
+    VIVID(R.string.color_style_vivid, R.string.color_style_vivid_desc),
+    TINTED(R.string.color_style_tinted, R.string.color_style_tinted_desc),
+    SOFT(R.string.color_style_soft, R.string.color_style_soft_desc),
+    MONOCHROME(R.string.color_style_mono, R.string.color_style_mono_desc);
+
+    val label: String get() = AppStrings.get(labelRes)
+    val description: String get() = AppStrings.get(descriptionRes)
 }
 
-enum class LiquidGlassMode(val label: String) {
-    NONE("无"),
-    STANDARD("标准"),
-    ULTRA("超高"),
+enum class LiquidGlassMode(@StringRes val labelRes: Int) {
+    NONE(R.string.glass_none),
+    STANDARD(R.string.glass_standard),
+    ULTRA(R.string.glass_ultra);
+
+    val label: String get() = AppStrings.get(labelRes)
 }
 
-enum class NavBarStyle(val label: String) {
-    FLOATING("悬浮"),
-    DOCKED("停靠"),
+enum class NavBarStyle(@StringRes val labelRes: Int) {
+    FLOATING(R.string.nav_style_floating),
+    DOCKED(R.string.nav_style_docked);
+
+    val label: String get() = AppStrings.get(labelRes)
 }
 
-enum class TabAnimation(val label: String) {
-    SLIDE("滑动"),
-    FADE("淡入淡出"),
+enum class TabAnimation(@StringRes val labelRes: Int) {
+    SLIDE(R.string.tab_anim_slide),
+    FADE(R.string.tab_anim_fade);
+
+    val label: String get() = AppStrings.get(labelRes)
 }
 
-enum class AppFontFamily(val label: String) {
-    SYSTEM("系统默认"),
-    SANS_SERIF("无衬线"),
-    SERIF("衬线"),
-    MONOSPACE("等宽"),
+enum class AppFontFamily(@StringRes val labelRes: Int) {
+    SYSTEM(R.string.font_system),
+    SANS_SERIF(R.string.font_sans),
+    SERIF(R.string.font_serif),
+    MONOSPACE(R.string.font_mono);
+
+    val label: String get() = AppStrings.get(labelRes)
 }
 
-enum class DashboardCardId(val title: String, val fillsRow: Boolean) {
-    STORAGE_HERO("内部存储", true),
-    INSIGHTS("存储分析", true),
-    CATEGORIES("分类", true),
-    QUICK_TOGGLES("快捷开关", true),
-    VOLUMES("存储设备", false),
-    TRANSFERS("传输任务", true),
-    NETWORK_SMB("网络共享 (SMB)", true),
-    RECENT("最近文件", true),
+enum class DashboardCardId(@StringRes val titleRes: Int, val fillsRow: Boolean) {
+    STORAGE_HERO(R.string.card_storage_hero, true),
+    INSIGHTS(R.string.card_insights, true),
+    CATEGORIES(R.string.card_categories, true),
+    QUICK_TOGGLES(R.string.card_quick_toggles, true),
+    VOLUMES(R.string.card_volumes, false),
+    TRANSFERS(R.string.card_transfers, true),
+    NETWORK_SMB(R.string.card_network_smb, true),
+    RECENT(R.string.card_recent, true);
+
+    val title: String get() = AppStrings.get(titleRes)
 }
 
 val DefaultBrandSeedColor = Color(0xFFF44847)

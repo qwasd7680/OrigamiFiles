@@ -1,6 +1,8 @@
 package com.origami.files.data
 
 import com.jcraft.jsch.ChannelSftp
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import com.jcraft.jsch.JSch
 import com.jcraft.jsch.Session
 import com.origami.files.ui.theme.FileCategory
@@ -39,22 +41,22 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
             val msg = t.message.orEmpty()
             return when {
                 t is UnknownHostException || t.cause is UnknownHostException ->
-                    "找不到主机地址，请检查 IP 或主机名"
+                    AppStrings.get(R.string.err_host_not_found)
                 t is ConnectException || t.cause is ConnectException ->
-                    "连接被拒绝，请确认服务已开启且端口正确"
+                    AppStrings.get(R.string.err_conn_refused)
                 t is SocketTimeoutException || t.cause is SocketTimeoutException ->
-                    "连接超时，请确认设备与服务器网络互通"
+                    AppStrings.get(R.string.err_conn_timeout)
                 msg.contains("Auth fail", ignoreCase = true) ||
                     msg.contains("530", ignoreCase = true) ||
                     msg.contains("Login incorrect", ignoreCase = true) ->
-                    "用户名或密码错误"
+                    AppStrings.get(R.string.err_auth_failed)
                 msg.contains("550", ignoreCase = true) ||
                     msg.contains("Permission denied", ignoreCase = true) ->
-                    "没有访问权限或目标不存在"
+                    AppStrings.get(R.string.err_no_permission_or_missing)
                 msg.contains("No such file", ignoreCase = true) ->
-                    "目标文件或文件夹不存在"
+                    AppStrings.get(R.string.err_target_missing)
                 msg.isNotBlank() -> msg
-                else -> "远程连接失败"
+                else -> AppStrings.get(R.string.err_remote_conn_failed)
             }
         }
 
@@ -154,12 +156,12 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
             client.connect(config.host.trim(), config.port)
             val reply = client.replyCode
             if (!FTPReply.isPositiveCompletion(reply)) {
-                error("FTP 服务器拒绝连接（$reply）")
+                error(AppStrings.get(R.string.err_ftp_rejected, reply))
             }
             val user = if (config.anonymous) "anonymous" else config.username.ifBlank { "anonymous" }
             val pass = if (config.anonymous) "anonymous@origami" else config.password
             if (!client.login(user, pass)) {
-                error("530 用户名或密码错误")
+                error(AppStrings.get(R.string.err_auth_failed_530))
             }
             client.soTimeout = 25_000
             if (config.passiveMode) client.enterLocalPassiveMode() else client.enterLocalActiveMode()
@@ -224,7 +226,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                 expected = fingerprint
             }
         }
-        error("主机指纹验证失败")
+        error(AppStrings.get(R.string.err_host_fingerprint_failed))
     }
 
     private suspend fun getOrOpenSftpSession(config: SmbConnectionConfig): Session {
@@ -319,8 +321,8 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                         runCatching { session.disconnect() }
                     }
                 }
-                RemoteProtocol.SMB -> error("请使用 SMB 仓储")
-                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
+                RemoteProtocol.SMB -> error(AppStrings.get(R.string.err_use_smb_repo))
+                RemoteProtocol.WEBDAV -> error(AppStrings.get(R.string.err_use_webdav_repo))
             }
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
@@ -392,8 +394,8 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                             )
                         }
                 }
-                RemoteProtocol.SMB -> error("请使用 SMB 仓储")
-                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
+                RemoteProtocol.SMB -> error(AppStrings.get(R.string.err_use_smb_repo))
+                RemoteProtocol.WEBDAV -> error(AppStrings.get(R.string.err_use_webdav_repo))
             }
             FileSorter.sort(items, sortField, sortAscending, smartNumericSort).items
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
@@ -410,12 +412,12 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
     ): Result<T> = withContext(Dispatchers.IO) {
         withReadPriority(SmbReadPriority.THUMBNAIL) {
             runCatching {
-                val config = configRegistry[connectionId] ?: error("远程连接配置不存在")
+                val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_remote_config_missing))
                 val absPath = resolveRemotePath(config, remotePath)
                 when (config.protocol) {
                     RemoteProtocol.FTP -> withFtp(config) { ftp ->
                         val stream = ftp.retrieveFileStream(absPath)
-                            ?: error("无法打开远程文件（${ftp.replyCode}）")
+                            ?: error(AppStrings.get(R.string.err_ftp_open_failed, ftp.replyCode))
                         var finishedCleanly = false
                         try {
                             val headerOut = ByteArrayOutputStream(maxHeaderBytes)
@@ -453,17 +455,17 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                                 if (read <= 0) break
                                 total += read
                                 if (total > maxFullBytes) {
-                                    error("文件超过缩略图预览上限（${maxFullBytes / (1024 * 1024)} MB）")
+                                    error(AppStrings.get(R.string.err_thumb_limit, maxFullBytes / (1024 * 1024)))
                                 }
                                 out.write(buf, 0, read)
                             }
                             stream.close()
                             if (!ftp.completePendingCommand()) {
-                                error("FTP 读取未正常完成")
+                                error(AppStrings.get(R.string.err_ftp_read_incomplete))
                             }
                             finishedCleanly = true
                             currentCoroutineContext().ensureActive()
-                            decodeFull(out.toByteArray()) ?: error("无法解码缩略图")
+                            decodeFull(out.toByteArray()) ?: error(AppStrings.get(R.string.err_thumb_decode))
                         } finally {
                             if (!finishedCleanly) {
                                 runCatching { stream.close() }
@@ -501,16 +503,16 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                                 if (read <= 0) break
                                 total += read
                                 if (total > maxFullBytes) {
-                                    error("文件超过缩略图预览上限（${maxFullBytes / (1024 * 1024)} MB）")
+                                    error(AppStrings.get(R.string.err_thumb_limit, maxFullBytes / (1024 * 1024)))
                                 }
                                 out.write(buf, 0, read)
                             }
                             currentCoroutineContext().ensureActive()
-                            decodeFull(out.toByteArray()) ?: error("无法解码缩略图")
+                            decodeFull(out.toByteArray()) ?: error(AppStrings.get(R.string.err_thumb_decode))
                         }
                     }
-                    RemoteProtocol.SMB -> error("请使用 SMB 仓储")
-                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
+                    RemoteProtocol.SMB -> error(AppStrings.get(R.string.err_use_smb_repo))
+                RemoteProtocol.WEBDAV -> error(AppStrings.get(R.string.err_use_webdav_repo))
                 }
             }
         }
@@ -525,12 +527,12 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
     ): Result<ByteArray> = withContext(Dispatchers.IO) {
         withReadPriority(priority) {
             runCatching {
-                val config = configRegistry[connectionId] ?: error("远程连接配置不存在")
+                val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_remote_config_missing))
                 val absPath = resolveRemotePath(config, remotePath)
                 when (config.protocol) {
                     RemoteProtocol.FTP -> withFtp(config) { ftp ->
                         val stream = ftp.retrieveFileStream(absPath)
-                            ?: error("无法打开远程文件（${ftp.replyCode}）")
+                            ?: error(AppStrings.get(R.string.err_ftp_open_failed, ftp.replyCode))
                         var finishedCleanly = false
                         try {
                             val out = ByteArrayOutputStream(256 * 1024)
@@ -542,11 +544,11 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                                 val read = stream.read(buf)
                                 if (read <= 0) break
                                 total += read
-                                if (total > maxBytes) error("文件超过内存预览上限（${FileFormatters.formatBytes(maxBytes.toLong())}）")
+                                if (total > maxBytes) error(AppStrings.get(R.string.err_preview_mem_limit, FileFormatters.formatBytes(maxBytes.toLong())))
                                 out.write(buf, 0, read)
                             }
                             stream.close()
-                            if (!ftp.completePendingCommand()) error("FTP 读取未正常完成")
+                            if (!ftp.completePendingCommand()) error(AppStrings.get(R.string.err_ftp_read_incomplete))
                             finishedCleanly = true
                             out.toByteArray()
                         } finally {
@@ -560,7 +562,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                     RemoteProtocol.SFTP -> withSftpChannel(config) { ch ->
                         val expectedSize = runCatching { ch.stat(absPath).size }.getOrDefault(0L)
                         if (expectedSize > maxBytes) {
-                            error("文件超过内存预览上限（${FileFormatters.formatBytes(maxBytes.toLong())}）")
+                            error(AppStrings.get(R.string.err_preview_mem_limit, FileFormatters.formatBytes(maxBytes.toLong())))
                         }
                         val cap = if (expectedSize > 0L) expectedSize.toInt() else 256 * 1024
                         ch.get(absPath).use { input ->
@@ -573,14 +575,14 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                                 val read = input.read(buf)
                                 if (read <= 0) break
                                 total += read
-                                if (total > maxBytes) error("文件超过内存预览上限（${FileFormatters.formatBytes(maxBytes.toLong())}）")
+                                if (total > maxBytes) error(AppStrings.get(R.string.err_preview_mem_limit, FileFormatters.formatBytes(maxBytes.toLong())))
                                 out.write(buf, 0, read)
                             }
                             out.toByteArray()
                         }
                     }
-                    RemoteProtocol.SMB -> error("请使用 SMB 仓储")
-                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
+                    RemoteProtocol.SMB -> error(AppStrings.get(R.string.err_use_smb_repo))
+                RemoteProtocol.WEBDAV -> error(AppStrings.get(R.string.err_use_webdav_repo))
                 }
             }
         }
@@ -610,7 +612,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
         remotePath: String,
         offset: Long,
     ): RemoteInputStreamHandle {
-        val config = configRegistry[connectionId] ?: error("远程连接配置不存在")
+        val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_remote_config_missing))
         val absPath = resolveRemotePath(config, remotePath)
         return when (config.protocol) {
             RemoteProtocol.SFTP -> {
@@ -637,7 +639,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                         client.restartOffset = offset
                     }
                     val stream = client.retrieveFileStream(absPath)
-                        ?: error("无法打开 FTP 媒体流（${client.replyCode}）")
+                        ?: error(AppStrings.get(R.string.err_ftp_stream_failed, client.replyCode))
                     RemoteInputStreamHandle(stream, totalLength) {
                         disconnectFtpQuietly(client)
                     }
@@ -646,8 +648,8 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                     throw t
                 }
             }
-            RemoteProtocol.SMB -> error("请使用 SMB 仓储")
-            RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
+            RemoteProtocol.SMB -> error(AppStrings.get(R.string.err_use_smb_repo))
+            RemoteProtocol.WEBDAV -> error(AppStrings.get(R.string.err_use_webdav_repo))
         }
     }
 
@@ -666,13 +668,13 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
         content: String,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val config = configRegistry[connectionId] ?: error("远程连接配置不存在")
+            val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_remote_config_missing))
             val absPath = resolveRemotePath(config, remotePath)
             val bytes = content.toByteArray(Charsets.UTF_8)
             when (config.protocol) {
                 RemoteProtocol.FTP -> withFtp(config) { ftp ->
                     ByteArrayInputStream(bytes).use { input ->
-                        check(ftp.storeFile(absPath, input)) { "写入失败（${ftp.replyCode}）" }
+                        check(ftp.storeFile(absPath, input)) { AppStrings.get(R.string.err_write_failed_code, ftp.replyCode) }
                     }
                 }
                 RemoteProtocol.SFTP -> withSftpChannel(config) { ch ->
@@ -680,8 +682,8 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                         ch.put(input, absPath)
                     }
                 }
-                RemoteProtocol.SMB -> error("请使用 SMB 仓储")
-                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
+                RemoteProtocol.SMB -> error(AppStrings.get(R.string.err_use_smb_repo))
+                RemoteProtocol.WEBDAV -> error(AppStrings.get(R.string.err_use_webdav_repo))
             }
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
@@ -699,7 +701,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
             when (config.protocol) {
                 RemoteProtocol.FTP -> withFtp(config) { ftp ->
                     val stream = ftp.retrieveFileStream(absPath)
-                        ?: error("下载失败（${ftp.replyCode}）")
+                        ?: error(AppStrings.get(R.string.err_download_failed_code, ftp.replyCode))
                     var finishedCleanly = false
                     try {
                         stream.use { input ->
@@ -721,7 +723,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                             }
                             finishedCleanly = true
                         } else {
-                            check(ftp.completePendingCommand()) { "FTP 下载未正常完成" }
+                            check(ftp.completePendingCommand()) { AppStrings.get(R.string.err_ftp_download_incomplete) }
                             finishedCleanly = true
                         }
                     } finally {
@@ -745,8 +747,8 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                         }
                     }
                 }
-                RemoteProtocol.SMB -> error("请使用 SMB 仓储")
-                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
+                RemoteProtocol.SMB -> error(AppStrings.get(R.string.err_use_smb_repo))
+                RemoteProtocol.WEBDAV -> error(AppStrings.get(R.string.err_use_webdav_repo))
             }
             destFile
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
@@ -758,15 +760,15 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
         name: String,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            require(name.isNotBlank()) { "名称不能为空" }
+            require(name.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val absPath = resolveRemotePath(config, SmbPathUtils.childPath(parentRelativePath, name.trim()))
             when (config.protocol) {
                 RemoteProtocol.FTP -> withFtp(config) { ftp ->
-                    check(ftp.makeDirectory(absPath)) { "创建文件夹失败（${ftp.replyCode}）" }
+                    check(ftp.makeDirectory(absPath)) { AppStrings.get(R.string.err_mkdir_failed_code, ftp.replyCode) }
                 }
                 RemoteProtocol.SFTP -> withSftpChannel(config) { ch -> ch.mkdir(absPath) }
-                RemoteProtocol.SMB -> error("请使用 SMB 仓储")
-                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
+                RemoteProtocol.SMB -> error(AppStrings.get(R.string.err_use_smb_repo))
+                RemoteProtocol.WEBDAV -> error(AppStrings.get(R.string.err_use_webdav_repo))
             }
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
@@ -777,12 +779,12 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
         name: String,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            require(name.isNotBlank()) { "名称不能为空" }
+            require(name.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val absPath = resolveRemotePath(config, SmbPathUtils.childPath(parentRelativePath, name.trim()))
             when (config.protocol) {
                 RemoteProtocol.FTP -> withFtp(config) { ftp ->
                     ByteArrayInputStream(ByteArray(0)).use { input ->
-                        check(ftp.storeFile(absPath, input)) { "创建文件失败（${ftp.replyCode}）" }
+                        check(ftp.storeFile(absPath, input)) { AppStrings.get(R.string.err_mkfile_failed_code, ftp.replyCode) }
                     }
                 }
                 RemoteProtocol.SFTP -> withSftpChannel(config) { ch ->
@@ -790,8 +792,8 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                         ch.put(input, absPath)
                     }
                 }
-                RemoteProtocol.SMB -> error("请使用 SMB 仓储")
-                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
+                RemoteProtocol.SMB -> error(AppStrings.get(R.string.err_use_smb_repo))
+                RemoteProtocol.WEBDAV -> error(AppStrings.get(R.string.err_use_webdav_repo))
             }
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
@@ -804,17 +806,17 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val clean = newName.trim()
-            require(clean.isNotBlank()) { "名称不能为空" }
+            require(clean.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val src = resolveRemotePath(config, relativePath)
             val parent = SmbPathUtils.parentPath(relativePath)
             val dest = resolveRemotePath(config, SmbPathUtils.childPath(parent, clean))
             when (config.protocol) {
                 RemoteProtocol.FTP -> withFtp(config) { ftp ->
-                    check(ftp.rename(src, dest)) { "重命名失败（${ftp.replyCode}）" }
+                    check(ftp.rename(src, dest)) { AppStrings.get(R.string.err_rename_failed_code, ftp.replyCode) }
                 }
                 RemoteProtocol.SFTP -> withSftpChannel(config) { ch -> ch.rename(src, dest) }
-                RemoteProtocol.SMB -> error("请使用 SMB 仓储")
-                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
+                RemoteProtocol.SMB -> error(AppStrings.get(R.string.err_use_smb_repo))
+                RemoteProtocol.WEBDAV -> error(AppStrings.get(R.string.err_use_webdav_repo))
             }
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
@@ -831,7 +833,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                     if (isDirectory) {
                         deleteFtpRecursive(ftp, absPath)
                     } else {
-                        check(ftp.deleteFile(absPath)) { "删除失败（${ftp.replyCode}）" }
+                        check(ftp.deleteFile(absPath)) { AppStrings.get(R.string.err_delete_failed_code, ftp.replyCode) }
                     }
                 }
                 RemoteProtocol.SFTP -> withSftpChannel(config) { ch ->
@@ -841,8 +843,8 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                         ch.rm(absPath)
                     }
                 }
-                RemoteProtocol.SMB -> error("请使用 SMB 仓储")
-                RemoteProtocol.WEBDAV -> error("请使用 WebDAV 仓储")
+                RemoteProtocol.SMB -> error(AppStrings.get(R.string.err_use_smb_repo))
+                RemoteProtocol.WEBDAV -> error(AppStrings.get(R.string.err_use_webdav_repo))
             }
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
@@ -854,7 +856,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
             val childPath = if (path == "/") "/${child.name}" else "$path/${child.name}"
             if (child.isDirectory) deleteFtpRecursive(ftp, childPath) else ftp.deleteFile(childPath)
         }
-        check(ftp.removeDirectory(path)) { "删除文件夹失败（${ftp.replyCode}）" }
+        check(ftp.removeDirectory(path)) { AppStrings.get(R.string.err_rmdir_failed_code, ftp.replyCode) }
     }
 
     private fun deleteSftpRecursive(ch: ChannelSftp, path: String) {

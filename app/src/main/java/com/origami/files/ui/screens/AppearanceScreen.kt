@@ -1,5 +1,8 @@
 package com.origami.files.ui.screens
 
+import androidx.compose.ui.res.stringResource
+import com.origami.files.R
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -122,11 +125,11 @@ fun AppearanceScreen(
             ) {
                 GlassCircleButton(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = "返回",
+                    contentDescription = stringResource(R.string.common_back),
                     onClick = onBack,
                 )
                 Text(
-                    text = "外观与主题",
+                    text = stringResource(R.string.settings_appearance_title),
                     style = AppText.PAGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurface,
                 )
@@ -158,16 +161,16 @@ fun AppearanceScreen(
         // 2. Theme Mode
         item {
             Column {
-                InfoSectionHeader(title = "主题模式", icon = Icons.Rounded.Brightness4)
+                InfoSectionHeader(title = stringResource(R.string.appearance_theme_mode), icon = Icons.Rounded.Brightness4)
                 PreviewChoiceGroup(
                     choices = listOf(
-                        PreviewChoice(ThemeMode.SYSTEM, "自动") {
+                        PreviewChoice(ThemeMode.SYSTEM, stringResource(R.string.theme_mode_system)) {
                             MiniSplitScreen(lightScheme, darkScheme, isFloating, hasGlass)
                         },
-                        PreviewChoice(ThemeMode.LIGHT, "浅色") {
+                        PreviewChoice(ThemeMode.LIGHT, stringResource(R.string.theme_mode_light)) {
                             MiniScreen(lightScheme, isDark = false, isFloating, hasGlass)
                         },
-                        PreviewChoice(ThemeMode.DARK, "深色") {
+                        PreviewChoice(ThemeMode.DARK, stringResource(R.string.theme_mode_dark)) {
                             MiniScreen(darkScheme, isDark = true, isFloating, hasGlass)
                         },
                     ),
@@ -180,13 +183,13 @@ fun AppearanceScreen(
         // 3. Pure Black (OLED)
         item {
             Column {
-                InfoSectionHeader(title = "纯黑模式（OLED）", icon = Icons.Rounded.Contrast)
+                InfoSectionHeader(title = stringResource(R.string.appearance_oled_title), icon = Icons.Rounded.Contrast)
                 PreviewChoiceGroup(
                     choices = listOf(
-                        PreviewChoice(false, "标准深色") {
+                        PreviewChoice(false, stringResource(R.string.appearance_dark_standard)) {
                             MiniScreen(darkStandard, isDark = true, isFloating, hasGlass)
                         },
-                        PreviewChoice(true, "纯黑") {
+                        PreviewChoice(true, stringResource(R.string.appearance_dark_black)) {
                             MiniScreen(darkAmoled, isDark = true, isFloating, hasGlass)
                         },
                     ),
@@ -199,7 +202,7 @@ fun AppearanceScreen(
         // 4. Seed Color + 4 ColorStyles
         item {
             Column {
-                InfoSectionHeader(title = "主题色与配色风格", icon = Icons.Rounded.Palette)
+                InfoSectionHeader(title = stringResource(R.string.appearance_colors_title), icon = Icons.Rounded.Palette)
                 GroupedListSection {
                     Column(
                         modifier = Modifier
@@ -231,7 +234,7 @@ fun AppearanceScreen(
                             ) {
                                 Icon(
                                     Icons.Rounded.AutoAwesome,
-                                    contentDescription = "壁纸取色",
+                                    contentDescription = stringResource(R.string.appearance_wallpaper_color),
                                     tint = scheme.onPrimaryContainer,
                                     modifier = Modifier.size(AppSpace.space18),
                                 )
@@ -257,7 +260,7 @@ fun AppearanceScreen(
                                     if (selected) {
                                         Icon(
                                             Icons.Rounded.Check,
-                                            contentDescription = "已选",
+                                            contentDescription = stringResource(R.string.common_selected_short),
                                             tint = Color.White,
                                             modifier = Modifier.size(AppSpace.space18),
                                         )
@@ -276,7 +279,7 @@ fun AppearanceScreen(
                                 FilterChip(
                                     selected = settings.colorStyle == style,
                                     onClick = { onUpdateTheme { it.copy(colorStyle = style) } },
-                                    label = { Text(style.label) },
+                                    label = { Text(stringResource(style.labelRes)) },
                                     shape = AppShapes.Full,
                                 )
                             }
@@ -289,13 +292,13 @@ fun AppearanceScreen(
         // 5. Navigation Bar Style
         item {
             Column {
-                InfoSectionHeader(title = "导航栏样式", icon = Icons.Rounded.Layers)
+                InfoSectionHeader(title = stringResource(R.string.appearance_navbar_style), icon = Icons.Rounded.Layers)
                 PreviewChoiceGroup(
                     choices = listOf(
-                        PreviewChoice(NavBarStyle.FLOATING, "悬浮") {
+                        PreviewChoice(NavBarStyle.FLOATING, stringResource(R.string.nav_style_floating)) {
                             MiniScreen(scheme, AppTheme.isDark, floatingBar = true, liquidGlass = hasGlass)
                         },
-                        PreviewChoice(NavBarStyle.DOCKED, "停靠") {
+                        PreviewChoice(NavBarStyle.DOCKED, stringResource(R.string.nav_style_docked)) {
                             MiniScreen(scheme, AppTheme.isDark, floatingBar = false, liquidGlass = false)
                         },
                     ),
@@ -308,13 +311,13 @@ fun AppearanceScreen(
         // 6. Tab Animation
         item {
             Column {
-                InfoSectionHeader(title = "标签页动画", icon = Icons.Rounded.Animation)
+                InfoSectionHeader(title = stringResource(R.string.appearance_tab_anim), icon = Icons.Rounded.Animation)
                 PreviewChoiceGroup(
                     choices = listOf(
-                        PreviewChoice(TabAnimation.SLIDE, "滑动") {
+                        PreviewChoice(TabAnimation.SLIDE, stringResource(R.string.tab_anim_slide)) {
                             MiniScreen(scheme, AppTheme.isDark, isFloating, hasGlass, midTabAnimation = TabAnimation.SLIDE)
                         },
-                        PreviewChoice(TabAnimation.FADE, "淡入淡出") {
+                        PreviewChoice(TabAnimation.FADE, stringResource(R.string.tab_anim_fade)) {
                             MiniScreen(scheme, AppTheme.isDark, isFloating, hasGlass, midTabAnimation = TabAnimation.FADE)
                         },
                     ),
@@ -327,16 +330,16 @@ fun AppearanceScreen(
         // 7. Liquid Glass Mode (3 tiers)
         item {
             Column {
-                InfoSectionHeader(title = "液态玻璃", icon = Icons.Rounded.BlurOn)
+                InfoSectionHeader(title = stringResource(R.string.appearance_glass_title), icon = Icons.Rounded.BlurOn)
                 PreviewChoiceGroup(
                     choices = listOf(
-                        PreviewChoice(LiquidGlassMode.NONE, "无") {
+                        PreviewChoice(LiquidGlassMode.NONE, stringResource(R.string.glass_none)) {
                             MiniScreen(scheme, AppTheme.isDark, floatingBar = true, liquidGlass = false)
                         },
-                        PreviewChoice(LiquidGlassMode.STANDARD, "标准") {
+                        PreviewChoice(LiquidGlassMode.STANDARD, stringResource(R.string.glass_standard)) {
                             MiniScreen(scheme, AppTheme.isDark, floatingBar = true, liquidGlass = true)
                         },
-                        PreviewChoice(LiquidGlassMode.ULTRA, "超高") {
+                        PreviewChoice(LiquidGlassMode.ULTRA, stringResource(R.string.glass_ultra)) {
                             MiniScreen(scheme, AppTheme.isDark, floatingBar = true, liquidGlass = true)
                         },
                     ),
@@ -349,11 +352,11 @@ fun AppearanceScreen(
         // 8. List Icons
         item {
             Column {
-                InfoSectionHeader(title = "列表图标", icon = Icons.Rounded.GridView)
+                InfoSectionHeader(title = stringResource(R.string.appearance_list_icons), icon = Icons.Rounded.GridView)
                 GroupedListSection {
                     PrismListRow(
-                        title = "彩色底板图标",
-                        subtitle = "关闭后使用素雅的线性图标",
+                        title = stringResource(R.string.appearance_filled_icons_title),
+                        subtitle = stringResource(R.string.appearance_filled_icons_sub),
                         leadingIcon = Icons.Rounded.ColorLens,
                         leadingPlateColor = scheme.primary,
                         trailing = {
@@ -371,15 +374,15 @@ fun AppearanceScreen(
         // 9. Font Family
         item {
             Column {
-                InfoSectionHeader(title = "字体", icon = Icons.Rounded.FontDownload)
+                InfoSectionHeader(title = stringResource(R.string.appearance_font_title), icon = Icons.Rounded.FontDownload)
                 GroupedListSection {
                     AppFontFamily.entries.forEachIndexed { idx, font ->
                         val selected = settings.fontFamily == font
                         PrismListRow(
-                            title = font.label,
+                            title = stringResource(font.labelRes),
                             value = "Aa",
                             trailing = if (selected) {
-                                { Icon(Icons.Rounded.Check, "已选", tint = scheme.primary, modifier = Modifier.size(AppSpace.space18)) }
+                                { Icon(Icons.Rounded.Check, stringResource(R.string.common_selected_short), tint = scheme.primary, modifier = Modifier.size(AppSpace.space18)) }
                             } else null,
                             onClick = { onUpdateTheme { it.copy(fontFamily = font) } },
                         )
@@ -392,7 +395,7 @@ fun AppearanceScreen(
         // 10. Text Scale (0.8 - 1.4)
         item {
             Column {
-                InfoSectionHeader(title = "文字大小", icon = Icons.Rounded.FormatSize)
+                InfoSectionHeader(title = stringResource(R.string.appearance_text_size), icon = Icons.Rounded.FormatSize)
                 GroupedListSection {
                     Column(
                         modifier = Modifier
@@ -404,7 +407,7 @@ fun AppearanceScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = "预览文本 · Origami Files",
+                                text = stringResource(R.string.appearance_preview_text),
                                 style = AppText.BODY.style(fontFamily = AppTheme.fontFamily),
                                 color = scheme.onSurface,
                             )

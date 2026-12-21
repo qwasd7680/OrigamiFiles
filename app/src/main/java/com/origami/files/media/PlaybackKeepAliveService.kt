@@ -6,6 +6,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
+import androidx.annotation.StringRes
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
+import com.origami.files.i18n.LocaleHelper
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
@@ -48,16 +52,20 @@ data class PipSpec(
 )
 
 enum class VideoAspectMode(
-    val title: String,
-    val shortLabel: String,
-    val description: String,
+    @StringRes val titleRes: Int,
+    @StringRes val shortLabelRes: Int,
+    @StringRes val descriptionRes: Int,
 ) {
-    ADAPTIVE("自适应", "自适应", "参考主流视频网站，按画面比例自动适配"),
-    FILL_CROP("铺满裁剪", "铺满", "等比放大铺满画面，消除黑边"),
-    RATIO_16_9("16:9", "16:9", "强制以 16:9 宽屏比例显示"),
-    RATIO_4_3("4:3", "4:3", "强制以 4:3 经典比例显示"),
-    STRETCH("拉伸铺满", "拉伸", "拉伸画面填满整个播放区域"),
-    ORIGINAL("原始比例", "原始", "保持视频原始比例完整显示"),
+    ADAPTIVE(R.string.aspect_adaptive_title, R.string.aspect_adaptive_short, R.string.aspect_adaptive_desc),
+    FILL_CROP(R.string.aspect_fill_crop_title, R.string.aspect_fill_crop_short, R.string.aspect_fill_crop_desc),
+    RATIO_16_9(R.string.aspect_16_9_title, R.string.aspect_16_9_short, R.string.aspect_16_9_desc),
+    RATIO_4_3(R.string.aspect_4_3_title, R.string.aspect_4_3_short, R.string.aspect_4_3_desc),
+    STRETCH(R.string.aspect_stretch_title, R.string.aspect_stretch_short, R.string.aspect_stretch_desc),
+    ORIGINAL(R.string.aspect_original_title, R.string.aspect_original_short, R.string.aspect_original_desc);
+
+    val title: String get() = AppStrings.get(titleRes)
+    val shortLabel: String get() = AppStrings.get(shortLabelRes)
+    val description: String get() = AppStrings.get(descriptionRes)
 }
 
 /**
@@ -466,16 +474,20 @@ class PlaybackKeepAliveService : Service() {
         }
     }
 
+    override fun attachBaseContext(base: Context) {
+        super.attachBaseContext(LocaleHelper.wrapContext(base))
+    }
+
     private fun ensureChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(NotificationManager::class.java) ?: return
             if (nm.getNotificationChannel(CHANNEL_ID) == null) {
                 val channel = NotificationChannel(
                     CHANNEL_ID,
-                    "后台媒体播放",
+                    AppStrings.get(R.string.media_channel_name),
                     NotificationManager.IMPORTANCE_LOW,
                 ).apply {
-                    description = "音频与视频后台播放控制通知"
+                    description = AppStrings.get(R.string.media_channel_desc)
                     setShowBadge(false)
                     setSound(null, null)
                 }
@@ -503,9 +515,9 @@ class PlaybackKeepAliveService : Service() {
         }
 
         val stateText = if (info.isPlaying) {
-            if (info.isVideo) "视频后台播放中" else "正在播放"
+            AppStrings.get(if (info.isVideo) R.string.media_video_bg_playing else R.string.media_playing)
         } else {
-            "已暂停"
+            AppStrings.get(R.string.media_paused)
         }
         val sub = listOfNotNull(stateText, info.subtitle.takeIf { it.isNotBlank() }).joinToString(" · ")
 
@@ -527,7 +539,7 @@ class PlaybackKeepAliveService : Service() {
         var actionIndex = 0
         if (info.hasPrev) {
             builder.addAction(
-                serviceAction(android.R.drawable.ic_media_previous, "上一首", ACTION_PREV, 101),
+                serviceAction(android.R.drawable.ic_media_previous, AppStrings.get(R.string.media_prev), ACTION_PREV, 101),
             )
             compactIndices.add(actionIndex)
             actionIndex++
@@ -535,7 +547,7 @@ class PlaybackKeepAliveService : Service() {
         builder.addAction(
             serviceAction(
                 if (info.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-                if (info.isPlaying) "暂停" else "播放",
+                AppStrings.get(if (info.isPlaying) R.string.media_pause else R.string.media_play),
                 ACTION_TOGGLE,
                 102,
             ),
@@ -544,13 +556,13 @@ class PlaybackKeepAliveService : Service() {
         actionIndex++
         if (info.hasNext) {
             builder.addAction(
-                serviceAction(android.R.drawable.ic_media_next, "下一首", ACTION_NEXT, 103),
+                serviceAction(android.R.drawable.ic_media_next, AppStrings.get(R.string.media_next), ACTION_NEXT, 103),
             )
             compactIndices.add(actionIndex)
             actionIndex++
         }
         builder.addAction(
-            serviceAction(android.R.drawable.ic_menu_close_clear_cancel, "关闭", ACTION_STOP, 104),
+            serviceAction(android.R.drawable.ic_menu_close_clear_cancel, AppStrings.get(R.string.common_close), ACTION_STOP, 104),
         )
 
         mediaSession?.sessionToken?.let { token ->
