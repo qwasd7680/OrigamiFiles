@@ -1,16 +1,26 @@
 package com.origami.files.ui.screens.preview
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Bitmap
+import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +38,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -46,8 +57,8 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
@@ -56,6 +67,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -66,21 +79,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.origami.files.R
+import com.origami.files.data.AlbumPalette
+import com.origami.files.data.AlbumPaletteExtractor
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
 import com.origami.files.data.ParsedLyrics
@@ -88,9 +111,6 @@ import com.origami.files.data.RemoteProtocol
 import com.origami.files.media.AudioLoopMode
 import com.origami.files.media.AudioPlaybackManager
 import com.origami.files.ui.components.FileTypeBadge
-import com.origami.files.ui.components.GlassCircleButton
-import com.origami.files.ui.components.GlassPreset
-import com.origami.files.ui.components.GlassSurface
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppSprings
@@ -99,9 +119,63 @@ import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.DashboardText
 import com.origami.files.ui.theme.FileCategory
 import com.origami.files.ui.theme.ShadowLevel
-import com.origami.files.ui.theme.SurfaceLevel
-import com.origami.files.ui.theme.currentSurfaceColor
 import com.origami.files.ui.theme.origamiShadow
+
+@Immutable
+private data class ImmersivePlayerColors(
+    val bgTop: Color,
+    val bgMid: Color,
+    val bgBottom: Color,
+    val glowPrimary: Color,
+    val glowSecondary: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val surfacePill: Color,
+    val surfaceDock: Color,
+    val surfaceRim: Color,
+    val onPrimary: Color,
+    val onSecondary: Color,
+)
+
+@Composable
+private fun rememberImmersivePlayerColors(palette: AlbumPalette): ImmersivePlayerColors {
+    val spec = tween<Color>(durationMillis = 650)
+    val bgTop by animateColorAsState(Color(palette.bgTopArgb), spec, label = "pBgTop")
+    val bgMid by animateColorAsState(Color(palette.bgMidArgb), spec, label = "pBgMid")
+    val bgBottom by animateColorAsState(Color(palette.bgBottomArgb), spec, label = "pBgBottom")
+    val glowPrimary by animateColorAsState(Color(palette.glowPrimaryArgb), spec, label = "pGlow1")
+    val glowSecondary by animateColorAsState(Color(palette.glowSecondaryArgb), spec, label = "pGlow2")
+    val accent by animateColorAsState(Color(palette.accentArgb), spec, label = "pAccent")
+    val onAccent by animateColorAsState(Color(palette.onAccentArgb), spec, label = "pOnAccent")
+    val surfacePill by animateColorAsState(Color(palette.surfacePillArgb), spec, label = "pPill")
+    val surfaceDock by animateColorAsState(Color(palette.surfaceDockArgb), spec, label = "pDock")
+    val surfaceRim by animateColorAsState(Color(palette.surfaceRimArgb), spec, label = "pRim")
+    val onPrimary by animateColorAsState(Color(palette.onStagePrimaryArgb), spec, label = "pOnPrim")
+    val onSecondary by animateColorAsState(Color(palette.onStageSecondaryArgb), spec, label = "pOnSec")
+    return ImmersivePlayerColors(
+        bgTop = bgTop,
+        bgMid = bgMid,
+        bgBottom = bgBottom,
+        glowPrimary = glowPrimary,
+        glowSecondary = glowSecondary,
+        accent = accent,
+        onAccent = onAccent,
+        surfacePill = surfacePill,
+        surfaceDock = surfaceDock,
+        surfaceRim = surfaceRim,
+        onPrimary = onPrimary,
+        onSecondary = onSecondary,
+    )
+}
+
+private fun Context.findActivity(): Activity? {
+    var ctx = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -130,41 +204,125 @@ fun MediaPreviewScreen(
     val lyrics = state.resolvedMeta.lyrics
     val activeLyricIndex = remember(lyrics, displayPositionMs) { lyrics.activeIndexAt(displayPositionMs) }
 
-    val scheme = AppTheme.colorScheme
-    val isDark = AppTheme.isDark
-    val baseBg = currentSurfaceColor(SurfaceLevel.PAGE)
-    val rawAmbient = state.resolvedMeta.ambientColorArgb?.let { Color(it) } ?: scheme.primary
-    val animatedAmbient by animateColorAsState(
-        targetValue = rawAmbient,
-        animationSpec = tween(durationMillis = 520),
-        label = "audioAmbientColor",
-    )
-
-    val backdropBrush = remember(animatedAmbient, baseBg, isDark) {
-        Brush.verticalGradient(
-            colors = listOf(
-                animatedAmbient.copy(alpha = if (isDark) 0.34f else 0.18f),
-                animatedAmbient.copy(alpha = if (isDark) 0.14f else 0.07f),
-                baseBg,
-            ),
-        )
+    // Derive full immersive palette from album artwork (or app primary fallback)
+    val fallbackSeed = AppTheme.colorScheme.primary.toArgb()
+    val targetPalette = remember(state.resolvedMeta.albumPalette, fallbackSeed) {
+        state.resolvedMeta.albumPalette ?: AlbumPaletteExtractor.fromSeedArgb(fallbackSeed)
     }
+    val colors = rememberImmersivePlayerColors(targetPalette)
+
+    // Keep system status/nav bar icons crisp white over the rich dark album canvas, restore on exit
+    val view = LocalView.current
+    DisposableEffect(view) {
+        val window = view.context.findActivity()?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        val prevLightStatus = controller?.isAppearanceLightStatusBars
+        val prevLightNav = controller?.isAppearanceLightNavigationBars
+        if (controller != null) {
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+        }
+        onDispose {
+            if (controller != null) {
+                if (prevLightStatus != null) controller.isAppearanceLightStatusBars = prevLightStatus
+                if (prevLightNav != null) controller.isAppearanceLightNavigationBars = prevLightNav
+            }
+        }
+    }
+
+    // Gentle living ambient glow drift while playing (pure GPU drawBehind, zero layout cost)
+    val ambientTransition = rememberInfiniteTransition(label = "albumOrbDrift")
+    val orbPhase by ambientTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 10_000, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "orbPhase",
+    )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .semantics(mergeDescendants = false) { isTraversalGroup = true }
             .pointerInput(Unit) {}
-            .background(baseBg)
-            .background(backdropBrush),
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(colors.bgTop, colors.bgMid, colors.bgBottom),
+                ),
+            ),
     ) {
+        // Layer 1: Subtle blurred album-art atmospheric veil for organic texture & depth
+        state.resolvedMeta.artworkBitmap?.let { bmp ->
+            val img = remember(bmp) { bmp.asImageBitmap() }
+            Image(
+                bitmap = img,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(54.dp) else Modifier)
+                    .alpha(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) 0.28f else 0.12f),
+            )
+        }
+
+        // Layer 2: Dual-tone radial ambient light orbs + subtle depth vignette
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val drift = if (state.isPlaying) orbPhase else 0.35f
+                    val primaryCenter = Offset(
+                        x = size.width * (0.20f + 0.14f * drift),
+                        y = size.height * (0.22f + 0.06f * drift),
+                    )
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                colors.glowPrimary.copy(alpha = 0.44f),
+                                colors.glowPrimary.copy(alpha = 0.14f),
+                                Color.Transparent,
+                            ),
+                            center = primaryCenter,
+                            radius = size.width * 0.95f,
+                        ),
+                    )
+                    val secondaryCenter = Offset(
+                        x = size.width * (0.85f - 0.15f * drift),
+                        y = size.height * (0.72f - 0.08f * drift),
+                    )
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                colors.glowSecondary.copy(alpha = 0.36f),
+                                colors.glowSecondary.copy(alpha = 0.10f),
+                                Color.Transparent,
+                            ),
+                            center = secondaryCenter,
+                            radius = size.width * 0.90f,
+                        ),
+                    )
+                    // Gentle bottom scrim to ground controls and ensure crisp readability
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to colors.bgTop.copy(alpha = 0.32f),
+                                0.45f to Color.Transparent,
+                                1.0f to colors.bgBottom.copy(alpha = 0.82f),
+                            ),
+                        ),
+                    )
+                },
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
-            // Top Bar
+            // Top Bar (album-tinted glass pills)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -172,50 +330,48 @@ fun MediaPreviewScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                GlassCircleButton(
+                AlbumGlassIconButton(
                     icon = if (keepAliveOnClose) Icons.Rounded.KeyboardArrowDown else Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = stringResource(if (keepAliveOnClose) R.string.player_minimize_cd else R.string.common_back),
+                    colors = colors,
                     onClick = onClose,
-                    useLiveBlur = false,
                 )
 
                 // Center pill: cover / lyrics toggle
-                Box(
+                Row(
                     modifier = Modifier
                         .clip(AppShapes.Full)
-                        .background(currentSurfaceColor(SurfaceLevel.INSET).copy(alpha = 0.72f))
+                        .background(colors.surfacePill)
+                        .border(0.75.dp, colors.surfaceRim, AppShapes.Full)
                         .clickable { showLyricsFull = !showLyricsFull }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Icon(
-                            imageVector = if (showLyricsFull) Icons.Rounded.Album else Icons.Rounded.Lyrics,
-                            contentDescription = null,
-                            tint = scheme.primary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = if (showLyricsFull) stringResource(R.string.audio_toggle_cover)
-                            else if (lyrics.lines.isNotEmpty()) stringResource(R.string.audio_toggle_lyrics)
-                            else "${trackIndex + 1} / ${tracks.size}",
-                            style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                            color = scheme.onSurface,
-                        )
-                    }
+                    Icon(
+                        imageVector = if (showLyricsFull) Icons.Rounded.Album else Icons.Rounded.Lyrics,
+                        contentDescription = null,
+                        tint = colors.accent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = if (showLyricsFull) stringResource(R.string.audio_toggle_cover)
+                        else if (lyrics.lines.isNotEmpty()) stringResource(R.string.audio_toggle_lyrics)
+                        else "${trackIndex + 1} / ${tracks.size}",
+                        style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = colors.onPrimary,
+                    )
                 }
 
                 if (onOpenExternal != null) {
-                    GlassCircleButton(
+                    AlbumGlassIconButton(
                         icon = Icons.AutoMirrored.Rounded.OpenInNew,
                         contentDescription = stringResource(R.string.audio_open_external_cd),
+                        colors = colors,
                         onClick = {
                             audioManager.pause()
                             onOpenExternal(item)
                         },
-                        useLiveBlur = false,
                     )
                 } else {
                     Spacer(Modifier.size(40.dp))
@@ -225,7 +381,7 @@ fun MediaPreviewScreen(
             // Middle Interactive Stage: Cover Mode <-> Full-Screen Synced Lyrics Mode
             AnimatedContent(
                 targetState = showLyricsFull,
-                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+                transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
@@ -244,6 +400,7 @@ fun MediaPreviewScreen(
                         isPlaying = state.isPlaying && !state.isBuffering,
                         lyrics = lyrics,
                         activeLyricIndex = activeLyricIndex,
+                        colors = colors,
                         onToggleLyrics = { showLyricsFull = true },
                     )
                 } else {
@@ -253,6 +410,7 @@ fun MediaPreviewScreen(
                         subtitle = state.displaySubtitle,
                         lyrics = lyrics,
                         activeLyricIndex = activeLyricIndex,
+                        colors = colors,
                         onBackToCover = { showLyricsFull = false },
                         onSeekTo = { targetMs ->
                             audioManager.seekTo(targetMs, ensurePlaying = true)
@@ -261,7 +419,7 @@ fun MediaPreviewScreen(
                 }
             }
 
-            // Bottom Seekbar + Liquid-Glass Transport Controls
+            // Bottom Seekbar + Album-Tinted Liquid-Glass Transport Dock
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -291,9 +449,12 @@ fun MediaPreviewScreen(
                     },
                     enabled = state.durationMs > 0L,
                     colors = SliderDefaults.colors(
-                        thumbColor = scheme.primary,
-                        activeTrackColor = scheme.primary,
-                        inactiveTrackColor = scheme.onSurface.copy(alpha = 0.16f),
+                        thumbColor = colors.accent,
+                        activeTrackColor = colors.accent,
+                        inactiveTrackColor = colors.onPrimary.copy(alpha = 0.20f),
+                        disabledThumbColor = colors.onSecondary.copy(alpha = 0.4f),
+                        disabledActiveTrackColor = colors.onSecondary.copy(alpha = 0.25f),
+                        disabledInactiveTrackColor = colors.onPrimary.copy(alpha = 0.12f),
                     ),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -305,75 +466,93 @@ fun MediaPreviewScreen(
                     Text(
                         text = FileFormatters.formatDuration(displayPositionMs),
                         style = DashboardText.label(AppTheme.fontFamily),
-                        color = scheme.onSurfaceVariant,
+                        color = colors.onSecondary,
                     )
                     Text(
                         text = "${trackIndex + 1} / ${tracks.size}",
                         style = DashboardText.label(AppTheme.fontFamily),
-                        color = scheme.onSurfaceVariant,
+                        color = colors.onSecondary,
                     )
                     Text(
                         text = FileFormatters.formatDuration(state.durationMs),
                         style = DashboardText.label(AppTheme.fontFamily),
-                        color = scheme.onSurfaceVariant,
+                        color = colors.onSecondary,
                     )
                 }
 
-                Spacer(Modifier.height(AppSpace.space14))
+                Spacer(Modifier.height(AppSpace.space16))
 
-                GlassSurface(shape = AppShapes.Full, preset = GlassPreset.PILL, useLiveBlur = false) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = AppSpace.space12, vertical = AppSpace.space8),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                // Album-tinted floating Transport Dock
+                Row(
+                    modifier = Modifier
+                        .clip(AppShapes.Full)
+                        .background(colors.surfaceDock)
+                        .border(0.8.dp, colors.surfaceRim, AppShapes.Full)
+                        .padding(horizontal = AppSpace.space14, vertical = AppSpace.space8),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                ) {
+                    IconButton(onClick = audioManager::cycleLoopMode) {
+                        Icon(
+                            imageVector = when (state.loopMode) {
+                                AudioLoopMode.LIST -> Icons.Rounded.Repeat
+                                AudioLoopMode.SINGLE -> Icons.Rounded.RepeatOne
+                                AudioLoopMode.SHUFFLE -> Icons.Rounded.Shuffle
+                            },
+                            contentDescription = state.loopMode.label,
+                            tint = if (state.loopMode == AudioLoopMode.LIST) colors.onSecondary else colors.accent,
+                        )
+                    }
+
+                    IconButton(onClick = audioManager::previousTrack) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipPrevious,
+                            contentDescription = stringResource(R.string.media_prev),
+                            tint = colors.onPrimary,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+
+                    // Hero Play / Pause Button in vibrant album accent
+                    Box(
+                        modifier = Modifier
+                            .size(58.dp)
+                            .clip(CircleShape)
+                            .background(colors.accent)
+                            .clickable(onClick = audioManager::togglePlayPause),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        IconButton(onClick = audioManager::cycleLoopMode) {
-                            Icon(
-                                imageVector = when (state.loopMode) {
-                                    AudioLoopMode.LIST -> Icons.Rounded.Repeat
-                                    AudioLoopMode.SINGLE -> Icons.Rounded.RepeatOne
-                                    AudioLoopMode.SHUFFLE -> Icons.Rounded.Shuffle
-                                },
-                                contentDescription = state.loopMode.label,
-                                tint = if (state.loopMode == AudioLoopMode.LIST) scheme.onSurfaceVariant else scheme.primary,
-                            )
-                        }
+                        Icon(
+                            imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            contentDescription = stringResource(if (state.isPlaying) R.string.media_pause else R.string.media_play),
+                            tint = colors.onAccent,
+                            modifier = Modifier.size(32.dp),
+                        )
+                    }
 
-                        IconButton(onClick = audioManager::previousTrack) {
-                            Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.media_prev), modifier = Modifier.size(28.dp))
-                        }
+                    IconButton(onClick = { audioManager.advanceTrack(manual = true) }) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = stringResource(R.string.media_next),
+                            tint = colors.onPrimary,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
 
-                        FilledIconButton(
-                            onClick = audioManager::togglePlayPause,
-                            modifier = Modifier.size(AppSpace.space56),
-                            shape = AppShapes.Full,
-                        ) {
-                            Icon(
-                                if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                stringResource(if (state.isPlaying) R.string.media_pause else R.string.media_play),
-                                modifier = Modifier.size(AppSpace.space30),
-                            )
-                        }
-
-                        IconButton(onClick = { audioManager.advanceTrack(manual = true) }) {
-                            Icon(Icons.Rounded.SkipNext, stringResource(R.string.media_next), modifier = Modifier.size(28.dp))
-                        }
-
-                        IconButton(onClick = { showPlaylistSheet = true }) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                                contentDescription = stringResource(R.string.audio_playlist_cd),
-                                tint = scheme.onSurfaceVariant,
-                            )
-                        }
+                    IconButton(onClick = { showPlaylistSheet = true }) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                            contentDescription = stringResource(R.string.audio_playlist_cd),
+                            tint = colors.onSecondary,
+                        )
                     }
                 }
 
-                Spacer(Modifier.height(AppSpace.space8))
+                Spacer(Modifier.height(AppSpace.space10))
             }
         }
 
-        // Auto-resume notification pill
+        // Auto-resume notification pill (album-themed)
         AnimatedVisibility(
             visible = state.resumeBannerMs != null && state.errorMessage == null,
             enter = fadeIn(tween(180)),
@@ -384,51 +563,55 @@ fun MediaPreviewScreen(
                 .padding(top = 64.dp),
         ) {
             state.resumeBannerMs?.let { resumedAt ->
-                GlassSurface(shape = AppShapes.Full, preset = GlassPreset.PILL, useLiveBlur = false) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.audio_resumed_at, FileFormatters.formatDuration(resumedAt)),
-                            style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                            color = scheme.onSurface,
-                        )
-                        Text(
-                            text = stringResource(R.string.audio_restart_from_start),
-                            style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                            color = scheme.primary,
-                            modifier = Modifier
-                                .clip(AppShapes.Full)
-                                .clickable { audioManager.restartFromBeginning() }
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                    }
+                Row(
+                    modifier = Modifier
+                        .clip(AppShapes.Full)
+                        .background(colors.surfaceDock)
+                        .border(0.75.dp, colors.surfaceRim, AppShapes.Full)
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.audio_resumed_at, FileFormatters.formatDuration(resumedAt)),
+                        style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                        color = colors.onPrimary,
+                    )
+                    Text(
+                        text = stringResource(R.string.audio_restart_from_start),
+                        style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = colors.accent,
+                        modifier = Modifier
+                            .clip(AppShapes.Full)
+                            .clickable { audioManager.restartFromBeginning() }
+                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
                 }
             }
         }
 
-        // Buffering overlay for remote streams
+        // Buffering overlay for remote streams (album-themed)
         if (state.isBuffering && state.errorMessage == null) {
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {
-                GlassSurface(shape = AppShapes.Xl, preset = GlassPreset.PILL, useLiveBlur = false) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        LoadingIndicator(modifier = Modifier.size(24.dp))
-                        Text(
-                            text = if (item.isRemoteSmb) stringResource(R.string.audio_buffering_remote, (item.remoteProtocol ?: RemoteProtocol.SMB).label)
-                            else stringResource(R.string.common_loading),
-                            style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                            color = scheme.onSurface,
-                        )
-                    }
+                Row(
+                    modifier = Modifier
+                        .clip(AppShapes.Xl)
+                        .background(colors.surfaceDock)
+                        .border(0.75.dp, colors.surfaceRim, AppShapes.Xl)
+                        .padding(horizontal = 18.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    LoadingIndicator(modifier = Modifier.size(24.dp), color = colors.accent)
+                    Text(
+                        text = if (item.isRemoteSmb) stringResource(R.string.audio_buffering_remote, (item.remoteProtocol ?: RemoteProtocol.SMB).label)
+                        else stringResource(R.string.common_loading),
+                        style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = colors.onPrimary,
+                    )
                 }
             }
         }
@@ -438,7 +621,7 @@ fun MediaPreviewScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.84f))
+                    .background(colors.bgBottom.copy(alpha = 0.88f))
                     .padding(horizontal = AppSpace.space32),
                 contentAlignment = Alignment.Center,
             ) {
@@ -449,19 +632,23 @@ fun MediaPreviewScreen(
                     Icon(
                         imageVector = Icons.Rounded.MusicOff,
                         contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.78f),
+                        tint = colors.onSecondary,
                         modifier = Modifier.size(AppSpace.space48),
                     )
                     Text(
                         text = err,
                         style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
-                        color = Color.White.copy(alpha = 0.92f),
+                        color = colors.onPrimary,
                         textAlign = TextAlign.Center,
                     )
                     if (onOpenExternal != null) {
                         Button(
                             onClick = { onOpenExternal(item) },
                             shape = AppShapes.Full,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.accent,
+                                contentColor = colors.onAccent,
+                            ),
                         ) {
                             Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, modifier = Modifier.size(AppSpace.space18))
                             Spacer(Modifier.size(AppSpace.space6))
@@ -477,11 +664,38 @@ fun MediaPreviewScreen(
         AudioPlaylistSheet(
             tracks = tracks,
             activeIndex = trackIndex,
+            colors = colors,
             onSelect = { idx ->
                 audioManager.selectTrack(idx)
                 showPlaylistSheet = false
             },
             onDismiss = { showPlaylistSheet = false },
+        )
+    }
+}
+
+@Composable
+private fun AlbumGlassIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    colors: ImmersivePlayerColors,
+    size: Dp = 40.dp,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(colors.surfacePill)
+            .border(0.75.dp, colors.surfaceRim, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = colors.onPrimary,
+            modifier = Modifier.size(21.dp),
         )
     }
 }
@@ -495,12 +709,11 @@ private fun CoverStageContent(
     isPlaying: Boolean,
     lyrics: ParsedLyrics,
     activeLyricIndex: Int,
+    colors: ImmersivePlayerColors,
     onToggleLyrics: () -> Unit,
 ) {
-    val scheme = AppTheme.colorScheme
-    val isDark = AppTheme.isDark
     val coverScale by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0.93f,
+        targetValue = if (isPlaying) 1f else 0.92f,
         animationSpec = AppSprings.cardPress(),
         label = "albumCoverScale",
     )
@@ -512,29 +725,48 @@ private fun CoverStageContent(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
+        // Luminous album halo + elevated artwork card
         Box(
             modifier = Modifier
-                .size(256.dp)
+                .size(274.dp)
                 .graphicsLayer {
                     scaleX = coverScale
                     scaleY = coverScale
                 }
-                .origamiShadow(AppShapes.CardMobile, ShadowLevel.E2, isDark)
-                .clip(AppShapes.CardMobile)
-                .background(currentSurfaceColor(SurfaceLevel.CARD))
-                .clickable(onClick = onToggleLyrics),
+                .drawBehind {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                colors.glowPrimary.copy(alpha = 0.42f),
+                                Color.Transparent,
+                            ),
+                            radius = size.maxDimension * 0.72f,
+                        ),
+                    )
+                },
             contentAlignment = Alignment.Center,
         ) {
-            if (bitmap != null) {
-                val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
-                Image(
-                    bitmap = imageBitmap,
-                    contentDescription = title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                FileTypeBadge(category = FileCategory.AUDIO, size = 96.dp)
+            Box(
+                modifier = Modifier
+                    .size(264.dp)
+                    .origamiShadow(AppShapes.CardMobile, ShadowLevel.E2, isDark = true)
+                    .clip(AppShapes.CardMobile)
+                    .background(colors.surfaceDock)
+                    .border(1.dp, colors.surfaceRim, AppShapes.CardMobile)
+                    .clickable(onClick = onToggleLyrics),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (bitmap != null) {
+                    val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
+                    Image(
+                        bitmap = imageBitmap,
+                        contentDescription = title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    FileTypeBadge(category = FileCategory.AUDIO, size = 96.dp)
+                }
             }
         }
 
@@ -543,7 +775,7 @@ private fun CoverStageContent(
         Text(
             text = title,
             style = AppText.TITLE2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-            color = scheme.onSurface,
+            color = colors.onPrimary,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -552,7 +784,7 @@ private fun CoverStageContent(
         Text(
             text = subtitle,
             style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
-            color = scheme.onSurfaceVariant,
+            color = colors.onSecondary,
             textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -563,13 +795,14 @@ private fun CoverStageContent(
             Box(
                 modifier = Modifier
                     .clip(AppShapes.Full)
-                    .background(scheme.primaryContainer.copy(alpha = 0.72f))
+                    .background(colors.accent.copy(alpha = 0.16f))
+                    .border(0.75.dp, colors.accent.copy(alpha = 0.42f), AppShapes.Full)
                     .padding(horizontal = 12.dp, vertical = 4.dp),
             ) {
                 Text(
                     text = specBadge,
                     style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                    color = scheme.onPrimaryContainer,
+                    color = colors.accent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -594,7 +827,8 @@ private fun CoverStageContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(AppShapes.Lg)
-                .background(currentSurfaceColor(SurfaceLevel.INSET).copy(alpha = 0.55f))
+                .background(colors.surfacePill)
+                .border(0.75.dp, colors.surfaceRim, AppShapes.Lg)
                 .clickable(onClick = onToggleLyrics)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -604,7 +838,7 @@ private fun CoverStageContent(
                 Text(
                     text = previewLine.text,
                     style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                    color = scheme.onSurface,
+                    color = colors.onPrimary,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -613,7 +847,7 @@ private fun CoverStageContent(
                     Text(
                         text = secondaryLine,
                         style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                        color = scheme.onSurfaceVariant,
+                        color = colors.accent,
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -623,7 +857,7 @@ private fun CoverStageContent(
                 Text(
                     text = stringResource(R.string.audio_no_lyrics_inline),
                     style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                    color = scheme.onSurfaceVariant,
+                    color = colors.onSecondary,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                 )
@@ -639,10 +873,10 @@ private fun LyricsStageContent(
     subtitle: String,
     lyrics: ParsedLyrics,
     activeLyricIndex: Int,
+    colors: ImmersivePlayerColors,
     onBackToCover: () -> Unit,
     onSeekTo: (Long) -> Unit,
 ) {
-    val scheme = AppTheme.colorScheme
     val listState = rememberLazyListState()
     var userScrollingHoldUntil by remember { mutableLongStateOf(0L) }
 
@@ -670,7 +904,8 @@ private fun LyricsStageContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(AppShapes.Lg)
-                .background(currentSurfaceColor(SurfaceLevel.INSET).copy(alpha = 0.55f))
+                .background(colors.surfacePill)
+                .border(0.75.dp, colors.surfaceRim, AppShapes.Lg)
                 .clickable(onClick = onBackToCover)
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -680,7 +915,7 @@ private fun LyricsStageContent(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(AppShapes.Md)
-                    .background(currentSurfaceColor(SurfaceLevel.CARD)),
+                    .background(colors.surfaceDock),
                 contentAlignment = Alignment.Center,
             ) {
                 if (bitmap != null) {
@@ -692,14 +927,14 @@ private fun LyricsStageContent(
                         modifier = Modifier.fillMaxSize(),
                     )
                 } else {
-                    Icon(Icons.Rounded.MusicNote, null, tint = scheme.primary)
+                    Icon(Icons.Rounded.MusicNote, null, tint = colors.accent)
                 }
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
                     style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                    color = scheme.onSurface,
+                    color = colors.onPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -709,7 +944,7 @@ private fun LyricsStageContent(
                         lyrics.sourceLabel.takeIf { it.isNotBlank() },
                     ).joinToString(" · "),
                     style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                    color = scheme.onSurfaceVariant,
+                    color = colors.onSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -733,18 +968,18 @@ private fun LyricsStageContent(
                     Icon(
                         imageVector = Icons.Rounded.Lyrics,
                         contentDescription = null,
-                        tint = scheme.onSurfaceVariant.copy(alpha = 0.55f),
+                        tint = colors.onSecondary.copy(alpha = 0.65f),
                         modifier = Modifier.size(44.dp),
                     )
                     Text(
                         text = stringResource(R.string.audio_no_lyrics_title),
                         style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                        color = scheme.onSurfaceVariant,
+                        color = colors.onPrimary,
                     )
                     Text(
                         text = stringResource(R.string.audio_no_lyrics_desc),
                         style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                        color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
+                        color = colors.onSecondary,
                         textAlign = TextAlign.Center,
                     )
                 }
@@ -767,9 +1002,9 @@ private fun LyricsStageContent(
                         targetValue = when {
                             !lyrics.isSynced -> 0.88f
                             isActive -> 1f
-                            else -> 0.44f
+                            else -> 0.42f
                         },
-                        animationSpec = tween(220),
+                        animationSpec = tween(240),
                         label = "lyricAlpha",
                     )
                     val lineScale by animateFloatAsState(
@@ -798,7 +1033,7 @@ private fun LyricsStageContent(
                                 emphasized = isActive,
                                 fontFamily = AppTheme.fontFamily,
                             ),
-                            color = if (isActive) scheme.onSurface else scheme.onSurfaceVariant,
+                            color = if (isActive) colors.onPrimary else colors.onSecondary,
                         )
                         if (!line.translation.isNullOrBlank()) {
                             Text(
@@ -806,7 +1041,7 @@ private fun LyricsStageContent(
                                 style = (if (isActive) AppText.SUBHEADLINE else AppText.FOOTNOTE).style(
                                     fontFamily = AppTheme.fontFamily,
                                 ),
-                                color = if (isActive) scheme.primary else scheme.onSurfaceVariant,
+                                color = if (isActive) colors.accent else colors.onSecondary,
                             )
                         }
                     }
@@ -821,14 +1056,15 @@ private fun LyricsStageContent(
 private fun AudioPlaylistSheet(
     tracks: List<FileItem>,
     activeIndex: Int,
+    colors: ImmersivePlayerColors,
     onSelect: (Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val scheme = AppTheme.colorScheme
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         shape = AppShapes.SheetTop,
-        containerColor = currentSurfaceColor(SurfaceLevel.PAGE),
+        containerColor = colors.bgMid,
+        contentColor = colors.onPrimary,
     ) {
         Column(
             modifier = Modifier
@@ -845,7 +1081,7 @@ private fun AudioPlaylistSheet(
                 Text(
                     text = stringResource(R.string.audio_folder_tracks, tracks.size),
                     style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                    color = scheme.onSurface,
+                    color = colors.onPrimary,
                 )
             }
             LazyColumn(
@@ -862,8 +1098,12 @@ private fun AudioPlaylistSheet(
                             .fillMaxWidth()
                             .clip(AppShapes.Md)
                             .background(
-                                if (active) scheme.primaryContainer.copy(alpha = 0.72f)
-                                else currentSurfaceColor(SurfaceLevel.CARD),
+                                if (active) colors.accent.copy(alpha = 0.22f)
+                                else colors.surfacePill.copy(alpha = 0.65f),
+                            )
+                            .then(
+                                if (active) Modifier.border(0.75.dp, colors.accent.copy(alpha = 0.55f), AppShapes.Md)
+                                else Modifier,
                             )
                             .clickable { onSelect(idx) }
                             .padding(horizontal = 14.dp, vertical = 10.dp),
@@ -873,14 +1113,14 @@ private fun AudioPlaylistSheet(
                         Icon(
                             imageVector = if (active) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
                             contentDescription = null,
-                            tint = if (active) scheme.primary else scheme.onSurfaceVariant,
+                            tint = if (active) colors.accent else colors.onSecondary,
                             modifier = Modifier.size(20.dp),
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = track.displayMediaTitle,
                                 style = AppText.SUBHEADLINE.style(emphasized = active, fontFamily = AppTheme.fontFamily),
-                                color = if (active) scheme.onPrimaryContainer else scheme.onSurface,
+                                color = if (active) colors.accent else colors.onPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -895,7 +1135,7 @@ private fun AudioPlaylistSheet(
                                     }
                                 }.joinToString(" · "),
                                 style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                                color = scheme.onSurfaceVariant,
+                                color = colors.onSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

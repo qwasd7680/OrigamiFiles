@@ -268,4 +268,39 @@ class MediaLibraryFolderTest {
         assertEquals(lyricB.path, lib.lyricsFor(songB)?.path)
         assertNull(lib.lyricsFor(songA))
     }
+
+    @Test
+    fun albumPaletteExtractsDualToneAndGuaranteesContrast() {
+        // Vibrant crimson + teal artwork
+        val pixels = IntArray(400) { idx ->
+            if (idx < 280) 0xFFD92B4B.toInt() else 0xFF1BB5A8.toInt()
+        }
+        val pal = AlbumPaletteExtractor.fromPixels(pixels)
+        assertTrue(AlbumPaletteExtractor.relativeLuminance(pal.bgBottomArgb) < 0.08)
+        assertTrue(AlbumPaletteExtractor.relativeLuminance(pal.onStagePrimaryArgb) > 0.75)
+        // Accent and onAccent must have strong contrast difference
+        val accLum = AlbumPaletteExtractor.relativeLuminance(pal.accentArgb)
+        val onAccLum = AlbumPaletteExtractor.relativeLuminance(pal.onAccentArgb)
+        val contrastRatio = (maxOf(accLum, onAccLum) + 0.05) / (minOf(accLum, onAccLum) + 0.05)
+        assertTrue("Expected contrast >= 4.5, was $contrastRatio", contrastRatio >= 4.5)
+
+        // Monochrome / grayscale artwork should still yield a crisp high-contrast palette
+        val monoPixels = IntArray(100) { 0xFF2A2A2E.toInt() }
+        val monoPal = AlbumPaletteExtractor.fromPixels(monoPixels)
+        val monoContrast = (maxOf(
+            AlbumPaletteExtractor.relativeLuminance(monoPal.accentArgb),
+            AlbumPaletteExtractor.relativeLuminance(monoPal.onAccentArgb),
+        ) + 0.05) / (minOf(
+            AlbumPaletteExtractor.relativeLuminance(monoPal.accentArgb),
+            AlbumPaletteExtractor.relativeLuminance(monoPal.onAccentArgb),
+        ) + 0.05)
+        assertTrue("Expected monochrome contrast >= 4.5, was $monoContrast", monoContrast >= 4.5)
+    }
+
+    @Test
+    fun smbTimeoutErrorsAreTreatedAsStaleTransportForAutoReconnect() {
+        assertTrue(SmbRepository.isStaleTransportError(java.util.concurrent.TimeoutException("Timed out")))
+        assertTrue(SmbRepository.isStaleTransportError(java.net.SocketTimeoutException("Read timed out")))
+        assertTrue(SmbRepository.isStaleTransportError(RuntimeException("SMB timeout waiting for reply")))
+    }
 }

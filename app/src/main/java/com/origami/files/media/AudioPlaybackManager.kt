@@ -14,6 +14,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import com.origami.files.R
+import com.origami.files.data.AlbumPaletteExtractor
 import com.origami.files.data.AppPreferences
 import com.origami.files.data.AudioLibrary
 import com.origami.files.data.AudioMetadataLoader
@@ -505,16 +506,19 @@ class AudioPlaybackManager(
         artworkDecodeJob = scope.launch {
             val decoded = withContext(Dispatchers.IO) {
                 val bmp = AudioMetadataLoader.decodeSampledBitmap(rawBytes, maxDim = 720)
-                bmp to bmp?.let(AudioMetadataLoader::extractAmbientColor)
+                val palette = bmp?.let(AlbumPaletteExtractor::fromBitmap)
+                bmp to palette
             }
             if (gen != trackGeneration) return@launch
             val bmp = decoded.first ?: return@launch
+            val palette = decoded.second
             _state.update { cur ->
                 if (cur.resolvedMeta.artworkBitmap != null) cur
                 else cur.copy(
                     resolvedMeta = cur.resolvedMeta.copy(
                         artworkBitmap = bmp,
-                        ambientColorArgb = decoded.second,
+                        ambientColorArgb = palette?.accentArgb,
+                        albumPalette = palette,
                         artworkSourceLabel = AppStrings.get(R.string.audio_source_embedded_cover),
                     ),
                 )

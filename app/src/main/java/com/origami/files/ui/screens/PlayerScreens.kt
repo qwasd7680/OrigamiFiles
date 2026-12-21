@@ -147,9 +147,13 @@ fun PlayerMiniPlayerBar(
     val progress = if (audioState.durationMs > 0L) {
         (audioState.positionMs.toFloat() / audioState.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
-    val accentTint = audioState.resolvedMeta.ambientColorArgb?.let {
-        Color(it).copy(alpha = if (isDark) 0.22f else 0.10f)
+    val albumPal = audioState.resolvedMeta.albumPalette
+    val accentTint = albumPal?.let {
+        Color(it.glowPrimaryArgb).copy(alpha = if (isDark) 0.24f else 0.12f)
+    } ?: audioState.resolvedMeta.ambientColorArgb?.let {
+        Color(it).copy(alpha = if (isDark) 0.20f else 0.10f)
     } ?: Color.Transparent
+    val progressColor = if (isDark && albumPal != null) Color(albumPal.accentArgb) else scheme.primary
 
     GlassSurface(
         shape = AppShapes.Xl,
@@ -246,7 +250,7 @@ fun PlayerMiniPlayerBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(2.5.dp),
-                    color = scheme.primary,
+                    color = progressColor,
                     trackColor = scheme.onSurface.copy(alpha = 0.08f),
                 )
             }

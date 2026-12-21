@@ -28,6 +28,7 @@ data class ResolvedAudioMetadata(
     val album: String?,
     val artworkBitmap: Bitmap?,
     val ambientColorArgb: Int?,
+    val albumPalette: AlbumPalette? = null,
     val artworkSourceLabel: String?,
     val lyrics: ParsedLyrics,
 )
@@ -934,7 +935,8 @@ object AudioMetadataLoader {
         }
 
         val bitmap = artworkBytes?.let { decodeSampledBitmap(it, maxDim = 720) }
-        val ambientArgb = bitmap?.let(::extractAmbientColor)
+        val palette = bitmap?.let(AlbumPaletteExtractor::fromBitmap)
+        val ambientArgb = palette?.accentArgb ?: bitmap?.let(::extractAmbientColor)
 
         ResolvedAudioMetadata(
             title = tags.title ?: item.name.substringBeforeLast('.'),
@@ -942,6 +944,7 @@ object AudioMetadataLoader {
             album = tags.album,
             artworkBitmap = bitmap,
             ambientColorArgb = ambientArgb,
+            albumPalette = palette,
             artworkSourceLabel = artworkSource,
             lyrics = bestLyrics,
         )
