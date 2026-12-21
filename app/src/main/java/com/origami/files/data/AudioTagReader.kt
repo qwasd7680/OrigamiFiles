@@ -76,9 +76,19 @@ class RemoteRandomAccessByteSource(
     private val remotePath: String,
     knownLength: Long,
 ) : RandomAccessByteSource {
-    private val cache = ChunkBlockCache(maxChunks = 4)
+    private var handle: RemoteRandomAccessHandle? = null
     override var length: Long = knownLength
         private set
+
+    private fun ensureHandle(): RemoteRandomAccessHandle {
+        handle?.let { return it }
+        val opened = repository.openRandomAccessProbe(connectionId, remotePath, length)
+        if (this.length < 0L && opened.totalLength >= 0L) {
+            this.length = opened.totalLength
+        }
+        handle = opened
+        return opened
+    }
 
     override fun readAt(offset: Long, length: Int): ByteArray {
         if (offset < 0L || length <= 0) return ByteArray(0)
@@ -90,21 +100,18 @@ class RemoteRandomAccessByteSource(
         }
         val buf = ByteArray(clamped)
         var filled = 0
-        repository.openProbeStreamAt(connectionId, remotePath, offset, cache).use { stream ->
-            if (this.length < 0L && stream.totalLength >= 0L) {
-                this.length = stream.totalLength
-            }
-            while (filled < clamped) {
-                val r = stream.read(buf, filled, clamped - filled)
-                if (r <= 0) break
-                filled += r
-            }
+        val h = ensureHandle()
+        while (filled < clamped) {
+            val r = h.readAt(offset + filled, buf, filled, clamped - filled)
+            if (r <= 0) break
+            filled += r
         }
         return if (filled == clamped) buf else buf.copyOf(filled)
     }
 
     override fun close() {
-        cache.clear()
+        handle?.let { runCatching { it.close() } }
+        handle = null
     }
 }
 

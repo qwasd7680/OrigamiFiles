@@ -25,14 +25,24 @@ import coil3.key.Keyer
 import coil3.memory.MemoryCache
 import coil3.request.Options
 import com.origami.files.ui.theme.FileCategory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.ByteBuffer
+import java.security.MessageDigest
+import java.util.Collections
+import java.util.LinkedHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class MultiFormatThumbRequest(
     val path: String,
@@ -492,91 +502,217 @@ object PlaybackProbeGate {
 }
 
 /**
- * Bounded MediaDataSource allowing MediaMetadataRetriever to extract the first frame of a
- * remote SMB / FTP / SFTP video without downloading the full file.
+ * Persistent bounded JPEG disk cache for remote media thumbnails so revisiting a folder
+ * loads covers instantaneously with zero SMB/FTP/SFTP requests.
+ */
+private class RemoteThumbDiskCache(context: Context) {
+    private val dir = File(context.cacheDir, "origami_media_thumbs")
+    private val maxFiles = 320
+
+    private fun fileFor(key: String): File {
+        val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8))
+        val hex = buildString(digest.size * 2) {
+            for (b in digest) {
+                val v = b.toInt() and 0xFF
+                append("0123456789abcdef"[v ushr 4])
+                append("0123456789abcdef"[v and 0x0F])
+            }
+        }
+        return File(dir, "$hex.jpg")
+    }
+
+    fun get(key: String): Bitmap? = runCatching {
+        val f = fileFor(key)
+        if (!f.isFile || f.length() <= 0L) return null
+        BitmapFactory.decodeFile(f.absolutePath)?.also {
+            f.setLastModified(System.currentTimeMillis())
+        }
+    }.getOrNull()
+
+    fun put(key: String, bitmap: Bitmap) {
+        runCatching {
+            if (!dir.exists()) dir.mkdirs()
+            val target = fileFor(key)
+            val tmp = File(dir, "${target.name}.tmp")
+            FileOutputStream(tmp).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
+            }
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+            pruneIfNeeded()
+        }
+    }
+
+    private fun pruneIfNeeded() {
+        val files = dir.listFiles { f -> f.isFile && f.extension == "jpg" } ?: return
+        if (files.size <= maxFiles) return
+        files.sortedBy { it.lastModified() }
+            .take(files.size - maxFiles)
+            .forEach { runCatching { it.delete() } }
+    }
+}
+
+/**
+ * Bounded single-handle random-access MediaDataSource for remote SMB / FTP / SFTP videos.
+ * Reuses ONE open file handle with a 128 KB LRU block cache (no prefetch waste, no per-seek
+ * CREATE/QUERY_INFO/CLOSE storm) and aborts immediately when scrolled away.
  */
 private class RemoteMediaMetadataDataSource(
     private val repository: RemoteFileRepository,
     private val connectionId: String,
     private val remotePath: String,
     private val knownSize: Long,
-    private val maxTotalBytesRead: Long = 12L * 1024L * 1024L,
+    private val maxTotalBytesRead: Long = 8L * 1024L * 1024L,
 ) : MediaDataSource() {
-    private val chunkCache = ChunkBlockCache(maxChunks = 4)
-    private var stream: RemoteStream? = null
-    private var streamPos: Long = 0L
+    private val lock = Any()
+    private val cancelled = AtomicBoolean(false)
+    private val blockSize = 128 * 1024
+    private val maxBlocks = 8 // max 1 MB RAM per active probe
+    private val blocks = object : LinkedHashMap<Long, ByteArray>(maxBlocks + 2, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, ByteArray>?): Boolean =
+            size > maxBlocks
+    }
+    private var handle: RemoteRandomAccessHandle? = null
     private var totalReadBytes: Long = 0L
     private var resolvedSize: Long = knownSize
 
-    override fun getSize(): Long {
-        if (resolvedSize > 0L) return resolvedSize
-        return runCatching {
-            val s = repository.openProbeStreamAt(connectionId, remotePath, 0L, chunkCache)
-            resolvedSize = s.totalLength
-            stream = s
-            streamPos = 0L
+    fun cancel() {
+        cancelled.set(true)
+    }
+
+    private fun ensureHandleLocked(): RemoteRandomAccessHandle {
+        handle?.let { return it }
+        val opened = repository.openRandomAccessProbe(connectionId, remotePath, resolvedSize)
+        if (resolvedSize <= 0L && opened.totalLength > 0L) {
+            resolvedSize = opened.totalLength
+        }
+        handle = opened
+        return opened
+    }
+
+    override fun getSize(): Long = synchronized(lock) {
+        if (cancelled.get()) return@synchronized -1L
+        if (resolvedSize > 0L) return@synchronized resolvedSize
+        runCatching {
+            ensureHandleLocked()
             resolvedSize
         }.getOrDefault(-1L)
     }
 
-    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
-        if (size <= 0) return 0
-        if (resolvedSize > 0L && position >= resolvedSize) return -1
-        if (totalReadBytes >= maxTotalBytesRead) return -1
-        return runCatching {
-            val s = if (stream != null && streamPos == position) {
-                stream!!
-            } else {
-                closeStream()
-                val opened = repository.openProbeStreamAt(connectionId, remotePath, position, chunkCache)
-                if (resolvedSize <= 0L && opened.totalLength > 0L) {
-                    resolvedSize = opened.totalLength
+    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int = synchronized(lock) {
+        if (size <= 0 || cancelled.get()) return@synchronized -1
+        if (resolvedSize > 0L && position >= resolvedSize) return@synchronized -1
+        if (totalReadBytes >= maxTotalBytesRead) return@synchronized -1
+        runCatching {
+            val blockIndex = position / blockSize
+            val offsetInBlock = (position % blockSize).toInt()
+            var data = blocks[blockIndex]
+            if (data == null) {
+                val h = ensureHandleLocked()
+                val blockStart = blockIndex * blockSize.toLong()
+                val targetLen = if (resolvedSize > 0L) {
+                    minOf(blockSize.toLong(), resolvedSize - blockStart).toInt()
+                } else {
+                    blockSize
                 }
-                stream = opened
-                streamPos = position
-                opened
+                if (targetLen <= 0) return@runCatching -1
+                val buf = ByteArray(targetLen)
+                var filled = 0
+                while (filled < targetLen && !cancelled.get()) {
+                    val read = h.readAt(blockStart + filled, buf, filled, targetLen - filled)
+                    if (read <= 0) break
+                    filled += read
+                }
+                if (cancelled.get() || filled <= 0) return@runCatching -1
+                data = if (filled == targetLen) buf else buf.copyOf(filled)
+                blocks[blockIndex] = data
+                totalReadBytes += filled.toLong()
             }
-            val read = s.read(buffer, offset, size)
-            if (read <= 0) {
-                -1
-            } else {
-                streamPos += read
-                totalReadBytes += read
-                read
-            }
+            if (offsetInBlock >= data.size) return@runCatching -1
+            val toCopy = minOf(size, data.size - offsetInBlock)
+            System.arraycopy(data, offsetInBlock, buffer, offset, toCopy)
+            toCopy
         }.getOrDefault(-1)
     }
 
-    private fun closeStream() {
-        stream?.let { runCatching { it.close() } }
-        stream = null
-    }
-
-    override fun close() {
-        closeStream()
-        chunkCache.clear()
+    override fun close() = synchronized(lock) {
+        cancelled.set(true)
+        handle?.let { runCatching { it.close() } }
+        handle = null
+        blocks.clear()
     }
 }
 
 class RemoteMediaThumbFetcher(
+    private val context: Context,
     private val repository: RemoteFileRepository,
     private val data: RemoteMediaThumbRequest,
 ) : Fetcher {
     companion object {
-        // Strictly serialize remote video thumbnail probes so SMB & hardware decoders stay responsive
-        private val probeSemaphore = Semaphore(1)
+        // With single-handle 128 KB reads and zero prefetch waste, 2 concurrent probes stay fast & light
+        private val probeSemaphore = Semaphore(2)
+        private val negativeCache: MutableSet<String> = Collections.synchronizedSet(
+            Collections.newSetFromMap(
+                object : LinkedHashMap<String, Boolean>(256, 0.75f, true) {
+                    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean =
+                        size > 256
+                },
+            ),
+        )
+        @Volatile
+        private var diskCacheInstance: RemoteThumbDiskCache? = null
+
+        private fun diskCache(context: Context): RemoteThumbDiskCache =
+            diskCacheInstance ?: synchronized(this) {
+                diskCacheInstance ?: RemoteThumbDiskCache(context.applicationContext).also {
+                    diskCacheInstance = it
+                }
+            }
     }
 
     override suspend fun fetch(): FetchResult? {
+        val key = data.cacheKey()
+        if (negativeCache.contains(key)) return null
+
+        val cache = diskCache(context)
+        val cachedBmp = withContext(Dispatchers.IO) { cache.get(key) }
+        if (cachedBmp != null) {
+            return ImageFetchResult(
+                image = cachedBmp.asImage(),
+                isSampled = true,
+                dataSource = DataSource.DISK,
+            )
+        }
+
         if (data.category == FileCategory.VIDEO) {
             PlaybackProbeGate.awaitReady()
         }
         return probeSemaphore.withPermit {
+            currentCoroutineContext().ensureActive()
+            val retryCached = withContext(Dispatchers.IO) { cache.get(key) }
+            if (retryCached != null) {
+                return@withPermit ImageFetchResult(
+                    image = retryCached.asImage(),
+                    isSampled = true,
+                    dataSource = DataSource.DISK,
+                )
+            }
+            if (negativeCache.contains(key)) return@withPermit null
+
             val bmp = when (data.category) {
-                FileCategory.AUDIO -> fetchRemoteAudioCover()
-                FileCategory.VIDEO -> fetchRemoteVideoFrame()
+                FileCategory.AUDIO -> withContext(Dispatchers.IO) { fetchRemoteAudioCover() }
+                FileCategory.VIDEO -> fetchRemoteVideoFrameCancellable()
                 else -> null
-            } ?: return@withPermit null
+            }
+            if (bmp == null) {
+                if (currentCoroutineContext().job.isActive) {
+                    negativeCache.add(key)
+                }
+                return@withPermit null
+            }
+            withContext(Dispatchers.IO) { cache.put(key, bmp) }
             ImageFetchResult(
                 image = bmp.asImage(),
                 isSampled = true,
@@ -598,29 +734,62 @@ class RemoteMediaThumbFetcher(
         }
     }.getOrNull()
 
-    private fun fetchRemoteVideoFrame(): Bitmap? = runCatching {
+    private suspend fun fetchRemoteVideoFrameCancellable(): Bitmap? {
         val ds = RemoteMediaMetadataDataSource(
             repository = repository,
             connectionId = data.connectionId,
             remotePath = data.remotePath,
             knownSize = data.sizeBytes,
         )
-        val retriever = MediaMetadataRetriever()
-        try {
-            retriever.setDataSource(ds)
-            extractFirstNonBlackFrame(retriever)
+        val cancelReg = currentCoroutineContext().job.invokeOnCompletion { ds.cancel() }
+        return try {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val retriever = MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(ds)
+                        // Fast path: embedded cover attachment inside MKV/MP4 avoids decoding a frame
+                        val embedded = runCatching { retriever.embeddedPicture }.getOrNull()
+                        if (embedded != null && embedded.isNotEmpty()) {
+                            decodeSampledBitmapWithExif(embedded, 320, preferRgb565 = true)?.let {
+                                return@runCatching it
+                            }
+                        }
+                        // At most 2 scaled frame grabs over SMB (0s, then 2s only if frame is nearly black)
+                        fun grab(timeUs: Long): Bitmap? = if (Build.VERSION.SDK_INT >= 27) {
+                            retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 320, 180)
+                        } else {
+                            retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                        }
+                        val first = grab(0L)
+                        if (first != null && !isNearlyBlackFrame(first)) return@runCatching first
+                        val at2s = grab(2_000_000L)
+                        if (at2s != null) {
+                            first?.recycle()
+                            return@runCatching at2s
+                        }
+                        first
+                    } finally {
+                        runCatching { retriever.release() }
+                        runCatching { ds.close() }
+                    }
+                }.getOrNull()
+            }
         } finally {
-            runCatching { retriever.release() }
-            runCatching { ds.close() }
+            cancelReg.dispose()
+            ds.close()
         }
-    }.getOrNull()
+    }
 
-    class Factory(private val remoteFiles: RemoteFiles) : Fetcher.Factory<RemoteMediaThumbRequest> {
+    class Factory(
+        private val context: Context,
+        private val remoteFiles: RemoteFiles,
+    ) : Fetcher.Factory<RemoteMediaThumbRequest> {
         override fun create(
             data: RemoteMediaThumbRequest,
             options: Options,
             imageLoader: ImageLoader,
-        ): Fetcher = RemoteMediaThumbFetcher(remoteFiles[data.protocol], data)
+        ): Fetcher = RemoteMediaThumbFetcher(context, remoteFiles[data.protocol], data)
     }
 }
 
@@ -643,7 +812,7 @@ object OrigamiImageLoader {
             add(SmbImageFetcher.Factory(remoteFiles))
             add(RootImageFetcher.Factory(rootRepository))
             add(MultiFormatThumbnailFetcher.Factory(context))
-            add(RemoteMediaThumbFetcher.Factory(remoteFiles))
+            add(RemoteMediaThumbFetcher.Factory(context, remoteFiles))
         }
         .build()
 }

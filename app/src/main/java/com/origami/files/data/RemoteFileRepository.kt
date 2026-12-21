@@ -7,6 +7,15 @@ interface RemoteStream : java.io.Closeable {
     fun read(buffer: ByteArray, offset: Int, length: Int): Int
 }
 
+/**
+ * Single open random-access handle for lightweight metadata/thumbnail probing.
+ * Avoids SMB2 CREATE/QUERY_INFO/CLOSE round-trips on every seek.
+ */
+interface RemoteRandomAccessHandle : java.io.Closeable {
+    val totalLength: Long
+    fun readAt(offset: Long, buffer: ByteArray, destOffset: Int, length: Int): Int
+}
+
 interface RemoteFileRepository {
     /** Called only from the Media3 loader thread. */
     fun openBlockingStreamAt(connectionId: String, remotePath: String, offset: Long): RemoteStream
@@ -29,6 +38,55 @@ interface RemoteFileRepository {
         offset: Long,
         chunkCache: ChunkBlockCache? = null,
     ): RemoteStream = openBlockingStreamAt(connectionId, remotePath, offset, chunkCache)
+
+    /**
+     * Opens a single persistent random-access handle for thumbnail/tag probes.
+     * Passing [knownLength] > 0 avoids an extra metadata round-trip.
+     */
+    fun openRandomAccessProbe(
+        connectionId: String,
+        remotePath: String,
+        knownLength: Long = -1L,
+    ): RemoteRandomAccessHandle = object : RemoteRandomAccessHandle {
+        private var stream: RemoteStream? = null
+        private var pos: Long = 0L
+        private var resolvedLength: Long = knownLength
+
+        override val totalLength: Long
+            get() {
+                if (resolvedLength <= 0L) {
+                    val s = openProbeStreamAt(connectionId, remotePath, 0L)
+                    stream = s
+                    pos = 0L
+                    resolvedLength = s.totalLength
+                }
+                return resolvedLength
+            }
+
+        override fun readAt(offset: Long, buffer: ByteArray, destOffset: Int, length: Int): Int {
+            if (length <= 0) return 0
+            val s = if (stream != null && pos == offset) {
+                stream!!
+            } else {
+                stream?.let { runCatching { it.close() } }
+                val opened = openProbeStreamAt(connectionId, remotePath, offset)
+                if (resolvedLength <= 0L && opened.totalLength > 0L) {
+                    resolvedLength = opened.totalLength
+                }
+                stream = opened
+                pos = offset
+                opened
+            }
+            val n = s.read(buffer, destOffset, length)
+            if (n > 0) pos += n
+            return n
+        }
+
+        override fun close() {
+            stream?.let { runCatching { it.close() } }
+            stream = null
+        }
+    }
 
     suspend fun testConnection(config: SmbConnectionConfig): Result<Int>
 

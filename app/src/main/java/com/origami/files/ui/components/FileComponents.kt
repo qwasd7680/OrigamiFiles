@@ -218,7 +218,9 @@ fun FileThumbnail(
             contentScale = if (item.category == FileCategory.APK) ContentScale.Fit else ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
             loading = {
-                SkeletonBox(modifier = Modifier.fillMaxSize(), shape = shape)
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    FileTypeBadge(category = item.category, size = badgeSize * 0.85f)
+                }
             },
             error = {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

@@ -652,6 +652,63 @@ class SmbRepository : RemoteFileRepository {
         executor = PipelinedChunkStream.probeExecutor,
     )
 
+    /**
+     * Opens ONE SMB file handle on the browsing pool for random-access thumbnail/tag probing.
+     * Avoids repeated SMB2 CREATE/QUERY_INFO/CLOSE round-trips on every seek and never touches
+     * the dedicated live playback connection.
+     */
+    override fun openRandomAccessProbe(
+        connectionId: String,
+        remotePath: String,
+        knownLength: Long,
+    ): RemoteRandomAccessHandle {
+        val config = configRegistry[connectionId] ?: error("SMB 连接配置不存在")
+        val smbPath = SmbPathUtils.toSmbPath(remotePath)
+
+        fun openHandle(): com.hierynomus.smbj.share.File {
+            val share = runBlocking { getOrOpenShareFromPool(config, sessions, mutexFor(config.id)) }
+            return share.openFile(
+                smbPath,
+                EnumSet.of(AccessMask.GENERIC_READ),
+                null,
+                SMB2ShareAccess.ALL,
+                SMB2CreateDisposition.FILE_OPEN,
+                null,
+            )
+        }
+
+        val remoteFile = try {
+            openHandle()
+        } catch (t: Throwable) {
+            if (isFileLevelSmbError(t)) throw t
+            val current = sessions[config.id]
+            if (current != null && (!current.isAlive || sessions.remove(config.id, current))) {
+                sessions.remove(config.id, current)
+                current.closeQuietly()
+            }
+            openHandle()
+        }
+
+        val length = if (knownLength > 0L) knownLength else runCatching { remoteFile.length }.getOrDefault(-1L)
+        return object : RemoteRandomAccessHandle {
+            override val totalLength: Long = length
+
+            override fun readAt(offset: Long, buffer: ByteArray, destOffset: Int, length: Int): Int {
+                if (length <= 0) return 0
+                return try {
+                    val count = remoteFile.read(buffer, offset, destOffset, length)
+                    if (count < 0) 0 else count
+                } catch (t: Throwable) {
+                    if (t.message.orEmpty().contains("STATUS_END_OF_FILE", ignoreCase = true)) 0 else throw t
+                }
+            }
+
+            override fun close() {
+                runCatching { remoteFile.close() }
+            }
+        }
+    }
+
     override suspend fun readTextInMemory(
         connectionId: String,
         remotePath: String,

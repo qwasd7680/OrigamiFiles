@@ -13,12 +13,20 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
@@ -29,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -807,7 +816,18 @@ private fun VideoTransport(
         }
     }
     val progress = if (state.scrubbing) scrubPosition else if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    val seekEnabled = duration > 0 && player.isCurrentMediaItemSeekable
+    val timeWidth = if (duration >= 3_600_000L) 60.dp else 46.dp
+    val timeStyle = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily).toTabular()
+    val thumbScale by animateFloatAsState(
+        targetValue = if (state.scrubbing) 1.28f else 1f,
+        animationSpec = tween(120),
+        label = "videoThumbScale",
+    )
+    Row(
+        modifier.fillMaxWidth().padding(end = AppSpace.space4),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         IconButton(onClick = state::toggle) {
             Icon(if (state.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 if (state.playing) "暂停" else "播放", tint = Color.White)
@@ -815,29 +835,102 @@ private fun VideoTransport(
         if (onNext != null) IconButton(onClick = onNext) {
             Icon(Icons.Rounded.SkipNext, "下一个视频", tint = Color.White)
         }
-        Text(FileFormatters.formatDuration(if (state.scrubbing) (progress * duration).toLong() else position),
-            style = AppText.CAPTION1.style(), color = Color.White)
-        val slider = remember { SliderState() }
-        SideEffect { slider.value = progress }
-        Slider(
-            state = slider,
-            onValueChange = { state.scrubbing = true; scrubPosition = it },
-            onValueChangeFinished = {
-                player.seekTo((duration * scrubPosition).toLong())
-                state.scrubbing = false
-                state.touch++
-            },
-            enabled = duration > 0 && player.isCurrentMediaItemSeekable,
-            modifier = Modifier.weight(1f).padding(horizontal = AppSpace.space6),
-            colors = SliderDefaults.colors(thumbColor = Color.White, inactiveTrackColor = Color.White.copy(alpha = 0.35f)),
-            thumb = { Box(Modifier.size(AppSpace.space12).background(Color.White, AppShapes.Full)) },
-            track = {
-                Box(Modifier.fillMaxWidth().height(AppSizes.playerProgressHeight).background(Color.White.copy(alpha = 0.35f), AppShapes.Full)) {
-                    Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(AppTheme.colorScheme.primary, AppShapes.Full))
-                }
-            },
+        Text(
+            text = FileFormatters.formatDuration(if (state.scrubbing) (progress * duration).toLong() else position),
+            style = timeStyle,
+            color = Color.White,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.End,
+            modifier = Modifier.width(timeWidth),
         )
-        Text(FileFormatters.formatDuration(duration), style = AppText.CAPTION1.style(), color = Color.White)
+        BoxWithConstraints(
+            modifier = Modifier
+                .weight(1f)
+                .height(32.dp)
+                .padding(horizontal = AppSpace.space10)
+                .semantics {
+                    progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f)
+                    if (seekEnabled) {
+                        setProgress { target ->
+                            val clamped = target.coerceIn(0f, 1f)
+                            player.seekTo((duration * clamped).toLong())
+                            state.touch++
+                            true
+                        }
+                    }
+                }
+                .pointerInput(seekEnabled, duration) {
+                    if (!seekEnabled) return@pointerInput
+                    detectTapGestures { offset ->
+                        val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        player.seekTo((duration * frac).toLong())
+                        scrubPosition = frac
+                        state.touch++
+                    }
+                }
+                .pointerInput(seekEnabled, duration) {
+                    if (!seekEnabled) return@pointerInput
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            state.scrubbing = true
+                            scrubPosition = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            state.touch++
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            change.consume()
+                            scrubPosition = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        },
+                        onDragEnd = {
+                            player.seekTo((duration * scrubPosition).toLong())
+                            state.scrubbing = false
+                            state.touch++
+                        },
+                        onDragCancel = {
+                            state.scrubbing = false
+                        },
+                    )
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            val thumbSize = AppSpace.space12
+            val trackWidthPx = constraints.maxWidth.toFloat()
+            val thumbRadiusPx = with(androidx.compose.ui.platform.LocalDensity.current) { (thumbSize / 2).toPx() }
+            val usablePx = (trackWidthPx - thumbRadiusPx * 2f).coerceAtLeast(0f)
+            val thumbOffsetX = (usablePx * progress).roundToInt()
+
+            // Inactive track centered strictly on midline
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(AppSizes.playerProgressHeight)
+                    .background(Color.White.copy(alpha = 0.35f), AppShapes.Full),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(progress)
+                        .fillMaxHeight()
+                        .background(AppTheme.colorScheme.primary, AppShapes.Full),
+                )
+            }
+            // Thumb dot centered strictly on the same horizontal midline as the track
+            Box(
+                Modifier
+                    .offset { IntOffset(thumbOffsetX, 0) }
+                    .size(thumbSize)
+                    .graphicsLayer(scaleX = thumbScale, scaleY = thumbScale)
+                    .background(Color.White, AppShapes.Full),
+            )
+        }
+        Text(
+            text = FileFormatters.formatDuration(duration),
+            style = timeStyle,
+            color = Color.White,
+            maxLines = 1,
+            softWrap = false,
+            textAlign = TextAlign.Start,
+            modifier = Modifier.width(timeWidth),
+        )
         IconButton(onClick = onFullscreen) {
             Icon(if (theater) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
                 if (theater) "退出全屏" else "全屏", tint = Color.White)
