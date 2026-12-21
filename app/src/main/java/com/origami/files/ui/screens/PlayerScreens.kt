@@ -121,6 +121,7 @@ import androidx.compose.ui.unit.dp
 import com.origami.files.R
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
+import com.origami.files.data.FileSorter
 import com.origami.files.data.MediaFolderKind
 import com.origami.files.data.MediaLibraryFolder
 import com.origami.files.data.MediaLibraryFolderStore
@@ -1290,14 +1291,23 @@ fun PlayerMusicScreen(
         }.map { (rawKey, groupTracks) ->
             val isUnknown = rawKey.isEmpty()
             val title = if (isUnknown) unknownAlbumLabel else rawKey
-            val artist = groupTracks.firstNotNullOfOrNull { it.mediaArtist?.takeIf { a -> a.isNotBlank() } }
+            val sortedTracks = groupTracks.sortedWith(
+                Comparator<FileItem> { a, b ->
+                    val discCmp = (a.discNumber ?: Int.MAX_VALUE).compareTo(b.discNumber ?: Int.MAX_VALUE)
+                    if (discCmp != 0) return@Comparator discCmp
+                    val trackCmp = (a.trackNumber ?: Int.MAX_VALUE).compareTo(b.trackNumber ?: Int.MAX_VALUE)
+                    if (trackCmp != 0) return@Comparator trackCmp
+                    FileSorter.compareFileNamesNaturally(a.name, b.name)
+                },
+            )
+            val artist = sortedTracks.firstNotNullOfOrNull { it.mediaArtist?.takeIf { a -> a.isNotBlank() } }
                 ?: unknownArtistLabel
             MusicGroupBucket(
                 key = "alb:$rawKey",
                 title = title,
                 subtitle = artist,
-                coverItem = groupTracks.first(),
-                tracks = groupTracks,
+                coverItem = sortedTracks.first(),
+                tracks = sortedTracks,
                 isUnknown = isUnknown,
             )
         }.sortedWith(compareBy<MusicGroupBucket> { it.isUnknown }.thenBy { it.title.lowercase() })
@@ -1535,16 +1545,6 @@ fun PlayerMusicScreen(
                                         modifier = Modifier.fillMaxWidth(),
                                         horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
                                     ) {
-                                        Button(
-                                            onClick = { onPlayMusic(detailBucket.tracks.first(), detailBucket.tracks) },
-                                            shape = AppShapes.Full,
-                                            contentPadding = PaddingValues(horizontal = AppSpace.space18, vertical = AppSpace.space10),
-                                            modifier = Modifier.weight(1f),
-                                        ) {
-                                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(AppSpace.space4))
-                                            Text(stringResource(R.string.player_play_all))
-                                        }
                                         FilledTonalButton(
                                             onClick = {
                                                 val shuffled = detailBucket.tracks.shuffled()
@@ -1557,6 +1557,16 @@ fun PlayerMusicScreen(
                                             Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(17.dp))
                                             Spacer(Modifier.width(AppSpace.space4))
                                             Text(stringResource(R.string.player_shuffle))
+                                        }
+                                        Button(
+                                            onClick = { onPlayMusic(detailBucket.tracks.first(), detailBucket.tracks) },
+                                            shape = AppShapes.Full,
+                                            contentPadding = PaddingValues(horizontal = AppSpace.space18, vertical = AppSpace.space10),
+                                            modifier = Modifier.weight(1f),
+                                        ) {
+                                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(AppSpace.space4))
+                                            Text(stringResource(R.string.player_play_all))
                                         }
                                     }
                                 }
@@ -1579,6 +1589,7 @@ fun PlayerMusicScreen(
                         )
                         DashboardCard(
                             padding = PaddingValues(vertical = AppSpace.space4),
+                            clipContent = true,
                             modifier = Modifier.graphicsLayer {
                                 alpha = tracksAlpha
                                 translationY = tracksOffset
@@ -1708,15 +1719,6 @@ fun PlayerMusicScreen(
                                 horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Button(
-                                    onClick = { onPlayMusic(tracks.first(), tracks) },
-                                    shape = AppShapes.Full,
-                                    contentPadding = PaddingValues(horizontal = AppSpace.space16, vertical = AppSpace.space8),
-                                ) {
-                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(AppSpace.space4))
-                                    Text(stringResource(R.string.player_play_all))
-                                }
                                 FilledTonalButton(
                                     onClick = {
                                         val shuffled = tracks.shuffled()
@@ -1728,6 +1730,15 @@ fun PlayerMusicScreen(
                                     Icon(Icons.Rounded.Shuffle, contentDescription = null, modifier = Modifier.size(17.dp))
                                     Spacer(Modifier.width(AppSpace.space4))
                                     Text(stringResource(R.string.player_shuffle))
+                                }
+                                Button(
+                                    onClick = { onPlayMusic(tracks.first(), tracks) },
+                                    shape = AppShapes.Full,
+                                    contentPadding = PaddingValues(horizontal = AppSpace.space16, vertical = AppSpace.space8),
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(AppSpace.space4))
+                                    Text(stringResource(R.string.player_play_all))
                                 }
                             }
                         }
@@ -2133,7 +2144,7 @@ private fun AlbumDetailTrackRow(
                 )
             } else {
                 Text(
-                    text = index.toString().padStart(2, '0'),
+                    text = (item.trackNumber ?: index).toString().padStart(2, '0'),
                     style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurfaceVariant,
                 )

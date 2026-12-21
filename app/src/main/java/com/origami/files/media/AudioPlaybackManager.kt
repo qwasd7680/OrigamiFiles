@@ -157,11 +157,12 @@ class AudioPlaybackManager(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 val buffering = playbackState == Player.STATE_BUFFERING
+                val rawDur = player.duration
                 _state.update {
                     it.copy(
                         isBuffering = buffering,
                         errorMessage = if (playbackState == Player.STATE_READY) null else it.errorMessage,
-                        durationMs = player.duration.coerceAtLeast(0L),
+                        durationMs = if (rawDur > 0L) rawDur else it.durationMs,
                     )
                 }
                 if (playbackState == Player.STATE_READY) {
@@ -533,10 +534,11 @@ class AudioPlaybackManager(
                 while (true) {
                     val player = exoPlayer
                     if (player != null) {
+                        val rawDur = player.duration
                         _state.update { cur ->
                             cur.copy(
                                 positionMs = player.currentPosition.coerceAtLeast(0L),
-                                durationMs = player.duration.coerceAtLeast(0L),
+                                durationMs = if (rawDur > 0L) rawDur else cur.durationMs,
                             )
                         }
                     }

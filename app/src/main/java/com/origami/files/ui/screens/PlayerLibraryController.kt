@@ -219,7 +219,8 @@ internal class PlayerLibraryController(
             val key = MediaLibraryFolderStore.normalizeKey(folder.path)
             indexByFolder[key].orEmpty().any { item ->
                 item.category == FileCategory.AUDIO &&
-                    item.mediaTitle == null && item.mediaArtist == null && item.mediaAlbum == null &&
+                    ((item.mediaTitle == null && item.mediaArtist == null && item.mediaAlbum == null) ||
+                        item.trackNumber == null) &&
                     item.path !in tagAttemptedPaths
             }
         }
@@ -527,12 +528,14 @@ internal class PlayerLibraryController(
         return fresh.map { item ->
             val old = prevMap[item.path]
             if (old != null && old.sizeBytes == item.sizeBytes && old.lastModifiedMs == item.lastModifiedMs &&
-                (old.mediaTitle != null || old.mediaArtist != null || old.mediaAlbum != null)
+                (old.mediaTitle != null || old.mediaArtist != null || old.mediaAlbum != null || old.trackNumber != null || old.discNumber != null)
             ) {
                 item.copy(
                     mediaTitle = old.mediaTitle,
                     mediaArtist = old.mediaArtist,
                     mediaAlbum = old.mediaAlbum,
+                    trackNumber = old.trackNumber,
+                    discNumber = old.discNumber,
                     durationMs = item.durationMs ?: old.durationMs,
                 )
             } else {
@@ -549,7 +552,7 @@ internal class PlayerLibraryController(
         val pendingIndices = items.indices.filter { idx ->
             val it = items[idx]
             !it.isDirectory && it.category == FileCategory.AUDIO &&
-                it.mediaTitle == null && it.mediaArtist == null && it.mediaAlbum == null &&
+                ((it.mediaTitle == null && it.mediaArtist == null && it.mediaAlbum == null) || it.trackNumber == null) &&
                 it.path !in tagAttemptedPaths
         }
         if (pendingIndices.isEmpty()) return items
@@ -572,7 +575,7 @@ internal class PlayerLibraryController(
         }
 
         val isRemoteBatch = items[pendingIndices.first()].isRemoteSmb
-        val semaphore = Semaphore(if (isRemoteBatch) 6 else 8)
+        val semaphore = Semaphore(if (isRemoteBatch) 3 else 8)
 
         withContext(Dispatchers.IO) {
             coroutineScope {
@@ -583,12 +586,16 @@ internal class PlayerLibraryController(
                             val track = items[idx]
                             val tags = AudioMetadataLoader.loadBasicTags(track, remoteFiles)
                             tagAttemptedPaths.add(track.path)
-                            if (tags.title != null || tags.artist != null || tags.album != null || tags.durationMs != null) {
+                            if (tags.title != null || tags.artist != null || tags.album != null ||
+                                tags.trackNumber != null || tags.discNumber != null || tags.durationMs != null
+                            ) {
                                 synchronized(updated) {
                                     updated[idx] = track.copy(
-                                        mediaTitle = tags.title,
-                                        mediaArtist = tags.artist,
-                                        mediaAlbum = tags.album,
+                                        mediaTitle = tags.title ?: track.mediaTitle,
+                                        mediaArtist = tags.artist ?: track.mediaArtist,
+                                        mediaAlbum = tags.album ?: track.mediaAlbum,
+                                        trackNumber = tags.trackNumber ?: track.trackNumber,
+                                        discNumber = tags.discNumber ?: track.discNumber,
                                         durationMs = track.durationMs ?: tags.durationMs,
                                     )
                                 }

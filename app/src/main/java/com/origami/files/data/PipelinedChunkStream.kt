@@ -9,6 +9,8 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -206,7 +208,11 @@ class PipelinedChunkStream(
     private fun awaitChunk(chunkIndex: Long): ByteArray {
         val future = ensureChunkRequested(chunkIndex)
         return try {
-            future.get()
+            future.get(15L, TimeUnit.SECONDS)
+        } catch (e: TimeoutException) {
+            inFlight.remove(chunkIndex, future)
+            future.cancel(true)
+            throw IOException(AppStrings.get(R.string.err_conn_timeout_nas), e)
         } catch (e: ExecutionException) {
             val cause = e.cause ?: e
             if (cause is IOException) throw cause

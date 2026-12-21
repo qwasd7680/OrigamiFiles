@@ -24,10 +24,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -35,6 +39,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -70,6 +75,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -212,7 +218,16 @@ fun MediaPreviewScreen(
     val colors = rememberImmersivePlayerColors(targetPalette)
 
     // Keep system status/nav bar icons crisp white over the rich dark album canvas, restore on exit
+    // Re-assert via SideEffect so orientation changes (e.g. MIUI/HyperOS) never flip icons back to black.
     val view = LocalView.current
+    SideEffect {
+        val window = view.context.findActivity()?.window
+        val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+        if (controller != null) {
+            controller.isAppearanceLightStatusBars = false
+            controller.isAppearanceLightNavigationBars = false
+        }
+    }
     DisposableEffect(view) {
         val window = view.context.findActivity()?.window
         val controller = window?.let { WindowCompat.getInsetsController(it, view) }
@@ -316,239 +331,338 @@ fun MediaPreviewScreen(
                 },
         )
 
-        Column(
+        val specBadge = remember(item.isRemoteSmb, item.remoteProtocol, state.audioFormatSummary, state.decoderLabel) {
+            buildList {
+                if (item.isRemoteSmb) add((item.remoteProtocol ?: RemoteProtocol.SMB).label)
+                state.audioFormatSummary?.let { add(it) }
+                state.decoderLabel?.let { add(it) }
+            }.joinToString(" · ")
+        }
+
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
-                .navigationBarsPadding(),
+                .navigationBarsPadding()
+                .displayCutoutPadding(),
         ) {
-            // Top Bar (album-tinted glass pills)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AppSpace.space16, vertical = AppSpace.space12),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                AlbumGlassIconButton(
-                    icon = if (keepAliveOnClose) Icons.Rounded.KeyboardArrowDown else Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = stringResource(if (keepAliveOnClose) R.string.player_minimize_cd else R.string.common_back),
-                    colors = colors,
-                    onClick = onClose,
-                )
+            val isLandscape = maxWidth > maxHeight
+            // Ensure light status bar icons after every rotation
+            LaunchedEffect(isLandscape) {
+                val window = view.context.findActivity()?.window
+                val controller = window?.let { WindowCompat.getInsetsController(it, view) }
+                if (controller != null) {
+                    controller.isAppearanceLightStatusBars = false
+                    controller.isAppearanceLightNavigationBars = false
+                }
+            }
 
-                // Center pill: cover / lyrics toggle
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Top Bar (album-tinted glass pills)
                 Row(
                     modifier = Modifier
-                        .clip(AppShapes.Full)
-                        .background(colors.surfacePill)
-                        .border(0.75.dp, colors.surfaceRim, AppShapes.Full)
-                        .clickable { showLyricsFull = !showLyricsFull }
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                        .fillMaxWidth()
+                        .padding(
+                            horizontal = if (isLandscape) AppSpace.space24 else AppSpace.space16,
+                            vertical = if (isLandscape) AppSpace.space6 else AppSpace.space12,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Icon(
-                        imageVector = if (showLyricsFull) Icons.Rounded.Album else Icons.Rounded.Lyrics,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = if (showLyricsFull) stringResource(R.string.audio_toggle_cover)
-                        else if (lyrics.lines.isNotEmpty()) stringResource(R.string.audio_toggle_lyrics)
-                        else "${trackIndex + 1} / ${tracks.size}",
-                        style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                        color = colors.onPrimary,
-                    )
-                }
-
-                if (onOpenExternal != null) {
-                    AlbumGlassIconButton(
-                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                        contentDescription = stringResource(R.string.audio_open_external_cd),
-                        colors = colors,
-                        onClick = {
-                            audioManager.pause()
-                            onOpenExternal(item)
-                        },
-                    )
-                } else {
-                    Spacer(Modifier.size(40.dp))
-                }
-            }
-
-            // Middle Interactive Stage: Cover Mode <-> Full-Screen Synced Lyrics Mode
-            AnimatedContent(
-                targetState = showLyricsFull,
-                transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                label = "audioStageMode",
-            ) { lyricsExpanded ->
-                if (!lyricsExpanded) {
-                    CoverStageContent(
-                        bitmap = state.resolvedMeta.artworkBitmap,
-                        title = state.displayTitle,
-                        subtitle = state.displaySubtitle,
-                        specBadge = buildList {
-                            if (item.isRemoteSmb) add((item.remoteProtocol ?: RemoteProtocol.SMB).label)
-                            state.audioFormatSummary?.let { add(it) }
-                            state.decoderLabel?.let { add(it) }
-                        }.joinToString(" · "),
-                        isPlaying = state.isPlaying && !state.isBuffering,
-                        lyrics = lyrics,
-                        activeLyricIndex = activeLyricIndex,
-                        colors = colors,
-                        onToggleLyrics = { showLyricsFull = true },
-                    )
-                } else {
-                    LyricsStageContent(
-                        bitmap = state.resolvedMeta.artworkBitmap,
-                        title = state.displayTitle,
-                        subtitle = state.displaySubtitle,
-                        lyrics = lyrics,
-                        activeLyricIndex = activeLyricIndex,
-                        colors = colors,
-                        onBackToCover = { showLyricsFull = false },
-                        onSeekTo = { targetMs ->
-                            audioManager.seekTo(targetMs, ensurePlaying = true)
-                        },
-                    )
-                }
-            }
-
-            // Bottom Seekbar + Album-Tinted Liquid-Glass Transport Dock
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AppSpace.space24, vertical = AppSpace.space12),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                val displayFraction = if (scrubbing) {
-                    scrubFraction
-                } else if (state.durationMs > 0L) {
-                    (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
-                } else {
-                    0f
-                }
-
-                Slider(
-                    value = displayFraction,
-                    onValueChange = { fraction ->
-                        scrubbing = true
-                        scrubFraction = fraction
-                    },
-                    onValueChangeFinished = {
-                        if (state.durationMs > 0L) {
-                            val target = (scrubFraction * state.durationMs).toLong().coerceIn(0L, state.durationMs)
-                            audioManager.seekTo(target, ensurePlaying = false)
-                        }
-                        scrubbing = false
-                    },
-                    enabled = state.durationMs > 0L,
-                    colors = SliderDefaults.colors(
-                        thumbColor = colors.accent,
-                        activeTrackColor = colors.accent,
-                        inactiveTrackColor = colors.onPrimary.copy(alpha = 0.20f),
-                        disabledThumbColor = colors.onSecondary.copy(alpha = 0.4f),
-                        disabledActiveTrackColor = colors.onSecondary.copy(alpha = 0.25f),
-                        disabledInactiveTrackColor = colors.onPrimary.copy(alpha = 0.12f),
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = FileFormatters.formatDuration(displayPositionMs),
-                        style = DashboardText.label(AppTheme.fontFamily),
-                        color = colors.onSecondary,
+                    AlbumGlassIconButton(
+                        icon = if (keepAliveOnClose) Icons.Rounded.KeyboardArrowDown else Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(if (keepAliveOnClose) R.string.player_minimize_cd else R.string.common_back),
+                        colors = colors,
+                        size = if (isLandscape) 36.dp else 40.dp,
+                        onClick = onClose,
                     )
-                    Text(
-                        text = "${trackIndex + 1} / ${tracks.size}",
-                        style = DashboardText.label(AppTheme.fontFamily),
-                        color = colors.onSecondary,
-                    )
-                    Text(
-                        text = FileFormatters.formatDuration(state.durationMs),
-                        style = DashboardText.label(AppTheme.fontFamily),
-                        color = colors.onSecondary,
-                    )
-                }
 
-                Spacer(Modifier.height(AppSpace.space16))
-
-                // Album-tinted floating Transport Dock
-                Row(
-                    modifier = Modifier
-                        .clip(AppShapes.Full)
-                        .background(colors.surfaceDock)
-                        .border(0.8.dp, colors.surfaceRim, AppShapes.Full)
-                        .padding(horizontal = AppSpace.space14, vertical = AppSpace.space8),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
-                ) {
-                    IconButton(onClick = audioManager::cycleLoopMode) {
-                        Icon(
-                            imageVector = when (state.loopMode) {
-                                AudioLoopMode.LIST -> Icons.Rounded.Repeat
-                                AudioLoopMode.SINGLE -> Icons.Rounded.RepeatOne
-                                AudioLoopMode.SHUFFLE -> Icons.Rounded.Shuffle
-                            },
-                            contentDescription = state.loopMode.label,
-                            tint = if (state.loopMode == AudioLoopMode.LIST) colors.onSecondary else colors.accent,
-                        )
-                    }
-
-                    IconButton(onClick = audioManager::previousTrack) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipPrevious,
-                            contentDescription = stringResource(R.string.media_prev),
-                            tint = colors.onPrimary,
-                            modifier = Modifier.size(28.dp),
-                        )
-                    }
-
-                    // Hero Play / Pause Button in vibrant album accent
-                    Box(
+                    // Center pill: cover / lyrics toggle
+                    Row(
                         modifier = Modifier
-                            .size(58.dp)
-                            .clip(CircleShape)
-                            .background(colors.accent)
-                            .clickable(onClick = audioManager::togglePlayPause),
-                        contentAlignment = Alignment.Center,
+                            .clip(AppShapes.Full)
+                            .background(colors.surfacePill)
+                            .border(0.75.dp, colors.surfaceRim, AppShapes.Full)
+                            .clickable { showLyricsFull = !showLyricsFull }
+                            .padding(horizontal = 14.dp, vertical = if (isLandscape) 5.dp else 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
-                            imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = stringResource(if (state.isPlaying) R.string.media_pause else R.string.media_play),
-                            tint = colors.onAccent,
-                            modifier = Modifier.size(32.dp),
+                            imageVector = if (showLyricsFull) Icons.Rounded.Album else Icons.Rounded.Lyrics,
+                            contentDescription = null,
+                            tint = colors.accent,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = if (showLyricsFull) stringResource(R.string.audio_toggle_cover)
+                            else if (lyrics.lines.isNotEmpty()) stringResource(R.string.audio_toggle_lyrics)
+                            else "${trackIndex + 1} / ${tracks.size}",
+                            style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = colors.onPrimary,
                         )
                     }
 
-                    IconButton(onClick = { audioManager.advanceTrack(manual = true) }) {
-                        Icon(
-                            imageVector = Icons.Rounded.SkipNext,
-                            contentDescription = stringResource(R.string.media_next),
-                            tint = colors.onPrimary,
-                            modifier = Modifier.size(28.dp),
+                    if (onOpenExternal != null) {
+                        AlbumGlassIconButton(
+                            icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = stringResource(R.string.audio_open_external_cd),
+                            colors = colors,
+                            size = if (isLandscape) 36.dp else 40.dp,
+                            onClick = {
+                                audioManager.pause()
+                                onOpenExternal(item)
+                            },
                         )
-                    }
-
-                    IconButton(onClick = { showPlaylistSheet = true }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                            contentDescription = stringResource(R.string.audio_playlist_cd),
-                            tint = colors.onSecondary,
-                        )
+                    } else {
+                        Spacer(Modifier.size(if (isLandscape) 36.dp else 40.dp))
                     }
                 }
 
-                Spacer(Modifier.height(AppSpace.space10))
+                if (isLandscape) {
+                    // Dedicated two-column studio layout for landscape orientation
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(start = AppSpace.space28, end = AppSpace.space28, bottom = AppSpace.space10),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space28),
+                    ) {
+                        // Left pane: large crisp square album cover
+                        val coverScale by animateFloatAsState(
+                            targetValue = if (state.isPlaying && !state.isBuffering) 1f else 0.94f,
+                            animationSpec = AppSprings.cardPress(),
+                            label = "landscapeCoverScale",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(0.42f)
+                                .fillMaxHeight()
+                                .padding(vertical = AppSpace.space6),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .widthIn(max = 320.dp)
+                                    .aspectRatio(1f, matchHeightConstraintsFirst = true)
+                                    .graphicsLayer {
+                                        scaleX = coverScale
+                                        scaleY = coverScale
+                                    }
+                                    .drawBehind {
+                                        drawCircle(
+                                            brush = Brush.radialGradient(
+                                                colors = listOf(
+                                                    colors.glowPrimary.copy(alpha = 0.44f),
+                                                    Color.Transparent,
+                                                ),
+                                                radius = size.maxDimension * 0.72f,
+                                            ),
+                                        )
+                                    }
+                                    .origamiShadow(AppShapes.CardMobile, ShadowLevel.E2, isDark = true)
+                                    .clip(AppShapes.CardMobile)
+                                    .background(colors.surfaceDock)
+                                    .border(1.dp, colors.surfaceRim, AppShapes.CardMobile)
+                                    .clickable { showLyricsFull = !showLyricsFull },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val bmp = state.resolvedMeta.artworkBitmap
+                                if (bmp != null) {
+                                    val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
+                                    Image(
+                                        bitmap = imageBitmap,
+                                        contentDescription = state.displayTitle,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                } else {
+                                    FileTypeBadge(category = FileCategory.AUDIO, size = 84.dp)
+                                }
+                            }
+                        }
+
+                        // Right pane: track info + inline/full lyrics + seekbar + transport dock
+                        Column(
+                            modifier = Modifier
+                                .weight(0.58f)
+                                .fillMaxHeight(),
+                            verticalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            AnimatedContent(
+                                targetState = showLyricsFull,
+                                transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth(),
+                                label = "landscapeStageMode",
+                            ) { lyricsExpanded ->
+                                if (lyricsExpanded) {
+                                    LyricsStageContent(
+                                        bitmap = state.resolvedMeta.artworkBitmap,
+                                        title = state.displayTitle,
+                                        subtitle = state.displaySubtitle,
+                                        lyrics = lyrics,
+                                        activeLyricIndex = activeLyricIndex,
+                                        colors = colors,
+                                        onBackToCover = { showLyricsFull = false },
+                                        onSeekTo = { targetMs ->
+                                            audioManager.seekTo(targetMs, ensurePlaying = true)
+                                        },
+                                        compactHeader = true,
+                                    )
+                                } else {
+                                    Column(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalArrangement = Arrangement.Center,
+                                        horizontalAlignment = Alignment.Start,
+                                    ) {
+                                        Text(
+                                            text = state.displayTitle,
+                                            style = AppText.TITLE2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                            color = colors.onPrimary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Spacer(Modifier.height(AppSpace.space4))
+                                        Text(
+                                            text = state.displaySubtitle,
+                                            style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
+                                            color = colors.onSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (specBadge.isNotBlank()) {
+                                            Spacer(Modifier.height(AppSpace.space8))
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(AppShapes.Full)
+                                                    .background(colors.accent.copy(alpha = 0.16f))
+                                                    .border(0.75.dp, colors.accent.copy(alpha = 0.42f), AppShapes.Full)
+                                                    .padding(horizontal = 10.dp, vertical = 3.dp),
+                                            ) {
+                                                Text(
+                                                    text = specBadge,
+                                                    style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                                    color = colors.accent,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.height(AppSpace.space12))
+                                        InlineLyricsPreviewCard(
+                                            lyrics = lyrics,
+                                            activeLyricIndex = activeLyricIndex,
+                                            colors = colors,
+                                            alignStart = true,
+                                            onToggleLyrics = { showLyricsFull = true },
+                                        )
+                                    }
+                                }
+                            }
+
+                            PlayerSeekAndDock(
+                                compact = true,
+                                positionMs = state.positionMs,
+                                displayPositionMs = displayPositionMs,
+                                durationMs = state.durationMs,
+                                scrubbing = scrubbing,
+                                scrubFraction = scrubFraction,
+                                trackIndex = trackIndex,
+                                trackCount = tracks.size,
+                                isPlaying = state.isPlaying,
+                                loopMode = state.loopMode,
+                                colors = colors,
+                                onScrubChange = { fraction ->
+                                    scrubbing = true
+                                    scrubFraction = fraction
+                                },
+                                onScrubFinish = {
+                                    if (state.durationMs > 0L) {
+                                        val target = (scrubFraction * state.durationMs).toLong().coerceIn(0L, state.durationMs)
+                                        audioManager.seekTo(target, ensurePlaying = false)
+                                    }
+                                    scrubbing = false
+                                },
+                                onCycleLoop = audioManager::cycleLoopMode,
+                                onPrevious = audioManager::previousTrack,
+                                onTogglePlay = audioManager::togglePlayPause,
+                                onNext = { audioManager.advanceTrack(manual = true) },
+                                onOpenPlaylist = { showPlaylistSheet = true },
+                            )
+                        }
+                    }
+                } else {
+                    // Portrait layout: Middle Interactive Stage + Bottom Seekbar & Transport Dock
+                    AnimatedContent(
+                        targetState = showLyricsFull,
+                        transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                        label = "audioStageMode",
+                    ) { lyricsExpanded ->
+                        if (!lyricsExpanded) {
+                            CoverStageContent(
+                                bitmap = state.resolvedMeta.artworkBitmap,
+                                title = state.displayTitle,
+                                subtitle = state.displaySubtitle,
+                                specBadge = specBadge,
+                                isPlaying = state.isPlaying && !state.isBuffering,
+                                lyrics = lyrics,
+                                activeLyricIndex = activeLyricIndex,
+                                colors = colors,
+                                onToggleLyrics = { showLyricsFull = true },
+                            )
+                        } else {
+                            LyricsStageContent(
+                                bitmap = state.resolvedMeta.artworkBitmap,
+                                title = state.displayTitle,
+                                subtitle = state.displaySubtitle,
+                                lyrics = lyrics,
+                                activeLyricIndex = activeLyricIndex,
+                                colors = colors,
+                                onBackToCover = { showLyricsFull = false },
+                                onSeekTo = { targetMs ->
+                                    audioManager.seekTo(targetMs, ensurePlaying = true)
+                                },
+                            )
+                        }
+                    }
+
+                    PlayerSeekAndDock(
+                        compact = false,
+                        positionMs = state.positionMs,
+                        displayPositionMs = displayPositionMs,
+                        durationMs = state.durationMs,
+                        scrubbing = scrubbing,
+                        scrubFraction = scrubFraction,
+                        trackIndex = trackIndex,
+                        trackCount = tracks.size,
+                        isPlaying = state.isPlaying,
+                        loopMode = state.loopMode,
+                        colors = colors,
+                        onScrubChange = { fraction ->
+                            scrubbing = true
+                            scrubFraction = fraction
+                        },
+                        onScrubFinish = {
+                            if (state.durationMs > 0L) {
+                                val target = (scrubFraction * state.durationMs).toLong().coerceIn(0L, state.durationMs)
+                                audioManager.seekTo(target, ensurePlaying = false)
+                            }
+                            scrubbing = false
+                        },
+                        onCycleLoop = audioManager::cycleLoopMode,
+                        onPrevious = audioManager::previousTrack,
+                        onTogglePlay = audioManager::togglePlayPause,
+                        onNext = { audioManager.advanceTrack(manual = true) },
+                        onOpenPlaylist = { showPlaylistSheet = true },
+                    )
+                }
             }
         }
 
@@ -701,6 +815,219 @@ private fun AlbumGlassIconButton(
 }
 
 @Composable
+private fun PlayerSeekAndDock(
+    compact: Boolean,
+    positionMs: Long,
+    displayPositionMs: Long,
+    durationMs: Long,
+    scrubbing: Boolean,
+    scrubFraction: Float,
+    trackIndex: Int,
+    trackCount: Int,
+    isPlaying: Boolean,
+    loopMode: AudioLoopMode,
+    colors: ImmersivePlayerColors,
+    onScrubChange: (Float) -> Unit,
+    onScrubFinish: () -> Unit,
+    onCycleLoop: () -> Unit,
+    onPrevious: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onOpenPlaylist: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = if (compact) 0.dp else AppSpace.space24,
+                vertical = if (compact) AppSpace.space4 else AppSpace.space12,
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        val displayFraction = if (scrubbing) {
+            scrubFraction
+        } else if (durationMs > 0L) {
+            (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+
+        Slider(
+            value = displayFraction,
+            onValueChange = onScrubChange,
+            onValueChangeFinished = onScrubFinish,
+            enabled = durationMs > 0L,
+            colors = SliderDefaults.colors(
+                thumbColor = colors.accent,
+                activeTrackColor = colors.accent,
+                inactiveTrackColor = colors.onPrimary.copy(alpha = 0.20f),
+                disabledThumbColor = colors.onSecondary.copy(alpha = 0.4f),
+                disabledActiveTrackColor = colors.onSecondary.copy(alpha = 0.25f),
+                disabledInactiveTrackColor = colors.onPrimary.copy(alpha = 0.12f),
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = FileFormatters.formatDuration(displayPositionMs),
+                style = DashboardText.label(AppTheme.fontFamily),
+                color = colors.onSecondary,
+            )
+            Text(
+                text = "${trackIndex + 1} / $trackCount",
+                style = DashboardText.label(AppTheme.fontFamily),
+                color = colors.onSecondary,
+            )
+            Text(
+                text = if (durationMs > 0L) FileFormatters.formatDuration(durationMs) else "--:--",
+                style = DashboardText.label(AppTheme.fontFamily),
+                color = colors.onSecondary,
+            )
+        }
+
+        Spacer(Modifier.height(if (compact) AppSpace.space10 else AppSpace.space16))
+
+        Row(
+            modifier = Modifier
+                .clip(AppShapes.Full)
+                .background(colors.surfaceDock)
+                .border(0.8.dp, colors.surfaceRim, AppShapes.Full)
+                .padding(
+                    horizontal = if (compact) AppSpace.space10 else AppSpace.space14,
+                    vertical = if (compact) AppSpace.space6 else AppSpace.space8,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (compact) AppSpace.space4 else AppSpace.space8),
+        ) {
+            IconButton(onClick = onCycleLoop, modifier = if (compact) Modifier.size(40.dp) else Modifier) {
+                Icon(
+                    imageVector = when (loopMode) {
+                        AudioLoopMode.LIST -> Icons.Rounded.Repeat
+                        AudioLoopMode.SINGLE -> Icons.Rounded.RepeatOne
+                        AudioLoopMode.SHUFFLE -> Icons.Rounded.Shuffle
+                    },
+                    contentDescription = loopMode.label,
+                    tint = if (loopMode == AudioLoopMode.LIST) colors.onSecondary else colors.accent,
+                )
+            }
+
+            IconButton(onClick = onPrevious, modifier = if (compact) Modifier.size(40.dp) else Modifier) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipPrevious,
+                    contentDescription = stringResource(R.string.media_prev),
+                    tint = colors.onPrimary,
+                    modifier = Modifier.size(if (compact) 25.dp else 28.dp),
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(if (compact) 48.dp else 58.dp)
+                    .clip(CircleShape)
+                    .background(colors.accent)
+                    .clickable(onClick = onTogglePlay),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = stringResource(if (isPlaying) R.string.media_pause else R.string.media_play),
+                    tint = colors.onAccent,
+                    modifier = Modifier.size(if (compact) 28.dp else 32.dp),
+                )
+            }
+
+            IconButton(onClick = onNext, modifier = if (compact) Modifier.size(40.dp) else Modifier) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = stringResource(R.string.media_next),
+                    tint = colors.onPrimary,
+                    modifier = Modifier.size(if (compact) 25.dp else 28.dp),
+                )
+            }
+
+            IconButton(onClick = onOpenPlaylist, modifier = if (compact) Modifier.size(40.dp) else Modifier) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                    contentDescription = stringResource(R.string.audio_playlist_cd),
+                    tint = colors.onSecondary,
+                )
+            }
+        }
+
+        if (!compact) {
+            Spacer(Modifier.height(AppSpace.space10))
+        }
+    }
+}
+
+@Composable
+private fun InlineLyricsPreviewCard(
+    lyrics: ParsedLyrics,
+    activeLyricIndex: Int,
+    colors: ImmersivePlayerColors,
+    alignStart: Boolean = false,
+    onToggleLyrics: () -> Unit,
+) {
+    val previewLine = when {
+        lyrics.lines.isEmpty() -> null
+        lyrics.isSynced && activeLyricIndex in lyrics.lines.indices -> lyrics.lines[activeLyricIndex]
+        else -> lyrics.lines.firstOrNull()
+    }
+    val secondaryLine = when {
+        previewLine?.translation != null -> previewLine.translation
+        lyrics.isSynced && activeLyricIndex + 1 in lyrics.lines.indices -> lyrics.lines[activeLyricIndex + 1].text
+        !lyrics.isSynced && lyrics.lines.size > 1 -> lyrics.lines[1].text
+        else -> null
+    }
+    val textAlign = if (alignStart) TextAlign.Start else TextAlign.Center
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(AppShapes.Lg)
+            .background(colors.surfacePill)
+            .border(0.75.dp, colors.surfaceRim, AppShapes.Lg)
+            .clickable(onClick = onToggleLyrics)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalAlignment = if (alignStart) Alignment.Start else Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (previewLine != null) {
+            Text(
+                text = previewLine.text,
+                style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                color = colors.onPrimary,
+                textAlign = textAlign,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!secondaryLine.isNullOrBlank()) {
+                Text(
+                    text = secondaryLine,
+                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                    color = colors.accent,
+                    textAlign = textAlign,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else {
+            Text(
+                text = stringResource(R.string.audio_no_lyrics_inline),
+                style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                color = colors.onSecondary,
+                textAlign = textAlign,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
 private fun CoverStageContent(
     bitmap: Bitmap?,
     title: String,
@@ -811,58 +1138,12 @@ private fun CoverStageContent(
 
         Spacer(Modifier.height(AppSpace.space20))
 
-        val previewLine = when {
-            lyrics.lines.isEmpty() -> null
-            lyrics.isSynced && activeLyricIndex in lyrics.lines.indices -> lyrics.lines[activeLyricIndex]
-            else -> lyrics.lines.firstOrNull()
-        }
-        val secondaryLine = when {
-            previewLine?.translation != null -> previewLine.translation
-            lyrics.isSynced && activeLyricIndex + 1 in lyrics.lines.indices -> lyrics.lines[activeLyricIndex + 1].text
-            !lyrics.isSynced && lyrics.lines.size > 1 -> lyrics.lines[1].text
-            else -> null
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(AppShapes.Lg)
-                .background(colors.surfacePill)
-                .border(0.75.dp, colors.surfaceRim, AppShapes.Lg)
-                .clickable(onClick = onToggleLyrics)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            if (previewLine != null) {
-                Text(
-                    text = previewLine.text,
-                    style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                    color = colors.onPrimary,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (!secondaryLine.isNullOrBlank()) {
-                    Text(
-                        text = secondaryLine,
-                        style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                        color = colors.accent,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            } else {
-                Text(
-                    text = stringResource(R.string.audio_no_lyrics_inline),
-                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                    color = colors.onSecondary,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                )
-            }
-        }
+        InlineLyricsPreviewCard(
+            lyrics = lyrics,
+            activeLyricIndex = activeLyricIndex,
+            colors = colors,
+            onToggleLyrics = onToggleLyrics,
+        )
     }
 }
 
@@ -876,6 +1157,7 @@ private fun LyricsStageContent(
     colors: ImmersivePlayerColors,
     onBackToCover: () -> Unit,
     onSeekTo: (Long) -> Unit,
+    compactHeader: Boolean = false,
 ) {
     val listState = rememberLazyListState()
     var userScrollingHoldUntil by remember { mutableLongStateOf(0L) }
@@ -898,60 +1180,62 @@ private fun LyricsStageContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = AppSpace.space20),
+            .padding(horizontal = if (compactHeader) 0.dp else AppSpace.space20),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(AppShapes.Lg)
-                .background(colors.surfacePill)
-                .border(0.75.dp, colors.surfaceRim, AppShapes.Lg)
-                .clickable(onClick = onBackToCover)
-                .padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
+        if (!compactHeader) {
+            Row(
                 modifier = Modifier
-                    .size(48.dp)
-                    .clip(AppShapes.Md)
-                    .background(colors.surfaceDock),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .clip(AppShapes.Lg)
+                    .background(colors.surfacePill)
+                    .border(0.75.dp, colors.surfaceRim, AppShapes.Lg)
+                    .clickable(onClick = onBackToCover)
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (bitmap != null) {
-                    val img = remember(bitmap) { bitmap.asImageBitmap() }
-                    Image(
-                        bitmap = img,
-                        contentDescription = title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(AppShapes.Md)
+                        .background(colors.surfaceDock),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (bitmap != null) {
+                        val img = remember(bitmap) { bitmap.asImageBitmap() }
+                        Image(
+                            bitmap = img,
+                            contentDescription = title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Icon(Icons.Rounded.MusicNote, null, tint = colors.accent)
+                    }
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = colors.onPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                } else {
-                    Icon(Icons.Rounded.MusicNote, null, tint = colors.accent)
+                    Text(
+                        text = listOfNotNull(
+                            subtitle.takeIf { it.isNotBlank() },
+                            lyrics.sourceLabel.takeIf { it.isNotBlank() },
+                        ).joinToString(" · "),
+                        style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                        color = colors.onSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                    color = colors.onPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = listOfNotNull(
-                        subtitle.takeIf { it.isNotBlank() },
-                        lyrics.sourceLabel.takeIf { it.isNotBlank() },
-                    ).joinToString(" · "),
-                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                    color = colors.onSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
 
-        Spacer(Modifier.height(AppSpace.space12))
+            Spacer(Modifier.height(AppSpace.space12))
+        }
 
         if (lyrics.lines.isEmpty()) {
             Box(

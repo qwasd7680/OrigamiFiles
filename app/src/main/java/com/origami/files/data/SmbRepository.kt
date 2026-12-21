@@ -128,8 +128,8 @@ class SmbRepository : RemoteFileRepository {
             .withReadBufferSize(1024 * 1024)
             .withWriteBufferSize(1024 * 1024)
             .withDfsEnabled(false)
-            .withTimeout(12, TimeUnit.SECONDS)
-            .withSoTimeout(15, TimeUnit.SECONDS)
+            .withTimeout(8, TimeUnit.SECONDS)
+            .withSoTimeout(10, TimeUnit.SECONDS)
             .build()
         SMBClient(config)
     }
@@ -262,7 +262,7 @@ class SmbRepository : RemoteFileRepository {
             recheck?.closeQuietly()
             pool.remove(config.id)
 
-            val (connection, session, share) = withTimeout(14_000L) {
+            val (connection, session, share) = withTimeout(8_000L) {
                 val conn = client.connect(config.host.trim(), config.port)
                 val sess = try {
                     conn.authenticate(authContextFor(config))
@@ -373,7 +373,7 @@ class SmbRepository : RemoteFileRepository {
                 pool = previewSessions,
                 mutex = previewMutexFor(config.id),
             ) { share ->
-                withTimeout(12_000L) {
+                withTimeout(10_000L) {
                     share.list(smbDir)
                 }
             }
@@ -704,7 +704,7 @@ class SmbRepository : RemoteFileRepository {
                     }
                 }
             },
-            onClose = { runCatching { remoteFile.close() } },
+            onClose = { closeExecutor.execute { runCatching { remoteFile.close() } } },
         )
     }
 

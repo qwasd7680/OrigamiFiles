@@ -154,6 +154,8 @@ class MediaLibraryFolderTest {
             mediaTitle = "Alicia",
             mediaArtist = "Lorien Testard",
             mediaAlbum = "Clair Obscur: Expedition 33",
+            trackNumber = 3,
+            discNumber = 2,
         )
         val remoteCover = FileItem(
             path = "smb://nas-1/Music/AlbumA/cover.jpg",
@@ -193,9 +195,17 @@ class MediaLibraryFolderTest {
         assertEquals("Alicia", decoded["smb://nas-1/Music"]?.first()?.displayMediaTitle)
         assertEquals("Lorien Testard", decoded["smb://nas-1/Music"]?.first()?.mediaArtist)
         assertEquals("Clair Obscur: Expedition 33", decoded["smb://nas-1/Music"]?.first()?.mediaAlbum)
+        assertEquals(3, decoded["smb://nas-1/Music"]?.first()?.trackNumber)
+        assertEquals(2, decoded["smb://nas-1/Music"]?.first()?.discNumber)
         assertEquals(1, decoded["/storage/emulated/0/Movies"]?.size)
         assertEquals("ep01.mkv", decoded["/storage/emulated/0/Movies"]?.first()?.name)
         assertEquals("ep01", decoded["/storage/emulated/0/Movies"]?.first()?.displayMediaTitle)
+
+        // Backwards compatibility with v2 15-column cached indexes
+        val v2Raw = "v2\n/storage/emulated/0/Music\t/storage/emulated/0/Music/02.flac\t02.flac\t1000\t10\tAUDIO\t-1\t0\t\t\t\t\tSong\tArtist\tAlbum\n"
+        val decodedV2 = MediaLibraryIndexCodec.decode(v2Raw)
+        assertEquals("Song", decodedV2["/storage/emulated/0/Music"]?.first()?.mediaTitle)
+        assertNull(decodedV2["/storage/emulated/0/Music"]?.first()?.trackNumber)
 
         // Backwards compatibility with v1 12-column cached indexes
         val v1Raw = "v1\n/storage/emulated/0/Music\t/storage/emulated/0/Music/01.flac\t01.flac\t1000\t10\tAUDIO\t-1\t0\t\t\t\t\n"
@@ -302,5 +312,66 @@ class MediaLibraryFolderTest {
         assertTrue(SmbRepository.isStaleTransportError(java.util.concurrent.TimeoutException("Timed out")))
         assertTrue(SmbRepository.isStaleTransportError(java.net.SocketTimeoutException("Read timed out")))
         assertTrue(SmbRepository.isStaleTransportError(RuntimeException("SMB timeout waiting for reply")))
+    }
+
+    @Test
+    fun parsesTrackAndDiscNumbersAcrossTagFormats() {
+        assertEquals(3, AudioTagReader.parseTrackOrDiscNumber("3"))
+        assertEquals(3, AudioTagReader.parseTrackOrDiscNumber("03"))
+        assertEquals(7, AudioTagReader.parseTrackOrDiscNumber("7/12"))
+        assertEquals(2, AudioTagReader.parseTrackOrDiscNumber(" 02 / 02 "))
+        assertNull(AudioTagReader.parseTrackOrDiscNumber("0"))
+        assertNull(AudioTagReader.parseTrackOrDiscNumber(""))
+        assertNull(AudioTagReader.parseTrackOrDiscNumber(null))
+
+        // Synthetic ID3v2.3 tag with TIT2, TRCK="05/14", TPOS="2/3"
+        fun id3Frame(id: String, text: String): ByteArray {
+            val payload = byteArrayOf(0x03) + text.toByteArray(Charsets.UTF_8)
+            val len = payload.size
+            return id.toByteArray(Charsets.ISO_8859_1) +
+                byteArrayOf(
+                    ((len shr 24) and 0xFF).toByte(),
+                    ((len shr 16) and 0xFF).toByte(),
+                    ((len shr 8) and 0xFF).toByte(),
+                    (len and 0xFF).toByte(),
+                    0, 0,
+                ) + payload
+        }
+        val frames = id3Frame("TIT2", "Track Five") + id3Frame("TRCK", "05/14") + id3Frame("TPOS", "2/3")
+        val sz = frames.size
+        val id3 = byteArrayOf(
+            'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 3, 0, 0,
+            ((sz shr 21) and 0x7F).toByte(),
+            ((sz shr 14) and 0x7F).toByte(),
+            ((sz shr 7) and 0x7F).toByte(),
+            (sz and 0x7F).toByte(),
+        ) + frames
+        val id3Tags = AudioTagReader.read(ByteArrayByteSource(id3), includeArtworkAndLyrics = false)
+        assertEquals("Track Five", id3Tags.title)
+        assertEquals(5, id3Tags.trackNumber)
+        assertEquals(2, id3Tags.discNumber)
+
+        // Synthetic MP4/M4A moov -> udta -> meta -> ilst with trkn=9, disk=1
+        fun mp4Box(type: String, body: ByteArray): ByteArray {
+            val size = body.size + 8
+            return byteArrayOf(
+                ((size shr 24) and 0xFF).toByte(),
+                ((size shr 16) and 0xFF).toByte(),
+                ((size shr 8) and 0xFF).toByte(),
+                (size and 0xFF).toByte(),
+            ) + type.toByteArray(Charsets.ISO_8859_1) + body
+        }
+        fun mp4Data(payload: ByteArray): ByteArray =
+            mp4Box("data", ByteArray(8) + payload)
+        val trknAtom = mp4Box("trkn", mp4Data(byteArrayOf(0, 0, 0, 9, 0, 12, 0, 0)))
+        val diskAtom = mp4Box("disk", mp4Data(byteArrayOf(0, 0, 0, 1, 0, 2)))
+        val ilst = mp4Box("ilst", trknAtom + diskAtom)
+        val meta = mp4Box("meta", ByteArray(4) + ilst)
+        val udta = mp4Box("udta", meta)
+        val moov = mp4Box("moov", udta)
+        val ftyp = mp4Box("ftyp", "M4A ".toByteArray(Charsets.ISO_8859_1) + ByteArray(8))
+        val mp4Tags = AudioTagReader.read(ByteArrayByteSource(ftyp + moov), includeArtworkAndLyrics = false)
+        assertEquals(9, mp4Tags.trackNumber)
+        assertEquals(1, mp4Tags.discNumber)
     }
 }
