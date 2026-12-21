@@ -1,12 +1,16 @@
 package com.origami.files.ui.screens
 
 import androidx.compose.runtime.Immutable
+import com.origami.files.R
 import com.origami.files.data.AppPreferences
 import com.origami.files.data.BannerTone
 import com.origami.files.data.FileItem
 import com.origami.files.data.FileSorter
 import com.origami.files.data.MediaFolderKind
 import com.origami.files.data.MediaLibraryFolder
+import com.origami.files.data.MediaLibraryFolderStore
+import com.origami.files.data.MediaLibraryIndexCodec
+import com.origami.files.data.MediaLibraryIndexStore
 import com.origami.files.data.PlaybackHistoryEntry
 import com.origami.files.data.PlaybackHistoryStore
 import com.origami.files.data.PlayerMediaRules
@@ -15,6 +19,7 @@ import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.SmbPathUtils
 import com.origami.files.data.SortField
 import com.origami.files.data.StorageRepository
+import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.FileCategory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +28,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,8 +37,11 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 @Immutable
 data class PlayerHistoryItem(
@@ -49,18 +58,19 @@ data class PlayerHistoryItem(
 }
 
 @Immutable
+data class PlayerScanProgress(
+    val isScanning: Boolean = false,
+    val folderLabel: String? = null,
+    val scannedDirs: Int = 0,
+    val discoveredMedia: Int = 0,
+)
+
+@Immutable
 data class PlayerBrowseState(
     val selectedSourceKey: String = SOURCE_ALL,
-    val activeFolder: MediaLibraryFolder? = null,
-    val subPath: String = "",
     val visibleItems: List<FileItem> = emptyList(),
-    val rawSiblings: List<FileItem> = emptyList(),
-    val isLoading: Boolean = false,
-    val error: String? = null,
     val searchQuery: String = "",
 ) {
-    val canNavigateUp: Boolean get() = activeFolder != null && subPath.isNotEmpty()
-
     companion object {
         const val SOURCE_ALL = "__all__"
         const val SOURCE_LOCAL = "__local__"
@@ -75,6 +85,7 @@ data class FolderPickerState(
     val currentLocalPath: String = "",
     val currentRemotePath: String = "",
     val folders: List<FileItem> = emptyList(),
+    val quickLocalFolders: List<FileItem> = emptyList(),
     val isLoading: Boolean = false,
     val error: String? = null,
     val defaultKind: MediaFolderKind = MediaFolderKind.BOTH,
@@ -85,34 +96,45 @@ data class PlayerLibraryUiState(
     val history: List<PlayerHistoryItem> = emptyList(),
     val allVideos: List<FileItem> = emptyList(),
     val allMusic: List<FileItem> = emptyList(),
-    val isLoadingHome: Boolean = false,
+    val folderCounts: Map<String, Pair<Int, Int>> = emptyMap(),
+    val scanProgress: PlayerScanProgress = PlayerScanProgress(),
     val videoBrowse: PlayerBrowseState = PlayerBrowseState(),
     val musicBrowse: PlayerBrowseState = PlayerBrowseState(),
     val folderPicker: FolderPickerState = FolderPickerState(),
 )
 
+/**
+ * Whitelist-based media library controller for Origami Player mode:
+ * - Only loads local & remote media from user-added [MediaLibraryFolder] entries.
+ * - Recursively scans added folders (local & SMB/FTP/SFTP/WebDAV) and persists the scanned index
+ *   to disk via [MediaLibraryIndexStore] so all songs and videos display directly without nested
+ *   folder drilling.
+ */
 internal class PlayerLibraryController(
     private val scope: CoroutineScope,
     private val storageRepository: StorageRepository,
     private val remoteFiles: RemoteFiles,
     private val playbackHistoryStore: PlaybackHistoryStore,
+    private val indexStore: MediaLibraryIndexStore,
     private val preferences: StateFlow<AppPreferences>,
     private val showBanner: (String, BannerTone) -> Unit,
 ) {
+    companion object {
+        private const val MAX_SCAN_DEPTH = 8
+        private const val MAX_SCAN_DIRS_PER_FOLDER = 400
+        private const val MAX_SCAN_FILES_PER_FOLDER = 10_000
+        private const val REMOTE_CONCURRENCY = 4
+    }
+
     private val _state = MutableStateFlow(PlayerLibraryUiState())
     val state: StateFlow<PlayerLibraryUiState> = _state.asStateFlow()
 
-    private var refreshJob: Job? = null
-    private var videoBrowseJob: Job? = null
-    private var musicBrowseJob: Job? = null
+    private var scanJob: Job? = null
     private var pickerJob: Job? = null
+    private var indexLoadedFromDisk = false
 
-    private var localVideosCache: List<FileItem> = emptyList()
-    private var localMusicCache: List<FileItem> = emptyList()
-    private var remoteVideosCache: List<FileItem> = emptyList()
-    private var remoteMusicCache: List<FileItem> = emptyList()
-    // Preserves full sibling lists (including .ass/.srt/.lrc/cover.jpg) per folder key
-    private val folderSiblingsCache = mutableMapOf<String, List<FileItem>>()
+    // Normalized folderKey -> all recursively discovered indexable items (media + sidecars)
+    private val indexByFolder = linkedMapOf<String, List<FileItem>>()
 
     init {
         scope.launch {
@@ -132,11 +154,52 @@ internal class PlayerLibraryController(
             preferences
                 .map { Triple(it.playerModeEnabled, it.mediaLibraryFolders, it.playerFilterShortAudio) }
                 .distinctUntilChanged()
-                .collect { (playerMode, _, _) ->
-                    if (playerMode) {
-                        refreshAll()
-                    }
+                .collect { (playerMode, folders, _) ->
+                    if (!playerMode) return@collect
+                    ensureDiskIndexLoaded()
+                    reconcileFoldersAndRefresh(folders)
                 }
+        }
+    }
+
+    private suspend fun ensureDiskIndexLoaded() {
+        if (indexLoadedFromDisk) return
+        val loaded = withContext(Dispatchers.IO) { indexStore.load() }
+        indexByFolder.clear()
+        indexByFolder.putAll(loaded)
+        indexLoadedFromDisk = true
+    }
+
+    private fun reconcileFoldersAndRefresh(folders: List<MediaLibraryFolder>) {
+        val activeKeys = folders.map { MediaLibraryFolderStore.normalizeKey(it.path) }.toSet()
+        val removedKeys = indexByFolder.keys.filterNot { it in activeKeys }
+        if (removedKeys.isNotEmpty()) {
+            removedKeys.forEach { indexByFolder.remove(it) }
+            val snapshot = LinkedHashMap(indexByFolder)
+            scope.launch(Dispatchers.IO) { indexStore.save(snapshot) }
+        }
+
+        // Reset selected source chip if its folder was removed
+        _state.update { cur ->
+            val vKey = cur.videoBrowse.selectedSourceKey
+            val mKey = cur.musicBrowse.selectedSourceKey
+            val validSpecial = setOf(PlayerBrowseState.SOURCE_ALL, PlayerBrowseState.SOURCE_LOCAL)
+            cur.copy(
+                videoBrowse = if (vKey !in validSpecial && vKey !in activeKeys) {
+                    cur.videoBrowse.copy(selectedSourceKey = PlayerBrowseState.SOURCE_ALL)
+                } else cur.videoBrowse,
+                musicBrowse = if (mKey !in validSpecial && mKey !in activeKeys) {
+                    cur.musicBrowse.copy(selectedSourceKey = PlayerBrowseState.SOURCE_ALL)
+                } else cur.musicBrowse,
+            )
+        }
+
+        rebuildUiFromIndex()
+
+        // Automatically scan any newly added folder that has no cached index yet
+        val unindexed = folders.filter { MediaLibraryFolderStore.normalizeKey(it.path) !in indexByFolder }
+        if (unindexed.isNotEmpty()) {
+            scanFolders(unindexed, showCompletionBanner = true)
         }
     }
 
@@ -153,317 +216,374 @@ internal class PlayerLibraryController(
         _state.update { it.copy(history = items) }
     }
 
-    fun refreshAll() {
-        refreshJob?.cancel()
-        refreshJob = scope.launch {
+    fun scanAllFolders() {
+        val folders = preferences.value.mediaLibraryFolders
+        if (folders.isEmpty()) {
+            scope.launch {
+                reloadHistory(preferences.value.playbackHistoryRetentionDays, preferences.value.smbConnections)
+            }
+            rebuildUiFromIndex()
+            return
+        }
+        scanFolders(folders, showCompletionBanner = true)
+    }
+
+    fun scanSingleFolder(folder: MediaLibraryFolder) {
+        scanFolders(listOf(folder), showCompletionBanner = true)
+    }
+
+    fun cancelScan() {
+        scanJob?.cancel()
+        scanJob = null
+        _state.update { it.copy(scanProgress = PlayerScanProgress()) }
+    }
+
+    private fun scanFolders(targets: List<MediaLibraryFolder>, showCompletionBanner: Boolean) {
+        if (targets.isEmpty()) return
+        scanJob?.cancel()
+        scanJob = scope.launch {
+            ensureDiskIndexLoaded()
             val prefs = preferences.value
-            _state.update { it.copy(isLoadingHome = true) }
+            val cfgMap = prefs.smbConnections.associateBy { it.id }
+            val dirCounter = AtomicInteger(0)
+            val mediaCounter = AtomicInteger(0)
+
+            _state.update {
+                it.copy(
+                    scanProgress = PlayerScanProgress(
+                        isScanning = true,
+                        folderLabel = targets.first().label,
+                        scannedDirs = 0,
+                        discoveredMedia = 0,
+                    ),
+                )
+            }
+
             try {
                 reloadHistory(prefs.playbackHistoryRetentionDays, prefs.smbConnections)
-                val (localVids, localAuds) = withContext(Dispatchers.IO) {
-                    val v = storageRepository.loadFilesByCategory(FileCategory.VIDEO)
-                    val rawA = storageRepository.loadFilesByCategory(FileCategory.AUDIO)
-                    val a = if (prefs.playerFilterShortAudio) {
-                        rawA.filterNot(PlayerMediaRules::isLikelyJunkLocalAudio)
-                    } else rawA
-                    FileSorter.sort(v, SortField.DATE, ascending = false, smartNumericSort = true).items to
-                        FileSorter.sort(a, SortField.NAME, ascending = true, smartNumericSort = true).items
+                for (folder in targets) {
+                    ensureActive()
+                    _state.update {
+                        it.copy(
+                            scanProgress = it.scanProgress.copy(
+                                isScanning = true,
+                                folderLabel = folder.label,
+                            ),
+                        )
+                    }
+                    val scanned = scanFolderRecursive(
+                        folder = folder,
+                        cfgMap = cfgMap,
+                        smartNumericSort = prefs.smartNumericSort,
+                        onProgress = { dInc, mInc ->
+                            val totalDirs = dirCounter.addAndGet(dInc)
+                            val totalMedia = mediaCounter.addAndGet(mInc)
+                            _state.update {
+                                it.copy(
+                                    scanProgress = it.scanProgress.copy(
+                                        scannedDirs = totalDirs,
+                                        discoveredMedia = totalMedia,
+                                    ),
+                                )
+                            }
+                        },
+                    )
+                    val key = MediaLibraryFolderStore.normalizeKey(folder.path)
+                    if (scanned != null) {
+                        indexByFolder[key] = scanned
+                        rebuildUiFromIndex()
+                    }
                 }
-                localVideosCache = localVids
-                localMusicCache = localAuds
 
-                val (remoteVids, remoteAuds) = scanConfiguredFoldersShallow(prefs)
-                remoteVideosCache = remoteVids
-                remoteMusicCache = remoteAuds
+                val snapshot = LinkedHashMap(indexByFolder)
+                withContext(Dispatchers.IO) { indexStore.save(snapshot) }
+                rebuildUiFromIndex()
 
-                val combinedVideos = (remoteVids + localVids).distinctBy { it.path }
-                val combinedMusic = (remoteAuds + localAuds).distinctBy { it.path }
-
-                _state.update {
-                    it.copy(
-                        allVideos = combinedVideos,
-                        allMusic = combinedMusic,
-                        isLoadingHome = false,
+                if (showCompletionBanner) {
+                    val cur = _state.value
+                    showBanner(
+                        AppStrings.get(R.string.player_scan_done, cur.allVideos.size, cur.allMusic.size),
+                        BannerTone.SUCCESS,
                     )
                 }
-                refreshVideoTab()
-                refreshMusicTab()
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
-                _state.update { it.copy(isLoadingHome = false) }
+            } catch (err: Throwable) {
+                showBanner(
+                    err.message ?: AppStrings.get(R.string.player_load_failed),
+                    BannerTone.ERROR,
+                )
+            } finally {
+                _state.update { it.copy(scanProgress = PlayerScanProgress()) }
             }
         }
     }
 
-    private suspend fun scanConfiguredFoldersShallow(
-        prefs: AppPreferences,
-    ): Pair<List<FileItem>, List<FileItem>> = withContext(Dispatchers.IO) {
-        val folders = prefs.mediaLibraryFolders
-        if (folders.isEmpty()) return@withContext emptyList<FileItem>() to emptyList()
-        val cfgMap = prefs.smbConnections.associateBy { it.id }
-
-        val collected = coroutineScope {
-            folders.take(12).map { folder ->
-                async {
-                    val entries = listFolderRaw(folder, subPath = "", cfgMap = cfgMap, prefs = prefs).getOrDefault(emptyList())
-                    folderSiblingsCache[folder.path] = entries
-                    folder to entries
-                }
-            }.awaitAll()
-        }
-
-        val videos = mutableListOf<FileItem>()
-        val audios = mutableListOf<FileItem>()
-        for ((folder, entries) in collected) {
-            if (folder.matchesVideo()) {
-                videos += entries.filter { !it.isDirectory && it.category == FileCategory.VIDEO }
-            }
-            if (folder.matchesMusic()) {
-                val filtered = entries.filter { !it.isDirectory && it.category == FileCategory.AUDIO }
-                audios += if (!folder.isRemote && prefs.playerFilterShortAudio) {
-                    filtered.filterNot(PlayerMediaRules::isLikelyJunkLocalAudio)
-                } else filtered
-            }
-        }
-        videos to audios
-    }
-
-    private suspend fun listFolderRaw(
+    private suspend fun scanFolderRecursive(
         folder: MediaLibraryFolder,
-        subPath: String,
         cfgMap: Map<String, SmbConnectionConfig>,
-        prefs: AppPreferences,
-    ): Result<List<FileItem>> {
-        return if (folder.isRemote) {
-            val connId = folder.connectionId ?: return Result.failure(IllegalStateException("Missing connection"))
-            val cfg = cfgMap[connId] ?: return Result.failure(IllegalStateException("Server not found"))
-            val base = SmbPathUtils.normalize(folder.remotePath.orEmpty())
-            val fullRel = if (subPath.isBlank()) base else SmbPathUtils.childPath(base, subPath)
-            remoteFiles[cfg.protocol].listDirectory(
-                config = cfg,
-                remotePath = fullRel,
+        smartNumericSort: Boolean,
+        onProgress: (dirsDelta: Int, mediaDelta: Int) -> Unit,
+    ): List<FileItem>? = withContext(Dispatchers.IO) {
+        if (folder.isRemote) {
+            val connId = folder.connectionId ?: return@withContext null
+            val cfg = cfgMap[connId] ?: return@withContext null
+            val rootRel = SmbPathUtils.normalize(folder.remotePath.orEmpty())
+            scanRemoteRecursive(cfg, rootRel, smartNumericSort, onProgress)
+        } else {
+            val rootDir = File(folder.path)
+            if (!rootDir.exists() || !rootDir.isDirectory) return@withContext emptyList()
+            scanLocalRecursive(rootDir, smartNumericSort, onProgress)
+        }
+    }
+
+    private suspend fun scanRemoteRecursive(
+        cfg: SmbConnectionConfig,
+        rootRel: String,
+        smartNumericSort: Boolean,
+        onProgress: (Int, Int) -> Unit,
+    ): List<FileItem> {
+        val repo = remoteFiles[cfg.protocol]
+        val results = mutableListOf<FileItem>()
+        val visited = mutableSetOf<String>()
+        var currentFrontier = listOf(rootRel)
+        var depth = 0
+        var totalDirs = 0
+        val semaphore = Semaphore(REMOTE_CONCURRENCY)
+
+        while (currentFrontier.isNotEmpty() && depth <= MAX_SCAN_DEPTH && totalDirs < MAX_SCAN_DIRS_PER_FOLDER && results.size < MAX_SCAN_FILES_PER_FOLDER) {
+            val nextFrontier = mutableListOf<String>()
+            val batch = currentFrontier
+                .filter { visited.add(it) }
+                .take(MAX_SCAN_DIRS_PER_FOLDER - totalDirs)
+            if (batch.isEmpty()) break
+
+            val listed = coroutineScope {
+                batch.map { rel ->
+                    async {
+                        semaphore.withPermit {
+                            ensureActive()
+                            rel to repo.listDirectory(
+                                config = cfg,
+                                remotePath = rel,
+                                showHidden = false,
+                                sortField = SortField.NAME,
+                                sortAscending = true,
+                                smartNumericSort = smartNumericSort,
+                            ).getOrNull()
+                        }
+                    }
+                }.awaitAll()
+            }
+
+            for ((_, entries) in listed) {
+                totalDirs++
+                if (entries == null) {
+                    onProgress(1, 0)
+                    continue
+                }
+                var mediaInDir = 0
+                for (entry in entries) {
+                    if (entry.isDirectory) {
+                        if (depth < MAX_SCAN_DEPTH && !MediaLibraryIndexCodec.shouldSkipDirectoryName(entry.name)) {
+                            entry.smbRelativePath?.let { nextFrontier.add(SmbPathUtils.normalize(it)) }
+                        }
+                    } else if (MediaLibraryIndexCodec.isIndexableFile(entry)) {
+                        if (results.size < MAX_SCAN_FILES_PER_FOLDER) {
+                            results.add(entry)
+                            if (entry.category == FileCategory.VIDEO || entry.category == FileCategory.AUDIO) {
+                                mediaInDir++
+                            }
+                        }
+                    }
+                }
+                onProgress(1, mediaInDir)
+            }
+            currentFrontier = nextFrontier
+            depth++
+        }
+        return results
+    }
+
+    private suspend fun scanLocalRecursive(
+        rootDir: File,
+        smartNumericSort: Boolean,
+        onProgress: (Int, Int) -> Unit,
+    ): List<FileItem> {
+        val results = mutableListOf<FileItem>()
+        val queue = ArrayDeque<Pair<File, Int>>()
+        val visited = mutableSetOf<String>()
+        queue.add(rootDir to 0)
+        var totalDirs = 0
+
+        while (queue.isNotEmpty() && totalDirs < MAX_SCAN_DIRS_PER_FOLDER && results.size < MAX_SCAN_FILES_PER_FOLDER) {
+            coroutineScope { ensureActive() }
+            val (dir, depth) = queue.removeFirst()
+            val canonical = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+            if (!visited.add(canonical)) continue
+            totalDirs++
+
+            val entries = storageRepository.listDirectory(
+                path = dir.absolutePath,
                 showHidden = false,
                 sortField = SortField.NAME,
                 sortAscending = true,
-                smartNumericSort = prefs.smartNumericSort,
-            )
-        } else {
-            val target = if (subPath.isBlank()) File(folder.path) else File(folder.path, subPath)
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    storageRepository.listDirectory(
-                        path = target.absolutePath,
-                        showHidden = false,
-                        sortField = SortField.NAME,
-                        sortAscending = true,
-                        smartNumericSort = prefs.smartNumericSort,
-                    ).getOrThrow()
+                smartNumericSort = smartNumericSort,
+            ).getOrNull()
+
+            if (entries == null) {
+                onProgress(1, 0)
+                continue
+            }
+            var mediaInDir = 0
+            for (entry in entries) {
+                if (entry.isDirectory) {
+                    if (depth < MAX_SCAN_DEPTH && !MediaLibraryIndexCodec.shouldSkipDirectoryName(entry.name)) {
+                        queue.add(File(entry.path) to (depth + 1))
+                    }
+                } else if (MediaLibraryIndexCodec.isIndexableFile(entry)) {
+                    if (results.size < MAX_SCAN_FILES_PER_FOLDER) {
+                        results.add(entry)
+                        if (entry.category == FileCategory.VIDEO || entry.category == FileCategory.AUDIO) {
+                            mediaInDir++
+                        }
+                    }
                 }
             }
+            onProgress(1, mediaInDir)
         }
+        return results
     }
 
-    fun selectVideoSource(sourceKey: String, folder: MediaLibraryFolder? = null) {
-        _state.update {
-            it.copy(
-                videoBrowse = it.videoBrowse.copy(
-                    selectedSourceKey = sourceKey,
-                    activeFolder = folder,
-                    subPath = "",
-                    error = null,
-                ),
+    private fun rebuildUiFromIndex() {
+        val prefs = preferences.value
+        val folders = prefs.mediaLibraryFolders
+        val filterShort = prefs.playerFilterShortAudio
+        val smartNumeric = prefs.smartNumericSort
+
+        val allVideos = mutableListOf<FileItem>()
+        val allMusic = mutableListOf<FileItem>()
+        val localVideos = mutableListOf<FileItem>()
+        val localMusic = mutableListOf<FileItem>()
+        val videosByFolder = mutableMapOf<String, List<FileItem>>()
+        val musicByFolder = mutableMapOf<String, List<FileItem>>()
+        val counts = mutableMapOf<String, Pair<Int, Int>>()
+
+        for (folder in folders) {
+            val key = MediaLibraryFolderStore.normalizeKey(folder.path)
+            val raw = indexByFolder[key].orEmpty()
+
+            val vids = if (folder.matchesVideo()) {
+                FileSorter.sort(
+                    raw.filter { !it.isDirectory && it.category == FileCategory.VIDEO },
+                    SortField.NAME,
+                    ascending = true,
+                    smartNumericSort = smartNumeric,
+                ).items
+            } else emptyList()
+
+            val auds = if (folder.matchesMusic()) {
+                val baseAuds = raw.filter { item ->
+                    !item.isDirectory && item.category == FileCategory.AUDIO &&
+                        (folder.isRemote || !filterShort || !PlayerMediaRules.isLikelyJunkLocalAudio(item))
+                }
+                FileSorter.sort(
+                    baseAuds,
+                    SortField.NAME,
+                    ascending = true,
+                    smartNumericSort = smartNumeric,
+                ).items
+            } else emptyList()
+
+            videosByFolder[key] = vids
+            musicByFolder[key] = auds
+            counts[key] = vids.size to auds.size
+            allVideos += vids
+            allMusic += auds
+            if (!folder.isRemote) {
+                localVideos += vids
+                localMusic += auds
+            }
+        }
+
+        val dedupVideos = allVideos.distinctBy { it.path }
+        val dedupMusic = allMusic.distinctBy { it.path }
+        val dedupLocalVideos = localVideos.distinctBy { it.path }
+        val dedupLocalMusic = localMusic.distinctBy { it.path }
+
+        _state.update { cur ->
+            val vSource = cur.videoBrowse.selectedSourceKey
+            val mSource = cur.musicBrowse.selectedSourceKey
+            val visibleVideos = when (vSource) {
+                PlayerBrowseState.SOURCE_ALL -> dedupVideos
+                PlayerBrowseState.SOURCE_LOCAL -> dedupLocalVideos
+                else -> videosByFolder[vSource].orEmpty()
+            }
+            val visibleMusic = when (mSource) {
+                PlayerBrowseState.SOURCE_ALL -> dedupMusic
+                PlayerBrowseState.SOURCE_LOCAL -> dedupLocalMusic
+                else -> musicByFolder[mSource].orEmpty()
+            }
+            cur.copy(
+                allVideos = dedupVideos,
+                allMusic = dedupMusic,
+                folderCounts = counts,
+                videoBrowse = cur.videoBrowse.copy(visibleItems = visibleVideos),
+                musicBrowse = cur.musicBrowse.copy(visibleItems = visibleMusic),
             )
         }
-        refreshVideoTab()
     }
 
-    fun openVideoSubfolder(dirItem: FileItem) {
-        val current = _state.value.videoBrowse
-        val folder = current.activeFolder ?: return
-        val nextSub = if (current.subPath.isBlank()) dirItem.name else "${current.subPath}/${dirItem.name}"
-        _state.update { it.copy(videoBrowse = it.videoBrowse.copy(subPath = nextSub, error = null)) }
-        refreshVideoTab()
-    }
-
-    fun navigateUpVideoFolder(): Boolean {
-        val current = _state.value.videoBrowse
-        if (!current.canNavigateUp) return false
-        val parent = current.subPath.substringBeforeLast('/', "")
-        _state.update { it.copy(videoBrowse = it.videoBrowse.copy(subPath = parent, error = null)) }
-        refreshVideoTab()
-        return true
+    fun selectVideoSource(sourceKey: String) {
+        _state.update { it.copy(videoBrowse = it.videoBrowse.copy(selectedSourceKey = sourceKey)) }
+        rebuildUiFromIndex()
     }
 
     fun setVideoSearchQuery(query: String) {
         _state.update { it.copy(videoBrowse = it.videoBrowse.copy(searchQuery = query)) }
     }
 
-    fun selectMusicSource(sourceKey: String, folder: MediaLibraryFolder? = null) {
-        _state.update {
-            it.copy(
-                musicBrowse = it.musicBrowse.copy(
-                    selectedSourceKey = sourceKey,
-                    activeFolder = folder,
-                    subPath = "",
-                    error = null,
-                ),
-            )
-        }
-        refreshMusicTab()
-    }
-
-    fun openMusicSubfolder(dirItem: FileItem) {
-        val current = _state.value.musicBrowse
-        val folder = current.activeFolder ?: return
-        val nextSub = if (current.subPath.isBlank()) dirItem.name else "${current.subPath}/${dirItem.name}"
-        _state.update { it.copy(musicBrowse = it.musicBrowse.copy(subPath = nextSub, error = null)) }
-        refreshMusicTab()
-    }
-
-    fun navigateUpMusicFolder(): Boolean {
-        val current = _state.value.musicBrowse
-        if (!current.canNavigateUp) return false
-        val parent = current.subPath.substringBeforeLast('/', "")
-        _state.update { it.copy(musicBrowse = it.musicBrowse.copy(subPath = parent, error = null)) }
-        refreshMusicTab()
-        return true
+    fun selectMusicSource(sourceKey: String) {
+        _state.update { it.copy(musicBrowse = it.musicBrowse.copy(selectedSourceKey = sourceKey)) }
+        rebuildUiFromIndex()
     }
 
     fun setMusicSearchQuery(query: String) {
         _state.update { it.copy(musicBrowse = it.musicBrowse.copy(searchQuery = query)) }
     }
 
-    fun siblingsForItem(item: FileItem): List<FileItem> {
-        val videoRaw = _state.value.videoBrowse.rawSiblings
-        if (videoRaw.any { it.path == item.path }) return videoRaw
-        val musicRaw = _state.value.musicBrowse.rawSiblings
-        if (musicRaw.any { it.path == item.path }) return musicRaw
-        for ((_, list) in folderSiblingsCache) {
-            if (list.any { it.path == item.path }) return list
-        }
-        return if (item.category == FileCategory.VIDEO) _state.value.allVideos else _state.value.allMusic
+    /** Returns all indexed sidecar files (lyrics, covers, subtitles) across configured folders. */
+    fun allIndexedSidecars(): List<FileItem> =
+        indexByFolder.values.asSequence()
+            .flatten()
+            .filter { !it.isDirectory && it.category != FileCategory.VIDEO && it.category != FileCategory.AUDIO }
+            .distinctBy { it.path }
+            .toList()
+
+    /** Returns all indexed files sharing the exact same parent directory as [item] (for episode lists & subtitles). */
+    fun sameDirectorySiblingsFor(item: FileItem): List<FileItem> {
+        val targetParent = item.parentDirKey()
+        val matched = indexByFolder.values.asSequence()
+            .flatten()
+            .filter { !it.isDirectory && it.parentDirKey() == targetParent }
+            .distinctBy { it.path }
+            .toList()
+        return matched.ifEmpty { listOf(item) }
     }
 
-    private fun refreshVideoTab() {
-        videoBrowseJob?.cancel()
-        val browse = _state.value.videoBrowse
-        val folder = browse.activeFolder
-        if (folder == null) {
-            val list = when (browse.selectedSourceKey) {
-                PlayerBrowseState.SOURCE_LOCAL -> localVideosCache
-                else -> _state.value.allVideos
-            }
-            _state.update {
-                it.copy(
-                    videoBrowse = it.videoBrowse.copy(
-                        visibleItems = list,
-                        rawSiblings = list,
-                        isLoading = false,
-                        error = null,
-                    ),
-                )
-            }
-            return
-        }
-        videoBrowseJob = scope.launch {
-            _state.update { it.copy(videoBrowse = it.videoBrowse.copy(isLoading = true, error = null)) }
-            val prefs = preferences.value
-            val cfgMap = prefs.smbConnections.associateBy { it.id }
-            listFolderRaw(folder, browse.subPath, cfgMap, prefs)
-                .onSuccess { raw ->
-                    val filtered = raw.filter { it.isDirectory || it.category == FileCategory.VIDEO }
-                    _state.update {
-                        it.copy(
-                            videoBrowse = it.videoBrowse.copy(
-                                visibleItems = filtered,
-                                rawSiblings = raw,
-                                isLoading = false,
-                                error = null,
-                            ),
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    _state.update {
-                        it.copy(
-                            videoBrowse = it.videoBrowse.copy(
-                                visibleItems = emptyList(),
-                                rawSiblings = emptyList(),
-                                isLoading = false,
-                                error = err.message ?: "Load failed",
-                            ),
-                        )
-                    }
-                }
-        }
+    private fun FileItem.parentDirKey(): String = if (isRemoteSmb) {
+        "${smbConnectionId.orEmpty()}|${remoteProtocol?.name.orEmpty()}|${smbRelativePath?.let(SmbPathUtils::parentPath).orEmpty()}"
+    } else {
+        File(path).parent.orEmpty()
     }
 
-    private fun refreshMusicTab() {
-        musicBrowseJob?.cancel()
-        val browse = _state.value.musicBrowse
-        val folder = browse.activeFolder
-        if (folder == null) {
-            val list = when (browse.selectedSourceKey) {
-                PlayerBrowseState.SOURCE_LOCAL -> localMusicCache
-                else -> _state.value.allMusic
-            }
-            _state.update {
-                it.copy(
-                    musicBrowse = it.musicBrowse.copy(
-                        visibleItems = list,
-                        rawSiblings = list,
-                        isLoading = false,
-                        error = null,
-                    ),
-                )
-            }
-            return
-        }
-        musicBrowseJob = scope.launch {
-            _state.update { it.copy(musicBrowse = it.musicBrowse.copy(isLoading = true, error = null)) }
-            val prefs = preferences.value
-            val cfgMap = prefs.smbConnections.associateBy { it.id }
-            listFolderRaw(folder, browse.subPath, cfgMap, prefs)
-                .onSuccess { raw ->
-                    val filtered = raw.filter { item ->
-                        item.isDirectory || (
-                            item.category == FileCategory.AUDIO &&
-                                (folder.isRemote || !prefs.playerFilterShortAudio || !PlayerMediaRules.isLikelyJunkLocalAudio(item))
-                            )
-                    }
-                    _state.update {
-                        it.copy(
-                            musicBrowse = it.musicBrowse.copy(
-                                visibleItems = filtered,
-                                rawSiblings = raw,
-                                isLoading = false,
-                                error = null,
-                            ),
-                        )
-                    }
-                }
-                .onFailure { err ->
-                    _state.update {
-                        it.copy(
-                            musicBrowse = it.musicBrowse.copy(
-                                visibleItems = emptyList(),
-                                rawSiblings = emptyList(),
-                                isLoading = false,
-                                error = err.message ?: "Load failed",
-                            ),
-                        )
-                    }
-                }
-        }
-    }
-
-    // ─── Remote & Local Folder Picker for Adding Media Library Sources ───
+    // ─── Remote & Local Folder Picker for Adding Whitelist Media Library Sources ───
 
     fun openFolderPicker(defaultKind: MediaFolderKind = MediaFolderKind.BOTH) {
         val servers = preferences.value.smbConnections
         val initialServer = servers.firstOrNull()
         val rootPath = storageRepository.primaryRootPath()
+        val quickLocal = buildQuickLocalFolders(rootPath)
         _state.update {
             it.copy(
                 folderPicker = FolderPickerState(
@@ -473,6 +593,7 @@ internal class PlayerLibraryController(
                     currentLocalPath = rootPath,
                     currentRemotePath = "",
                     folders = emptyList(),
+                    quickLocalFolders = quickLocal,
                     isLoading = false,
                     error = null,
                     defaultKind = defaultKind,
@@ -499,6 +620,7 @@ internal class PlayerLibraryController(
                     currentLocalPath = cur.currentLocalPath.ifBlank { rootPath },
                     currentRemotePath = if (remote) "" else cur.currentRemotePath,
                     folders = emptyList(),
+                    quickLocalFolders = buildQuickLocalFolders(rootPath),
                     error = null,
                 ),
             )
@@ -614,6 +736,23 @@ internal class PlayerLibraryController(
                 label = label,
                 kind = kind,
             )
+        }
+    }
+
+    private fun buildQuickLocalFolders(rootPath: String): List<FileItem> {
+        val candidates = listOf("Music", "Movies", "Download", "DCIM", "Audiobooks", "Podcasts")
+        return candidates.mapNotNull { name ->
+            val dir = File(rootPath, name)
+            if (dir.exists() && dir.isDirectory) {
+                FileItem(
+                    path = dir.absolutePath,
+                    name = name,
+                    isDirectory = true,
+                    sizeBytes = 0L,
+                    lastModifiedMs = dir.lastModified(),
+                    category = FileCategory.FOLDER,
+                )
+            } else null
         }
     }
 }

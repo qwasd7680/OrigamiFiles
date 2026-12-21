@@ -940,4 +940,17 @@
     <string name="player_kind_both">すべて</string>
     <string name="player_kind_video">動画</string>
     <string name="player_kind_music">音楽</string>
+    <string name="player_minimize_cd">プレーヤーを最小化</string>
+    <string name="player_whitelist_subtitle_empty">ローカルまたはリモートフォルダを追加してライブラリを作成</string>
+    <string name="player_stop_scan">停止</string>
+    <string name="player_scan_now">メディアフォルダをスキャン</string>
+    <string name="player_scan_short">スキャン</string>
+    <string name="player_scanning_folder">「%1$s」を再帰スキャン中…</string>
+    <string name="player_scanning_stats">%1$d フォルダをスキャン済み · %2$d 件のメディアを検出</string>
+    <string name="player_scan_done">スキャン完了：動画 %1$d 件、音楽 %2$d 曲</string>
+    <string name="player_empty_videos_whitelist_short">動画フォルダが未登録です</string>
+    <string name="player_empty_music_whitelist_short">音楽フォルダが未登録です</string>
+    <string name="player_empty_videos_whitelist_desc">ホワイトリストに追加したローカル・リモートフォルダのみを再帰スキャンし、すべての動画を直接表示します</string>
+    <string name="player_empty_music_whitelist_desc">ホワイトリストに追加したローカル・リモートフォルダのみを再帰スキャンし、すべての曲を直接表示します</string>
+    <string name="player_add_and_scan_folder">現在のフォルダを追加してスキャン</string>
 </resources>

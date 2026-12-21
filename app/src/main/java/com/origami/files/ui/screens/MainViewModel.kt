@@ -21,6 +21,7 @@ import com.origami.files.data.BrowserNavigationPolicy
 import com.origami.files.data.ClipboardMode
 import com.origami.files.data.ClipboardState
 import com.origami.files.data.FileItem
+import com.origami.files.data.MediaLibraryIndexStore
 import com.origami.files.data.RootRepository
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.SmbPathUtils
@@ -29,6 +30,7 @@ import com.origami.files.data.StorageScanPruner
 import com.origami.files.data.TransferManager
 import com.origami.files.data.TransferTask
 import com.origami.files.data.validLeaf
+import com.origami.files.media.AudioPlaybackManager
 import com.origami.files.ui.components.AppDestination
 import com.origami.files.ui.theme.FileCategory
 import java.io.File
@@ -119,16 +121,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         openSaved = { openSmbConnection(it, fromHome = _currentDestination.value == AppDestination.HOME) },
         onDeleted = { if (browser.value.activeSmbConfig?.id == it) openDirectory(storageRepository.primaryRootPath()) },
     )
-    internal val previews = PreviewController(
+    val audioPlayer: AudioPlaybackManager = AudioPlaybackManager(
+        appContext = application,
+        scope = viewModelScope,
+        remoteFiles = remoteFiles,
+        historyStore = playbackHistoryStore,
+        preferences = preferences,
+        onStopRequestedFromNotification = {
+            if (previews.activePreview.value is PreviewRequest.Media) {
+                previews.closePreview()
+            }
+        },
+    )
+
+    internal val previews: PreviewController = PreviewController(
         viewModelScope, storageRepository, preferencesRepository, rootRepository, remoteFiles, browser, notify,
         closeInsight = dashboard::closeStorageInsight,
         openDirectory = { openDirectory(it, preserveEntryOrigin = true) },
         openZipArchive = ::openZipArchive,
         openSmbConnection = { cfg, path -> openSmbConnection(cfg, path, preserveEntryOrigin = true) },
         showDetails = details::showDetails,
+        onStartAudio = { item, library ->
+            audioPlayer.play(item, library, keepAliveOnClose = preferences.value.playerModeEnabled)
+        },
+        onStartVideo = {
+            audioPlayer.pause()
+        },
     )
     internal val playerLibrary = PlayerLibraryController(
-        viewModelScope, storageRepository, remoteFiles, playbackHistoryStore, preferences, notify,
+        scope = viewModelScope,
+        storageRepository = storageRepository,
+        remoteFiles = remoteFiles,
+        playbackHistoryStore = playbackHistoryStore,
+        indexStore = MediaLibraryIndexStore(File(application.filesDir, "player_media_index.tsv")),
+        preferences = preferences,
+        showBanner = notify,
     )
 
     init {
@@ -836,5 +863,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dismissBanner(id: Long) {
         _banners.update { list -> list.filterNot { it.id == id } }
+    }
+
+    override fun onCleared() {
+        audioPlayer.release()
+        super.onCleared()
     }
 }

@@ -942,4 +942,17 @@
     <string name="player_kind_both">All</string>
     <string name="player_kind_video">Video</string>
     <string name="player_kind_music">Music</string>
+    <string name="player_minimize_cd">Minimize player</string>
+    <string name="player_whitelist_subtitle_empty">Add local or remote folders to build your library</string>
+    <string name="player_stop_scan">Stop</string>
+    <string name="player_scan_now">Scan media folders</string>
+    <string name="player_scan_short">Scan</string>
+    <string name="player_scanning_folder">Scanning \"%1$s\"…</string>
+    <string name="player_scanning_stats">%1$d folders scanned · %2$d media found</string>
+    <string name="player_scan_done">Scan complete: %1$d videos, %2$d songs</string>
+    <string name="player_empty_videos_whitelist_short">No whitelisted video folders yet</string>
+    <string name="player_empty_music_whitelist_short">No whitelisted music folders yet</string>
+    <string name="player_empty_videos_whitelist_desc">Only videos from your whitelisted local &amp; remote folders are shown here. Add a folder to scan recursively.</string>
+    <string name="player_empty_music_whitelist_desc">Only songs from your whitelisted local &amp; remote folders are shown here. Add a folder to scan all tracks recursively.</string>
+    <string name="player_add_and_scan_folder">Add &amp; scan current folder</string>
 </resources>

@@ -51,6 +51,8 @@ internal class PreviewController(
     private val openZipArchive: (String, String) -> Unit,
     private val openSmbConnection: (SmbConnectionConfig, String) -> Unit,
     private val showDetails: (FileItem) -> Unit = {},
+    private val onStartAudio: (FileItem, AudioLibrary) -> Unit = { _, _ -> },
+    private val onStartVideo: () -> Unit = {},
 ) {
     private val _activePreview = MutableStateFlow<PreviewRequest?>(null)
     val activePreview: StateFlow<PreviewRequest?> = _activePreview.asStateFlow()
@@ -397,6 +399,7 @@ internal class PreviewController(
                 }
                 VideoLibrary.from(item, contents)
             }
+            onStartVideo()
             _activePreview.value = PreviewRequest.Video(item, library)
         }
     }
@@ -420,8 +423,23 @@ internal class PreviewController(
                 }
                 AudioLibrary.from(item, contents)
             }
+            onStartAudio(item, library)
             _activePreview.value = PreviewRequest.Media(item, library)
         }
+    }
+
+    fun openAudioQueue(item: FileItem, queueTracks: List<FileItem>, sidecars: List<FileItem>) {
+        invalidatePending()
+        closeInsight()
+        val library = AudioLibrary.fromQueue(item, queueTracks, sidecars)
+        onStartAudio(item, library)
+        _activePreview.value = PreviewRequest.Media(item, library)
+    }
+
+    fun reopenActiveAudio(item: FileItem, library: AudioLibrary) {
+        invalidatePending()
+        closeInsight()
+        _activePreview.value = PreviewRequest.Media(item, library)
     }
 
     private fun launchPreviewForRealFile(item: FileItem, siblings: List<FileItem>) {

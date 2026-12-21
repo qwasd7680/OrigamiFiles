@@ -14,7 +14,9 @@ data class AudioLibrary(
 ) {
     fun lyricsFor(track: FileItem): FileItem? {
         val stem = track.name.substringBeforeLast('.')
+        val trackDir = track.parentKey()
         val matched = lyricFiles.filter { lrc ->
+            if (lrc.parentKey() != trackDir) return@filter false
             val base = lrc.name.substringBeforeLast('.')
             if (!base.startsWith(stem, ignoreCase = true)) return@filter false
             val suffix = base.drop(stem.length)
@@ -22,8 +24,10 @@ data class AudioLibrary(
                 suffix.first() in "._- " &&
                     suffix.getOrNull(1)?.isDigit() != true &&
                     tracks.none { other ->
-                        val otherStem = other.name.substringBeforeLast('.')
-                        otherStem.length > stem.length && base.startsWith(otherStem, ignoreCase = true)
+                        other.parentKey() == trackDir &&
+                            other.name.substringBeforeLast('.').let { otherStem ->
+                                otherStem.length > stem.length && base.startsWith(otherStem, ignoreCase = true)
+                            }
                     }
                 )
         }
@@ -38,16 +42,18 @@ data class AudioLibrary(
     }
 
     fun coverFor(track: FileItem): FileItem? {
-        if (coverFiles.isEmpty()) return null
+        val trackDir = track.parentKey()
+        val dirCovers = coverFiles.filter { it.parentKey() == trackDir }
+        if (dirCovers.isEmpty()) return null
         val stem = track.name.substringBeforeLast('.')
 
         // Priority 1: Exact track-matched image (e.g. SongName.jpg / SongName.png)
-        coverFiles.firstOrNull {
+        dirCovers.firstOrNull {
             it.name.substringBeforeLast('.').equals(stem, ignoreCase = true)
         }?.let { return it }
 
         // Priority 2: Standard folder album cover names
-        val rankedCover = coverFiles
+        val rankedCover = dirCovers
             .mapNotNull { file ->
                 val base = file.name.substringBeforeLast('.').lowercase()
                 val rank = STANDARD_COVER_NAMES.indexOf(base)
@@ -58,7 +64,7 @@ data class AudioLibrary(
         if (rankedCover != null) return rankedCover
 
         // Priority 3: Folder contains a single image (common in ripped album directories)
-        if (coverFiles.size == 1) return coverFiles.first()
+        if (dirCovers.size == 1) return dirCovers.first()
         return null
     }
 
@@ -85,8 +91,25 @@ data class AudioLibrary(
             )
         }
 
-        private fun FileItem.parentKey(): String? = if (isRemoteSmb) {
-            smbRelativePath?.let(SmbPathUtils::parentPath)
+        fun fromQueue(item: FileItem, queueTracks: List<FileItem>, sidecars: List<FileItem> = emptyList()): AudioLibrary {
+            val audioTracks = queueTracks.asSequence()
+                .filter { !it.isDirectory && !it.isRootProtected && !it.isVirtualZipEntry && it.category == FileCategory.AUDIO }
+                .distinctBy { it.path }
+                .toList()
+            val finalTracks = if (audioTracks.any { it.path == item.path }) audioTracks else listOf(item) + audioTracks
+            val nonDirSidecars = sidecars.asSequence()
+                .filter { !it.isDirectory && !it.isRootProtected && !it.isVirtualZipEntry }
+                .distinctBy { it.path }
+                .toList()
+            return AudioLibrary(
+                tracks = finalTracks,
+                lyricFiles = nonDirSidecars.filter { it.extension in LYRIC_EXTENSIONS },
+                coverFiles = nonDirSidecars.filter { it.extension in COVER_EXTENSIONS },
+            )
+        }
+
+        internal fun FileItem.parentKey(): String? = if (isRemoteSmb) {
+            "${smbConnectionId.orEmpty()}|${remoteProtocol?.name.orEmpty()}|${smbRelativePath?.let(SmbPathUtils::parentPath).orEmpty()}"
         } else {
             File(path).parent
         }

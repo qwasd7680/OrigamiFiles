@@ -135,4 +135,123 @@ class MediaLibraryFolderTest {
         val missingConn = PlayerMediaRules.toFileItemOrNull(remoteEntry, emptyMap())
         assertNull(missingConn)
     }
+
+    @Test
+    fun indexCodecRoundTripsRemoteAndLocalScannedMediaWithSidecars() {
+        val remoteSong = FileItem(
+            path = "smb://nas-1/Music/AlbumA/01.flac",
+            name = "01.flac",
+            isDirectory = false,
+            sizeBytes = 25_000_000L,
+            lastModifiedMs = 1700000L,
+            category = FileCategory.AUDIO,
+            durationMs = 240_000L,
+            isRemoteSmb = true,
+            remoteProtocol = RemoteProtocol.SMB,
+            remoteSource = "nas-src",
+            smbConnectionId = "nas-1",
+            smbRelativePath = "Music/AlbumA/01.flac",
+        )
+        val remoteCover = FileItem(
+            path = "smb://nas-1/Music/AlbumA/cover.jpg",
+            name = "cover.jpg",
+            isDirectory = false,
+            sizeBytes = 400_000L,
+            lastModifiedMs = 1700000L,
+            category = FileCategory.IMAGE,
+            isRemoteSmb = true,
+            remoteProtocol = RemoteProtocol.SMB,
+            remoteSource = "nas-src",
+            smbConnectionId = "nas-1",
+            smbRelativePath = "Music/AlbumA/cover.jpg",
+        )
+        val localVid = FileItem(
+            path = "/storage/emulated/0/Movies/Show/ep01.mkv",
+            name = "ep01.mkv",
+            isDirectory = false,
+            sizeBytes = 900_000_000L,
+            lastModifiedMs = 1800000L,
+            category = FileCategory.VIDEO,
+        )
+
+        val encoded = MediaLibraryIndexCodec.encode(
+            mapOf(
+                "smb://nas-1/Music" to listOf(remoteSong, remoteCover),
+                "/storage/emulated/0/Movies" to listOf(localVid),
+            ),
+        )
+        val decoded = MediaLibraryIndexCodec.decode(encoded)
+        assertEquals(2, decoded.size)
+        assertEquals(2, decoded["smb://nas-1/Music"]?.size)
+        assertEquals("Music/AlbumA/01.flac", decoded["smb://nas-1/Music"]?.first()?.smbRelativePath)
+        assertEquals(RemoteProtocol.SMB, decoded["smb://nas-1/Music"]?.first()?.remoteProtocol)
+        assertEquals(240_000L, decoded["smb://nas-1/Music"]?.first()?.durationMs)
+        assertEquals(1, decoded["/storage/emulated/0/Movies"]?.size)
+        assertEquals("ep01.mkv", decoded["/storage/emulated/0/Movies"]?.first()?.name)
+
+        assertTrue(MediaLibraryIndexCodec.isIndexableFile(remoteSong))
+        assertTrue(MediaLibraryIndexCodec.isIndexableFile(remoteCover))
+        assertTrue(MediaLibraryIndexCodec.shouldSkipDirectoryName(".thumbnails"))
+        assertTrue(MediaLibraryIndexCodec.shouldSkipDirectoryName("@eaDir"))
+        assertFalse(MediaLibraryIndexCodec.shouldSkipDirectoryName("AlbumA"))
+    }
+
+    @Test
+    fun multiFolderAudioQueueIsolatesCoversAndLyricsPerDirectory() {
+        val songA = FileItem(
+            path = "smb://nas-1/Music/AlbumA/track.flac",
+            name = "track.flac",
+            isDirectory = false,
+            sizeBytes = 10_000_000L,
+            lastModifiedMs = 1L,
+            category = FileCategory.AUDIO,
+            isRemoteSmb = true,
+            remoteProtocol = RemoteProtocol.SMB,
+            smbConnectionId = "nas-1",
+            smbRelativePath = "Music/AlbumA/track.flac",
+        )
+        val songB = FileItem(
+            path = "smb://nas-1/Music/AlbumB/other.flac",
+            name = "other.flac",
+            isDirectory = false,
+            sizeBytes = 10_000_000L,
+            lastModifiedMs = 1L,
+            category = FileCategory.AUDIO,
+            isRemoteSmb = true,
+            remoteProtocol = RemoteProtocol.SMB,
+            smbConnectionId = "nas-1",
+            smbRelativePath = "Music/AlbumB/other.flac",
+        )
+        val coverA = FileItem(
+            path = "smb://nas-1/Music/AlbumA/cover.jpg",
+            name = "cover.jpg",
+            isDirectory = false,
+            sizeBytes = 100_000L,
+            lastModifiedMs = 1L,
+            category = FileCategory.IMAGE,
+            isRemoteSmb = true,
+            remoteProtocol = RemoteProtocol.SMB,
+            smbConnectionId = "nas-1",
+            smbRelativePath = "Music/AlbumA/cover.jpg",
+        )
+        val lyricB = FileItem(
+            path = "smb://nas-1/Music/AlbumB/other.lrc",
+            name = "other.lrc",
+            isDirectory = false,
+            sizeBytes = 2_000L,
+            lastModifiedMs = 1L,
+            category = FileCategory.DOCUMENT,
+            isRemoteSmb = true,
+            remoteProtocol = RemoteProtocol.SMB,
+            smbConnectionId = "nas-1",
+            smbRelativePath = "Music/AlbumB/other.lrc",
+        )
+
+        val lib = AudioLibrary.fromQueue(songA, listOf(songA, songB), listOf(coverA, lyricB))
+        assertEquals(2, lib.tracks.size)
+        assertEquals(coverA.path, lib.coverFor(songA)?.path)
+        assertNull(lib.coverFor(songB))
+        assertEquals(lyricB.path, lib.lyricsFor(songB)?.path)
+        assertNull(lib.lyricsFor(songA))
+    }
 }

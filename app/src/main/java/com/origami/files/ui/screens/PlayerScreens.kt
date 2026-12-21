@@ -5,6 +5,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -25,13 +26,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
@@ -48,14 +49,15 @@ import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -80,7 +82,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -89,15 +93,16 @@ import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
 import com.origami.files.data.MediaFolderKind
 import com.origami.files.data.MediaLibraryFolder
+import com.origami.files.data.MediaLibraryFolderStore
 import com.origami.files.data.SmbConnectionConfig
+import com.origami.files.media.AudioPlayerState
 import com.origami.files.ui.components.DashboardCard
 import com.origami.files.ui.components.DashboardCardHeader
 import com.origami.files.ui.components.EmptyStateView
 import com.origami.files.ui.components.FileThumbnail
 import com.origami.files.ui.components.GlassCircleButton
-import com.origami.files.ui.components.GroupedListSection
-import com.origami.files.ui.components.ListRowDivider
-import com.origami.files.ui.components.PrismListRow
+import com.origami.files.ui.components.GlassPreset
+import com.origami.files.ui.components.GlassSurface
 import com.origami.files.ui.components.StatusPill
 import com.origami.files.ui.theme.AppAccents
 import com.origami.files.ui.theme.AppShapes
@@ -105,10 +110,135 @@ import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
-import com.origami.files.ui.theme.FileCategory
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
 import java.io.File
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  0. Floating Mini Player Bar (persistent background music in Origami Player)
+// ═══════════════════════════════════════════════════════════════════════════════
+
+@Composable
+fun PlayerMiniPlayerBar(
+    audioState: AudioPlayerState,
+    onExpand: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val track = audioState.currentTrack ?: return
+    val scheme = AppTheme.colorScheme
+    val isDark = AppTheme.isDark
+    val progress = if (audioState.durationMs > 0L) {
+        (audioState.positionMs.toFloat() / audioState.durationMs.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val accentTint = audioState.resolvedMeta.ambientColorArgb?.let {
+        Color(it).copy(alpha = if (isDark) 0.22f else 0.10f)
+    } ?: Color.Transparent
+
+    GlassSurface(
+        shape = AppShapes.Xl,
+        preset = GlassPreset.REGULAR,
+        modifier = modifier
+            .widthIn(max = AppSizes.navMaxWidth + 40.dp)
+            .fillMaxWidth()
+            .clickable(onClick = onExpand),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(accentTint),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = AppSpace.space10, end = AppSpace.space6, top = AppSpace.space8, bottom = AppSpace.space6),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+            ) {
+                val bmp = audioState.resolvedMeta.artworkBitmap
+                if (bmp != null) {
+                    val img = remember(bmp) { bmp.asImageBitmap() }
+                    Image(
+                        bitmap = img,
+                        contentDescription = audioState.displayTitle,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(42.dp)
+                            .clip(AppShapes.Sm),
+                    )
+                } else {
+                    FileThumbnail(
+                        item = track,
+                        size = 42.dp,
+                        shape = AppShapes.Sm,
+                    )
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = audioState.displayTitle,
+                        style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = audioState.displaySubtitle,
+                        style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                IconButton(onClick = onTogglePlay, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        imageVector = if (audioState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(if (audioState.isPlaying) R.string.media_pause else R.string.media_play),
+                        tint = scheme.primary,
+                        modifier = Modifier.size(24.dp),
+                    )
+                }
+
+                if (audioState.tracks.size > 1) {
+                    IconButton(onClick = onNext, modifier = Modifier.size(34.dp)) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = stringResource(R.string.media_next),
+                            tint = scheme.onSurface,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+
+                IconButton(onClick = onStop, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.common_close),
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+
+            if (audioState.durationMs > 0L) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.5.dp),
+                    color = scheme.primary,
+                    trackColor = scheme.onSurface.copy(alpha = 0.08f),
+                )
+            }
+        }
+    }
+}
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  1. Origami Player — Home Screen
@@ -120,7 +250,9 @@ fun PlayerHomeScreen(
     mediaFolders: List<MediaLibraryFolder>,
     hasAllFilesAccess: Boolean,
     onRequestPermission: () -> Unit,
-    onRefresh: () -> Unit,
+    onScanAll: () -> Unit,
+    onScanFolder: (MediaLibraryFolder) -> Unit,
+    onCancelScan: () -> Unit,
     onOpenFolderPicker: (MediaFolderKind) -> Unit,
     onOpenFolderInPlayer: (MediaLibraryFolder) -> Unit,
     onRemoveFolder: (String) -> Unit,
@@ -181,11 +313,7 @@ fun PlayerHomeScreen(
                                 mediaFolders.size,
                             )
                         } else {
-                            stringResource(
-                                R.string.player_home_subtitle,
-                                state.allVideos.size,
-                                state.allMusic.size,
-                            )
+                            stringResource(R.string.player_whitelist_subtitle_empty)
                         },
                         style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurfaceVariant,
@@ -200,11 +328,24 @@ fun PlayerHomeScreen(
                         onClick = { onOpenFolderPicker(MediaFolderKind.BOTH) },
                     )
                     GlassCircleButton(
-                        icon = Icons.Rounded.Refresh,
-                        contentDescription = stringResource(R.string.common_refresh),
-                        onClick = onRefresh,
+                        icon = if (state.scanProgress.isScanning) Icons.Rounded.Stop else Icons.Rounded.Refresh,
+                        contentDescription = stringResource(if (state.scanProgress.isScanning) R.string.player_stop_scan else R.string.player_scan_now),
+                        active = state.scanProgress.isScanning,
+                        onClick = {
+                            if (state.scanProgress.isScanning) onCancelScan() else onScanAll()
+                        },
                     )
                 }
+            }
+        }
+
+        // Live recursive scan progress banner
+        if (state.scanProgress.isScanning) {
+            item(key = "player_scan_banner") {
+                ScanProgressBanner(
+                    progress = state.scanProgress,
+                    onCancel = onCancelScan,
+                )
             }
         }
 
@@ -269,18 +410,9 @@ fun PlayerHomeScreen(
                             }
                         },
                     )
-                    if (state.isLoadingHome && state.allVideos.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = AppSpace.space24),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
-                        }
-                    } else if (state.allVideos.isEmpty()) {
+                    if (state.allVideos.isEmpty()) {
                         EmptyRailPrompt(
-                            text = stringResource(R.string.player_empty_videos_short),
+                            text = stringResource(R.string.player_empty_videos_whitelist_short),
                             actionLabel = stringResource(R.string.player_add_folder),
                             onAction = { onOpenFolderPicker(MediaFolderKind.VIDEO) },
                         )
@@ -349,18 +481,9 @@ fun PlayerHomeScreen(
                             }
                         },
                     )
-                    if (state.isLoadingHome && state.allMusic.isEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = AppSpace.space24),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
-                        }
-                    } else if (state.allMusic.isEmpty()) {
+                    if (state.allMusic.isEmpty()) {
                         EmptyRailPrompt(
-                            text = stringResource(R.string.player_empty_music_short),
+                            text = stringResource(R.string.player_empty_music_whitelist_short),
                             actionLabel = stringResource(R.string.player_add_folder),
                             onAction = { onOpenFolderPicker(MediaFolderKind.MUSIC) },
                         )
@@ -382,7 +505,7 @@ fun PlayerHomeScreen(
             }
         }
 
-        // User-added Media Library Folders
+        // Whitelisted Remote & Local Media Folders
         item(key = "player_folders_card") {
             DashboardCard(padding = PaddingValues(vertical = AppSpace.space14)) {
                 Column {
@@ -391,15 +514,31 @@ fun PlayerHomeScreen(
                         icon = Icons.Rounded.FolderOpen,
                         modifier = Modifier.padding(horizontal = AppSpace.space18),
                         trailing = {
-                            Text(
-                                text = stringResource(R.string.common_add),
-                                style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                color = scheme.primary,
-                                modifier = Modifier
-                                    .clip(AppShapes.Full)
-                                    .clickable { onOpenFolderPicker(MediaFolderKind.BOTH) }
-                                    .padding(horizontal = AppSpace.space10, vertical = AppSpace.space4),
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
+                            ) {
+                                if (mediaFolders.isNotEmpty()) {
+                                    Text(
+                                        text = stringResource(R.string.player_scan_short),
+                                        style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                        color = scheme.primary,
+                                        modifier = Modifier
+                                            .clip(AppShapes.Full)
+                                            .clickable(enabled = !state.scanProgress.isScanning, onClick = onScanAll)
+                                            .padding(horizontal = AppSpace.space8, vertical = AppSpace.space4),
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(R.string.common_add),
+                                    style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                    color = scheme.primary,
+                                    modifier = Modifier
+                                        .clip(AppShapes.Full)
+                                        .clickable { onOpenFolderPicker(MediaFolderKind.BOTH) }
+                                        .padding(horizontal = AppSpace.space10, vertical = AppSpace.space4),
+                                )
+                            }
                         },
                     )
                     if (mediaFolders.isEmpty()) {
@@ -433,14 +572,65 @@ fun PlayerHomeScreen(
                                     color = scheme.outlineVariant.copy(alpha = 0.6f),
                                 )
                             }
+                            val counts = state.folderCounts[MediaLibraryFolderStore.normalizeKey(folder.path)]
                             MediaFolderRow(
                                 folder = folder,
+                                videoCount = counts?.first ?: 0,
+                                musicCount = counts?.second ?: 0,
+                                isScanning = state.scanProgress.isScanning && state.scanProgress.folderLabel == folder.label,
                                 onClick = { onOpenFolderInPlayer(folder) },
+                                onScan = { onScanFolder(folder) },
                                 onRemove = { onRemoveFolder(folder.path) },
                             )
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScanProgressBanner(
+    progress: PlayerScanProgress,
+    onCancel: () -> Unit,
+) {
+    val scheme = AppTheme.colorScheme
+    DashboardCard(
+        padding = PaddingValues(horizontal = AppSpace.space16, vertical = AppSpace.space12),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.2.dp,
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(
+                        R.string.player_scanning_folder,
+                        progress.folderLabel.orEmpty(),
+                    ),
+                    style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(
+                        R.string.player_scanning_stats,
+                        progress.scannedDirs,
+                        progress.discoveredMedia,
+                    ),
+                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+            TextButton(onClick = onCancel) {
+                Text(stringResource(R.string.player_stop_scan))
             }
         }
     }
@@ -766,7 +956,11 @@ private fun EmptyRailPrompt(
 @Composable
 private fun MediaFolderRow(
     folder: MediaLibraryFolder,
+    videoCount: Int,
+    musicCount: Int,
+    isScanning: Boolean,
     onClick: () -> Unit,
+    onScan: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val scheme = AppTheme.colorScheme
@@ -777,7 +971,7 @@ private fun MediaFolderRow(
             .clickable(onClick = onClick)
             .padding(horizontal = AppSpace.space18, vertical = AppSpace.space12),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
+        horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
     ) {
         Box(
             modifier = Modifier
@@ -801,15 +995,17 @@ private fun MediaFolderRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val sub = if (folder.isRemote) {
-                val proto = folder.protocol?.label ?: "Remote"
-                val rel = folder.remotePath.orEmpty().ifBlank { "/" }
-                "$proto · $rel"
+            val countText = buildList {
+                if (folder.matchesVideo() && videoCount > 0) add(stringResource(R.string.player_videos_count, videoCount))
+                if (folder.matchesMusic() && musicCount > 0) add(stringResource(R.string.player_tracks_count, musicCount))
+            }.joinToString(" · ")
+            val originText = if (folder.isRemote) {
+                "${folder.protocol?.label ?: "Remote"} · ${folder.remotePath.orEmpty().ifBlank { "/" }}"
             } else {
-                folder.path
+                stringResource(R.string.player_source_local)
             }
             Text(
-                text = sub,
+                text = listOfNotNull(originText, countText.takeIf { it.isNotBlank() }).joinToString(" · "),
                 style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
@@ -817,6 +1013,18 @@ private fun MediaFolderRow(
             )
         }
         MediaSourceTag(label = stringResource(folder.kind.labelRes()))
+        IconButton(onClick = onScan, enabled = !isScanning, modifier = Modifier.size(32.dp)) {
+            if (isScanning) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+            } else {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = stringResource(R.string.player_scan_now),
+                    tint = scheme.primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
         IconButton(onClick = onRemove, modifier = Modifier.size(32.dp)) {
             Icon(
                 imageVector = Icons.Rounded.DeleteOutline,
@@ -829,20 +1037,20 @@ private fun MediaFolderRow(
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  2. Origami Player — Video Library Screen
+//  2. Origami Player — Video Library Screen (Flat Scanned Library)
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @Composable
 fun PlayerVideoScreen(
     browse: PlayerBrowseState,
+    scanProgress: PlayerScanProgress,
     mediaFolders: List<MediaLibraryFolder>,
-    onSelectSource: (String, MediaLibraryFolder?) -> Unit,
-    onOpenSubfolder: (FileItem) -> Unit,
-    onNavigateUp: () -> Unit,
+    onSelectSource: (String) -> Unit,
     onSearchQueryChange: (String) -> Unit,
+    onScanAll: () -> Unit,
+    onCancelScan: () -> Unit,
     onOpenFolderPicker: () -> Unit,
-    onRetry: () -> Unit,
-    onPlayVideo: (FileItem, List<FileItem>) -> Unit,
+    onPlayVideo: (FileItem) -> Unit,
     bottomPadding: PaddingValues,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
@@ -853,13 +1061,12 @@ fun PlayerVideoScreen(
     var searchOpen by remember { mutableStateOf(false) }
 
     val videoFolders = remember(mediaFolders) { mediaFolders.filter { it.matchesVideo() } }
-    val filteredItems = remember(browse.visibleItems, browse.searchQuery) {
+    val hasLocalVideoFolder = remember(videoFolders) { videoFolders.any { !it.isRemote } }
+    val videos = remember(browse.visibleItems, browse.searchQuery) {
         val q = browse.searchQuery.trim()
         if (q.isEmpty()) browse.visibleItems
         else browse.visibleItems.filter { it.name.contains(q, ignoreCase = true) }
     }
-    val subDirs = remember(filteredItems) { filteredItems.filter { it.isDirectory } }
-    val videos = remember(filteredItems) { filteredItems.filter { !it.isDirectory } }
 
     LazyColumn(
         state = listState,
@@ -907,6 +1114,12 @@ fun PlayerVideoScreen(
                         },
                     )
                     GlassCircleButton(
+                        icon = if (scanProgress.isScanning) Icons.Rounded.Stop else Icons.Rounded.Refresh,
+                        contentDescription = stringResource(if (scanProgress.isScanning) R.string.player_stop_scan else R.string.player_scan_now),
+                        active = scanProgress.isScanning,
+                        onClick = { if (scanProgress.isScanning) onCancelScan() else onScanAll() },
+                    )
+                    GlassCircleButton(
                         icon = Icons.Rounded.CreateNewFolder,
                         contentDescription = stringResource(R.string.player_add_folder),
                         onClick = onOpenFolderPicker,
@@ -930,10 +1143,18 @@ fun PlayerVideoScreen(
             }
         }
 
-        // Source chips
+        // Scan progress banner
+        if (scanProgress.isScanning) {
+            item(key = "vid_scan_banner") {
+                ScanProgressBanner(progress = scanProgress, onCancel = onCancelScan)
+            }
+        }
+
+        // Source filter chips (whitelist folders)
         item(key = "vid_sources") {
             MediaSourceChipRow(
                 selectedKey = browse.selectedSourceKey,
+                showLocalChip = hasLocalVideoFolder,
                 localLabel = stringResource(R.string.player_source_local_videos),
                 folders = videoFolders,
                 onSelectSource = onSelectSource,
@@ -941,82 +1162,22 @@ fun PlayerVideoScreen(
             )
         }
 
-        // Subfolder back breadcrumb
-        if (browse.canNavigateUp && browse.activeFolder != null) {
-            item(key = "vid_breadcrumb") {
-                SubfolderBackBar(
-                    title = "${browse.activeFolder.label} / ${browse.subPath}",
-                    onBack = onNavigateUp,
+        if (videos.isEmpty() && !scanProgress.isScanning) {
+            item(key = "vid_empty") {
+                EmptyStateView(
+                    icon = Icons.Rounded.Movie,
+                    title = stringResource(R.string.player_empty_videos_title),
+                    description = stringResource(R.string.player_empty_videos_whitelist_desc),
+                    actionLabel = stringResource(R.string.player_add_folder),
+                    onAction = onOpenFolderPicker,
                 )
             }
-        }
-
-        // Loading / Error / Empty / List
-        when {
-            browse.isLoading -> {
-                item(key = "vid_loading") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = AppSpace.space48),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator()
-                    }
-                }
-            }
-            browse.error != null -> {
-                item(key = "vid_error") {
-                    EmptyStateView(
-                        icon = Icons.Rounded.VideoLibrary,
-                        title = stringResource(R.string.player_load_failed),
-                        description = browse.error,
-                        actionLabel = stringResource(R.string.common_retry),
-                        onAction = onRetry,
-                    )
-                }
-            }
-            subDirs.isEmpty() && videos.isEmpty() -> {
-                item(key = "vid_empty") {
-                    EmptyStateView(
-                        icon = Icons.Rounded.Movie,
-                        title = stringResource(R.string.player_empty_videos_title),
-                        description = stringResource(R.string.player_empty_videos_desc),
-                        actionLabel = stringResource(R.string.player_add_folder),
-                        onAction = onOpenFolderPicker,
-                    )
-                }
-            }
-            else -> {
-                if (subDirs.isNotEmpty()) {
-                    item(key = "vid_subdirs") {
-                        DashboardCard(padding = PaddingValues(vertical = AppSpace.space4)) {
-                            Column {
-                                subDirs.forEachIndexed { idx, dir ->
-                                    if (idx > 0) {
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(horizontal = AppSpace.space16),
-                                            thickness = AppSizes.hairline,
-                                            color = scheme.outlineVariant.copy(alpha = 0.6f),
-                                        )
-                                    }
-                                    SubfolderItemRow(
-                                        name = dir.name,
-                                        subtitle = null,
-                                        onClick = { onOpenSubfolder(dir) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                items(videos, key = { "v_${it.path}" }) { video ->
-                    VideoListCard(
-                        item = video,
-                        onClick = { onPlayVideo(video, browse.rawSiblings) },
-                    )
-                }
+        } else {
+            items(videos, key = { "v_${it.path}" }) { video ->
+                VideoListCard(
+                    item = video,
+                    onClick = { onPlayVideo(video) },
+                )
             }
         }
     }
@@ -1074,7 +1235,7 @@ private fun VideoListCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = buildMediaItemMeta(item),
+                    text = buildMediaItemMetaWithFolder(item),
                     style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1086,19 +1247,20 @@ private fun VideoListCard(
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  3. Origami Player — Music Library Screen
+//  3. Origami Player — Music Library Screen (Flat Scanned Songs + Album Toggle)
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @Composable
 fun PlayerMusicScreen(
     browse: PlayerBrowseState,
+    scanProgress: PlayerScanProgress,
     mediaFolders: List<MediaLibraryFolder>,
-    onSelectSource: (String, MediaLibraryFolder?) -> Unit,
-    onOpenSubfolder: (FileItem) -> Unit,
-    onNavigateUp: () -> Unit,
+    activeTrackPath: String?,
+    onSelectSource: (String) -> Unit,
     onSearchQueryChange: (String) -> Unit,
+    onScanAll: () -> Unit,
+    onCancelScan: () -> Unit,
     onOpenFolderPicker: () -> Unit,
-    onRetry: () -> Unit,
     onPlayMusic: (FileItem, List<FileItem>) -> Unit,
     bottomPadding: PaddingValues,
     listState: LazyListState = rememberLazyListState(),
@@ -1111,13 +1273,12 @@ fun PlayerMusicScreen(
     var groupByFolder by remember { mutableStateOf(false) }
 
     val musicFolders = remember(mediaFolders) { mediaFolders.filter { it.matchesMusic() } }
-    val filteredItems = remember(browse.visibleItems, browse.searchQuery) {
+    val hasLocalMusicFolder = remember(musicFolders) { musicFolders.any { !it.isRemote } }
+    val tracks = remember(browse.visibleItems, browse.searchQuery) {
         val q = browse.searchQuery.trim()
         if (q.isEmpty()) browse.visibleItems
         else browse.visibleItems.filter { it.name.contains(q, ignoreCase = true) }
     }
-    val subDirs = remember(filteredItems) { filteredItems.filter { it.isDirectory } }
-    val tracks = remember(filteredItems) { filteredItems.filter { !it.isDirectory } }
 
     LazyColumn(
         state = listState,
@@ -1165,6 +1326,12 @@ fun PlayerMusicScreen(
                         },
                     )
                     GlassCircleButton(
+                        icon = if (scanProgress.isScanning) Icons.Rounded.Stop else Icons.Rounded.Refresh,
+                        contentDescription = stringResource(if (scanProgress.isScanning) R.string.player_stop_scan else R.string.player_scan_now),
+                        active = scanProgress.isScanning,
+                        onClick = { if (scanProgress.isScanning) onCancelScan() else onScanAll() },
+                    )
+                    GlassCircleButton(
                         icon = Icons.Rounded.CreateNewFolder,
                         contentDescription = stringResource(R.string.player_add_folder),
                         onClick = onOpenFolderPicker,
@@ -1188,6 +1355,13 @@ fun PlayerMusicScreen(
             }
         }
 
+        // Scan progress banner
+        if (scanProgress.isScanning) {
+            item(key = "mus_scan_banner") {
+                ScanProgressBanner(progress = scanProgress, onCancel = onCancelScan)
+            }
+        }
+
         // Play All / Shuffle + view toggle row
         if (tracks.isNotEmpty()) {
             item(key = "mus_actions") {
@@ -1197,7 +1371,7 @@ fun PlayerMusicScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Button(
-                        onClick = { onPlayMusic(tracks.first(), browse.rawSiblings) },
+                        onClick = { onPlayMusic(tracks.first(), tracks) },
                         shape = AppShapes.Full,
                         contentPadding = PaddingValues(horizontal = AppSpace.space16, vertical = AppSpace.space8),
                     ) {
@@ -1218,38 +1392,37 @@ fun PlayerMusicScreen(
                         Text(stringResource(R.string.player_shuffle))
                     }
                     Spacer(Modifier.weight(1f))
-                    if (browse.activeFolder == null) {
-                        Row(
-                            modifier = Modifier
-                                .clip(AppShapes.Full)
-                                .background(currentSurfaceColor(SurfaceLevel.CARD))
-                                .border(AppSizes.hairline, scheme.outlineVariant, AppShapes.Full)
-                                .clickable { groupByFolder = !groupByFolder }
-                                .padding(horizontal = AppSpace.space10, vertical = AppSpace.space6),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
-                        ) {
-                            Icon(
-                                imageVector = if (groupByFolder) Icons.Rounded.Album else Icons.Rounded.LibraryMusic,
-                                contentDescription = null,
-                                tint = scheme.primary,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Text(
-                                text = stringResource(if (groupByFolder) R.string.player_view_albums else R.string.player_view_tracks),
-                                style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                color = scheme.onSurface,
-                            )
-                        }
+                    Row(
+                        modifier = Modifier
+                            .clip(AppShapes.Full)
+                            .background(currentSurfaceColor(SurfaceLevel.CARD))
+                            .border(AppSizes.hairline, scheme.outlineVariant, AppShapes.Full)
+                            .clickable { groupByFolder = !groupByFolder }
+                            .padding(horizontal = AppSpace.space10, vertical = AppSpace.space6),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
+                    ) {
+                        Icon(
+                            imageVector = if (groupByFolder) Icons.Rounded.Album else Icons.Rounded.LibraryMusic,
+                            contentDescription = null,
+                            tint = scheme.primary,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Text(
+                            text = stringResource(if (groupByFolder) R.string.player_view_albums else R.string.player_view_tracks),
+                            style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = scheme.onSurface,
+                        )
                     }
                 }
             }
         }
 
-        // Source chips
+        // Source chips (whitelist folders)
         item(key = "mus_sources") {
             MediaSourceChipRow(
                 selectedKey = browse.selectedSourceKey,
+                showLocalChip = hasLocalMusicFolder,
                 localLabel = stringResource(R.string.player_source_local_music),
                 folders = musicFolders,
                 onSelectSource = onSelectSource,
@@ -1257,155 +1430,89 @@ fun PlayerMusicScreen(
             )
         }
 
-        // Subfolder back bar
-        if (browse.canNavigateUp && browse.activeFolder != null) {
-            item(key = "mus_breadcrumb") {
-                SubfolderBackBar(
-                    title = "${browse.activeFolder.label} / ${browse.subPath}",
-                    onBack = onNavigateUp,
+        if (tracks.isEmpty() && !scanProgress.isScanning) {
+            item(key = "mus_empty") {
+                EmptyStateView(
+                    icon = Icons.Rounded.MusicNote,
+                    title = stringResource(R.string.player_empty_music_title),
+                    description = stringResource(R.string.player_empty_music_whitelist_desc),
+                    actionLabel = stringResource(R.string.player_add_folder),
+                    onAction = onOpenFolderPicker,
                 )
             }
-        }
+        } else if (groupByFolder && tracks.isNotEmpty()) {
+            val grouped = tracks.groupBy { track -> parentFolderDisplayName(track) ?: "Music" }
+                .entries.sortedBy { it.key.lowercase() }
 
-        when {
-            browse.isLoading -> {
-                item(key = "mus_loading") {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = AppSpace.space48),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator()
+            items(grouped, key = { "grp_${it.key}" }) { (albumTitle, albumTracks) ->
+                DashboardCard(padding = PaddingValues(vertical = AppSpace.space10)) {
+                    Column {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onPlayMusic(albumTracks.first(), albumTracks) }
+                                .padding(horizontal = AppSpace.space14, vertical = AppSpace.space6),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                        ) {
+                            FileThumbnail(
+                                item = albumTracks.first(),
+                                size = 44.dp,
+                                shape = AppShapes.Sm,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = albumTitle,
+                                    style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = stringResource(R.string.player_tracks_count, albumTracks.size),
+                                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                                    color = scheme.onSurfaceVariant,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = stringResource(R.string.media_play),
+                                tint = scheme.primary,
+                            )
+                        }
+                        albumTracks.take(5).forEach { track ->
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = AppSpace.space14),
+                                thickness = AppSizes.hairline,
+                                color = scheme.outlineVariant.copy(alpha = 0.5f),
+                            )
+                            MusicTrackRow(
+                                item = track,
+                                isActive = track.path == activeTrackPath,
+                                onClick = { onPlayMusic(track, albumTracks) },
+                            )
+                        }
                     }
                 }
             }
-            browse.error != null -> {
-                item(key = "mus_error") {
-                    EmptyStateView(
-                        icon = Icons.Rounded.LibraryMusic,
-                        title = stringResource(R.string.player_load_failed),
-                        description = browse.error,
-                        actionLabel = stringResource(R.string.common_retry),
-                        onAction = onRetry,
+        } else if (tracks.isNotEmpty()) {
+            // Direct flat list of ALL recursively scanned songs (uses LazyColumn items for smooth 1000+ track scrolling!)
+            items(tracks, key = { "m_${it.path}" }) { track ->
+                val active = track.path == activeTrackPath
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(AppShapes.Md)
+                        .background(
+                            if (active) scheme.primaryContainer.copy(alpha = 0.55f)
+                            else currentSurfaceColor(SurfaceLevel.CARD),
+                        ),
+                ) {
+                    MusicTrackRow(
+                        item = track,
+                        isActive = active,
+                        onClick = { onPlayMusic(track, tracks) },
                     )
-                }
-            }
-            subDirs.isEmpty() && tracks.isEmpty() -> {
-                item(key = "mus_empty") {
-                    EmptyStateView(
-                        icon = Icons.Rounded.MusicNote,
-                        title = stringResource(R.string.player_empty_music_title),
-                        description = stringResource(R.string.player_empty_music_desc),
-                        actionLabel = stringResource(R.string.player_add_folder),
-                        onAction = onOpenFolderPicker,
-                    )
-                }
-            }
-            else -> {
-                if (subDirs.isNotEmpty()) {
-                    item(key = "mus_subdirs") {
-                        DashboardCard(padding = PaddingValues(vertical = AppSpace.space4)) {
-                            Column {
-                                subDirs.forEachIndexed { idx, dir ->
-                                    if (idx > 0) {
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(horizontal = AppSpace.space16),
-                                            thickness = AppSizes.hairline,
-                                            color = scheme.outlineVariant.copy(alpha = 0.6f),
-                                        )
-                                    }
-                                    SubfolderItemRow(
-                                        name = dir.name,
-                                        subtitle = null,
-                                        onClick = { onOpenSubfolder(dir) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (groupByFolder && browse.activeFolder == null && tracks.isNotEmpty()) {
-                    val grouped = tracks.groupBy { track ->
-                        if (track.isRemoteSmb) {
-                            val relParent = track.smbRelativePath.orEmpty().substringBeforeLast('/', "")
-                            relParent.substringAfterLast('/').ifBlank { track.remoteProtocol?.label ?: "Remote" }
-                        } else {
-                            File(track.path).parentFile?.name.orEmpty().ifBlank { "Music" }
-                        }
-                    }.entries.sortedBy { it.key.lowercase() }
-
-                    items(grouped, key = { "grp_${it.key}" }) { (albumTitle, albumTracks) ->
-                        DashboardCard(padding = PaddingValues(vertical = AppSpace.space10)) {
-                            Column {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { onPlayMusic(albumTracks.first(), albumTracks) }
-                                        .padding(horizontal = AppSpace.space14, vertical = AppSpace.space6),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
-                                ) {
-                                    FileThumbnail(
-                                        item = albumTracks.first(),
-                                        size = 44.dp,
-                                        shape = AppShapes.Sm,
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = albumTitle,
-                                            style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                            color = scheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = stringResource(R.string.player_tracks_count, albumTracks.size),
-                                            style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                                            color = scheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    Icon(
-                                        imageVector = Icons.Rounded.PlayArrow,
-                                        contentDescription = stringResource(R.string.media_play),
-                                        tint = scheme.primary,
-                                    )
-                                }
-                                albumTracks.take(4).forEach { track ->
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = AppSpace.space14),
-                                        thickness = AppSizes.hairline,
-                                        color = scheme.outlineVariant.copy(alpha = 0.5f),
-                                    )
-                                    MusicTrackRow(
-                                        item = track,
-                                        onClick = { onPlayMusic(track, albumTracks) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else if (tracks.isNotEmpty()) {
-                    item(key = "mus_tracks_card") {
-                        DashboardCard(padding = PaddingValues(vertical = AppSpace.space4)) {
-                            Column {
-                                tracks.forEachIndexed { idx, track ->
-                                    if (idx > 0) {
-                                        HorizontalDivider(
-                                            modifier = Modifier.padding(start = 74.dp, end = AppSpace.space14),
-                                            thickness = AppSizes.hairline,
-                                            color = scheme.outlineVariant.copy(alpha = 0.5f),
-                                        )
-                                    }
-                                    MusicTrackRow(
-                                        item = track,
-                                        onClick = { onPlayMusic(track, browse.rawSiblings) },
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
@@ -1415,6 +1522,7 @@ fun PlayerMusicScreen(
 @Composable
 private fun MusicTrackRow(
     item: FileItem,
+    isActive: Boolean,
     onClick: () -> Unit,
 ) {
     val scheme = AppTheme.colorScheme
@@ -1422,7 +1530,7 @@ private fun MusicTrackRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = AppSpace.space14, vertical = AppSpace.space10),
+            .padding(horizontal = AppSpace.space12, vertical = AppSpace.space10),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
     ) {
@@ -1438,12 +1546,12 @@ private fun MusicTrackRow(
             Text(
                 text = item.name.substringBeforeLast('.').ifBlank { item.name },
                 style = AppText.BODY.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                color = scheme.onSurface,
+                color = if (isActive) scheme.primary else scheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = buildMediaItemMeta(item),
+                text = buildMediaItemMetaWithFolder(item),
                 style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                 color = scheme.onSurfaceVariant,
                 maxLines = 1,
@@ -1461,7 +1569,7 @@ private fun MusicTrackRow(
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  4. Add / Manage Remote & Local Media Folders Sheet
+//  4. Add / Manage Whitelist Remote & Local Media Folders Sheet
 // ═══════════════════════════════════════════════════════════════════════════════
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1469,6 +1577,7 @@ private fun MusicTrackRow(
 fun AddMediaFolderSheet(
     pickerState: FolderPickerState,
     savedFolders: List<MediaLibraryFolder>,
+    folderCounts: Map<String, Pair<Int, Int>>,
     remoteServers: List<SmbConnectionConfig>,
     onSwitchMode: (Boolean) -> Unit,
     onSelectServer: (SmbConnectionConfig) -> Unit,
@@ -1477,6 +1586,7 @@ fun AddMediaFolderSheet(
     onNavigateUp: () -> Unit,
     onRetry: () -> Unit,
     onConfirmAdd: (MediaFolderKind) -> Unit,
+    onScanFolder: (MediaLibraryFolder) -> Unit,
     onCycleFolderKind: (MediaLibraryFolder) -> Unit,
     onRemoveFolder: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -1500,14 +1610,13 @@ fun AddMediaFolderSheet(
                 .padding(bottom = AppSpace.space20),
             verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
         ) {
-            // Sheet title
             Text(
                 text = stringResource(R.string.player_manage_folders),
                 style = AppText.TITLE3.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                 color = scheme.onSurface,
             )
 
-            // Existing saved media folders (quick manage)
+            // Existing whitelisted media folders
             if (savedFolders.isNotEmpty()) {
                 Column(
                     modifier = Modifier
@@ -1530,6 +1639,7 @@ fun AddMediaFolderSheet(
                                 color = scheme.outlineVariant.copy(alpha = 0.5f),
                             )
                         }
+                        val counts = folderCounts[MediaLibraryFolderStore.normalizeKey(folder.path)]
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1543,14 +1653,22 @@ fun AddMediaFolderSheet(
                                 tint = if (folder.isRemote) AppAccents.blue else AppAccents.teal,
                                 modifier = Modifier.size(18.dp),
                             )
-                            Text(
-                                text = folder.label,
-                                style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                color = scheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = folder.label,
+                                    style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (counts != null && (counts.first > 0 || counts.second > 0)) {
+                                    Text(
+                                        text = stringResource(R.string.player_home_subtitle, counts.first, counts.second),
+                                        style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
+                                        color = scheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
                             Text(
                                 text = stringResource(folder.kind.labelRes()),
                                 style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
@@ -1561,6 +1679,17 @@ fun AddMediaFolderSheet(
                                     .clickable { onCycleFolderKind(folder) }
                                     .padding(horizontal = AppSpace.space8, vertical = 3.dp),
                             )
+                            IconButton(
+                                onClick = { onScanFolder(folder) },
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Refresh,
+                                    contentDescription = stringResource(R.string.player_scan_now),
+                                    tint = scheme.primary,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                            }
                             IconButton(
                                 onClick = { onRemoveFolder(folder.path) },
                                 modifier = Modifier.size(28.dp),
@@ -1602,7 +1731,7 @@ fun AddMediaFolderSheet(
                 )
             }
 
-            // Remote server chips
+            // Remote server chips OR quick local whitelist shortcuts
             if (pickerState.isRemote) {
                 if (remoteServers.isEmpty()) {
                     DashboardCard(padding = PaddingValues(AppSpace.space16)) {
@@ -1651,12 +1780,26 @@ fun AddMediaFolderSheet(
                         )
                     }
                 }
+            } else if (pickerState.quickLocalFolders.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                ) {
+                    pickerState.quickLocalFolders.forEach { dir ->
+                        SelectablePillChip(
+                            label = dir.name,
+                            selected = pickerState.currentLocalPath.trimEnd('/') == dir.path.trimEnd('/'),
+                            onClick = { onEnterFolder(dir) },
+                        )
+                    }
+                }
             }
 
-            // Directory browser area (hidden only if remote mode has 0 servers)
+            // Directory browser area
             val canBrowse = !pickerState.isRemote || pickerState.selectedServer != null
             if (canBrowse) {
-                // Current path bar with Back button
                 val displayPath = if (pickerState.isRemote) {
                     val srv = pickerState.selectedServer?.displayLabel.orEmpty()
                     if (pickerState.currentRemotePath.isBlank()) "$srv /" else "$srv / ${pickerState.currentRemotePath}"
@@ -1709,7 +1852,7 @@ fun AddMediaFolderSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = 140.dp, max = 240.dp)
+                        .heightIn(min = 132.dp, max = 224.dp)
                         .clip(AppShapes.Md)
                         .background(currentSurfaceColor(SurfaceLevel.CARD)),
                 ) {
@@ -1784,7 +1927,7 @@ fun AddMediaFolderSheet(
                     }
                 }
 
-                // Confirm add current folder
+                // Confirm add & recursively scan current folder
                 Button(
                     onClick = { onConfirmAdd(selectedKind) },
                     modifier = Modifier.fillMaxWidth(),
@@ -1794,7 +1937,7 @@ fun AddMediaFolderSheet(
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(AppSpace.space6))
                     Text(
-                        text = stringResource(R.string.player_add_current_folder),
+                        text = stringResource(R.string.player_add_and_scan_folder),
                         style = AppText.BODY.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                     )
                 }
@@ -1810,9 +1953,10 @@ fun AddMediaFolderSheet(
 @Composable
 private fun MediaSourceChipRow(
     selectedKey: String,
+    showLocalChip: Boolean,
     localLabel: String,
     folders: List<MediaLibraryFolder>,
-    onSelectSource: (String, MediaLibraryFolder?) -> Unit,
+    onSelectSource: (String) -> Unit,
     onAddFolder: () -> Unit,
 ) {
     Row(
@@ -1824,19 +1968,22 @@ private fun MediaSourceChipRow(
         SelectablePillChip(
             label = stringResource(R.string.player_source_all),
             selected = selectedKey == PlayerBrowseState.SOURCE_ALL,
-            onClick = { onSelectSource(PlayerBrowseState.SOURCE_ALL, null) },
+            onClick = { onSelectSource(PlayerBrowseState.SOURCE_ALL) },
         )
-        SelectablePillChip(
-            label = localLabel,
-            selected = selectedKey == PlayerBrowseState.SOURCE_LOCAL,
-            onClick = { onSelectSource(PlayerBrowseState.SOURCE_LOCAL, null) },
-        )
+        if (showLocalChip) {
+            SelectablePillChip(
+                label = localLabel,
+                selected = selectedKey == PlayerBrowseState.SOURCE_LOCAL,
+                onClick = { onSelectSource(PlayerBrowseState.SOURCE_LOCAL) },
+            )
+        }
         folders.forEach { folder ->
+            val key = MediaLibraryFolderStore.normalizeKey(folder.path)
             val prefix = if (folder.isRemote) "${folder.protocol?.label ?: "NAS"} · " else ""
             SelectablePillChip(
                 label = "$prefix${folder.label}",
-                selected = selectedKey == folder.path,
-                onClick = { onSelectSource(folder.path, folder) },
+                selected = selectedKey == key,
+                onClick = { onSelectSource(key) },
             )
         }
         SelectablePillChip(
@@ -1902,38 +2049,6 @@ private fun PickerSegmentChip(
             text = label,
             style = AppText.FOOTNOTE.style(emphasized = selected, fontFamily = AppTheme.fontFamily),
             color = fg,
-        )
-    }
-}
-
-@Composable
-private fun SubfolderBackBar(
-    title: String,
-    onBack: () -> Unit,
-) {
-    val scheme = AppTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(AppShapes.Md)
-            .background(currentSurfaceColor(SurfaceLevel.CARD))
-            .clickable(onClick = onBack)
-            .padding(horizontal = AppSpace.space12, vertical = AppSpace.space10),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
-    ) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = stringResource(R.string.common_back),
-            tint = scheme.primary,
-            modifier = Modifier.size(18.dp),
-        )
-        Text(
-            text = title,
-            style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-            color = scheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -2048,7 +2163,21 @@ private fun MediaFolderKind.labelRes(): Int = when (this) {
     MediaFolderKind.MUSIC -> R.string.player_kind_music
 }
 
+private fun parentFolderDisplayName(item: FileItem): String? = if (item.isRemoteSmb) {
+    item.smbRelativePath.orEmpty().substringBeforeLast('/', "").substringAfterLast('/').takeIf { it.isNotBlank() }
+} else {
+    File(item.path).parentFile?.name?.takeIf { it.isNotBlank() }
+}
+
 private fun buildMediaItemMeta(item: FileItem): String = buildList {
+    val ext = item.extension.uppercase()
+    if (ext.isNotBlank()) add(ext)
+    if (item.sizeBytes > 0L) add(FileFormatters.formatBytes(item.sizeBytes))
+    item.remoteProtocol?.let { add(it.label) }
+}.joinToString(" · ")
+
+private fun buildMediaItemMetaWithFolder(item: FileItem): String = buildList {
+    parentFolderDisplayName(item)?.let { add(it) }
     val ext = item.extension.uppercase()
     if (ext.isNotBlank()) add(ext)
     if (item.sizeBytes > 0L) add(FileFormatters.formatBytes(item.sizeBytes))
