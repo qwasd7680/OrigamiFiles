@@ -68,7 +68,15 @@ class PipelinedChunkStream(
 
     private var position: Long = initialPosition.coerceAtLeast(0L)
     private val closed = AtomicBoolean(false)
+    private val closeDispatched = AtomicBoolean(false)
+    private val activeReads = AtomicInteger(0)
     private val inFlight = ConcurrentHashMap<Long, CompletableFuture<ByteArray>>()
+
+    private fun maybeDispatchClose() {
+        if (closed.get() && activeReads.get() == 0 && closeDispatched.compareAndSet(false, true)) {
+            runCatching { onClose() }
+        }
+    }
 
     init {
         if (totalLength < 0L || position < totalLength) {
@@ -169,11 +177,17 @@ class PipelinedChunkStream(
 
         val buf = ByteArray(targetLen)
         var filled = 0
-        while (filled < targetLen) {
-            if (closed.get()) throw IOException("远程媒体流已关闭")
-            val read = readAt(chunkStart + filled, buf, filled, targetLen - filled)
-            if (read <= 0) break
-            filled += read
+        activeReads.incrementAndGet()
+        try {
+            while (filled < targetLen) {
+                if (closed.get()) throw IOException("远程媒体流已关闭")
+                val read = readAt(chunkStart + filled, buf, filled, targetLen - filled)
+                if (read <= 0) break
+                filled += read
+            }
+        } finally {
+            activeReads.decrementAndGet()
+            maybeDispatchClose()
         }
         return if (filled == targetLen) buf else buf.copyOf(filled)
     }
@@ -210,6 +224,6 @@ class PipelinedChunkStream(
             val k = keys.nextElement()
             inFlight.remove(k)?.cancel(false)
         }
-        runCatching { onClose() }
+        maybeDispatchClose()
     }
 }

@@ -10,6 +10,7 @@ import android.graphics.Matrix
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.pdf.PdfRenderer
+import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -24,6 +25,8 @@ import coil3.key.Keyer
 import coil3.memory.MemoryCache
 import coil3.request.Options
 import com.origami.files.ui.theme.FileCategory
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.nio.ByteBuffer
@@ -34,6 +37,18 @@ data class MultiFormatThumbRequest(
     val lastModifiedMs: Long = 0L,
 ) {
     fun cacheKey(): String = "thumb:${category.name}:$path:$lastModifiedMs"
+}
+
+data class RemoteMediaThumbRequest(
+    val connectionId: String,
+    val remotePath: String,
+    val category: FileCategory,
+    val sizeBytes: Long = 0L,
+    val lastModifiedMs: Long = 0L,
+    val protocol: RemoteProtocol = RemoteProtocol.SMB,
+    val source: String = "",
+) {
+    fun cacheKey(): String = "rmthumb:${protocol.uriScheme}:${category.name}:$connectionId:$remotePath:$source:$sizeBytes:$lastModifiedMs"
 }
 
 data class SmbImageRequest(
@@ -84,6 +99,10 @@ class RootImageKeyer : Keyer<RootImageRequest> {
 
 class MultiFormatThumbKeyer : Keyer<MultiFormatThumbRequest> {
     override fun key(data: MultiFormatThumbRequest, options: Options): String = data.cacheKey()
+}
+
+class RemoteMediaThumbKeyer : Keyer<RemoteMediaThumbRequest> {
+    override fun key(data: RemoteMediaThumbRequest, options: Options): String = data.cacheKey()
 }
 
 internal fun isJpegHeader(bytes: ByteArray): Boolean =
@@ -305,26 +324,58 @@ class MultiFormatThumbnailFetcher(
         val retriever = MediaMetadataRetriever()
         try {
             retriever.setDataSource(path)
-            if (android.os.Build.VERSION.SDK_INT >= 27) {
-                retriever.getScaledFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 384, 216)
-            } else {
-                retriever.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            } ?: retriever.frameAtTime
+            extractFirstNonBlackFrame(retriever)
         } finally {
-            retriever.release()
+            runCatching { retriever.release() }
         }
     }.getOrNull()
 
     private fun decodeAudioCover(path: String): Bitmap? = runCatching {
-        val retriever = MediaMetadataRetriever()
-        try {
-            retriever.setDataSource(path)
-            val bytes = retriever.embeddedPicture ?: return@runCatching null
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-        } finally {
-            retriever.release()
+        val file = File(path)
+        // 1. Pure-Kotlin header tag reader (supports FLAC / ALAC / M4A / MP3 / OGG / Opus)
+        val tagArt = runCatching {
+            LocalFileByteSource(file).use { src -> AudioTagReader.read(src).artworkBytes }
+        }.getOrNull()
+        if (tagArt != null && tagArt.isNotEmpty()) {
+            decodeSampledBitmapWithExif(tagArt, 256, preferRgb565 = false)?.let { return@runCatching it }
+        }
+        // 2. Android MediaMetadataRetriever embedded picture
+        val embedded = runCatching {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(path)
+                retriever.embeddedPicture
+            } finally {
+                runCatching { retriever.release() }
+            }
+        }.getOrNull()
+        if (embedded != null && embedded.isNotEmpty()) {
+            decodeSampledBitmapWithExif(embedded, 256, preferRgb565 = false)?.let { return@runCatching it }
+        }
+        // 3. Same-folder album cover art (cover.jpg, folder.jpg, album.jpg, front.jpg, <song>.jpg)
+        findLocalSidecarCover(file)?.let { coverFile ->
+            runCatching {
+                val bytes = coverFile.readBytes()
+                if (bytes.size <= 8 * 1024 * 1024) {
+                    decodeSampledBitmapWithExif(bytes, 256, preferRgb565 = false)
+                } else null
+            }.getOrNull()
         }
     }.getOrNull()
+
+    private fun findLocalSidecarCover(audioFile: File): File? {
+        val dir = audioFile.parentFile ?: return null
+        val base = audioFile.nameWithoutExtension
+        val names = listOf(base, "cover", "folder", "album", "front", "artwork")
+        val exts = listOf("jpg", "jpeg", "png", "webp")
+        for (n in names) {
+            for (e in exts) {
+                val f = File(dir, "$n.$e")
+                if (f.isFile && f.length() in 1..8 * 1024 * 1024) return f
+            }
+        }
+        return null
+    }
 
     private fun decodePdfFirstPage(file: File): Bitmap? = runCatching {
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
@@ -376,6 +427,176 @@ class MultiFormatThumbnailFetcher(
     }
 }
 
+internal fun extractFirstNonBlackFrame(retriever: MediaMetadataRetriever): Bitmap? {
+    fun grab(timeUs: Long): Bitmap? = if (Build.VERSION.SDK_INT >= 27) {
+        retriever.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 384, 216)
+    } else {
+        retriever.getFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+    }
+
+    val first = grab(0L)
+    if (first != null && !isNearlyBlackFrame(first)) return first
+    val at1s = grab(1_000_000L)
+    if (at1s != null && !isNearlyBlackFrame(at1s)) {
+        first?.recycle()
+        return at1s
+    }
+    val at3s = grab(3_000_000L)
+    if (at3s != null) {
+        first?.recycle()
+        at1s?.recycle()
+        return at3s
+    }
+    return first ?: at1s ?: runCatching { retriever.frameAtTime }.getOrNull()
+}
+
+private fun isNearlyBlackFrame(bmp: Bitmap): Boolean {
+    val w = bmp.width
+    val h = bmp.height
+    if (w < 8 || h < 8) return false
+    var samples = 0
+    var dark = 0
+    for (y in 1..4) {
+        for (x in 1..4) {
+            val px = bmp.getPixel((w * x) / 5, (h * y) / 5)
+            val r = Color.red(px)
+            val g = Color.green(px)
+            val b = Color.blue(px)
+            samples++
+            if (r < 18 && g < 18 && b < 18) dark++
+        }
+    }
+    return dark >= samples - 1
+}
+
+/**
+ * Bounded MediaDataSource allowing MediaMetadataRetriever to extract the first frame of a
+ * remote SMB / FTP / SFTP video without downloading the full file.
+ */
+private class RemoteMediaMetadataDataSource(
+    private val repository: RemoteFileRepository,
+    private val connectionId: String,
+    private val remotePath: String,
+    private val knownSize: Long,
+    private val maxTotalBytesRead: Long = 24L * 1024L * 1024L,
+) : MediaDataSource() {
+    private val chunkCache = ChunkBlockCache(maxChunks = 4)
+    private var stream: RemoteStream? = null
+    private var streamPos: Long = 0L
+    private var totalReadBytes: Long = 0L
+    private var resolvedSize: Long = knownSize
+
+    override fun getSize(): Long {
+        if (resolvedSize > 0L) return resolvedSize
+        return runCatching {
+            val s = repository.openBlockingStreamAt(connectionId, remotePath, 0L, chunkCache)
+            resolvedSize = s.totalLength
+            stream = s
+            streamPos = 0L
+            resolvedSize
+        }.getOrDefault(-1L)
+    }
+
+    override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int): Int {
+        if (size <= 0) return 0
+        if (resolvedSize > 0L && position >= resolvedSize) return -1
+        if (totalReadBytes >= maxTotalBytesRead) return -1
+        return runCatching {
+            val s = if (stream != null && streamPos == position) {
+                stream!!
+            } else {
+                closeStream()
+                val opened = repository.openBlockingStreamAt(connectionId, remotePath, position, chunkCache)
+                if (resolvedSize <= 0L && opened.totalLength > 0L) {
+                    resolvedSize = opened.totalLength
+                }
+                stream = opened
+                streamPos = position
+                opened
+            }
+            val read = s.read(buffer, offset, size)
+            if (read <= 0) {
+                -1
+            } else {
+                streamPos += read
+                totalReadBytes += read
+                read
+            }
+        }.getOrDefault(-1)
+    }
+
+    private fun closeStream() {
+        stream?.let { runCatching { it.close() } }
+        stream = null
+    }
+
+    override fun close() {
+        closeStream()
+        chunkCache.clear()
+    }
+}
+
+class RemoteMediaThumbFetcher(
+    private val repository: RemoteFileRepository,
+    private val data: RemoteMediaThumbRequest,
+) : Fetcher {
+    companion object {
+        // Bound concurrent SMB/FTP/SFTP thumbnail probes so fast scrolling never saturates the NAS
+        private val probeSemaphore = Semaphore(2)
+    }
+
+    override suspend fun fetch(): FetchResult? = probeSemaphore.withPermit {
+        val bmp = when (data.category) {
+            FileCategory.AUDIO -> fetchRemoteAudioCover()
+            FileCategory.VIDEO -> fetchRemoteVideoFrame()
+            else -> null
+        } ?: return@withPermit null
+        ImageFetchResult(
+            image = bmp.asImage(),
+            isSampled = true,
+            dataSource = DataSource.NETWORK,
+        )
+    }
+
+    private fun fetchRemoteAudioCover(): Bitmap? = runCatching {
+        RemoteRandomAccessByteSource(
+            repository = repository,
+            connectionId = data.connectionId,
+            remotePath = data.remotePath,
+            knownLength = data.sizeBytes,
+        ).use { src ->
+            val bytes = AudioTagReader.read(src).artworkBytes ?: return@use null
+            if (bytes.isEmpty()) return@use null
+            decodeSampledBitmapWithExif(bytes, 256, preferRgb565 = false)
+        }
+    }.getOrNull()
+
+    private fun fetchRemoteVideoFrame(): Bitmap? = runCatching {
+        val ds = RemoteMediaMetadataDataSource(
+            repository = repository,
+            connectionId = data.connectionId,
+            remotePath = data.remotePath,
+            knownSize = data.sizeBytes,
+        )
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(ds)
+            extractFirstNonBlackFrame(retriever)
+        } finally {
+            runCatching { retriever.release() }
+            runCatching { ds.close() }
+        }
+    }.getOrNull()
+
+    class Factory(private val remoteFiles: RemoteFiles) : Fetcher.Factory<RemoteMediaThumbRequest> {
+        override fun create(
+            data: RemoteMediaThumbRequest,
+            options: Options,
+            imageLoader: ImageLoader,
+        ): Fetcher = RemoteMediaThumbFetcher(remoteFiles[data.protocol], data)
+    }
+}
+
 object OrigamiImageLoader {
     fun create(
         context: Context,
@@ -391,9 +612,11 @@ object OrigamiImageLoader {
             add(SmbImageKeyer())
             add(RootImageKeyer())
             add(MultiFormatThumbKeyer())
+            add(RemoteMediaThumbKeyer())
             add(SmbImageFetcher.Factory(remoteFiles))
             add(RootImageFetcher.Factory(rootRepository))
             add(MultiFormatThumbnailFetcher.Factory(context))
+            add(RemoteMediaThumbFetcher.Factory(remoteFiles))
         }
         .build()
 }

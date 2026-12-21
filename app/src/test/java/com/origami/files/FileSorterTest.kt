@@ -91,4 +91,36 @@ class FileSorterTest {
             sortedBySmart.items.map { it.name },
         )
     }
+
+    @Test
+    fun recognizesAndSortsAnimeEpisodesAcrossFormatsAndReleaseGroups() {
+        val mixedAnime = listOf(
+            file("[DBD-Raws][Frieren][10][1080p][HEVC].mkv"),
+            file("[VCB-Studio] Frieren - 02 [Ma10p_1080p].mkv"),
+            file("[DBD-Raws][Frieren][01][1080p][x265].mkv"),
+            file("Frieren S01E03 [2024].mkv"),
+            file("Frieren 第12话.mkv"),
+            file("Frieren EP04.mkv"),
+        )
+
+        val sorted = FileSorter.sort(mixedAnime, SortField.NAME, ascending = true, smartNumericSort = true)
+        assertTrue(sorted.usedNumericSequence)
+        assertEquals(
+            listOf(
+                "[DBD-Raws][Frieren][01][1080p][x265].mkv",
+                "[VCB-Studio] Frieren - 02 [Ma10p_1080p].mkv",
+                "Frieren S01E03 [2024].mkv",
+                "Frieren EP04.mkv",
+                "[DBD-Raws][Frieren][10][1080p][HEVC].mkv",
+                "Frieren 第12话.mkv",
+            ),
+            sorted.items.map { it.name },
+        )
+
+        // Verify resolution/codec/year numbers are NOT misread as episode numbers
+        assertEquals(1, FileSorter.extractEpisodeKey("[Group][Title][01][1080p][x265][2025].mkv")?.episode)
+        assertEquals(2, FileSorter.extractEpisodeKey("Title - 02 (720p).mkv")?.episode)
+        assertEquals(10, FileSorter.extractEpisodeKey("[Show][10v2][FLAC].mkv")?.episode)
+        assertEquals(null, FileSorter.extractEpisodeKey("[Group][Movie][1080p][x265][2026].mkv"))
+    }
 }

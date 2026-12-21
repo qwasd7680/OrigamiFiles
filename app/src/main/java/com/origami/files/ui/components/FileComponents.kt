@@ -50,6 +50,7 @@ import coil3.request.ImageRequest
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
 import com.origami.files.data.MultiFormatThumbRequest
+import com.origami.files.data.RemoteMediaThumbRequest
 import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.RootImageRequest
 import com.origami.files.data.SmbImageRequest
@@ -121,6 +122,9 @@ fun FileThumbnail(
     val outlineColor = AppTheme.colorScheme.outlineVariant
     val isSmbImage = item.isRemoteSmb && !item.isDirectory && item.category == FileCategory.IMAGE &&
         item.smbConnectionId != null && item.smbRelativePath != null
+    val isRemoteMedia = item.isRemoteSmb && !item.isDirectory &&
+        (item.category == FileCategory.VIDEO || item.category == FileCategory.AUDIO) &&
+        item.smbConnectionId != null && item.smbRelativePath != null
     val isRootImage = item.isRootProtected && !item.isDirectory && item.category == FileCategory.IMAGE
     val canLoadLocalThumb = !item.isDirectory && !item.isVirtualZipEntry && !item.isRemoteSmb && !item.isRootProtected &&
         item.category in setOf(
@@ -130,7 +134,7 @@ fun FileThumbnail(
             FileCategory.PDF,
             FileCategory.APK,
         )
-    val canLoadThumb = isSmbImage || isRootImage || canLoadLocalThumb
+    val canLoadThumb = isSmbImage || isRemoteMedia || isRootImage || canLoadLocalThumb
     val sizeModifier = if (size != null) modifier.size(size) else modifier
     val badgeSize = size ?: AppSpace.space48
 
@@ -154,6 +158,23 @@ fun FileThumbnail(
                     source = item.remoteSource,
                     sizeBytes = item.sizeBytes,
                     protocol = item.remoteProtocol ?: RemoteProtocol.SMB,
+                )
+                ImageRequest.Builder(context)
+                    .data(req)
+                    .memoryCacheKey(req.cacheKey())
+                    .diskCachePolicy(CachePolicy.DISABLED)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .build()
+            }
+            isRemoteMedia -> {
+                val req = RemoteMediaThumbRequest(
+                    connectionId = item.smbConnectionId,
+                    remotePath = item.smbRelativePath,
+                    category = item.category,
+                    sizeBytes = item.sizeBytes,
+                    lastModifiedMs = item.lastModifiedMs,
+                    protocol = item.remoteProtocol ?: RemoteProtocol.SMB,
+                    source = item.remoteSource,
                 )
                 ImageRequest.Builder(context)
                     .data(req)

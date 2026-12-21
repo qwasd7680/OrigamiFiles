@@ -90,6 +90,7 @@ internal class VideoState(val player: ExoPlayer) : Player.Listener {
     var buffering by mutableStateOf(true)
     var ended by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
+    var lastErrorCode by mutableIntStateOf(0)
     var tracks by mutableStateOf(Tracks.EMPTY)
     var speed by mutableFloatStateOf(1f)
     var aspectMode by mutableStateOf(VideoAspectMode.ADAPTIVE)
@@ -128,13 +129,22 @@ internal class VideoState(val player: ExoPlayer) : Player.Listener {
     }
 
     override fun onPlayerError(error: PlaybackException) {
+        lastErrorCode = error.errorCode
+        val rootCause = generateSequence<Throwable>(error.cause) { it.cause }.lastOrNull()
+        val detail = listOfNotNull(
+            rootCause?.javaClass?.simpleName,
+            rootCause?.message?.trim()?.take(90),
+        ).joinToString(": ").takeIf { it.isNotBlank() }
         this.error = when (error.errorCode) {
             PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
             PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
-            PlaybackException.ERROR_CODE_DECODING_FAILED -> "当前设备无法解码此视频"
+            PlaybackException.ERROR_CODE_DECODING_FAILED ->
+                "当前设备无法解码此视频" + (detail?.let { "\n$it" } ?: "")
             PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "文件已移动或不存在"
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "无法连接服务器"
-            else -> "无法播放 · ${error.errorCodeName.removePrefix("ERROR_CODE_")}"
+            PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK ->
+                "播放引擎异常，可点击重试（自动关闭字幕）或使用外部播放" + (detail?.let { "\n$it" } ?: "")
+            else -> "无法播放 · ${error.errorCodeName.removePrefix("ERROR_CODE_")}" + (detail?.let { "\n$it" } ?: "")
         }
         controls = true
     }
@@ -330,6 +340,7 @@ internal fun VideoPreviewScreen(
         state.videoHeight = 0
         state.buffering = true
         state.error = null
+        state.lastErrorCode = 0
         state.ended = false
         state.controls = true
         state.scrubbing = false
@@ -432,7 +443,12 @@ internal fun VideoPreviewScreen(
                 onToggleBackgroundPlay = { backgroundPlay = !backgroundPlay },
                 onNext = if (next == null) null else ({ switchTo(index + 1) }),
                 onRetry = {
-                    state.withoutSidecars = library.subtitlesFor(item).isNotEmpty()
+                    if (state.lastErrorCode == PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK) {
+                        state.withoutSidecars = true
+                        state.mutedCaptions = true
+                    } else {
+                        state.withoutSidecars = library.subtitlesFor(item).isNotEmpty()
+                    }
                     retry++
                 },
                 modifier = if (theater || inPip) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(playerHeight),
