@@ -4,7 +4,16 @@ import androidx.compose.ui.res.stringResource
 import com.origami.files.R
 import com.origami.files.i18n.AppStrings
 
+import android.content.Intent
+import android.net.Uri
+import android.view.ViewGroup
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,18 +24,26 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Article
 import androidx.compose.material.icons.automirrored.rounded.WrapText
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.TextDecrease
+import androidx.compose.material.icons.rounded.TextIncrease
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
@@ -35,20 +52,29 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.origami.files.data.FileItem
+import com.origami.files.data.MarkdownHtmlRenderer
+import com.origami.files.data.MarkdownThemeColors
 import com.origami.files.data.TextPreview
 import com.origami.files.data.readForcedTextPreview
 import com.origami.files.data.readTextPreview
@@ -57,6 +83,8 @@ import com.origami.files.data.RemoteFiles
 import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.RootRepository
 import com.origami.files.ui.components.GlassCircleButton
+import com.origami.files.ui.components.GlassPreset
+import com.origami.files.ui.components.GlassSurface
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppSpace
@@ -68,7 +96,10 @@ import com.origami.files.ui.theme.currentSurfaceColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.FileInputStream
+import java.util.concurrent.atomic.AtomicReference
 
 @Composable
 fun CodeTextPreviewScreen(
@@ -84,14 +115,19 @@ fun CodeTextPreviewScreen(
     val isDark = AppTheme.isDark
     val scope = rememberCoroutineScope()
 
+    val isMarkdown = remember(item.extension) { MarkdownHtmlRenderer.isMarkdownExtension(item.extension) }
+
     var editable by remember(item) { mutableStateOf(false) }
     var saving by remember(item) { mutableStateOf(false) }
     var content by remember(item) { mutableStateOf<String?>(null) }
     var editedText by remember(item) { mutableStateOf("") }
     var editing by remember(item) { mutableStateOf(false) }
+    var renderMarkdown by remember(item, forcePreview) { mutableStateOf(isMarkdown && !forcePreview) }
+    var mdFontScale by remember(item) { mutableFloatStateOf(1.0f) }
     var wrapText by remember { mutableStateOf(true) }
     var searchOpen by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    var searchNextTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(item, forcePreview) {
         val result = when {
@@ -196,23 +232,42 @@ fun CodeTextPreviewScreen(
                     overflow = TextOverflow.MiddleEllipsis,
                 )
                 Text(
-                    text = stringResource(R.string.text_lines_fmt, lines.size, item.extension.uppercase().ifBlank { "TXT" }),
+                    text = if (isMarkdown && renderMarkdown && !editing) {
+                        stringResource(R.string.md_subtitle_rendered, lines.size)
+                    } else {
+                        stringResource(R.string.text_lines_fmt, lines.size, item.extension.uppercase().ifBlank { "TXT" })
+                    },
                     style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurfaceVariant,
                 )
             }
-            GlassCircleButton(
-                icon = Icons.Rounded.Search,
-                contentDescription = stringResource(R.string.text_find_cd),
-                active = searchOpen,
-                onClick = { searchOpen = !searchOpen },
-            )
-            GlassCircleButton(
-                icon = Icons.AutoMirrored.Rounded.WrapText,
-                contentDescription = stringResource(R.string.text_wrap_cd),
-                active = wrapText,
-                onClick = { wrapText = !wrapText },
-            )
+            if (isMarkdown && !editing) {
+                GlassCircleButton(
+                    icon = if (renderMarkdown) Icons.Rounded.Code else Icons.AutoMirrored.Rounded.Article,
+                    contentDescription = stringResource(if (renderMarkdown) R.string.md_mode_source_cd else R.string.md_mode_render_cd),
+                    active = renderMarkdown,
+                    onClick = { renderMarkdown = !renderMarkdown },
+                )
+            }
+            if (!editing) {
+                GlassCircleButton(
+                    icon = Icons.Rounded.Search,
+                    contentDescription = stringResource(R.string.text_find_cd),
+                    active = searchOpen,
+                    onClick = {
+                        searchOpen = !searchOpen
+                        if (!searchOpen) query = ""
+                    },
+                )
+            }
+            if (!editing && !(isMarkdown && renderMarkdown)) {
+                GlassCircleButton(
+                    icon = Icons.AutoMirrored.Rounded.WrapText,
+                    contentDescription = stringResource(R.string.text_wrap_cd),
+                    active = wrapText,
+                    onClick = { wrapText = !wrapText },
+                )
+            }
             GlassCircleButton(
                 icon = if (editing) Icons.Rounded.Save else Icons.Rounded.Edit,
                 contentDescription = stringResource(if (!editable) R.string.text_readonly_cd else if (editing) R.string.common_save else R.string.common_edit),
@@ -259,12 +314,21 @@ fun CodeTextPreviewScreen(
                 onValueChange = { query = it },
                 placeholder = { Text(stringResource(R.string.text_find_placeholder)) },
                 trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Rounded.Close, stringResource(R.string.common_clear))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (query.isNotEmpty() && isMarkdown && renderMarkdown) {
+                            IconButton(onClick = { searchNextTick++ }) {
+                                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null)
+                            }
+                        }
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Rounded.Close, stringResource(R.string.common_clear))
+                            }
                         }
                     }
                 },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { searchNextTick++ }),
                 singleLine = true,
                 shape = AppShapes.Md,
                 modifier = Modifier
@@ -293,6 +357,27 @@ fun CodeTextPreviewScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(AppSpace.space16),
+                )
+            }
+            isMarkdown && renderMarkdown -> {
+                val baseDir = remember(item) {
+                    if (!item.isRemoteSmb && !item.isRootProtected && item.zipContainerPath == null && !item.isVirtualZipEntry) {
+                        File(item.path).parentFile
+                    } else {
+                        null
+                    }
+                }
+                MarkdownRenderedContent(
+                    markdown = content.orEmpty(),
+                    fontScale = mdFontScale,
+                    onFontScaleChange = { mdFontScale = it },
+                    searchQuery = if (searchOpen) query else "",
+                    searchNextTick = searchNextTick,
+                    baseDirectory = baseDir,
+                    keywordColor = keywordColor,
+                    stringColor = stringColor,
+                    commentColor = commentColor,
+                    numberColor = numberColor,
                 )
             }
             else -> {
@@ -378,4 +463,253 @@ private fun highlightLine(
     stringLiteral.findAll(line).forEach { m ->
         addStyle(SpanStyle(color = stringColor), m.range.first, m.range.last + 1)
     }
+}
+
+@Composable
+private fun MarkdownRenderedContent(
+    markdown: String,
+    fontScale: Float,
+    onFontScaleChange: (Float) -> Unit,
+    searchQuery: String,
+    searchNextTick: Int,
+    baseDirectory: File?,
+    keywordColor: Color,
+    stringColor: Color,
+    commentColor: Color,
+    numberColor: Color,
+) {
+    val scheme = AppTheme.colorScheme
+    val isDark = AppTheme.isDark
+    val surfaceBg = currentSurfaceColor(SurfaceLevel.CARD)
+    val surfaceArgb = surfaceBg.toArgb()
+
+    val themeColors = remember(scheme, isDark, surfaceBg, keywordColor, stringColor, commentColor, numberColor) {
+        MarkdownThemeColors(
+            isDark = isDark,
+            surfaceBg = surfaceBg.toCssHex(),
+            cardBg = scheme.surfaceContainerLow.toCssHex(),
+            textPrimary = scheme.onSurface.toCssHex(),
+            textMuted = scheme.onSurfaceVariant.toCssHex(),
+            accent = scheme.primary.toCssHex(),
+            border = scheme.outlineVariant.toCssHex(),
+            codeBg = scheme.surfaceContainerHigh.toCssHex(),
+            codeText = scheme.onSurface.toCssHex(),
+            blockquoteBg = scheme.surfaceContainer.toCssHex(),
+            tableHeaderBg = scheme.surfaceContainerHighest.toCssHex(),
+            tableStripeBg = scheme.surfaceContainerLowest.toCssHex(),
+            keywordColor = keywordColor.toCssHex(),
+            stringColor = stringColor.toCssHex(),
+            commentColor = commentColor.toCssHex(),
+            numberColor = numberColor.toCssHex(),
+        )
+    }
+
+    // Parse & resolve local image files on Dispatchers.IO; fontScale changes apply via WebView textZoom
+    // without re-parsing Markdown, re-reading images, or losing the user's scroll position.
+    val rendered by produceState<MarkdownHtmlRenderer.RenderedMarkdown?>(
+        initialValue = null,
+        markdown,
+        themeColors,
+        baseDirectory,
+    ) {
+        value = withContext(Dispatchers.IO) {
+            MarkdownHtmlRenderer.renderDocument(
+                markdown = markdown,
+                theme = themeColors,
+                fontScale = 1.0f,
+                baseDirectory = baseDirectory,
+            )
+        }
+    }
+    val localImagesRef = remember { AtomicReference<Map<String, MarkdownHtmlRenderer.LocalImageResource>>(emptyMap()) }
+    var lastLoadedHtml by remember { mutableStateOf<String?>(null) }
+    var lastQuery by remember { mutableStateOf("") }
+    var lastNextTick by remember { mutableIntStateOf(0) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(surfaceBg),
+    ) {
+        val currentDoc = rendered
+        if (currentDoc == null) {
+            LoadingIndicator(modifier = Modifier.align(Alignment.Center))
+        } else {
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                        )
+                        setBackgroundColor(surfaceArgb)
+                        settings.apply {
+                            javaScriptEnabled = false
+                            allowFileAccess = false
+                            allowContentAccess = false
+                            @Suppress("DEPRECATION")
+                            allowFileAccessFromFileURLs = false
+                            @Suppress("DEPRECATION")
+                            allowUniversalAccessFromFileURLs = false
+                            // Network isolation is enforced unconditionally by shouldInterceptRequest below
+                            // so whitelisted virtual local image URLs can stream zero-copy without Base64 bloat.
+                            blockNetworkLoads = false
+                            blockNetworkImage = false
+                            cacheMode = WebSettings.LOAD_NO_CACHE
+                            setSupportZoom(true)
+                            builtInZoomControls = true
+                            displayZoomControls = false
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                            textZoom = (fontScale * 100f).toInt().coerceIn(75, 175)
+                            defaultTextEncodingName = "UTF-8"
+                        }
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldInterceptRequest(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                            ): WebResourceResponse {
+                                val url = request?.url?.toString().orEmpty()
+                                if (url.startsWith(MarkdownHtmlRenderer.VIRTUAL_IMAGE_PREFIX)) {
+                                    val id = url.removePrefix(MarkdownHtmlRenderer.VIRTUAL_IMAGE_PREFIX)
+                                    val resource = localImagesRef.get()[id]
+                                    if (resource != null && resource.file.isFile && resource.file.canRead()) {
+                                        val stream = runCatching { FileInputStream(resource.file) }.getOrNull()
+                                        if (stream != null) {
+                                            return WebResourceResponse(resource.mimeType, null, stream)
+                                        }
+                                    }
+                                }
+                                // Block every non-whitelisted request offline so zero external traffic occurs
+                                return WebResourceResponse(
+                                    "text/plain",
+                                    "UTF-8",
+                                    403,
+                                    "Blocked",
+                                    emptyMap(),
+                                    ByteArrayInputStream(ByteArray(0)),
+                                )
+                            }
+
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                            ): Boolean {
+                                val uri = request?.url ?: return true
+                                val urlStr = uri.toString()
+                                // Allow in-document heading anchor jumps on our virtual origin
+                                if (urlStr.startsWith("${MarkdownHtmlRenderer.VIRTUAL_BASE_URL}#") ||
+                                    urlStr.startsWith("#")
+                                ) {
+                                    return false
+                                }
+                                val schemeStr = uri.scheme?.lowercase()
+                                if (schemeStr == "http" || schemeStr == "https" || schemeStr == "mailto") {
+                                    runCatching {
+                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(urlStr)).apply {
+                                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                        }
+                                        ctx.startActivity(intent)
+                                    }
+                                }
+                                return true
+                            }
+                        }
+                    }
+                },
+                update = { webView ->
+                    webView.setBackgroundColor(surfaceArgb)
+                    val targetZoom = (fontScale * 100f).toInt().coerceIn(75, 175)
+                    if (webView.settings.textZoom != targetZoom) {
+                        webView.settings.textZoom = targetZoom
+                    }
+                    localImagesRef.set(currentDoc.localImages)
+                    if (lastLoadedHtml != currentDoc.html) {
+                        lastLoadedHtml = currentDoc.html
+                        webView.loadDataWithBaseURL(
+                            MarkdownHtmlRenderer.VIRTUAL_BASE_URL,
+                            currentDoc.html,
+                            "text/html",
+                            "UTF-8",
+                            null,
+                        )
+                    }
+                    if (lastQuery != searchQuery) {
+                        lastQuery = searchQuery
+                        if (searchQuery.isBlank()) {
+                            webView.clearMatches()
+                        } else {
+                            webView.findAllAsync(searchQuery)
+                        }
+                    }
+                    if (lastNextTick != searchNextTick) {
+                        lastNextTick = searchNextTick
+                        if (searchQuery.isNotBlank()) {
+                            webView.findNext(true)
+                        }
+                    }
+                },
+                onRelease = { webView ->
+                    localImagesRef.set(emptyMap())
+                    webView.stopLoading()
+                    webView.loadUrl("about:blank")
+                    webView.clearHistory()
+                    webView.removeAllViews()
+                    webView.destroy()
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            // Compact floating font-size control pill (keeps top bar spacious and adjusts textZoom live)
+            GlassSurface(
+                shape = AppShapes.Full,
+                preset = GlassPreset.PILL,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(AppSpace.space16),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                ) {
+                    IconButton(
+                        onClick = { onFontScaleChange((fontScale - 0.1f).coerceAtLeast(0.75f)) },
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.TextDecrease,
+                            contentDescription = stringResource(R.string.office_font_smaller),
+                            tint = scheme.onSurface,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Text(
+                        text = "${(fontScale * 100).toInt()}%",
+                        style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clickable { onFontScaleChange(1.0f) }
+                            .padding(horizontal = 4.dp, vertical = 4.dp),
+                    )
+                    IconButton(
+                        onClick = { onFontScaleChange((fontScale + 0.1f).coerceAtMost(1.7f)) },
+                        modifier = Modifier.size(34.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.TextIncrease,
+                            contentDescription = stringResource(R.string.office_font_larger),
+                            tint = scheme.onSurface,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun Color.toCssHex(): String {
+    val rgb = toArgb() and 0x00FFFFFF
+    return String.format(java.util.Locale.US, "#%06X", rgb)
 }

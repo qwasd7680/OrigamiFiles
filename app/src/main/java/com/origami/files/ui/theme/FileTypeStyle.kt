@@ -171,6 +171,7 @@ enum class FileCategory(
             // Documents
             "doc" to DOCUMENT, "docx" to DOCUMENT, "odt" to DOCUMENT,
             "rtf" to DOCUMENT, "md" to DOCUMENT, "markdown" to DOCUMENT,
+            "mkd" to DOCUMENT, "mdown" to DOCUMENT, "mdx" to DOCUMENT,
             // Spreadsheets
             "xls" to SPREADSHEET, "xlsx" to SPREADSHEET, "xlsm" to SPREADSHEET,
             "xlsb" to SPREADSHEET, "xltx" to SPREADSHEET, "csv" to SPREADSHEET,

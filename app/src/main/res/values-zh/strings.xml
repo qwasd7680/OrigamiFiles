@@ -752,6 +752,9 @@
     <string name="text_readonly_cd">只读预览</string>
     <string name="text_save_failed">保存失败：%1$s</string>
     <string name="text_find_placeholder">查找文本…</string>
+    <string name="md_mode_render_cd">渲染预览</string>
+    <string name="md_mode_source_cd">查看源码</string>
+    <string name="md_subtitle_rendered">%1$d 行 · Markdown 渲染</string>
     <string name="img_loading_direct">%1$s 高速直连加载中…</string>
     <string name="img_load_fail_cd">加载失败</string>
     <string name="img_load_fail_text">图片加载失败</string>
