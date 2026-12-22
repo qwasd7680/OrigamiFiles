@@ -19,12 +19,18 @@ data class LyricWord(
     }
 }
 
+enum class LyricAlignment {
+    START,
+    END,
+}
+
 data class LyricLine(
     val timeMs: Long?,
     val text: String,
     val translation: String? = null,
     val endTimeMs: Long? = null,
     val words: List<LyricWord> = emptyList(),
+    val alignment: LyricAlignment = LyricAlignment.START,
 ) {
     val hasWordTiming: Boolean get() = words.isNotEmpty()
 }
@@ -35,6 +41,7 @@ data class ParsedLyrics(
     val sourceLabel: String = "",
 ) {
     val hasWordTiming: Boolean get() = lines.any { it.hasWordTiming }
+    val isDuet: Boolean get() = lines.any { it.alignment == LyricAlignment.END }
 
     fun activeIndexAt(positionMs: Long): Int {
         if (!isSynced || lines.isEmpty()) return -1
@@ -64,6 +71,7 @@ object LyricsParser {
     private val YRC_LINE_REGEX = Regex("""^\[(\d+),(\d+)](.*)$""")
     private val YRC_WORD_REGEX = Regex("""\((\d+),(\d+),\d+\)([^(]*)""")
     private val TTML_P_REGEX = Regex("""<p\b([^>]*)>(.*?)</p>""", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
+    private val TTML_AGENT_REGEX = Regex("""<ttm:agent\b([^>]*)/?>""", RegexOption.IGNORE_CASE)
     private val ATTR_REGEX = Regex("""([a-zA-Z0-9:_-]+)\s*=\s*"([^"]*)"""")
     private val HTML_TAG_REGEX = Regex("""<(/?)([a-zA-Z0-9:_-]+)\b([^>]*)>""")
     private val TRANSLATION_MERGE_WINDOW_MS = 20L
@@ -287,12 +295,64 @@ object LyricsParser {
     }
 
     private fun parseTtml(xml: String, sourceLabel: String): ParsedLyrics {
-        val lines = mutableListOf<LyricLine>()
+        // Parse declared <ttm:agent type="person" xml:id="..."/> elements in order
+        val declaredPersonAgents = mutableListOf<String>()
+        val groupAgents = mutableSetOf<String>()
+        for (am in TTML_AGENT_REGEX.findAll(xml)) {
+            val attrs = parseAttributes(am.groupValues[1])
+            val id = attrs["xml:id"] ?: attrs["id"] ?: continue
+            val type = attrs["type"].orEmpty().lowercase()
+            if (type == "group" || id.equals("v1000", ignoreCase = true)) {
+                groupAgents.add(id)
+            } else if (id !in declaredPersonAgents) {
+                declaredPersonAgents.add(id)
+            }
+        }
+
+        // First pass: collect raw paragraph matches and determine distinct agents used in <p>
+        data class RawParagraph(val attrs: Map<String, String>, val begin: Long, val end: Long?, val body: String)
+        val rawParagraphs = mutableListOf<RawParagraph>()
+        val seenAgents = mutableListOf<String>()
         for (pm in TTML_P_REGEX.findAll(xml)) {
             val pAttrs = parseAttributes(pm.groupValues[1])
             val pBegin = parseTtmlTimeMs(pAttrs["begin"]) ?: continue
             val pEnd = parseTtmlTimeMs(pAttrs["end"])
-            val body = pm.groupValues[2]
+            val agent = pAttrs["ttm:agent"]?.takeIf { it.isNotBlank() }
+            if (agent != null && agent !in groupAgents && !agent.equals("v1000", ignoreCase = true) && agent !in seenAgents) {
+                seenAgents.add(agent)
+            }
+            rawParagraphs.add(RawParagraph(pAttrs, pBegin, pEnd, pm.groupValues[2]))
+        }
+
+        // Resolve duet side mapping (Apple Music / AMLL convention: v1 = left, v2 = right)
+        val orderedPersonAgents = (declaredPersonAgents + seenAgents).distinct()
+            .filter { it in seenAgents }
+        val agentSideMap: Map<String, LyricAlignment> = when {
+            seenAgents.size < 2 -> emptyMap()
+            seenAgents.any { it.equals("v1", ignoreCase = true) } && seenAgents.any { it.equals("v2", ignoreCase = true) } -> {
+                orderedPersonAgents.associateWith { id ->
+                    when {
+                        id.equals("v2", ignoreCase = true) -> LyricAlignment.END
+                        id.equals("v1", ignoreCase = true) -> LyricAlignment.START
+                        else -> LyricAlignment.START
+                    }
+                }
+            }
+            else -> {
+                orderedPersonAgents.mapIndexed { idx, id ->
+                    id to if (idx % 2 == 1) LyricAlignment.END else LyricAlignment.START
+                }.toMap()
+            }
+        }
+
+        val lines = mutableListOf<LyricLine>()
+        for (para in rawParagraphs) {
+            val pAttrs = para.attrs
+            val pBegin = para.begin
+            val pEnd = para.end
+            val body = para.body
+            val agent = pAttrs["ttm:agent"]?.takeIf { it.isNotBlank() }
+            val alignment = if (agent != null) agentSideMap[agent] ?: LyricAlignment.START else LyricAlignment.START
 
             val words = mutableListOf<LyricWord>()
             val plainText = StringBuilder()
@@ -403,6 +463,7 @@ object LyricsParser {
                     translation = transText,
                     endTimeMs = pEnd ?: cleanWords.lastOrNull()?.endMs,
                     words = cleanWords,
+                    alignment = alignment,
                 ),
             )
         }

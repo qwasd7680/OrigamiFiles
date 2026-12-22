@@ -103,6 +103,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -111,6 +112,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.isTraversalGroup
@@ -131,6 +133,7 @@ import com.origami.files.data.AlbumPalette
 import com.origami.files.data.AlbumPaletteExtractor
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
+import com.origami.files.data.LyricAlignment
 import com.origami.files.data.LyricLine
 import com.origami.files.data.OnlineLyricCandidate
 import com.origami.files.data.ParsedLyrics
@@ -1102,6 +1105,7 @@ private fun InlineLyricsPreviewCard(
                     positionMs = positionMs,
                     activeColor = colors.onPrimary,
                     inactiveColor = colors.onPrimary.copy(alpha = 0.36f),
+                    glowColor = colors.accent,
                     style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                     textAlign = textAlign,
                     maxLines = 1,
@@ -1537,6 +1541,8 @@ private fun LyricsStageContent(
                     key = { idx, line -> "${idx}_${line.timeMs ?: -1L}" },
                 ) { idx, line ->
                     val isActive = lyrics.isSynced && idx == activeLyricIndex
+                    val isEndAligned = lyrics.isDuet && line.alignment == LyricAlignment.END
+                    val lineAlign = if (isEndAligned) TextAlign.End else TextAlign.Start
                     val lineAlpha by animateFloatAsState(
                         targetValue = when {
                             !lyrics.isSynced -> 0.88f
@@ -1551,51 +1557,85 @@ private fun LyricsStageContent(
                         animationSpec = AppSprings.cardPress(),
                         label = "lyricScale",
                     )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(AppShapes.Md)
-                            .clickable(enabled = line.timeMs != null) {
-                                line.timeMs?.let(onSeekTo)
-                            }
-                            .padding(horizontal = if (compactMode) 6.dp else 10.dp, vertical = 4.dp)
-                            .graphicsLayer {
-                                transformOrigin = TransformOrigin(0f, 0.5f)
-                                scaleX = lineScale
-                                scaleY = lineScale
-                            }
-                            .alpha(lineAlpha),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    val lineGlowAlpha by animateFloatAsState(
+                        targetValue = if (isActive && line.hasWordTiming) 1f else 0f,
+                        animationSpec = tween(360),
+                        label = "lyricLineGlow",
+                    )
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = if (isEndAligned) Alignment.CenterEnd else Alignment.CenterStart,
                     ) {
-                        if (isActive && line.hasWordTiming) {
-                            KaraokeLyricLineText(
-                                line = line,
-                                positionMs = positionMs,
-                                activeColor = colors.onPrimary,
-                                inactiveColor = colors.onPrimary.copy(alpha = 0.34f),
-                                style = AppText.TITLE2.style(
-                                    emphasized = true,
-                                    fontFamily = AppTheme.fontFamily,
-                                ),
-                            )
-                        } else {
-                            Text(
-                                text = line.text,
-                                style = (if (isActive) AppText.TITLE2 else AppText.BODY).style(
-                                    emphasized = isActive,
-                                    fontFamily = AppTheme.fontFamily,
-                                ),
-                                color = if (isActive) colors.onPrimary else colors.onSecondary,
-                            )
-                        }
-                        if (!line.translation.isNullOrBlank()) {
-                            Text(
-                                text = line.translation,
-                                style = (if (isActive) AppText.SUBHEADLINE else AppText.FOOTNOTE).style(
-                                    fontFamily = AppTheme.fontFamily,
-                                ),
-                                color = if (isActive) colors.accent else colors.onSecondary,
-                            )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth(if (lyrics.isDuet) 0.86f else 1f)
+                                .drawBehind {
+                                    if (lineGlowAlpha > 0.01f) {
+                                        val cx = if (isEndAligned) size.width * 0.72f else size.width * 0.28f
+                                        drawRect(
+                                            brush = Brush.radialGradient(
+                                                colors = listOf(
+                                                    colors.accent.copy(alpha = 0.16f * lineGlowAlpha),
+                                                    colors.glowPrimary.copy(alpha = 0.08f * lineGlowAlpha),
+                                                    Color.Transparent,
+                                                ),
+                                                center = Offset(cx, size.height * 0.45f),
+                                                radius = size.width * 0.75f,
+                                            ),
+                                        )
+                                    }
+                                }
+                                .clip(AppShapes.Md)
+                                .clickable(enabled = line.timeMs != null) {
+                                    line.timeMs?.let(onSeekTo)
+                                }
+                                .padding(horizontal = if (compactMode) 6.dp else 10.dp, vertical = 6.dp)
+                                .graphicsLayer {
+                                    transformOrigin = TransformOrigin(if (isEndAligned) 1f else 0f, 0.5f)
+                                    scaleX = lineScale
+                                    scaleY = lineScale
+                                }
+                                .alpha(lineAlpha),
+                            horizontalAlignment = if (isEndAligned) Alignment.End else Alignment.Start,
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (isActive && line.hasWordTiming) {
+                                KaraokeLyricLineText(
+                                    line = line,
+                                    positionMs = positionMs,
+                                    activeColor = colors.onPrimary,
+                                    inactiveColor = colors.onPrimary.copy(alpha = 0.34f),
+                                    glowColor = colors.accent,
+                                    style = AppText.TITLE2.style(
+                                        emphasized = true,
+                                        fontFamily = AppTheme.fontFamily,
+                                    ),
+                                    textAlign = lineAlign,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            } else {
+                                Text(
+                                    text = line.text,
+                                    style = (if (isActive) AppText.TITLE2 else AppText.BODY).style(
+                                        emphasized = isActive,
+                                        fontFamily = AppTheme.fontFamily,
+                                    ),
+                                    color = if (isActive) colors.onPrimary else colors.onSecondary,
+                                    textAlign = lineAlign,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+                            if (!line.translation.isNullOrBlank()) {
+                                Text(
+                                    text = line.translation,
+                                    style = (if (isActive) AppText.SUBHEADLINE else AppText.FOOTNOTE).style(
+                                        fontFamily = AppTheme.fontFamily,
+                                    ),
+                                    color = if (isActive) colors.accent else colors.onSecondary,
+                                    textAlign = lineAlign,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
                     }
                 }
@@ -1956,14 +1996,19 @@ private fun KaraokeLyricLineText(
     positionMs: Long,
     activeColor: Color,
     inactiveColor: Color,
+    glowColor: Color,
     style: TextStyle,
     textAlign: TextAlign = TextAlign.Start,
     maxLines: Int = Int.MAX_VALUE,
     modifier: Modifier = Modifier,
 ) {
     var layoutResult by remember(line.text, style, maxLines) { mutableStateOf<TextLayoutResult?>(null) }
+    val density = LocalDensity.current
+    val baseGlowPx = with(density) { 8.dp.toPx() }
+    val longGlowPx = with(density) { 13.dp.toPx() }
+    val resolvedGlowTint = remember(activeColor, glowColor) { lerp(activeColor, glowColor, 0.45f) }
 
-    val annotated = remember(line.words, positionMs, activeColor, inactiveColor, layoutResult) {
+    val annotated = remember(line.words, positionMs, activeColor, inactiveColor, resolvedGlowTint, baseGlowPx, longGlowPx, layoutResult) {
         buildAnnotatedString {
             var cursor = 0
             for (word in line.words) {
@@ -1974,16 +2019,46 @@ private fun KaraokeLyricLineText(
                 if (startIdx >= endIdx) continue
 
                 val progress = word.progressAt(positionMs)
+                val isSustained = word.durationMs >= 700L
+                val maxGlowRadius = if (isSustained) longGlowPx else baseGlowPx
+                val maxGlowAlpha = if (isSustained) 0.78f else 0.56f
+
                 val spanStyle = when {
-                    progress >= 1f -> SpanStyle(color = activeColor)
+                    progress >= 1f -> {
+                        // Gentle residual glow tail right after a syllable finishes (Apple Music-like release)
+                        val tailMs = (positionMs - word.endMs).coerceAtLeast(0L)
+                        val tailFactor = (1f - tailMs / 420f).coerceIn(0f, 1f)
+                        if (tailFactor > 0.02f && word.text.isNotBlank()) {
+                            SpanStyle(
+                                color = activeColor,
+                                shadow = Shadow(
+                                    color = resolvedGlowTint.copy(alpha = maxGlowAlpha * 0.45f * tailFactor),
+                                    offset = Offset.Zero,
+                                    blurRadius = maxGlowRadius * (0.55f + 0.35f * tailFactor),
+                                ),
+                            )
+                        } else {
+                            SpanStyle(color = activeColor)
+                        }
+                    }
                     progress <= 0f -> SpanStyle(color = inactiveColor)
                     else -> {
+                        // Smooth bell-shaped bloom curve: swells in and peaks warmly mid-syllable
+                        val bloom = kotlin.math.sin(progress * Math.PI).toFloat().coerceIn(0f, 1f)
+                        val glowShadow = if (word.text.isNotBlank()) {
+                            Shadow(
+                                color = resolvedGlowTint.copy(alpha = maxGlowAlpha * (0.35f + 0.65f * bloom)),
+                                offset = Offset.Zero,
+                                blurRadius = maxGlowRadius * (0.6f + 0.4f * bloom),
+                            )
+                        } else {
+                            null
+                        }
                         val lr = layoutResult
                         val sweepBrush = if (lr != null && endIdx <= lr.layoutInput.text.length) {
                             runCatching {
                                 val firstBox = lr.getBoundingBox(startIdx)
                                 val lastBox = lr.getBoundingBox(endIdx - 1)
-                                // Only apply horizontal sweep brush when the word lies on a single visual line
                                 if (firstBox.top == lastBox.top && lastBox.right > firstBox.left + 1f) {
                                     val softEdge = 0.14f
                                     val p0 = (progress - softEdge).coerceIn(0f, 1f)
@@ -2004,9 +2079,9 @@ private fun KaraokeLyricLineText(
                             null
                         }
                         if (sweepBrush != null) {
-                            SpanStyle(brush = sweepBrush)
+                            SpanStyle(brush = sweepBrush, shadow = glowShadow)
                         } else {
-                            SpanStyle(color = lerp(inactiveColor, activeColor, progress))
+                            SpanStyle(color = lerp(inactiveColor, activeColor, progress), shadow = glowShadow)
                         }
                     }
                 }

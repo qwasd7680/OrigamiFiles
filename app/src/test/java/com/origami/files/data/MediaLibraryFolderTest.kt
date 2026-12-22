@@ -677,4 +677,41 @@ class MediaLibraryFolderTest {
         assertEquals(5_500L, leadWord.lines[0].words[0].endMs)
         assertEquals("world", leadWord.lines[0].words[1].text)
     }
+
+    @Test
+    fun parsesTtmlDuetAgentAlignmentLeftAndRightAndKeepsSoloLeft() {
+        val duet = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <head><metadata>
+                <ttm:agent type="person" xml:id="v1"/>
+                <ttm:agent type="person" xml:id="v2"/>
+                <ttm:agent type="group" xml:id="v1000"/>
+              </metadata></head>
+              <body><div>
+                <p begin="00:01.000" end="00:03.000" ttm:agent="v2">Right voice first</p>
+                <p begin="00:03.500" end="00:05.000" ttm:agent="v1">Left voice replies</p>
+                <p begin="00:05.500" end="00:07.000" ttm:agent="v1000">Together chorus</p>
+              </div></body>
+            </tt>
+        """.trimIndent()
+        val parsedDuet = LyricsParser.parse(duet)
+        assertTrue(parsedDuet.isDuet)
+        assertEquals(LyricAlignment.END, parsedDuet.lines[0].alignment)
+        assertEquals(LyricAlignment.START, parsedDuet.lines[1].alignment)
+        assertEquals(LyricAlignment.START, parsedDuet.lines[2].alignment)
+
+        val solo = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <head><metadata>
+                <ttm:agent type="person" xml:id="v1"/>
+              </metadata></head>
+              <body><div>
+                <p begin="00:01.000" end="00:03.000" ttm:agent="v1">Solo line</p>
+              </div></body>
+            </tt>
+        """.trimIndent()
+        val parsedSolo = LyricsParser.parse(solo)
+        assertFalse(parsedSolo.isDuet)
+        assertEquals(LyricAlignment.START, parsedSolo.lines[0].alignment)
+    }
 }
