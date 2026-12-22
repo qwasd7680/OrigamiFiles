@@ -194,13 +194,15 @@ class MarkdownHtmlRendererTest {
 
     @Test
     fun blocksDataUriAttributeInjectionAndEnforcesSvgCap() {
+        // Real no-space payload that parses into renderImageHtml and previously broke out of src="..."
         val evil = """
-            ![xss](data:image/png;base64," /><style>body{display:none}</style><a href="https://evil.com">click</a><img x=")
+            ![xss](data:image/png;base64,"/><style>body{display:none}</style><a/href="https://evil.com">click</a><img/x=")
             ![good](data:image/png;base64,iVBORw0KGgo=)
         """.trimIndent()
         val html = MarkdownHtmlRenderer.render(evil)
         assertFalse(html.contains("https://evil.com"))
         assertFalse(html.contains("<style>body{display:none}</style>"))
+        assertTrue(html.contains("class=\"img-fallback\""))
         assertTrue(html.contains("src=\"data:image/png;base64,iVBORw0KGgo=\""))
 
         val root = tempFolder.newFolder("svgdocs")
