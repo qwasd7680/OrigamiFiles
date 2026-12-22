@@ -177,6 +177,7 @@ internal fun LyricsStageContent(
     onSeekTo: (Long) -> Unit,
     onSearchOnlineLyrics: () -> Unit,
     onRestoreLocalLyrics: () -> Unit,
+    strictRubyRomanization: Boolean = true,
     compactHeader: Boolean = false,
     compactMode: Boolean = false,
 ) {
@@ -455,8 +456,12 @@ internal fun LyricsStageContent(
                             val sungLiftPx = with(LocalDensity.current) {
                                 (if (compactMode) KaraokeCompactSungLiftDp else KaraokeSungLiftDp).toPx()
                             }
-                            val rubySegments = remember(line.text, line.romanization) {
-                                RubyLyricsAligner.align(line.text, line.romanization)
+                            val rubySegments = remember(line.text, line.romanization, strictRubyRomanization) {
+                                if (strictRubyRomanization) {
+                                    RubyLyricsAligner.align(line.text, line.romanization)
+                                } else {
+                                    null
+                                }
                             }
                             if (rubySegments != null) {
                                 val pastLiftY by animateFloatAsState(

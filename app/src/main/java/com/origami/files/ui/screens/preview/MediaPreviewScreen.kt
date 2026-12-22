@@ -166,6 +166,7 @@ fun MediaPreviewScreen(
     keepAliveOnClose: Boolean,
     lyricTranslation: String,
     onLyricTranslationChange: (String) -> Unit,
+    strictRubyRomanization: Boolean = true,
     onClose: () -> Unit,
     onOpenExternal: ((FileItem) -> Unit)? = null,
     onAddToPlaylist: ((FileItem) -> Unit)? = null,
@@ -569,6 +570,7 @@ fun MediaPreviewScreen(
                                     },
                                     onSearchOnlineLyrics = openLyricsSearch,
                                     onRestoreLocalLyrics = audioManager::clearOnlineLyricOverride,
+                                    strictRubyRomanization = strictRubyRomanization,
                                     compactHeader = true,
                                     compactMode = true,
                                 )
@@ -671,6 +673,7 @@ fun MediaPreviewScreen(
                                 },
                                 onSearchOnlineLyrics = openLyricsSearch,
                                 onRestoreLocalLyrics = audioManager::clearOnlineLyricOverride,
+                                strictRubyRomanization = strictRubyRomanization,
                             )
                         }
                     }

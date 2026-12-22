@@ -3,6 +3,7 @@ package com.origami.files.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RubyLyricsAlignerTest {
@@ -122,5 +123,7 @@ class RubyLyricsAlignerTest {
         assertNull(RubyLyricsAligner.align("What a good thing we lose", "what a good thing we lose"))
         // Badly mismatched romaji falls back safely to null instead of drifting
         assertNull(RubyLyricsAligner.align("君に乗っかる感じで悪いけど", "hello world completely wrong"))
+        // Strict ruby alignment is enabled by default
+        assertTrue(AppPreferences().strictRubyRomanization)
     }
 }

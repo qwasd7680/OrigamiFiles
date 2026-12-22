@@ -205,6 +205,12 @@ internal class SettingsController(
         }
     }
 
+    fun setStrictRubyRomanization(enabled: Boolean) {
+        scope.launch {
+            preferencesRepository.setStrictRubyRomanization(enabled)
+        }
+    }
+
     fun setAutoCheckUpdates(enabled: Boolean) {
         scope.launch {
             preferencesRepository.setAutoCheckUpdates(enabled)

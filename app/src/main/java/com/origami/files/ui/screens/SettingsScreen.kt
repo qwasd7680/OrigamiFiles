@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -78,6 +79,7 @@ fun SettingsScreen(
     onTogglePlayerMode: (Boolean) -> Unit = {},
     onToggleFilterShortAudio: (Boolean) -> Unit = {},
     onToggleOnlineLyrics: (Boolean) -> Unit = {},
+    onToggleStrictRubyRomanization: (Boolean) -> Unit = {},
     onManageMediaFolders: () -> Unit = {},
     onToggleShowHidden: (Boolean) -> Unit,
     onToggleGridView: () -> Unit,
@@ -293,6 +295,20 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { onToggleOnlineLyrics(!preferences.onlineLyricsEnabled) },
+                )
+                ListRowDivider()
+                PrismListRow(
+                    title = stringResource(R.string.settings_strict_ruby_title),
+                    subtitle = stringResource(R.string.settings_strict_ruby_sub),
+                    leadingIcon = Icons.Rounded.Translate,
+                    leadingPlateColor = AppAccents.indigo,
+                    trailing = {
+                        Switch(
+                            checked = preferences.strictRubyRomanization,
+                            onCheckedChange = onToggleStrictRubyRomanization,
+                        )
+                    },
+                    onClick = { onToggleStrictRubyRomanization(!preferences.strictRubyRomanization) },
                 )
                 ListRowDivider()
                 PrismListRow(

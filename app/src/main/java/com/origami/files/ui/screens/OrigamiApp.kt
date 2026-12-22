@@ -480,6 +480,7 @@ fun OrigamiApp(
                                     },
                                     onToggleFilterShortAudio = viewModel.settings::setPlayerFilterShortAudio,
                                     onToggleOnlineLyrics = viewModel.settings::setOnlineLyricsEnabled,
+                                    onToggleStrictRubyRomanization = viewModel.settings::setStrictRubyRomanization,
                                     onManageMediaFolders = { viewModel.playerLibrary.openFolderPicker(MediaFolderKind.BOTH) },
                                     onToggleShowHidden = viewModel.settings::setShowHiddenFiles,
                                     onToggleGridView = viewModel.settings::toggleGridView,
@@ -618,6 +619,7 @@ fun OrigamiApp(
                                     keepAliveOnClose = playerMode,
                                     lyricTranslation = prefs.lyricTranslation,
                                     onLyricTranslationChange = viewModel.settings::setLyricTranslation,
+                                    strictRubyRomanization = prefs.strictRubyRomanization,
                                     onClose = closeCurrentPreview,
                                     onOpenExternal = if (!playerMode) {
                                         { audio ->

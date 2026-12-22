@@ -1001,6 +1001,8 @@
     <string name="audio_source_online_lyrics">Online · %1$s</string>
     <string name="settings_online_lyrics_title">Auto-match online lyrics</string>
     <string name="settings_online_lyrics_sub">Search LRCLIB &amp; NetEase for synced lyrics and translations</string>
+    <string name="settings_strict_ruby_title">Strict romanization alignment</string>
+    <string name="settings_strict_ruby_sub">Align romanization above each Japanese kanji/kana; off shows above full line</string>
     <string name="audio_search_lyrics">Search online lyrics</string>
     <string name="audio_search_lyrics_hint">Title or artist</string>
     <string name="audio_translation_language">Translation language</string>

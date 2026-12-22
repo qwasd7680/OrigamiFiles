@@ -50,6 +50,7 @@ data class AppPreferences(
     val playerModeEnabled: Boolean = false,
     val playerFilterShortAudio: Boolean = true,
     val onlineLyricsEnabled: Boolean = true,
+    val strictRubyRomanization: Boolean = true,
     val autoCheckUpdates: Boolean = true,
     val lyricTranslation: String = "auto",
     val mediaLibraryFolders: List<MediaLibraryFolder> = emptyList(),
@@ -89,6 +90,7 @@ class PreferencesRepository(private val context: Context) {
         val PLAYER_FILTER_SHORT_AUDIO = booleanPreferencesKey("player_filter_short_audio")
         val LYRIC_TRANSLATION = stringPreferencesKey("lyric_translation")
         val ONLINE_LYRICS_ENABLED = booleanPreferencesKey("online_lyrics_enabled")
+        val STRICT_RUBY_ROMANIZATION = booleanPreferencesKey("strict_ruby_romanization")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         val MEDIA_LIBRARY_FOLDERS = stringPreferencesKey("media_library_folders_tsv")
         val PLAYER_HOME_ORDER = stringPreferencesKey("player_home_order")
@@ -150,6 +152,7 @@ class PreferencesRepository(private val context: Context) {
             playerFilterShortAudio = prefs[Keys.PLAYER_FILTER_SHORT_AUDIO] ?: true,
             lyricTranslation = prefs[Keys.LYRIC_TRANSLATION] ?: "auto",
             onlineLyricsEnabled = prefs[Keys.ONLINE_LYRICS_ENABLED] ?: true,
+            strictRubyRomanization = prefs[Keys.STRICT_RUBY_ROMANIZATION] ?: true,
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
             mediaLibraryFolders = MediaLibraryFolderStore.decode(prefs[Keys.MEDIA_LIBRARY_FOLDERS]),
             playerHomeCardOrder = rawPlayerOrder + missingPlayer,
@@ -258,6 +261,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setOnlineLyricsEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.ONLINE_LYRICS_ENABLED] = enabled }
+    }
+
+    suspend fun setStrictRubyRomanization(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.STRICT_RUBY_ROMANIZATION] = enabled }
     }
 
     suspend fun setAutoCheckUpdates(enabled: Boolean) {

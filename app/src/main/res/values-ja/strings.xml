@@ -999,6 +999,8 @@
     <string name="audio_source_online_lyrics">オンライン · %1$s</string>
     <string name="settings_online_lyrics_title">オンライン歌詞を自動取得</string>
     <string name="settings_online_lyrics_sub">LRCLIB と NetEase から同期歌詞・翻訳を自動検索</string>
+    <string name="settings_strict_ruby_title">ローマ字の厳密な位置揃え</string>
+    <string name="settings_strict_ruby_sub">オンで対応する漢字・仮名の真上に表示、オフで行全体の上に表示</string>
     <string name="audio_search_lyrics">歌詞を検索</string>
     <string name="audio_search_lyrics_hint">曲名またはアーティスト</string>
     <string name="audio_translation_language">歌詞の翻訳言語</string>

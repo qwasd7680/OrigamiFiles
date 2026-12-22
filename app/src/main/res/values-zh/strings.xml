@@ -999,6 +999,8 @@
     <string name="audio_source_online_lyrics">在线 · %1$s</string>
     <string name="settings_online_lyrics_title">自动匹配在线歌词</string>
     <string name="settings_online_lyrics_sub">多来源自动匹配逐行歌词与翻译（支持缓存与手动切换）</string>
+    <string name="settings_strict_ruby_title">罗马音严格对齐</string>
+    <string name="settings_strict_ruby_sub">开启后在对应日文汉字/假名正上方注音；关闭则在整行歌词上方显示</string>
     <string name="audio_search_lyrics">在线匹配歌词</string>
     <string name="audio_search_lyrics_hint">输入歌名或歌手</string>
     <string name="audio_translation_language">歌词翻译语言</string>
