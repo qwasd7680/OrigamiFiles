@@ -205,6 +205,12 @@ internal class SettingsController(
         }
     }
 
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        scope.launch {
+            preferencesRepository.setAutoCheckUpdates(enabled)
+        }
+    }
+
     fun addMediaLibraryFolder(folder: com.origami.files.data.MediaLibraryFolder) {
         scope.launch {
             val next = com.origami.files.data.MediaLibraryFolderStore.addOrUpdate(

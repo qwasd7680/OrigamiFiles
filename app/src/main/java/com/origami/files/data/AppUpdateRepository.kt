@@ -6,14 +6,18 @@ import com.origami.files.i18n.AppStrings
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
-import java.io.BufferedInputStream
+import okhttp3.OkHttpClient
+import okhttp3.Request
 import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
-import java.net.URL
+import java.util.concurrent.TimeUnit
 
 data class AppReleaseAsset(
     val name: String,
@@ -383,6 +387,24 @@ class AppUpdateRepository(private val context: Context) {
         }
     }
 
+    private val apiClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
+    private val downloadClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .readTimeout(DOWNLOAD_READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            .followRedirects(true)
+            .followSslRedirects(true)
+            .build()
+    }
+
     suspend fun checkLatestRelease(currentVersion: String): AppUpdateState = withContext(Dispatchers.IO) {
         val abis = Build.SUPPORTED_ABIS?.toList().orEmpty()
         try {
@@ -420,6 +442,8 @@ class AppUpdateRepository(private val context: Context) {
                     AppUpdateState.Error(AppStrings.get(R.string.err_update_check_http, latest.code))
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             AppUpdateState.Error(AppStrings.get(R.string.err_update_check_network, e.message ?: AppStrings.get(R.string.err_check_network)))
         }
@@ -452,64 +476,91 @@ class AppUpdateRepository(private val context: Context) {
         val safeName = asset.name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "update.apk" }
         val targetFile = File(updateDir, safeName)
         val partFile = File(updateDir, "$safeName.part")
-        var conn: HttpURLConnection? = null
+
+        val request = Request.Builder()
+            .url(asset.downloadUrl)
+            .header("User-Agent", "OrigamiFiles/update")
+            .header("Accept", "application/octet-stream")
+            .build()
+        val call = downloadClient.newCall(request)
+        val cancelHook = currentCoroutineContext().job.invokeOnCompletion { cause ->
+            if (cause != null) {
+                call.cancel()
+            }
+        }
 
         try {
+            if (isCancelled()) {
+                call.cancel()
+                throw CancellationException(AppStrings.get(R.string.err_download_cancelled))
+            }
             if (partFile.exists()) partFile.delete()
-            conn = (URL(asset.downloadUrl).openConnection() as HttpURLConnection).apply {
-                instanceFollowRedirects = true
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = DOWNLOAD_READ_TIMEOUT_MS
-                setRequestProperty("User-Agent", "OrigamiFiles/update")
-                setRequestProperty("Accept", "application/octet-stream")
-            }
-            val code = conn.responseCode
-            if (code !in 200..299) {
-                return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.err_update_download_http, code)))
-            }
 
-            val totalBytes = conn.contentLengthLong.takeIf { it > 0L } ?: asset.sizeBytes
-            var downloaded = 0L
-            var lastEmitMs = 0L
-            val buffer = ByteArray(DOWNLOAD_BUFFER_SIZE)
-
-            BufferedInputStream(conn.inputStream, DOWNLOAD_BUFFER_SIZE).use { input ->
-                BufferedOutputStream(FileOutputStream(partFile), DOWNLOAD_BUFFER_SIZE).use { output ->
-                    while (true) {
-                        if (isCancelled()) {
-                            throw IllegalStateException(AppStrings.get(R.string.err_download_cancelled))
-                        }
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        output.write(buffer, 0, read)
-                        downloaded += read
-                        val now = System.currentTimeMillis()
-                        if (now - lastEmitMs >= 100L || (totalBytes > 0L && downloaded >= totalBytes)) {
-                            lastEmitMs = now
-                            val progress = if (totalBytes > 0L) {
-                                (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
-                            } else {
-                                0f
-                            }
-                            onProgress(progress, downloaded, totalBytes)
-                        }
-                    }
-                    output.flush()
+            call.execute().use { response ->
+                val code = response.code
+                if (code !in 200..299) {
+                    return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.err_update_download_http, code)))
                 }
-            }
+                val body = response.body
+                    ?: return@withContext Result.failure(IllegalStateException(AppStrings.get(R.string.err_update_download_http, code)))
 
-            if (targetFile.exists()) targetFile.delete()
-            if (!partFile.renameTo(targetFile)) {
-                partFile.copyTo(targetFile, overwrite = true)
-                partFile.delete()
+                val totalBytes = body.contentLength().takeIf { it > 0L } ?: asset.sizeBytes
+                var downloaded = 0L
+                var lastEmitMs = 0L
+                val buffer = ByteArray(DOWNLOAD_BUFFER_SIZE)
+
+                body.byteStream().use { input ->
+                    BufferedOutputStream(FileOutputStream(partFile), DOWNLOAD_BUFFER_SIZE).use { output ->
+                        while (true) {
+                            if (isCancelled() || call.isCanceled()) {
+                                call.cancel()
+                                throw CancellationException(AppStrings.get(R.string.err_download_cancelled))
+                            }
+                            val read = input.read(buffer)
+                            if (read == -1) break
+                            if (isCancelled() || call.isCanceled()) {
+                                call.cancel()
+                                throw CancellationException(AppStrings.get(R.string.err_download_cancelled))
+                            }
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            val now = System.currentTimeMillis()
+                            if (now - lastEmitMs >= 100L || (totalBytes > 0L && downloaded >= totalBytes)) {
+                                lastEmitMs = now
+                                val progress = if (totalBytes > 0L) {
+                                    (downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+                                onProgress(progress, downloaded, totalBytes)
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+
+                if (isCancelled() || call.isCanceled()) {
+                    throw CancellationException(AppStrings.get(R.string.err_download_cancelled))
+                }
+                if (targetFile.exists()) targetFile.delete()
+                if (!partFile.renameTo(targetFile)) {
+                    partFile.copyTo(targetFile, overwrite = true)
+                    partFile.delete()
+                }
+                onProgress(1f, downloaded, if (totalBytes > 0L) totalBytes else downloaded)
+                Result.success(targetFile)
             }
-            onProgress(1f, downloaded, if (totalBytes > 0L) totalBytes else downloaded)
-            Result.success(targetFile)
+        } catch (e: CancellationException) {
+            if (partFile.exists()) partFile.delete()
+            throw e
         } catch (e: Exception) {
             if (partFile.exists()) partFile.delete()
+            if (isCancelled() || call.isCanceled()) {
+                throw CancellationException(AppStrings.get(R.string.err_download_cancelled))
+            }
             Result.failure(e)
         } finally {
-            conn?.disconnect()
+            cancelHook.dispose()
         }
     }
 
@@ -523,23 +574,25 @@ class AppUpdateRepository(private val context: Context) {
 
     private data class HttpResponse(val code: Int, val body: String)
 
-    private fun fetchJson(urlStr: String, currentVersion: String): HttpResponse {
-        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            instanceFollowRedirects = true
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
-            setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-            setRequestProperty("User-Agent", "OrigamiFiles/$currentVersion")
+    private suspend fun fetchJson(urlStr: String, currentVersion: String): HttpResponse {
+        val req = Request.Builder()
+            .url(urlStr)
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "OrigamiFiles/$currentVersion")
+            .build()
+        val call = apiClient.newCall(req)
+        val cancelHook = currentCoroutineContext().job.invokeOnCompletion { cause ->
+            if (cause != null) {
+                call.cancel()
+            }
         }
         return try {
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            HttpResponse(code, body)
+            call.execute().use { resp ->
+                HttpResponse(resp.code, resp.body?.string().orEmpty())
+            }
         } finally {
-            conn.disconnect()
+            cancelHook.dispose()
         }
     }
 }

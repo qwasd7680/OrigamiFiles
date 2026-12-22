@@ -50,6 +50,7 @@ data class AppPreferences(
     val playerModeEnabled: Boolean = false,
     val playerFilterShortAudio: Boolean = true,
     val onlineLyricsEnabled: Boolean = true,
+    val autoCheckUpdates: Boolean = true,
     val lyricTranslation: String = "auto",
     val mediaLibraryFolders: List<MediaLibraryFolder> = emptyList(),
     val playerHomeCardOrder: List<PlayerHomeCardId> = DefaultPlayerHomeCardOrder,
@@ -88,6 +89,7 @@ class PreferencesRepository(private val context: Context) {
         val PLAYER_FILTER_SHORT_AUDIO = booleanPreferencesKey("player_filter_short_audio")
         val LYRIC_TRANSLATION = stringPreferencesKey("lyric_translation")
         val ONLINE_LYRICS_ENABLED = booleanPreferencesKey("online_lyrics_enabled")
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         val MEDIA_LIBRARY_FOLDERS = stringPreferencesKey("media_library_folders_tsv")
         val PLAYER_HOME_ORDER = stringPreferencesKey("player_home_order")
         val PLAYER_HIDDEN_CARDS = stringSetPreferencesKey("player_hidden_cards")
@@ -148,6 +150,7 @@ class PreferencesRepository(private val context: Context) {
             playerFilterShortAudio = prefs[Keys.PLAYER_FILTER_SHORT_AUDIO] ?: true,
             lyricTranslation = prefs[Keys.LYRIC_TRANSLATION] ?: "auto",
             onlineLyricsEnabled = prefs[Keys.ONLINE_LYRICS_ENABLED] ?: true,
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
             mediaLibraryFolders = MediaLibraryFolderStore.decode(prefs[Keys.MEDIA_LIBRARY_FOLDERS]),
             playerHomeCardOrder = rawPlayerOrder + missingPlayer,
             playerHiddenCards = playerHiddenCards,
@@ -255,6 +258,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setOnlineLyricsEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.ONLINE_LYRICS_ENABLED] = enabled }
+    }
+
+    suspend fun setAutoCheckUpdates(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
     }
 
     suspend fun setMediaLibraryFolders(folders: List<MediaLibraryFolder>) {

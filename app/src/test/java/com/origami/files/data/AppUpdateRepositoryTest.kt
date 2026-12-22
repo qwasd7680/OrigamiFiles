@@ -1,5 +1,7 @@
 package com.origami.files.data
 
+import androidx.compose.ui.graphics.Color
+import com.origami.files.ui.screens.formatReleaseNotes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -165,5 +167,24 @@ class AppUpdateRepositoryTest {
             "OrigamiFiles-v1.1.0-armeabi-v7a.apk",
             AppUpdateRepository.selectBestApkAsset(x86VsX8664, listOf("armeabi-v7a", "armeabi"))?.name,
         )
+    }
+
+    @Test
+    fun formatReleaseNotesRendersHeadingsBoldCodeAndBulletsCleanly() {
+        val raw = """
+            ### 🎵 逐字歌词
+            - **在线匹配**：支持 `TTML` 与 `YRC`
+              - 子条目
+        """.trimIndent()
+        val formatted = formatReleaseNotes(raw, Color.Blue)
+        val plain = formatted.text
+        assertFalse(plain.contains("###"))
+        assertFalse(plain.contains("**"))
+        assertFalse(plain.contains("`"))
+        assertTrue(plain.contains("🎵 逐字歌词"))
+        assertTrue(plain.contains("• 在线匹配：支持 TTML 与 YRC"))
+        assertTrue(plain.contains("◦ 子条目"))
+        assertTrue(formatted.spanStyles.isNotEmpty())
+        assertTrue(AppPreferences().autoCheckUpdates)
     }
 }

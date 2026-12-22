@@ -91,6 +91,7 @@ fun SettingsScreen(
     onOpenTransfers: () -> Unit,
     onOpenAbout: () -> Unit,
     onCheckUpdate: () -> Unit,
+    onToggleAutoCheckUpdates: (Boolean) -> Unit = {},
     bottomPadding: PaddingValues,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
@@ -419,6 +420,20 @@ fun SettingsScreen(
                             else -> onCheckUpdate()
                         }
                     },
+                )
+                ListRowDivider()
+                PrismListRow(
+                    title = stringResource(R.string.settings_auto_update_title),
+                    subtitle = stringResource(R.string.settings_auto_update_sub),
+                    leadingIcon = Icons.Rounded.Schedule,
+                    leadingPlateColor = AppAccents.blue,
+                    trailing = {
+                        Switch(
+                            checked = preferences.autoCheckUpdates,
+                            onCheckedChange = onToggleAutoCheckUpdates,
+                        )
+                    },
+                    onClick = { onToggleAutoCheckUpdates(!preferences.autoCheckUpdates) },
                 )
             }
             Spacer(Modifier.height(AppSpace.space16))

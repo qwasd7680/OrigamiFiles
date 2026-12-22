@@ -139,6 +139,7 @@ fun OrigamiApp(
     val inPip by PlaybackBridge.isInPipMode.collectAsStateWithLifecycle()
     val playerState by viewModel.playerLibrary.state.collectAsStateWithLifecycle()
     val audioState by viewModel.audioPlayer.state.collectAsStateWithLifecycle()
+    val startupUpdatePrompt by viewModel.startupUpdatePrompt.collectAsStateWithLifecycle()
     val playerMode = prefs.playerModeEnabled
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -492,6 +493,7 @@ fun OrigamiApp(
                                     onOpenTransfers = viewModel::openTransferSheet,
                                     onOpenAbout = viewModel.settings::openAboutScreen,
                                     onCheckUpdate = { viewModel.checkForUpdates(openAboutIfAvailable = true) },
+                                    onToggleAutoCheckUpdates = viewModel.settings::setAutoCheckUpdates,
                                     bottomPadding = contentBottomPadding,
                                     listState = settingsListState,
                                 )
@@ -866,6 +868,21 @@ fun OrigamiApp(
                         },
                         dismissButton = { TextButton(onClick = { request.answer(false) }) { Text(stringResource(R.string.common_cancel)) } },
                     )
+                }
+
+                // Automatic Startup Update Dialog
+                if (!inPip) {
+                    startupUpdatePrompt?.let { release ->
+                        StartupUpdateDialog(
+                            release = release,
+                            updateState = updateState,
+                            onDownloadUpdate = viewModel::downloadAndInstallUpdate,
+                            onCancelDownload = viewModel::cancelUpdateDownload,
+                            onInstallUpdate = viewModel::installPackage,
+                            onOpenUrl = viewModel::openExternalUrl,
+                            onDismiss = viewModel::dismissStartupUpdatePrompt,
+                        )
+                    }
                 }
 
                 // Top Glass Notification Banners (hidden inside PiP window)

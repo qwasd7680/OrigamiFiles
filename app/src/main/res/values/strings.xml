@@ -433,6 +433,9 @@
     <string name="settings_update_val_latest">Latest</string>
     <string name="settings_update_val_none">None</string>
     <string name="settings_update_val_install">Install</string>
+    <string name="settings_auto_update_title">Auto-check updates on launch</string>
+    <string name="settings_auto_update_sub">Silently check GitHub Releases for new versions at startup</string>
+    <string name="update_dialog_later">Later</string>
     <string name="appearance_theme_mode">Theme mode</string>
     <string name="appearance_oled_title">Pure black mode (OLED)</string>
     <string name="appearance_dark_standard">Standard dark</string>

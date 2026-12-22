@@ -40,6 +40,7 @@ import com.origami.files.ui.components.AppDestination
 import com.origami.files.ui.theme.FileCategory
 import java.io.File
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -102,9 +103,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _updateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
     val updateState: StateFlow<AppUpdateState> = _updateState.asStateFlow()
 
+    private val _startupUpdatePrompt = MutableStateFlow<AppReleaseInfo?>(null)
+    val startupUpdatePrompt: StateFlow<AppReleaseInfo?> = _startupUpdatePrompt.asStateFlow()
+
     private var updateJob: Job? = null
     @Volatile
     private var updateDownloadCancelled: Boolean = false
+    @Volatile
+    private var downloadGeneration: Long = 0L
+    private var activeDownloadRelease: AppReleaseInfo? = null
 
     private val notify: (String, BannerTone) -> Unit = { message, tone -> showBanner(message, tone) }
     internal val directory = BrowserController(
@@ -195,6 +202,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _browser.update { it.copy(currentPath = root) }
             refreshAll()
         }
+        viewModelScope.launch {
+            delay(1_500L)
+            val autoCheck = runCatching { preferencesRepository.currentSettings().autoCheckUpdates }.getOrDefault(true)
+            if (autoCheck) {
+                checkForUpdates(silent = true)
+            }
+        }
     }
 
     private fun registerNetworkMonitor(app: Application) {
@@ -277,13 +291,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun checkForUpdates(openAboutIfAvailable: Boolean = false) {
+    fun checkForUpdates(openAboutIfAvailable: Boolean = false, silent: Boolean = false) {
         val current = _updateState.value
         if (current is AppUpdateState.Checking || current is AppUpdateState.Downloading) return
+        if (silent && (current is AppUpdateState.UpdateAvailable || current is AppUpdateState.ReadyToInstall)) return
         updateJob?.cancel()
         updateJob = viewModelScope.launch {
-            _updateState.value = AppUpdateState.Checking
-            val result = appUpdateRepository.checkLatestRelease(BuildConfig.VERSION_NAME)
+            if (!silent) {
+                _updateState.value = AppUpdateState.Checking
+            }
+            val result = try {
+                appUpdateRepository.checkLatestRelease(BuildConfig.VERSION_NAME)
+            } catch (e: CancellationException) {
+                throw e
+            }
+            if (silent) {
+                when (result) {
+                    is AppUpdateState.UpdateAvailable -> {
+                        _updateState.value = result
+                        _startupUpdatePrompt.value = result.release
+                    }
+                    is AppUpdateState.UpToDate -> {
+                        _updateState.value = result
+                    }
+                    else -> Unit // Stay completely silent on startup network errors or no-release
+                }
+                return@launch
+            }
             _updateState.value = result
             when (result) {
                 is AppUpdateState.UpdateAvailable -> {
@@ -309,10 +343,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun dismissStartupUpdatePrompt() {
+        _startupUpdatePrompt.value = null
+    }
+
     fun downloadAndInstallUpdate(release: AppReleaseInfo) {
         val current = _updateState.value
         if (current is AppUpdateState.Downloading) return
+        val gen = ++downloadGeneration
         updateDownloadCancelled = false
+        activeDownloadRelease = release
         updateJob?.cancel()
         updateJob = viewModelScope.launch {
             val totalHint = release.apkAsset?.sizeBytes ?: 0L
@@ -322,32 +362,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 downloadedBytes = 0L,
                 totalBytes = totalHint,
             )
-            val result = appUpdateRepository.downloadApk(
-                release = release,
-                onProgress = { progress, downloaded, total ->
-                    if (!updateDownloadCancelled) {
-                        _updateState.value = AppUpdateState.Downloading(
-                            release = release,
-                            progress = progress,
-                            downloadedBytes = downloaded,
-                            totalBytes = total,
-                        )
-                    }
-                },
-                isCancelled = { updateDownloadCancelled },
-            )
+            val result = try {
+                appUpdateRepository.downloadApk(
+                    release = release,
+                    onProgress = { progress, downloaded, total ->
+                        if (gen == downloadGeneration && !updateDownloadCancelled) {
+                            _updateState.value = AppUpdateState.Downloading(
+                                release = release,
+                                progress = progress,
+                                downloadedBytes = downloaded,
+                                totalBytes = total,
+                            )
+                        }
+                    },
+                    isCancelled = { updateDownloadCancelled || gen != downloadGeneration },
+                )
+            } catch (e: CancellationException) {
+                // Cancellation already handled immediately in cancelUpdateDownload()
+                throw e
+            }
+            if (gen != downloadGeneration || updateDownloadCancelled) return@launch
+            activeDownloadRelease = null
             result.onSuccess { file ->
                 _updateState.value = AppUpdateState.ReadyToInstall(release, file.absolutePath)
                 showBanner(AppStrings.get(R.string.banner_update_ready), BannerTone.SUCCESS)
                 installPackage(file.absolutePath)
             }.onFailure { err ->
-                if (updateDownloadCancelled) {
-                    _updateState.value = AppUpdateState.UpdateAvailable(release)
-                    showBanner(AppStrings.get(R.string.banner_update_cancelled), BannerTone.INFO)
-                } else {
-                    _updateState.value = AppUpdateState.Error(err.message ?: AppStrings.get(R.string.banner_update_dl_fail))
-                    showBanner(err.message ?: AppStrings.get(R.string.banner_update_dl_fail), BannerTone.ERROR)
-                }
+                _updateState.value = AppUpdateState.Error(err.message ?: AppStrings.get(R.string.banner_update_dl_fail))
+                showBanner(err.message ?: AppStrings.get(R.string.banner_update_dl_fail), BannerTone.ERROR)
             }
         }
     }
@@ -359,8 +401,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun cancelUpdateDownload() {
+        val downloading = _updateState.value as? AppUpdateState.Downloading
+        val release = downloading?.release ?: activeDownloadRelease
         updateDownloadCancelled = true
+        downloadGeneration++
+        activeDownloadRelease = null
         updateJob?.cancel()
+        updateJob = null
+        if (release != null) {
+            _updateState.value = AppUpdateState.UpdateAvailable(release)
+        } else if (downloading != null) {
+            _updateState.value = AppUpdateState.Idle
+        }
+        showBanner(AppStrings.get(R.string.banner_update_cancelled), BannerTone.INFO)
     }
 
     fun openExternalUrl(url: String) {
@@ -951,6 +1004,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        updateJob?.cancel()
         networkCallback?.let { cb ->
             runCatching { connectivityManager?.unregisterNetworkCallback(cb) }
         }

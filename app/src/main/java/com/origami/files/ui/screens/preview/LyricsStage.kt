@@ -56,12 +56,15 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.origami.files.R
 import com.origami.files.data.LyricAlignment
 import com.origami.files.data.ParsedLyrics
+import com.origami.files.data.RubyLyricsAligner
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppText
@@ -441,50 +444,84 @@ internal fun LyricsStageContent(
                             horizontalAlignment = if (isEndAligned) Alignment.End else Alignment.Start,
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
-                            if (!line.romanization.isNullOrBlank()) {
-                                Text(
-                                    text = line.romanization,
-                                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                                    color = if (isActive) colors.onSecondary.copy(alpha = 0.9f) else colors.onSecondary.copy(alpha = 0.72f),
-                                    textAlign = lineAlign,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            }
                             // Identical metrics in both branches prevent line breaks from changing on activation.
                             val mainStyle = AppText.TITLE2.style(emphasized = true, fontFamily = AppTheme.fontFamily)
+                            val rubyStyle = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily).copy(
+                                fontSize = if (compactMode) 10.sp else 10.5.sp,
+                                lineHeight = if (compactMode) 12.sp else 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = (-0.15).sp,
+                            )
                             val sungLiftPx = with(LocalDensity.current) {
                                 (if (compactMode) KaraokeCompactSungLiftDp else KaraokeSungLiftDp).toPx()
                             }
-                            if (isActive && line.hasWordTiming) {
-                                KaraokeLyricLineText(
-                                    line = line,
-                                    positionMs = positionMs,
-                                    activeColor = colors.onPrimary,
-                                    inactiveColor = colors.onPrimary.copy(alpha = 0.34f),
-                                    glowColor = colors.accent,
-                                    style = mainStyle,
-                                    compactScale = compactMode,
-                                    textAlign = lineAlign,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                            } else {
-                                // Already-played word-timed lines stay at the elevated sung baseline so they
-                                // never snap downward when the next line becomes active; seeking backward
-                                // smoothly eases them back to the unsung resting baseline.
+                            val rubySegments = remember(line.text, line.romanization) {
+                                RubyLyricsAligner.align(line.text, line.romanization)
+                            }
+                            if (rubySegments != null) {
                                 val pastLiftY by animateFloatAsState(
                                     targetValue = if (lyrics.isSynced && line.hasWordTiming && idx < activeLyricIndex) -sungLiftPx else 0f,
                                     animationSpec = tween(260),
-                                    label = "lyricPastLift",
+                                    label = "rubyPastLift",
                                 )
-                                Text(
-                                    text = line.text,
-                                    style = mainStyle,
-                                    color = if (isActive) colors.onPrimary else colors.onSecondary,
+                                RubyLyricLineText(
+                                    line = line,
+                                    segments = rubySegments,
+                                    isActive = isActive,
+                                    positionMs = positionMs,
+                                    activeColor = colors.onPrimary,
+                                    inactiveColor = if (isActive) colors.onPrimary.copy(alpha = 0.34f) else colors.onSecondary,
+                                    rubyActiveColor = colors.onPrimary.copy(alpha = 0.90f),
+                                    rubyInactiveColor = if (isActive) colors.onSecondary.copy(alpha = 0.44f) else colors.onSecondary.copy(alpha = 0.72f),
+                                    glowColor = colors.accent,
+                                    mainStyle = mainStyle,
+                                    rubyStyle = rubyStyle,
                                     textAlign = lineAlign,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .graphicsLayer { translationY = pastLiftY },
+                                    pastLiftPx = pastLiftY,
+                                    compactScale = compactMode,
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
+                            } else {
+                                if (!line.romanization.isNullOrBlank()) {
+                                    Text(
+                                        text = line.romanization,
+                                        style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                                        color = if (isActive) colors.onSecondary.copy(alpha = 0.9f) else colors.onSecondary.copy(alpha = 0.72f),
+                                        textAlign = lineAlign,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                                if (isActive && line.hasWordTiming) {
+                                    KaraokeLyricLineText(
+                                        line = line,
+                                        positionMs = positionMs,
+                                        activeColor = colors.onPrimary,
+                                        inactiveColor = colors.onPrimary.copy(alpha = 0.34f),
+                                        glowColor = colors.accent,
+                                        style = mainStyle,
+                                        compactScale = compactMode,
+                                        textAlign = lineAlign,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                } else {
+                                    // Already-played word-timed lines stay at the elevated sung baseline so they
+                                    // never snap downward when the next line becomes active; seeking backward
+                                    // smoothly eases them back to the unsung resting baseline.
+                                    val pastLiftY by animateFloatAsState(
+                                        targetValue = if (lyrics.isSynced && line.hasWordTiming && idx < activeLyricIndex) -sungLiftPx else 0f,
+                                        animationSpec = tween(260),
+                                        label = "lyricPastLift",
+                                    )
+                                    Text(
+                                        text = line.text,
+                                        style = mainStyle,
+                                        color = if (isActive) colors.onPrimary else colors.onSecondary,
+                                        textAlign = lineAlign,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .graphicsLayer { translationY = pastLiftY },
+                                    )
+                                }
                             }
                             if (!line.translation.isNullOrBlank()) {
                                 Text(

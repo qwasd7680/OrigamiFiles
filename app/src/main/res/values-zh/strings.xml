@@ -432,6 +432,9 @@
     <string name="settings_update_val_latest">最新</string>
     <string name="settings_update_val_none">无发布</string>
     <string name="settings_update_val_install">安装</string>
+    <string name="settings_auto_update_title">启动时自动检查更新</string>
+    <string name="settings_auto_update_sub">打开应用时静默检查 GitHub Releases 新版本</string>
+    <string name="update_dialog_later">稍后再说</string>
     <string name="appearance_theme_mode">主题模式</string>
     <string name="appearance_oled_title">纯黑模式（OLED）</string>
     <string name="appearance_dark_standard">标准深色</string>

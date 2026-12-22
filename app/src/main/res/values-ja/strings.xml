@@ -432,6 +432,9 @@
     <string name="settings_update_val_latest">最新</string>
     <string name="settings_update_val_none">なし</string>
     <string name="settings_update_val_install">インストール</string>
+    <string name="settings_auto_update_title">起動時に自動アップデート確認</string>
+    <string name="settings_auto_update_sub">アプリ起動時に GitHub Releases で新バージョンを静かに確認</string>
+    <string name="update_dialog_later">あとで</string>
     <string name="appearance_theme_mode">テーマモード</string>
     <string name="appearance_oled_title">純黒モード（OLED）</string>
     <string name="appearance_dark_standard">標準ダーク</string>
