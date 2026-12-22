@@ -34,7 +34,14 @@ data class AudioLibrary(
         if (matched.isEmpty()) return null
         return matched.sortedWith(
             compareBy<FileItem>(
-                { if (it.extension == "lrc") 0 else 1 },
+                {
+                    when (it.extension.lowercase()) {
+                        "ttml" -> 0
+                        "yrc" -> 1
+                        "lrc" -> 2
+                        else -> 3
+                    }
+                },
                 { if (it.name.substringBeforeLast('.').equals(stem, ignoreCase = true)) 0 else 1 },
                 { it.name.length },
             ),
@@ -69,7 +76,7 @@ data class AudioLibrary(
     }
 
     companion object {
-        val LYRIC_EXTENSIONS = setOf("lrc", "txt")
+        val LYRIC_EXTENSIONS = setOf("ttml", "yrc", "lrc", "txt")
         val COVER_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
         private val STANDARD_COVER_NAMES = listOf(
             "cover", "folder", "front", "album", "artwork", "albumart", "jacket", "cd", "disc", "thumb",

@@ -998,5 +998,6 @@
     <string name="audio_lyrics_restore_local">ローカルに戻す</string>
     <string name="audio_lyrics_no_results">一致する歌詞が見つかりません</string>
     <string name="audio_lyrics_badge_synced">同期</string>
+    <string name="audio_lyrics_badge_word">文字</string>
     <string name="audio_lyrics_badge_trans">訳</string>
 </resources>

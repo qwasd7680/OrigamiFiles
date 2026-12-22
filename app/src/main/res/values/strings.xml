@@ -1000,5 +1000,6 @@
     <string name="audio_lyrics_restore_local">Restore local</string>
     <string name="audio_lyrics_no_results">No matching lyrics found</string>
     <string name="audio_lyrics_badge_synced">Synced</string>
+    <string name="audio_lyrics_badge_word">Word</string>
     <string name="audio_lyrics_badge_trans">Trans</string>
 </resources>

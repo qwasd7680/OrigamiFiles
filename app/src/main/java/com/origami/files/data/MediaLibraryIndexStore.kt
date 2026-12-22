@@ -145,7 +145,7 @@ object MediaLibraryIndexCodec {
     }
 
     private val SIDE_CAR_EXTENSIONS = setOf(
-        "lrc", "txt",
+        "lrc", "yrc", "txt",
         "jpg", "jpeg", "png", "webp",
         "srt", "ass", "ssa", "vtt", "ttml",
     )

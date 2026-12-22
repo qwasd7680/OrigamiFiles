@@ -19,8 +19,9 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 
 enum class OnlineLyricProvider(val label: String) {
-    LRCLIB("LRCLIB"),
-    NETEASE("网易云音乐");
+    AMLL("AMLL"),
+    NETEASE("网易云音乐"),
+    LRCLIB("LRCLIB");
 
     companion object {
         fun fromName(raw: String?): OnlineLyricProvider =
@@ -38,22 +39,32 @@ data class OnlineLyricCandidate(
     val syncedLyrics: String? = null,
     val plainLyrics: String? = null,
     val translationLyrics: String? = null,
+    val wordLyrics: String? = null,
     val score: Int = 0,
 ) {
-    val hasSynced: Boolean get() = !syncedLyrics.isNullOrBlank()
-    val hasTranslation: Boolean get() = !translationLyrics.isNullOrBlank()
-    val hasAnyLyrics: Boolean get() = hasSynced || !plainLyrics.isNullOrBlank()
+    val hasSynced: Boolean get() = hasWordTiming || !syncedLyrics.isNullOrBlank()
+    val hasWordTiming: Boolean get() = !wordLyrics.isNullOrBlank()
+    val hasTranslation: Boolean get() = !translationLyrics.isNullOrBlank() ||
+        (wordLyrics?.contains("x-translation", ignoreCase = true) == true)
+    val hasAnyLyrics: Boolean get() = hasWordTiming || hasSynced || !plainLyrics.isNullOrBlank()
 
     fun toParsedLyrics(): ParsedLyrics {
-        val raw = syncedLyrics?.takeIf { it.isNotBlank() } ?: plainLyrics.orEmpty()
+        val raw = wordLyrics?.takeIf { it.isNotBlank() }
+            ?: syncedLyrics?.takeIf { it.isNotBlank() }
+            ?: plainLyrics.orEmpty()
         val label = AppStrings.get(R.string.audio_source_online_lyrics, provider.label)
         val base = LyricsParser.parse(raw, sourceLabel = label)
-        val tRaw = translationLyrics?.takeIf { it.isNotBlank() } ?: return base
-        val transParsed = LyricsParser.parse(tRaw, sourceLabel = label)
-        if (!base.isSynced || !transParsed.isSynced || transParsed.lines.isEmpty()) {
-            return base
+        val effectiveBase = if (base.lines.isEmpty() && !syncedLyrics.isNullOrBlank() && raw != syncedLyrics) {
+            LyricsParser.parse(syncedLyrics, sourceLabel = label)
+        } else {
+            base
         }
-        return OnlineLyricsMatcher.mergeTranslationLines(base, transParsed)
+        val tRaw = translationLyrics?.takeIf { it.isNotBlank() } ?: return effectiveBase
+        val transParsed = LyricsParser.parse(tRaw, sourceLabel = label)
+        if (!effectiveBase.isSynced || !transParsed.isSynced || transParsed.lines.isEmpty()) {
+            return effectiveBase
+        }
+        return OnlineLyricsMatcher.mergeTranslationLines(effectiveBase, transParsed)
     }
 }
 
@@ -108,6 +119,7 @@ object LyricsMatchScorer {
         candidateDurationSec: Int?,
         hasSynced: Boolean,
         hasTranslation: Boolean,
+        hasWordTiming: Boolean = false,
     ): Int {
         var score = 0
         val tNorm = normalize(targetTitle)
@@ -160,6 +172,7 @@ object LyricsMatchScorer {
         }
 
         // Format preference bonuses
+        if (hasWordTiming) score += 18
         if (hasSynced) score += 15
         if (hasTranslation) score += 6
         return score
@@ -232,6 +245,7 @@ class OnlineLyricsMatcher(context: Context) {
             syncedLyrics = json.optString("syncedLyrics").takeIf { it.isNotBlank() },
             plainLyrics = json.optString("plainLyrics").takeIf { it.isNotBlank() },
             translationLyrics = json.optString("translationLyrics").takeIf { it.isNotBlank() },
+            wordLyrics = json.optString("wordLyrics").takeIf { it.isNotBlank() },
         )
         candidate.takeIf { it.hasAnyLyrics }?.toParsedLyrics()?.takeIf { it.lines.isNotEmpty() }
     }.getOrNull()
@@ -249,6 +263,7 @@ class OnlineLyricsMatcher(context: Context) {
                 put("syncedLyrics", candidate.syncedLyrics.orEmpty())
                 put("plainLyrics", candidate.plainLyrics.orEmpty())
                 put("translationLyrics", candidate.translationLyrics.orEmpty())
+                put("wordLyrics", candidate.wordLyrics.orEmpty())
             }
             cacheFileFor(trackPath).writeText(json.toString(), Charsets.UTF_8)
         }
@@ -333,6 +348,7 @@ class OnlineLyricsMatcher(context: Context) {
                 val synced = obj.optString("syncedLyrics").takeIf { it.isNotBlank() && it != "null" }
                 val plain = obj.optString("plainLyrics").takeIf { it.isNotBlank() && it != "null" }
                 if (synced == null && plain == null) continue
+                val hasElrcWords = synced != null && Regex("""<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>""").containsMatchIn(synced)
                 val cTitle = obj.optString("trackName").ifBlank { obj.optString("name") }
                 val cArtist = obj.optString("artistName")
                 val cAlbum = obj.optString("albumName")
@@ -348,6 +364,7 @@ class OnlineLyricsMatcher(context: Context) {
                     candidateDurationSec = cDur,
                     hasSynced = synced != null,
                     hasTranslation = false,
+                    hasWordTiming = hasElrcWords,
                 )
                 out.add(
                     OnlineLyricCandidate(
@@ -360,6 +377,7 @@ class OnlineLyricsMatcher(context: Context) {
                         syncedLyrics = synced,
                         plainLyrics = plain,
                         translationLyrics = null,
+                        wordLyrics = if (hasElrcWords) synced else null,
                         score = score,
                     ),
                 )
@@ -432,21 +450,29 @@ class OnlineLyricsMatcher(context: Context) {
         return coroutineScope {
             topHits.map { hit ->
                 async {
-                    runCatching {
-                        val lyricUrl = "https://music.163.com/api/song/lyric?id=${hit.id}&lv=-1&tv=-1"
-                        val lReq = Request.Builder()
-                            .url(lyricUrl)
-                            .header("User-Agent", USER_AGENT)
-                            .header("Referer", "https://music.163.com/")
-                            .build()
-                        httpClient.newCall(lReq).execute().use { lResp ->
-                            if (!lResp.isSuccessful) return@use null
-                            val root = JSONObject(lResp.body?.string().orEmpty())
-                            val lrcText = root.optJSONObject("lrc")?.optString("lyric")?.takeIf { it.isNotBlank() }
-                            val tLrcText = root.optJSONObject("tlyric")?.optString("lyric")?.takeIf { it.isNotBlank() }
-                            if (lrcText == null) return@use null
-                            val hasTime = lrcText.contains(Regex("""\[\d{1,2}:\d{2}"""))
-                            val score = LyricsMatchScorer.scoreCandidate(
+                    val neCandidates = mutableListOf<OnlineLyricCandidate>()
+                    val neDef = async {
+                        runCatching {
+                            val lyricUrl = "https://music.163.com/api/song/lyric?id=${hit.id}&lv=-1&tv=-1&rv=-1&yv=-1"
+                            val lReq = Request.Builder()
+                                .url(lyricUrl)
+                                .header("User-Agent", USER_AGENT)
+                                .header("Referer", "https://music.163.com/")
+                                .build()
+                            httpClient.newCall(lReq).execute().use { lResp ->
+                                if (!lResp.isSuccessful) return@use null
+                                val root = JSONObject(lResp.body?.string().orEmpty())
+                                val lrcText = root.optJSONObject("lrc")?.optString("lyric")?.takeIf { it.isNotBlank() }
+                                val tLrcText = root.optJSONObject("tlyric")?.optString("lyric")?.takeIf { it.isNotBlank() }
+                                val yrcText = root.optJSONObject("yrc")?.optString("lyric")?.takeIf { it.isNotBlank() && it.contains(Regex("""\[\d+,\d+]""")) }
+                                if (lrcText == null && yrcText == null) return@use null
+                                Triple(lrcText, tLrcText, yrcText)
+                            }
+                        }.getOrNull()
+                    }
+                    val amllDef = async {
+                        runCatching {
+                            val metaScore = LyricsMatchScorer.scoreCandidate(
                                 targetTitle = targetTitle,
                                 targetArtist = targetArtist,
                                 targetAlbum = targetAlbum,
@@ -455,9 +481,82 @@ class OnlineLyricsMatcher(context: Context) {
                                 candidateArtist = hit.artist,
                                 candidateAlbum = hit.album,
                                 candidateDurationSec = hit.durationSec,
-                                hasSynced = hasTime,
-                                hasTranslation = tLrcText != null,
+                                hasSynced = false,
+                                hasTranslation = false,
                             )
+                            if (metaScore < 30) return@runCatching null
+                            val ttmlUrl = "https://cdn.jsdelivr.net/gh/amll-dev/amll-ttml-db@main/ncm-lyrics/${hit.id}.ttml"
+                            val req = Request.Builder()
+                                .url(ttmlUrl)
+                                .header("User-Agent", USER_AGENT)
+                                .build()
+                            httpClient.newCall(req).execute().use { resp ->
+                                if (!resp.isSuccessful) return@use null
+                                val body = resp.body?.string().orEmpty()
+                                if (body.contains("<p", ignoreCase = true) && body.contains("begin=\"", ignoreCase = true)) {
+                                    body
+                                } else {
+                                    null
+                                }
+                            }
+                        }.getOrNull()
+                    }
+
+                    val neData = neDef.await()
+                    val ttmlText = amllDef.await()
+                    val lrcText = neData?.first
+                    val tLrcText = neData?.second
+                    val yrcText = neData?.third
+
+                    if (ttmlText != null) {
+                        val hasInlineTrans = ttmlText.contains("x-translation", ignoreCase = true)
+                        val amllScore = LyricsMatchScorer.scoreCandidate(
+                            targetTitle = targetTitle,
+                            targetArtist = targetArtist,
+                            targetAlbum = targetAlbum,
+                            targetDurationSec = targetDurationSec,
+                            candidateTitle = hit.title,
+                            candidateArtist = hit.artist,
+                            candidateAlbum = hit.album,
+                            candidateDurationSec = hit.durationSec,
+                            hasSynced = true,
+                            hasTranslation = hasInlineTrans || tLrcText != null,
+                            hasWordTiming = true,
+                        ) + 4 // Slight preference for community-curated Apple Music-style TTML
+                        neCandidates.add(
+                            OnlineLyricCandidate(
+                                id = "amll_ncm_${hit.id}",
+                                provider = OnlineLyricProvider.AMLL,
+                                title = hit.title,
+                                artist = hit.artist,
+                                album = hit.album,
+                                durationSec = hit.durationSec,
+                                syncedLyrics = lrcText,
+                                plainLyrics = null,
+                                translationLyrics = if (hasInlineTrans) null else tLrcText,
+                                wordLyrics = ttmlText,
+                                score = amllScore,
+                            ),
+                        )
+                    }
+
+                    if (lrcText != null || yrcText != null) {
+                        val hasTime = yrcText != null || lrcText?.contains(Regex("""\[\d{1,2}:\d{2}""")) == true
+                        val hasWord = yrcText != null
+                        val score = LyricsMatchScorer.scoreCandidate(
+                            targetTitle = targetTitle,
+                            targetArtist = targetArtist,
+                            targetAlbum = targetAlbum,
+                            targetDurationSec = targetDurationSec,
+                            candidateTitle = hit.title,
+                            candidateArtist = hit.artist,
+                            candidateAlbum = hit.album,
+                            candidateDurationSec = hit.durationSec,
+                            hasSynced = hasTime,
+                            hasTranslation = tLrcText != null,
+                            hasWordTiming = hasWord,
+                        )
+                        neCandidates.add(
                             OnlineLyricCandidate(
                                 id = "netease_${hit.id}",
                                 provider = OnlineLyricProvider.NETEASE,
@@ -468,12 +567,14 @@ class OnlineLyricsMatcher(context: Context) {
                                 syncedLyrics = if (hasTime) lrcText else null,
                                 plainLyrics = if (!hasTime) lrcText else null,
                                 translationLyrics = tLrcText,
+                                wordLyrics = yrcText,
                                 score = score,
-                            )
-                        }
-                    }.getOrNull()
+                            ),
+                        )
+                    }
+                    neCandidates
                 }
-            }.awaitAll().filterNotNull()
+            }.awaitAll().flatten()
         }
     }
 }

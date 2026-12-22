@@ -998,5 +998,6 @@
     <string name="audio_lyrics_restore_local">恢复本地</string>
     <string name="audio_lyrics_no_results">未找到匹配的在线歌词</string>
     <string name="audio_lyrics_badge_synced">逐行</string>
+    <string name="audio_lyrics_badge_word">逐字</string>
     <string name="audio_lyrics_badge_trans">译</string>
 </resources>

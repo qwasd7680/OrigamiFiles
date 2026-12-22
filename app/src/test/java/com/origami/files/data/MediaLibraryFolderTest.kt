@@ -614,4 +614,67 @@ class MediaLibraryFolderTest {
         assertEquals("你好世界", merged.lines[0].translation)
         assertNull(merged.lines[1].translation)
     }
+
+    @Test
+    fun parsesNeteaseYrcWordByWordLyrics() {
+        val yrc = """
+            {"t":0,"c":[{"tx":"作词: Test"}]}
+            [12500,2000](12500,500,0)你(13000,500,0)好(13500,1000,0)世界
+        """.trimIndent()
+        val parsed = LyricsParser.parse(yrc, sourceLabel = "YRC")
+        assertTrue(parsed.isSynced)
+        assertTrue(parsed.hasWordTiming)
+        assertEquals(1, parsed.lines.size)
+        val line = parsed.lines[0]
+        assertEquals("你好世界", line.text)
+        assertEquals(12500L, line.timeMs)
+        assertEquals(3, line.words.size)
+        assertEquals(0f, line.words[0].progressAt(12400L), 0.001f)
+        assertEquals(0.5f, line.words[0].progressAt(12750L), 0.001f)
+        assertEquals(1f, line.words[0].progressAt(13000L), 0.001f)
+    }
+
+    @Test
+    fun parsesAmllTtmlWordByWordLyricsWithSpacesAndTranslation() {
+        val ttml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <body><div>
+                <p begin="00:01.000" end="00:04.000"><span begin="00:01.000" end="00:01.500">Hello</span> <span begin="00:01.500" end="00:02.500">world</span><span ttm:role="x-bg"><span begin="00:02.000" end="00:02.400">(bg)</span></span><span ttm:role="x-translation">你好 世界</span></p>
+              </div></body>
+            </tt>
+        """.trimIndent()
+        val parsed = LyricsParser.parse(ttml, sourceLabel = "AMLL")
+        assertTrue(parsed.isSynced)
+        assertTrue(parsed.hasWordTiming)
+        assertEquals(1, parsed.lines.size)
+        val line = parsed.lines[0]
+        assertEquals("Hello world", line.text)
+        assertEquals("你好 世界", line.translation)
+        assertEquals(2, line.words.size)
+        assertEquals("Hello ", line.words[0].text)
+        assertEquals("world", line.words[1].text)
+    }
+
+    @Test
+    fun parsesEnhancedLrcInlineWordTimestamps() {
+        val elrc = "[00:10.00]<00:10.00>光 <00:10.50>阴 <00:11.20>的故事"
+        val parsed = LyricsParser.parse(elrc, sourceLabel = "ELRC")
+        assertTrue(parsed.isSynced)
+        assertTrue(parsed.hasWordTiming)
+        assertEquals(1, parsed.lines.size)
+        val line = parsed.lines[0]
+        assertEquals(3, line.words.size)
+        assertEquals(10_000L, line.words[0].startMs)
+        assertEquals(10_500L, line.words[0].endMs)
+        assertEquals("的故事", line.words[2].text)
+
+        val leadWord = LyricsParser.parse("[00:05.00]Hello <00:05.50>world")
+        assertTrue(leadWord.hasWordTiming)
+        assertEquals("Hello world", leadWord.lines[0].text)
+        assertEquals(2, leadWord.lines[0].words.size)
+        assertEquals("Hello ", leadWord.lines[0].words[0].text)
+        assertEquals(5_000L, leadWord.lines[0].words[0].startMs)
+        assertEquals(5_500L, leadWord.lines[0].words[0].endMs)
+        assertEquals("world", leadWord.lines[0].words[1].text)
+    }
 }

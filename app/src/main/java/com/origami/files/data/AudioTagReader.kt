@@ -1079,6 +1079,8 @@ object AudioMetadataLoader {
         val embeddedParsed = tags.lyrics?.let { LyricsParser.parse(it, sourceLabel = AppStrings.get(R.string.audio_source_embedded_lyrics)) }
 
         val bestLyrics = when {
+            sidecarParsed != null && sidecarParsed.hasWordTiming -> sidecarParsed
+            embeddedParsed != null && embeddedParsed.hasWordTiming -> embeddedParsed
             sidecarParsed != null && sidecarParsed.isSynced -> sidecarParsed
             embeddedParsed != null && embeddedParsed.isSynced -> embeddedParsed
             sidecarParsed != null && sidecarParsed.lines.isNotEmpty() -> sidecarParsed

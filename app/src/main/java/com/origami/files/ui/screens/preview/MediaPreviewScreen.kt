@@ -93,6 +93,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -105,6 +106,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -113,6 +115,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -125,6 +131,7 @@ import com.origami.files.data.AlbumPalette
 import com.origami.files.data.AlbumPaletteExtractor
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
+import com.origami.files.data.LyricLine
 import com.origami.files.data.OnlineLyricCandidate
 import com.origami.files.data.ParsedLyrics
 import com.origami.files.data.RemoteProtocol
@@ -238,7 +245,12 @@ fun MediaPreviewScreen(
     }
 
     val lyrics = state.resolvedMeta.lyrics
-    val activeLyricIndex = remember(lyrics, displayPositionMs) { lyrics.activeIndexAt(displayPositionMs) }
+    val smoothPositionMs = rememberSmoothLyricPositionMs(
+        basePositionMs = displayPositionMs,
+        isPlaying = state.isPlaying && !state.isBuffering && !scrubbing,
+        enabled = lyrics.hasWordTiming,
+    )
+    val activeLyricIndex = remember(lyrics, smoothPositionMs) { lyrics.activeIndexAt(smoothPositionMs) }
 
     // Derive full immersive palette from album artwork (or app primary fallback)
     val fallbackSeed = AppTheme.colorScheme.primary.toArgb()
@@ -584,6 +596,7 @@ fun MediaPreviewScreen(
                                     subtitle = state.displaySubtitle,
                                     lyrics = lyrics,
                                     activeLyricIndex = activeLyricIndex,
+                                    positionMs = smoothPositionMs,
                                     colors = colors,
                                     hasOnlineLyricOverride = state.hasOnlineLyricOverride,
                                     onBackToCover = { showLyricsFull = false },
@@ -644,6 +657,7 @@ fun MediaPreviewScreen(
                                     InlineLyricsPreviewCard(
                                         lyrics = lyrics,
                                         activeLyricIndex = activeLyricIndex,
+                                        positionMs = smoothPositionMs,
                                         colors = colors,
                                         alignStart = true,
                                         onToggleLyrics = { showLyricsFull = true },
@@ -671,6 +685,7 @@ fun MediaPreviewScreen(
                                 isPlaying = state.isPlaying && !state.isBuffering,
                                 lyrics = lyrics,
                                 activeLyricIndex = activeLyricIndex,
+                                positionMs = smoothPositionMs,
                                 colors = colors,
                                 onToggleLyrics = { showLyricsFull = true },
                             )
@@ -681,6 +696,7 @@ fun MediaPreviewScreen(
                                 subtitle = state.displaySubtitle,
                                 lyrics = lyrics,
                                 activeLyricIndex = activeLyricIndex,
+                                positionMs = smoothPositionMs,
                                 colors = colors,
                                 hasOnlineLyricOverride = state.hasOnlineLyricOverride,
                                 onBackToCover = { showLyricsFull = false },
@@ -1049,6 +1065,7 @@ private fun PlayerSeekAndDock(
 private fun InlineLyricsPreviewCard(
     lyrics: ParsedLyrics,
     activeLyricIndex: Int,
+    positionMs: Long,
     colors: ImmersivePlayerColors,
     alignStart: Boolean = false,
     onToggleLyrics: () -> Unit,
@@ -1079,14 +1096,26 @@ private fun InlineLyricsPreviewCard(
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
         if (previewLine != null) {
-            Text(
-                text = previewLine.text,
-                style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                color = colors.onPrimary,
-                textAlign = textAlign,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            if (previewLine.hasWordTiming && lyrics.isSynced && activeLyricIndex in lyrics.lines.indices) {
+                KaraokeLyricLineText(
+                    line = previewLine,
+                    positionMs = positionMs,
+                    activeColor = colors.onPrimary,
+                    inactiveColor = colors.onPrimary.copy(alpha = 0.36f),
+                    style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    textAlign = textAlign,
+                    maxLines = 1,
+                )
+            } else {
+                Text(
+                    text = previewLine.text,
+                    style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    color = colors.onPrimary,
+                    textAlign = textAlign,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (!secondaryLine.isNullOrBlank()) {
                 Text(
                     text = secondaryLine,
@@ -1118,6 +1147,7 @@ private fun CoverStageContent(
     isPlaying: Boolean,
     lyrics: ParsedLyrics,
     activeLyricIndex: Int,
+    positionMs: Long,
     colors: ImmersivePlayerColors,
     onToggleLyrics: () -> Unit,
 ) {
@@ -1240,6 +1270,7 @@ private fun CoverStageContent(
             InlineLyricsPreviewCard(
                 lyrics = lyrics,
                 activeLyricIndex = activeLyricIndex,
+                positionMs = positionMs,
                 colors = colors,
                 onToggleLyrics = onToggleLyrics,
             )
@@ -1254,6 +1285,7 @@ private fun LyricsStageContent(
     subtitle: String,
     lyrics: ParsedLyrics,
     activeLyricIndex: Int,
+    positionMs: Long,
     colors: ImmersivePlayerColors,
     hasOnlineLyricOverride: Boolean,
     onBackToCover: () -> Unit,
@@ -1335,6 +1367,7 @@ private fun LyricsStageContent(
                         text = listOfNotNull(
                             subtitle.takeIf { it.isNotBlank() },
                             lyrics.sourceLabel.takeIf { it.isNotBlank() },
+                            if (lyrics.hasWordTiming) stringResource(R.string.audio_lyrics_badge_word) else null,
                         ).joinToString(" · "),
                         style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                         color = colors.onSecondary,
@@ -1389,9 +1422,13 @@ private fun LyricsStageContent(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             ) {
-                if (lyrics.sourceLabel.isNotBlank()) {
+                val landscapeSource = listOfNotNull(
+                    lyrics.sourceLabel.takeIf { it.isNotBlank() },
+                    if (lyrics.hasWordTiming) stringResource(R.string.audio_lyrics_badge_word) else null,
+                ).joinToString(" · ")
+                if (landscapeSource.isNotBlank()) {
                     Text(
-                        text = lyrics.sourceLabel,
+                        text = landscapeSource,
                         style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
                         color = colors.onSecondary.copy(alpha = 0.8f),
                         maxLines = 1,
@@ -1530,14 +1567,27 @@ private fun LyricsStageContent(
                             .alpha(lineAlpha),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text(
-                            text = line.text,
-                            style = (if (isActive) AppText.TITLE2 else AppText.BODY).style(
-                                emphasized = isActive,
-                                fontFamily = AppTheme.fontFamily,
-                            ),
-                            color = if (isActive) colors.onPrimary else colors.onSecondary,
-                        )
+                        if (isActive && line.hasWordTiming) {
+                            KaraokeLyricLineText(
+                                line = line,
+                                positionMs = positionMs,
+                                activeColor = colors.onPrimary,
+                                inactiveColor = colors.onPrimary.copy(alpha = 0.34f),
+                                style = AppText.TITLE2.style(
+                                    emphasized = true,
+                                    fontFamily = AppTheme.fontFamily,
+                                ),
+                            )
+                        } else {
+                            Text(
+                                text = line.text,
+                                style = (if (isActive) AppText.TITLE2 else AppText.BODY).style(
+                                    emphasized = isActive,
+                                    fontFamily = AppTheme.fontFamily,
+                                ),
+                                color = if (isActive) colors.onPrimary else colors.onSecondary,
+                            )
+                        }
                         if (!line.translation.isNullOrBlank()) {
                             Text(
                                 text = line.translation,
@@ -1820,7 +1870,13 @@ private fun OnlineLyricsSearchSheet(
                                             tint = colors.onPrimary.copy(alpha = 0.86f),
                                             bg = colors.surfaceDock,
                                         )
-                                        if (candidate.hasSynced) {
+                                        if (candidate.hasWordTiming) {
+                                            LyricTagBadge(
+                                                text = stringResource(R.string.audio_lyrics_badge_word),
+                                                tint = colors.onAccent,
+                                                bg = colors.accent,
+                                            )
+                                        } else if (candidate.hasSynced) {
                                             LyricTagBadge(
                                                 text = stringResource(R.string.audio_lyrics_badge_synced),
                                                 tint = colors.accent,
@@ -1864,4 +1920,108 @@ private fun LyricTagBadge(
             maxLines = 1,
         )
     }
+}
+
+/**
+ * Display-refresh-rate interpolator for silky 60/120fps word-by-word karaoke sweep
+ * without hammering ExoPlayer or recomposing the full player state at 60Hz.
+ */
+@Composable
+private fun rememberSmoothLyricPositionMs(
+    basePositionMs: Long,
+    isPlaying: Boolean,
+    enabled: Boolean,
+): Long {
+    if (!enabled || !isPlaying) return basePositionMs
+    var smoothMs by remember { mutableLongStateOf(basePositionMs) }
+    LaunchedEffect(basePositionMs, isPlaying, enabled) {
+        smoothMs = basePositionMs
+        val anchorFrame = withFrameNanos { it }
+        while (true) {
+            val nowFrame = withFrameNanos { it }
+            val elapsedMs = ((nowFrame - anchorFrame) / 1_000_000L).coerceIn(0L, 450L)
+            smoothMs = basePositionMs + elapsedMs
+        }
+    }
+    return smoothMs
+}
+
+/**
+ * Renders a word-by-word synced lyric line with a soft horizontal sweep gradient
+ * across the currently sung syllable/character (Apple Music / Salt Player style).
+ */
+@Composable
+private fun KaraokeLyricLineText(
+    line: LyricLine,
+    positionMs: Long,
+    activeColor: Color,
+    inactiveColor: Color,
+    style: TextStyle,
+    textAlign: TextAlign = TextAlign.Start,
+    maxLines: Int = Int.MAX_VALUE,
+    modifier: Modifier = Modifier,
+) {
+    var layoutResult by remember(line.text, style, maxLines) { mutableStateOf<TextLayoutResult?>(null) }
+
+    val annotated = remember(line.words, positionMs, activeColor, inactiveColor, layoutResult) {
+        buildAnnotatedString {
+            var cursor = 0
+            for (word in line.words) {
+                val startIdx = cursor
+                append(word.text)
+                val endIdx = cursor + word.text.length
+                cursor = endIdx
+                if (startIdx >= endIdx) continue
+
+                val progress = word.progressAt(positionMs)
+                val spanStyle = when {
+                    progress >= 1f -> SpanStyle(color = activeColor)
+                    progress <= 0f -> SpanStyle(color = inactiveColor)
+                    else -> {
+                        val lr = layoutResult
+                        val sweepBrush = if (lr != null && endIdx <= lr.layoutInput.text.length) {
+                            runCatching {
+                                val firstBox = lr.getBoundingBox(startIdx)
+                                val lastBox = lr.getBoundingBox(endIdx - 1)
+                                // Only apply horizontal sweep brush when the word lies on a single visual line
+                                if (firstBox.top == lastBox.top && lastBox.right > firstBox.left + 1f) {
+                                    val softEdge = 0.14f
+                                    val p0 = (progress - softEdge).coerceIn(0f, 1f)
+                                    val p1 = (progress + softEdge).coerceIn(0f, 1f)
+                                    Brush.horizontalGradient(
+                                        0f to activeColor,
+                                        p0 to activeColor,
+                                        p1 to inactiveColor,
+                                        1f to inactiveColor,
+                                        startX = firstBox.left,
+                                        endX = lastBox.right,
+                                    )
+                                } else {
+                                    null
+                                }
+                            }.getOrNull()
+                        } else {
+                            null
+                        }
+                        if (sweepBrush != null) {
+                            SpanStyle(brush = sweepBrush)
+                        } else {
+                            SpanStyle(color = lerp(inactiveColor, activeColor, progress))
+                        }
+                    }
+                }
+                addStyle(spanStyle, startIdx, endIdx)
+            }
+        }
+    }
+
+    Text(
+        text = annotated,
+        style = style,
+        textAlign = textAlign,
+        maxLines = maxLines,
+        overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
+        onTextLayout = { layoutResult = it },
+        modifier = modifier,
+    )
 }
