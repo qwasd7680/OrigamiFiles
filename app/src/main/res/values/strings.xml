@@ -990,4 +990,5 @@
     <string name="player_stat_format">Format</string>
     <string name="player_contributing_artists">Contributing Artists</string>
     <string name="player_album_copyright">Copyright</string>
+    <string name="player_video_folders_count">%1$d folders</string>
 </resources>

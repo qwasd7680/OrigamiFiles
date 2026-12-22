@@ -511,4 +511,46 @@ class MediaLibraryFolderTest {
         assertEquals(2023, mp4Tags.year)
         assertEquals("© 2023 DECO", mp4Tags.copyright)
     }
+
+    @Test
+    fun groupsVideosByFullParentDirectoryAndSortsNaturally() {
+        val showAEp2 = FileItem(
+            path = "smb://nas-1/Anime/ShowA/Season 1/[02].mkv",
+            name = "[02].mkv",
+            isDirectory = false,
+            sizeBytes = 500L,
+            lastModifiedMs = 1L,
+            category = FileCategory.VIDEO,
+            isRemoteSmb = true,
+            remoteProtocol = RemoteProtocol.SMB,
+            smbConnectionId = "nas-1",
+            smbRelativePath = "Anime/ShowA/Season 1/[02].mkv",
+        )
+        val showAEp1 = showAEp2.copy(
+            path = "smb://nas-1/Anime/ShowA/Season 1/[01].mkv",
+            name = "[01].mkv",
+            smbRelativePath = "Anime/ShowA/Season 1/[01].mkv",
+        )
+        val showBEp1 = FileItem(
+            path = "smb://nas-1/Anime/ShowB/Season 1/[01].mkv",
+            name = "[01].mkv",
+            isDirectory = false,
+            sizeBytes = 700L,
+            lastModifiedMs = 1L,
+            category = FileCategory.VIDEO,
+            isRemoteSmb = true,
+            remoteProtocol = RemoteProtocol.SMB,
+            smbConnectionId = "nas-1",
+            smbRelativePath = "Anime/ShowB/Season 1/[01].mkv",
+        )
+
+        val buckets = com.origami.files.ui.screens.groupVideosByFolder(listOf(showAEp2, showBEp1, showAEp1))
+        // Two different series sharing leaf name "Season 1" must remain separate buckets
+        assertEquals(2, buckets.size)
+        val bucketA = buckets.first { it.videos.size == 2 }
+        assertEquals("Season 1", bucketA.name)
+        assertEquals(listOf("[01].mkv", "[02].mkv"), bucketA.videos.map { it.name })
+        assertEquals(1000L, bucketA.totalBytes)
+        assertEquals("Anime/ShowA", bucketA.parentPathHint)
+    }
 }
