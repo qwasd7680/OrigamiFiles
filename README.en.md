@@ -52,6 +52,10 @@
 
 The player reads embedded audio covers, embedded lyrics, and embedded MKV subtitles. For standalone sidecar files, simply place them in the same folder as your media.
 
+**Word-synced lyrics** — Place a word-timed `paper-boat.ttml`, `paper-boat.yrc`, or enhanced `paper-boat.lrc` next to `paper-boat.flac`. Words light up as they are sung, and held notes lift and glow. Standard LRC files scroll line by line.
+
+When TTML files include translations, the player automatically matches the active interface language (or falls back to the first available translation) and displays `x-roman` / `romalrc` romanization above the lyrics. You can also search online lyrics or restore local lyrics from the **Switch lyrics** sheet.
+
 | Media File | Sidecar Example | Behavior |
 | --- | --- | --- |
 | `paper-boat.flac` | `paper-boat.lrc`, `paper-boat.jpg` | Displays track artwork and scrolls lyrics by LRC timestamps |

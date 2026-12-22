@@ -189,7 +189,7 @@ enum class FileCategory(
             "yaml" to CODE, "yml" to CODE, "toml" to CODE, "ini" to CODE, "log" to CODE,
             "sql" to CODE, "gradle" to CODE, "properties" to CODE, "dart" to CODE,
             // APK
-            "apk" to APK, "apks" to APK, "xapk" to APK, "aab" to APK,
+            "apk" to APK, "apk.1" to APK, "apks" to APK, "xapk" to APK, "aab" to APK,
             // Ebooks
             "epub" to EBOOK, "mobi" to EBOOK, "azw3" to EBOOK, "fb2" to EBOOK,
             // Fonts
@@ -200,10 +200,18 @@ enum class FileCategory(
             IMAGE, VIDEO, AUDIO, PDF, DOCUMENT, ARCHIVE, CODE, APK, EBOOK, SPREADSHEET, PRESENTATION, FONT,
         )
 
+        fun isApk1FileName(name: String): Boolean =
+            name.endsWith(".apk.1", ignoreCase = true)
+
+        fun isApkPackageFileName(name: String): Boolean =
+            name.endsWith(".apk", ignoreCase = true) || isApk1FileName(name)
+
+        fun extensionOf(name: String): String =
+            if (isApk1FileName(name)) "apk.1" else name.substringAfterLast('.', "").lowercase()
+
         fun fromFileName(name: String, isDirectory: Boolean): FileCategory {
             if (isDirectory) return FOLDER
-            val ext = name.substringAfterLast('.', "").lowercase()
-            return extensionMap[ext] ?: OTHER
+            return extensionMap[extensionOf(name)] ?: OTHER
         }
 
         fun fromExtension(ext: String): FileCategory =

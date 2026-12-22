@@ -577,6 +577,9 @@ private class RemoteMediaMetadataDataSource(
     private var handle: RemoteRandomAccessHandle? = null
     private var totalReadBytes: Long = 0L
     private var resolvedSize: Long = knownSize
+    @Volatile
+    var hadTransportError: Boolean = false
+        private set
 
     fun cancel() {
         cancelled.set(true)
@@ -584,7 +587,12 @@ private class RemoteMediaMetadataDataSource(
 
     private fun ensureHandleLocked(): RemoteRandomAccessHandle {
         handle?.let { return it }
-        val opened = repository.openRandomAccessProbe(connectionId, remotePath, resolvedSize)
+        val opened = try {
+            repository.openRandomAccessProbe(connectionId, remotePath, resolvedSize)
+        } catch (t: Throwable) {
+            hadTransportError = true
+            throw t
+        }
         if (resolvedSize <= 0L && opened.totalLength > 0L) {
             resolvedSize = opened.totalLength
         }
@@ -621,7 +629,12 @@ private class RemoteMediaMetadataDataSource(
                 val buf = ByteArray(targetLen)
                 var filled = 0
                 while (filled < targetLen && !cancelled.get()) {
-                    val read = h.readAt(blockStart + filled, buf, filled, targetLen - filled)
+                    val read = try {
+                        h.readAt(blockStart + filled, buf, filled, targetLen - filled)
+                    } catch (t: Throwable) {
+                        hadTransportError = true
+                        throw t
+                    }
                     if (read <= 0) break
                     filled += read
                 }
@@ -664,6 +677,17 @@ class RemoteMediaThumbFetcher(
         @Volatile
         private var diskCacheInstance: RemoteThumbDiskCache? = null
 
+        fun clearNegativeCache(connectionId: String? = null) {
+            if (connectionId == null) {
+                negativeCache.clear()
+                return
+            }
+            val needle = ":$connectionId:"
+            synchronized(negativeCache) {
+                negativeCache.removeAll { it.contains(needle) }
+            }
+        }
+
         private fun diskCache(context: Context): RemoteThumbDiskCache =
             diskCacheInstance ?: synchronized(this) {
                 diskCacheInstance ?: RemoteThumbDiskCache(context.applicationContext).also {
@@ -700,14 +724,19 @@ class RemoteMediaThumbFetcher(
                 )
             }
             if (negativeCache.contains(key)) return@withPermit null
+            // Skip remote network probe immediately if server is known offline/unreachable
+            if (repository.isRecentlyUnreachable(data.connectionId)) return@withPermit null
 
-            val bmp = when (data.category) {
+            val fetchResult = when (data.category) {
                 FileCategory.AUDIO -> withContext(Dispatchers.IO) { fetchRemoteAudioCover() }
                 FileCategory.VIDEO -> fetchRemoteVideoFrameCancellable()
-                else -> null
+                else -> Result.success(null)
             }
+            val bmp = fetchResult.getOrNull()
             if (bmp == null) {
-                if (currentCoroutineContext().job.isActive) {
+                // Only cache "no thumbnail" when the file was actually read without network/transport failure.
+                // Never poison negativeCache when SMB/remote server is disconnected!
+                if (fetchResult.isSuccess && currentCoroutineContext().job.isActive && !repository.isRecentlyUnreachable(data.connectionId)) {
                     negativeCache.add(key)
                 }
                 return@withPermit null
@@ -721,7 +750,7 @@ class RemoteMediaThumbFetcher(
         }
     }
 
-    private fun fetchRemoteAudioCover(): Bitmap? = runCatching {
+    private fun fetchRemoteAudioCover(): Result<Bitmap?> = runCatching {
         RemoteRandomAccessByteSource(
             repository = repository,
             connectionId = data.connectionId,
@@ -732,9 +761,9 @@ class RemoteMediaThumbFetcher(
             if (bytes.isEmpty()) return@use null
             decodeSampledBitmapWithExif(bytes, 256, preferRgb565 = false)
         }
-    }.getOrNull()
+    }
 
-    private suspend fun fetchRemoteVideoFrameCancellable(): Bitmap? {
+    private suspend fun fetchRemoteVideoFrameCancellable(): Result<Bitmap?> {
         val ds = RemoteMediaMetadataDataSource(
             repository = repository,
             connectionId = data.connectionId,
@@ -773,7 +802,10 @@ class RemoteMediaThumbFetcher(
                         runCatching { retriever.release() }
                         runCatching { ds.close() }
                     }
-                }.getOrNull()
+                }.let { res ->
+                    if (ds.hadTransportError) Result.failure(java.io.IOException("Remote probe transport error"))
+                    else res
+                }
             }
         } finally {
             cancelReg.dispose()

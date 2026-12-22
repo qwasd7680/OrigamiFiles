@@ -18,16 +18,19 @@ import com.origami.files.data.AlbumPaletteExtractor
 import com.origami.files.data.AppPreferences
 import com.origami.files.data.AudioLibrary
 import com.origami.files.data.AudioMetadataLoader
+import com.origami.files.data.ChunkBlockCache
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
 import com.origami.files.data.OnlineLyricCandidate
 import com.origami.files.data.OnlineLyricsMatcher
 import com.origami.files.data.ParsedLyrics
+import com.origami.files.data.PipelinedChunkStream
 import com.origami.files.data.PlaybackHistoryStore
 import com.origami.files.data.PrebufferHeadCache
 import com.origami.files.data.RemoteFiles
 import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.ResolvedAudioMetadata
+import com.origami.files.data.SmbPathUtils
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.screens.preview.codecLabel
 import com.origami.files.ui.screens.preview.mediaSource
@@ -136,6 +139,7 @@ class AudioPlaybackManager(
     private val historyStore: PlaybackHistoryStore,
     private val preferences: StateFlow<AppPreferences>,
     private val onStopRequestedFromNotification: () -> Unit = {},
+    private val onRemoteConnectionError: (String) -> Unit = {},
 ) {
     private val _state = MutableStateFlow(AudioPlayerState())
     val state: StateFlow<AudioPlayerState> = _state.asStateFlow()
@@ -157,19 +161,44 @@ class AudioPlaybackManager(
     private var tickerJob: Job? = null
     private var progressSaveJob: Job? = null
     private var resumeBannerJob: Job? = null
+    private var bufferingIndicatorJob: Job? = null
     private var trackGeneration = 0L
 
-    // Neighbor track prebuffering caches (prev & next): instant cover/palette/lyrics + 2 MB head bytes
-    private val prebufferHeadCache = PrebufferHeadCache(maxTracks = 3)
+    // Neighbor track prebuffering caches (prev, next, next+1): instant cover/palette/lyrics + 4 MB head bytes
+    // Plus a single bounded 64 MB chunk cache shared across active track seeks & M4A/ALAC moov tail warming
+    // (entries are keyed by "$connId:$normalizedPath:$length" so tracks never collide or wipe the active song).
+    private val prebufferHeadCache = PrebufferHeadCache(maxTracks = 5)
+    private val audioChunkCache = ChunkBlockCache(maxChunks = 64)
     private val metaCacheLock = Any()
     private val metaCache = object : LinkedHashMap<String, ResolvedAudioMetadata>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ResolvedAudioMetadata>?): Boolean =
-            size > 6
+            size > 8
     }
 
     private companion object {
-        const val PREBUFFER_HEAD_BYTES = 2 * 1024 * 1024 // 2 MB per neighbor track
-        const val PREBUFFER_DELAY_MS = 900L
+        const val PREBUFFER_HEAD_BYTES = 4 * 1024 * 1024 // 4 MB head per neighbor track (instant start)
+        const val PREBUFFER_DELAY_MS = 320L
+        const val BUFFERING_INDICATOR_DELAY_MS = 450L
+    }
+
+    private fun updateBufferingState(isBufferingNow: Boolean, gen: Long) {
+        if (!isBufferingNow) {
+            bufferingIndicatorJob?.cancel()
+            bufferingIndicatorJob = null
+            if (_state.value.isBuffering) {
+                _state.update { it.copy(isBuffering = false) }
+            }
+            return
+        }
+        // Debounce transient seeks & prebuffered track switches (< 450ms) so the buffering spinner
+        // only shows when a remote stream genuinely stalls on slow networks.
+        if (_state.value.isBuffering || bufferingIndicatorJob?.isActive == true) return
+        bufferingIndicatorJob = scope.launch {
+            delay(BUFFERING_INDICATOR_DELAY_MS)
+            if (gen == trackGeneration && exoPlayer?.playbackState == Player.STATE_BUFFERING) {
+                _state.update { it.copy(isBuffering = true) }
+            }
+        }
     }
 
     private fun ensurePlayer(): ExoPlayer {
@@ -189,16 +218,21 @@ class AudioPlaybackManager(
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 val buffering = playbackState == Player.STATE_BUFFERING
+                updateBufferingState(buffering, trackGeneration)
                 val rawDur = player.duration
                 _state.update {
                     it.copy(
-                        isBuffering = buffering,
                         errorMessage = if (playbackState == Player.STATE_READY) null else it.errorMessage,
                         durationMs = if (rawDur > 0L) rawDur else it.durationMs,
                     )
                 }
                 if (playbackState == Player.STATE_READY) {
                     syncNotification()
+                    val cur = _state.value
+                    val lib = cur.library
+                    if (lib != null && prebufferJob == null) {
+                        scheduleNeighborPrebuffer(gen = trackGeneration, currentIndex = cur.trackIndex, library = lib)
+                    }
                 } else if (playbackState == Player.STATE_ENDED) {
                     advanceTrack(manual = false)
                 }
@@ -249,6 +283,7 @@ class AudioPlaybackManager(
 
             override fun onPlayerError(error: PlaybackException) {
                 Log.e("AudioPlaybackManager", "onPlayerError code=${error.errorCodeName}(${error.errorCode})", error)
+                val failedTrack = _state.value.currentTrack
                 _state.update {
                     it.copy(
                         isBuffering = false,
@@ -257,6 +292,9 @@ class AudioPlaybackManager(
                     )
                 }
                 syncNotification()
+                if (failedTrack?.isRemoteSmb == true) {
+                    failedTrack.smbConnectionId?.let(onRemoteConnectionError)
+                }
             }
         }
 
@@ -441,10 +479,14 @@ class AudioPlaybackManager(
         onlineLyricsJob?.cancel()
         lyricsSearchJob?.cancel()
         prebufferJob?.cancel()
+        prebufferJob = null
         artworkDecodeJob?.cancel()
         resumeBannerJob?.cancel()
+        bufferingIndicatorJob?.cancel()
+        bufferingIndicatorJob = null
         stopTickers()
         prebufferHeadCache.clear()
+        audioChunkCache.clear()
         synchronized(metaCacheLock) { metaCache.clear() }
         _lyricsSearchState.value = OnlineLyricsSearchState()
         exoPlayer?.apply {
@@ -476,8 +518,11 @@ class AudioPlaybackManager(
         onlineLyricsJob?.cancel()
         lyricsSearchJob?.cancel()
         prebufferJob?.cancel()
+        prebufferJob = null
         artworkDecodeJob?.cancel()
         resumeBannerJob?.cancel()
+        bufferingIndicatorJob?.cancel()
+        bufferingIndicatorJob = null
         _lyricsSearchState.value = OnlineLyricsSearchState()
 
         val cachedMeta = synchronized(metaCacheLock) { metaCache[item.path] }
@@ -493,7 +538,7 @@ class AudioPlaybackManager(
         _state.update {
             it.copy(
                 currentTrack = item,
-                isBuffering = item.isRemoteSmb && prebufferHeadCache.get(item.path) == null,
+                isBuffering = false,
                 positionMs = 0L,
                 durationMs = item.durationMs ?: 0L,
                 resumeBannerMs = null,
@@ -506,6 +551,9 @@ class AudioPlaybackManager(
                 playerMetaAlbum = null,
                 hasOnlineLyricOverride = false,
             )
+        }
+        if (item.isRemoteSmb && prebufferHeadCache.get(item.path) == null) {
+            updateBufferingState(true, gen)
         }
 
         val player = ensurePlayer()
@@ -524,7 +572,13 @@ class AudioPlaybackManager(
             } else null
             if (gen != trackGeneration) return@launch
 
-            val source = mediaSource(appContext, item, remoteFiles, prebufferCache = prebufferHeadCache)
+            val source = mediaSource(
+                context = appContext,
+                item = item,
+                remoteFiles = remoteFiles,
+                prebufferCache = prebufferHeadCache,
+                chunkCache = if (item.isRemoteSmb) audioChunkCache else null,
+            )
             if (savedPosMs != null && savedPosMs >= PlaybackHistoryStore.MIN_SAVE_POSITION_MS) {
                 player.setMediaSource(source, savedPosMs)
                 _state.update { it.copy(positionMs = savedPosMs, resumeBannerMs = savedPosMs) }
@@ -582,8 +636,6 @@ class AudioPlaybackManager(
                 }
             }
         }
-
-        scheduleNeighborPrebuffer(gen = gen, currentIndex = _state.value.trackIndex, library = library)
     }
 
     private fun maybeFetchOnlineLyrics(gen: Long, item: FileItem, meta: ResolvedAudioMetadata) {
@@ -700,10 +752,14 @@ class AudioPlaybackManager(
         val tracks = _state.value.tracks
         if (tracks.size <= 1) return
         val nextIdx = (currentIndex + 1) % tracks.size
+        val next2Idx = (currentIndex + 2) % tracks.size
         val prevIdx = (currentIndex - 1 + tracks.size) % tracks.size
         val neighbors = buildList {
             if (nextIdx != currentIndex) add(tracks[nextIdx])
             if (prevIdx != currentIndex && prevIdx != nextIdx) add(tracks[prevIdx])
+            if (tracks.size > 3 && next2Idx != currentIndex && next2Idx != nextIdx && next2Idx != prevIdx) {
+                add(tracks[next2Idx])
+            }
         }
         if (neighbors.isEmpty()) return
 
@@ -711,6 +767,12 @@ class AudioPlaybackManager(
             delay(PREBUFFER_DELAY_MS)
             for (neighbor in neighbors) {
                 if (gen != trackGeneration) return@launch
+                if (neighbor.isRemoteSmb) {
+                    val connId = neighbor.smbConnectionId
+                    if (connId != null && remoteFiles[neighbor.remoteProtocol ?: RemoteProtocol.SMB].isRecentlyUnreachable(connId)) {
+                        continue
+                    }
+                }
                 val hasMeta = synchronized(metaCacheLock) { neighbor.path in metaCache }
                 if (!hasMeta) {
                     val loaded = runCatching { AudioMetadataLoader.loadForTrack(neighbor, library, remoteFiles) }.getOrNull()
@@ -740,6 +802,49 @@ class AudioPlaybackManager(
                             }
                             if (filled > 0 && gen == trackGeneration) {
                                 prebufferHeadCache.put(neighbor.path, if (filled == targetBytes) buf else buf.copyOf(filled))
+                            }
+                            // For MP4/M4A/ALAC whose moov atom may sit at EOF, also warm the tail 1-2 aligned
+                            // chunks into audioChunkCache so track switches start with zero EOF round-trip.
+                            val ext = neighbor.extension.lowercase()
+                            if ((ext == "m4a" || ext == "mp4" || ext == "alac" || ext == "mov") &&
+                                neighbor.sizeBytes > targetBytes &&
+                                gen == trackGeneration
+                            ) {
+                                val chunkSize = PipelinedChunkStream.DEFAULT_CHUNK_SIZE.toLong()
+                                val lastChunkIdx = (neighbor.sizeBytes - 1L) / chunkSize
+                                val lastChunkBytes = neighbor.sizeBytes - lastChunkIdx * chunkSize
+                                val firstTailChunkIdx = if (lastChunkBytes < 512L * 1024L && lastChunkIdx > 0L) {
+                                    lastChunkIdx - 1L
+                                } else {
+                                    lastChunkIdx
+                                }
+                                val baseKey = "$connId:${SmbPathUtils.normalize(relPath)}"
+                                val fullCacheKey = "$baseKey:${neighbor.sizeBytes}"
+                                audioChunkCache.putLength(baseKey, neighbor.sizeBytes)
+                                for (cIdx in firstTailChunkIdx..lastChunkIdx) {
+                                    if (gen != trackGeneration) break
+                                    if (audioChunkCache.get(fullCacheKey, cIdx) != null) continue
+                                    val cStart = cIdx * chunkSize
+                                    val wantBytes = minOf(chunkSize, neighbor.sizeBytes - cStart).toInt().coerceAtLeast(1)
+                                    val tailBuf = ByteArray(wantBytes)
+                                    var tailFilled = 0
+                                    repo.openProbeStreamAt(connId, relPath, cStart, chunkCache = null).use { tailStream ->
+                                        val tmp = ByteArray(64 * 1024)
+                                        while (tailFilled < wantBytes && gen == trackGeneration) {
+                                            val r = tailStream.read(tmp, 0, minOf(tmp.size, wantBytes - tailFilled))
+                                            if (r <= 0) break
+                                            System.arraycopy(tmp, 0, tailBuf, tailFilled, r)
+                                            tailFilled += r
+                                        }
+                                    }
+                                    if (tailFilled > 0 && gen == trackGeneration) {
+                                        audioChunkCache.put(
+                                            fullCacheKey,
+                                            cIdx,
+                                            if (tailFilled == wantBytes) tailBuf else tailBuf.copyOf(tailFilled),
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

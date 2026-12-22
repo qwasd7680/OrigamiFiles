@@ -687,6 +687,7 @@
     <string name="banner_remote_expired">Remote session expired. Please reopen the server.</string>
     <string name="banner_deleted_count">Deleted %1$d item(s)</string>
     <string name="banner_delete_fail">Delete failed</string>
+    <string name="banner_scan_skipped">Deleted %1$d. Skipped %2$d (changed or inaccessible).</string>
     <string name="banner_deleted_partial">Deleted %1$d item(s); %2$d failed (may be system-protected)</string>
     <string name="banner_delete_no_perm">Delete failed: grant All Files Access or enable ROOT mode</string>
     <string name="banner_root_delete_fail">ROOT delete failed: target may be read-only or busy</string>
@@ -996,10 +997,17 @@
     <string name="settings_online_lyrics_sub">Search LRCLIB &amp; NetEase for synced lyrics and translations</string>
     <string name="audio_search_lyrics">Search online lyrics</string>
     <string name="audio_search_lyrics_hint">Title or artist</string>
+    <string name="audio_translation_language">Translation language</string>
+    <string name="audio_translation_auto">Auto</string>
+    <string name="audio_translation_off">Hide translation</string>
+    <string name="audio_translation_unknown">Unspecified language</string>
     <string name="audio_switch_lyrics">Switch lyrics</string>
     <string name="audio_lyrics_restore_local">Restore local</string>
     <string name="audio_lyrics_no_results">No matching lyrics found</string>
     <string name="audio_lyrics_badge_synced">Synced</string>
     <string name="audio_lyrics_badge_word">Word</string>
     <string name="audio_lyrics_badge_trans">Trans</string>
+    <string name="player_remote_offline_hidden">Unable to connect to %1$s; its media has been removed from the list</string>
+    <string name="player_scan_done_partial_offline">Scan complete: %1$d videos, %2$d songs (%3$s offline)</string>
+    <string name="player_folder_offline">Offline · unable to connect</string>
 </resources>

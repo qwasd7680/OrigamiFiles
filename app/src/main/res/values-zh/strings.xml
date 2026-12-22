@@ -686,6 +686,7 @@
     <string name="banner_remote_expired">远程连接已失效，请重新打开服务器</string>
     <string name="banner_deleted_count">已删除 %1$d 项</string>
     <string name="banner_delete_fail">删除失败</string>
+    <string name="banner_scan_skipped">已删除 %1$d 项，跳过 %2$d 个已变化或无法访问的文件。</string>
     <string name="banner_deleted_partial">已删除 %1$d 项，%2$d 项删除失败（可能受系统保护）</string>
     <string name="banner_delete_no_perm">无法删除：权限不足，请授予所有文件权限或开启 ROOT 模式</string>
     <string name="banner_root_delete_fail">ROOT 删除失败：目标可能只读或被占用</string>
@@ -994,10 +995,17 @@
     <string name="settings_online_lyrics_sub">多来源自动匹配逐行歌词与翻译（支持缓存与手动切换）</string>
     <string name="audio_search_lyrics">在线匹配歌词</string>
     <string name="audio_search_lyrics_hint">输入歌名或歌手</string>
+    <string name="audio_translation_language">歌词翻译语言</string>
+    <string name="audio_translation_auto">自动匹配</string>
+    <string name="audio_translation_off">隐藏翻译</string>
+    <string name="audio_translation_unknown">未标注语言</string>
     <string name="audio_switch_lyrics">切换歌词</string>
     <string name="audio_lyrics_restore_local">恢复本地</string>
     <string name="audio_lyrics_no_results">未找到匹配的在线歌词</string>
     <string name="audio_lyrics_badge_synced">逐行</string>
     <string name="audio_lyrics_badge_word">逐字</string>
     <string name="audio_lyrics_badge_trans">译</string>
+    <string name="player_remote_offline_hidden">无法连接到「%1$s」，已从列表中移除其音视频</string>
+    <string name="player_scan_done_partial_offline">扫描完成：共 %1$d 个视频，%2$d 首歌曲（「%3$s」离线）</string>
+    <string name="player_folder_offline">离线 · 无法连接</string>
 </resources>

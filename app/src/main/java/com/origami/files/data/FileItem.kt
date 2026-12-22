@@ -45,7 +45,10 @@ data class FileItem(
     val copyright: String? = null,
 ) {
     val extension: String
-        get() = if (isDirectory) "" else name.substringAfterLast('.', "").lowercase()
+        get() = if (isDirectory) "" else FileCategory.extensionOf(name)
+
+    val isApkPackage: Boolean
+        get() = !isDirectory && FileCategory.isApkPackageFileName(name)
 
     val displayMediaTitle: String
         get() = mediaTitle?.takeIf { it.isNotBlank() } ?: name.substringBeforeLast('.').ifBlank { name }

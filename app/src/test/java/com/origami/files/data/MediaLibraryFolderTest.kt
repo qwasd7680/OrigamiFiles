@@ -743,4 +743,62 @@ class MediaLibraryFolderTest {
         val merged = OnlineLyricsMatcher.mergeRomanizationLines(base, roma)
         assertEquals("mo e ru", merged.lines[0].romanization)
     }
+
+    @Test
+    fun distinguishesSmbConnectUnreachableErrorsAndTracksCooldownState() {
+        assertTrue(SmbRepository.isConnectOrUnreachableError(java.net.UnknownHostException("nas.local")))
+        assertTrue(SmbRepository.isConnectOrUnreachableError(java.net.ConnectException("Connection refused")))
+        assertTrue(SmbRepository.isConnectOrUnreachableError(java.net.NoRouteToHostException("No route to host")))
+        assertTrue(SmbRepository.isConnectOrUnreachableError(java.net.SocketTimeoutException("connect timed out")))
+        assertFalse(SmbRepository.isConnectOrUnreachableError(RuntimeException("STATUS_OBJECT_NAME_NOT_FOUND")))
+        assertFalse(SmbRepository.isConnectOrUnreachableError(kotlinx.coroutines.CancellationException("cancelled")))
+
+        val repo = SmbRepository()
+        assertFalse(repo.isRecentlyUnreachable("nas-1"))
+        repo.markUnreachable("nas-1")
+        assertTrue(repo.isRecentlyUnreachable("nas-1"))
+        repo.clearUnreachable("nas-1")
+        assertFalse(repo.isRecentlyUnreachable("nas-1"))
+        repo.markUnreachable("nas-1")
+        repo.resetAllSessionsForNetworkChange()
+        assertFalse(repo.isRecentlyUnreachable("nas-1"))
+    }
+
+    @Test
+    fun chunkBlockCachePersistsFileLengthsAndSharesMultiTrackChunksSafely() {
+        val cache = ChunkBlockCache(maxChunks = 3)
+        val trackAKey = "smb-1:/music/a.m4a"
+        val trackBKey = "smb-1:/music/b.m4a"
+        cache.putLength(trackAKey, 30_000_000L)
+        cache.putLength(trackBKey, 42_000_000L)
+        cache.putLength("ignored", 0L)
+        assertEquals(30_000_000L, cache.getLength(trackAKey))
+        assertEquals(42_000_000L, cache.getLength(trackBKey))
+        assertNull(cache.getLength("ignored"))
+
+        cache.put("$trackAKey:30000000", 0L, byteArrayOf(1, 2))
+        cache.put("$trackAKey:30000000", 1L, byteArrayOf(3, 4))
+        cache.put("$trackBKey:42000000", 40L, byteArrayOf(9, 9))
+        // Touch chunk 0 of track A so chunk 1 becomes LRU
+        assertNotNull(cache.get("$trackAKey:30000000", 0L))
+        // Adding a 4th chunk evicts LRU (track A chunk 1), keeping track A chunk 0 & track B tail
+        cache.put("$trackBKey:42000000", 41L, byteArrayOf(8, 8))
+        assertNotNull(cache.get("$trackAKey:30000000", 0L))
+        assertNull(cache.get("$trackAKey:30000000", 1L))
+        assertNotNull(cache.get("$trackBKey:42000000", 40L))
+        assertNotNull(cache.get("$trackBKey:42000000", 41L))
+
+        cache.clear()
+        assertNull(cache.getLength(trackAKey))
+        assertNull(cache.get("$trackAKey:30000000", 0L))
+
+        val headCache = PrebufferHeadCache(maxTracks = 2)
+        headCache.put("/a.flac", byteArrayOf(1))
+        headCache.put("/b.flac", byteArrayOf(2))
+        assertNotNull(headCache.get("/a.flac"))
+        headCache.put("/c.flac", byteArrayOf(3))
+        assertNotNull(headCache.get("/a.flac"))
+        assertNull(headCache.get("/b.flac"))
+        assertNotNull(headCache.get("/c.flac"))
+    }
 }

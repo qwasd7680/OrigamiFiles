@@ -50,6 +50,7 @@ data class AppPreferences(
     val playerModeEnabled: Boolean = false,
     val playerFilterShortAudio: Boolean = true,
     val onlineLyricsEnabled: Boolean = true,
+    val lyricTranslation: String = "auto",
     val mediaLibraryFolders: List<MediaLibraryFolder> = emptyList(),
     val playerHomeCardOrder: List<PlayerHomeCardId> = DefaultPlayerHomeCardOrder,
     val playerHiddenCards: Set<PlayerHomeCardId> = emptySet(),
@@ -85,6 +86,7 @@ class PreferencesRepository(private val context: Context) {
         val PINNED_FOLDERS = stringPreferencesKey("pinned_folders_tsv")
         val PLAYER_MODE = booleanPreferencesKey("player_mode_enabled")
         val PLAYER_FILTER_SHORT_AUDIO = booleanPreferencesKey("player_filter_short_audio")
+        val LYRIC_TRANSLATION = stringPreferencesKey("lyric_translation")
         val ONLINE_LYRICS_ENABLED = booleanPreferencesKey("online_lyrics_enabled")
         val MEDIA_LIBRARY_FOLDERS = stringPreferencesKey("media_library_folders_tsv")
         val PLAYER_HOME_ORDER = stringPreferencesKey("player_home_order")
@@ -144,6 +146,7 @@ class PreferencesRepository(private val context: Context) {
             pinnedFolders = PinnedFolderStore.decode(prefs[Keys.PINNED_FOLDERS]),
             playerModeEnabled = prefs[Keys.PLAYER_MODE] ?: false,
             playerFilterShortAudio = prefs[Keys.PLAYER_FILTER_SHORT_AUDIO] ?: true,
+            lyricTranslation = prefs[Keys.LYRIC_TRANSLATION] ?: "auto",
             onlineLyricsEnabled = prefs[Keys.ONLINE_LYRICS_ENABLED] ?: true,
             mediaLibraryFolders = MediaLibraryFolderStore.decode(prefs[Keys.MEDIA_LIBRARY_FOLDERS]),
             playerHomeCardOrder = rawPlayerOrder + missingPlayer,
@@ -244,6 +247,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setPlayerFilterShortAudio(enabled: Boolean) {
         context.dataStore.edit { it[Keys.PLAYER_FILTER_SHORT_AUDIO] = enabled }
+    }
+
+    suspend fun setLyricTranslation(language: String) {
+        context.dataStore.edit { it[Keys.LYRIC_TRANSLATION] = language }
     }
 
     suspend fun setOnlineLyricsEnabled(enabled: Boolean) {

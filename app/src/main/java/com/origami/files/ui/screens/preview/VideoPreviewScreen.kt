@@ -995,6 +995,8 @@ private fun VideoSurface(
         if (state.buffering && error == null) LoadingIndicator(Modifier.align(Alignment.Center))
         if (error != null) {
             val ctx = LocalContext.current
+            val detailsLabel = stringResource(R.string.video_error_details_label)
+            val copiedMessage = stringResource(R.string.video_error_copied)
             Column(
                 Modifier
                     .align(Alignment.Center)
@@ -1033,8 +1035,8 @@ private fun VideoSurface(
                         TextButton(
                             onClick = {
                                 val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.setPrimaryClip(ClipData.newPlainText(ctx.getString(R.string.video_error_details_label), state.errorTrace))
-                                Toast.makeText(ctx, ctx.getString(R.string.video_error_copied), Toast.LENGTH_SHORT).show()
+                                cm.setPrimaryClip(ClipData.newPlainText(detailsLabel, state.errorTrace))
+                                Toast.makeText(ctx, copiedMessage, Toast.LENGTH_SHORT).show()
                             },
                         ) {
                             Text(stringResource(R.string.video_copy_details), color = Color.White.copy(alpha = 0.9f))

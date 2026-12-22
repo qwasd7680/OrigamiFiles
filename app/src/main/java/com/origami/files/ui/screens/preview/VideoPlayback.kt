@@ -28,6 +28,7 @@ import androidx.media3.exoplayer.mediacodec.SynchronousMediaCodecAdapter
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.extractor.DefaultExtractorsFactory
+import com.origami.files.data.ChunkBlockCache
 import com.origami.files.data.FileItem
 import com.origami.files.data.PrebufferHeadCache
 import com.origami.files.data.RemoteFiles
@@ -92,15 +93,34 @@ internal fun newMediaPlayer(
                 DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
             },
         )
-    val loadControl = DefaultLoadControl.Builder()
-        .setBufferDurationsMs(
-            /* minBufferMs = */ 20_000,
-            /* maxBufferMs = */ 60_000,
-            /* bufferForPlaybackMs = */ 1_500,
-            /* bufferForPlaybackAfterRebufferMs = */ 3_000,
-        )
-        .setPrioritizeTimeOverSizeThresholds(true)
-        .build()
+    val loadControl = if (preferExtensionDecoders) {
+        // Audio playback: keep a 3-minute back-buffer + 3-minute forward buffer and ultra-low
+        // resume thresholds so clicking any lyric line (forward or backward) seeks instantaneously
+        // from RAM with zero SMB rebuffering.
+        DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 30_000,
+                /* maxBufferMs = */ 180_000,
+                /* bufferForPlaybackMs = */ 250,
+                /* bufferForPlaybackAfterRebufferMs = */ 400,
+            )
+            .setBackBuffer(
+                /* backBufferDurationMs = */ 180_000,
+                /* retainBackBufferFromKeyframe = */ false,
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+    } else {
+        DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 20_000,
+                /* maxBufferMs = */ 60_000,
+                /* bufferForPlaybackMs = */ 1_200,
+                /* bufferForPlaybackAfterRebufferMs = */ 2_000,
+            )
+            .setPrioritizeTimeOverSizeThresholds(true)
+            .build()
+    }
     val audioAttributes = AudioAttributes.Builder()
         .setUsage(C.USAGE_MEDIA)
         .setContentType(if (preferExtensionDecoders) C.AUDIO_CONTENT_TYPE_MUSIC else C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -127,6 +147,7 @@ internal fun mediaSource(
     remoteFiles: RemoteFiles,
     library: VideoLibrary? = null,
     prebufferCache: PrebufferHeadCache? = null,
+    chunkCache: ChunkBlockCache? = null,
 ): MediaSource {
     val sidecars = library?.subtitlesFor(item).orEmpty().associateBy { it.mediaUri() }
     val configs = sidecars.map { (uri, file) ->
@@ -149,8 +170,15 @@ internal fun mediaSource(
     val extractors = DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true)
     val factory = if (item.isRemoteSmb) {
         val remote = remoteFiles[item.remoteProtocol ?: RemoteProtocol.SMB]
+        val resolvedChunkCache = chunkCache ?: ChunkBlockCache(maxChunks = if (library == null) 48 else 12)
         DefaultMediaSourceFactory(
-            RemoteMediaDataSource.Factory(remote, item, sidecars, prebufferCache = prebufferCache),
+            RemoteMediaDataSource.Factory(
+                remote,
+                item,
+                sidecars,
+                chunkCache = resolvedChunkCache,
+                prebufferCache = prebufferCache,
+            ),
             extractors,
         )
     } else DefaultMediaSourceFactory(context, extractors)

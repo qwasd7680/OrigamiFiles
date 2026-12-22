@@ -195,6 +195,10 @@ internal class SettingsController(
         }
     }
 
+    fun setLyricTranslation(language: String) {
+        scope.launch { preferencesRepository.setLyricTranslation(language) }
+    }
+
     fun setOnlineLyricsEnabled(enabled: Boolean) {
         scope.launch {
             preferencesRepository.setOnlineLyricsEnabled(enabled)

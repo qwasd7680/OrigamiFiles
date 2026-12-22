@@ -88,12 +88,12 @@ fun StorageInsightSheet(
     onRescan: () -> Unit,
     onOpenItem: (FileItem, List<FileItem>) -> Unit,
     onShowDetails: (FileItem) -> Unit,
-    onDeletePaths: (List<String>) -> Unit,
+    onDeleteScanned: (List<FileItem>, StorageInsightKind) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedPaths by remember(kind) { mutableStateOf(emptySet<String>()) }
-    var showConfirmDelete by remember { mutableStateOf(false) }
+    var pendingDeletion by remember(kind) { mutableStateOf<List<FileItem>?>(null) }
 
     LaunchedEffect(items) {
         if (selectedPaths.isNotEmpty()) {
@@ -106,9 +106,10 @@ fun StorageInsightSheet(
     }
 
     val totalBytes = remember(items) { items.sumOf { it.sizeBytes } }
-    val selectedBytes = remember(items, selectedPaths) {
-        items.filter { it.path in selectedPaths }.sumOf { it.sizeBytes }
+    val selectedItems = remember(items, selectedPaths) {
+        if (selectedPaths.isEmpty()) emptyList() else items.filter { it.path in selectedPaths }
     }
+    val selectedBytes = remember(selectedItems) { selectedItems.sumOf { it.sizeBytes } }
     val allSelected = items.isNotEmpty() && selectedPaths.size == items.size
 
     ModalBottomSheet(
@@ -312,8 +313,8 @@ fun StorageInsightSheet(
                             Column {
                                 Spacer(Modifier.height(AppSpace.space8))
                                 Button(
-                                    onClick = { showConfirmDelete = true },
-                                    enabled = !isDeleting && selectedPaths.isNotEmpty(),
+                                    onClick = { pendingDeletion = selectedItems },
+                                    enabled = !isDeleting && selectedItems.isNotEmpty(),
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = AppTheme.status.destructive,
                                         contentColor = Color.White,
@@ -345,19 +346,18 @@ fun StorageInsightSheet(
         }
     }
 
-    if (showConfirmDelete) {
+    pendingDeletion?.let { toDelete ->
         AlertDialog(
-            onDismissRequest = { showConfirmDelete = false },
+            onDismissRequest = { pendingDeletion = null },
             shape = AppShapes.Alert,
-            title = { Text(stringResource(R.string.insight_confirm_title, selectedPaths.size)) },
-            text = { Text(stringResource(R.string.insight_confirm_msg, FileFormatters.formatBytes(selectedBytes))) },
+            title = { Text(stringResource(R.string.insight_confirm_title, toDelete.size)) },
+            text = { Text(stringResource(R.string.insight_confirm_msg, FileFormatters.formatBytes(toDelete.sumOf { it.sizeBytes }))) },
             confirmButton = {
                 Button(
                     onClick = {
-                        val toDelete = selectedPaths.toList()
                         selectedPaths = emptySet()
-                        showConfirmDelete = false
-                        onDeletePaths(toDelete)
+                        pendingDeletion = null
+                        onDeleteScanned(toDelete, kind)
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = AppTheme.status.destructive,
@@ -367,7 +367,7 @@ fun StorageInsightSheet(
                 ) { Text(stringResource(R.string.insight_clean_btn)) }
             },
             dismissButton = {
-                TextButton(onClick = { showConfirmDelete = false }) { Text(stringResource(R.string.common_cancel)) }
+                TextButton(onClick = { pendingDeletion = null }) { Text(stringResource(R.string.common_cancel)) }
             },
         )
     }

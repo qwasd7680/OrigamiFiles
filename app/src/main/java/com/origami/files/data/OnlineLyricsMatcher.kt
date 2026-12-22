@@ -46,7 +46,7 @@ data class OnlineLyricCandidate(
     val hasSynced: Boolean get() = hasWordTiming || !syncedLyrics.isNullOrBlank()
     val hasWordTiming: Boolean get() = !wordLyrics.isNullOrBlank()
     val hasTranslation: Boolean get() = !translationLyrics.isNullOrBlank() ||
-        (wordLyrics?.contains("x-translation", ignoreCase = true) == true)
+        wordLyrics?.let { TtmlLyrics.hasTranslationTrack(it) } == true
     val hasAnyLyrics: Boolean get() = hasWordTiming || hasSynced || !plainLyrics.isNullOrBlank()
 
     fun toParsedLyrics(): ParsedLyrics {
@@ -208,7 +208,7 @@ class OnlineLyricsMatcher(context: Context) {
     }
 
     companion object {
-        private const val USER_AGENT = "OrigamiFiles/1.2.0 (https://github.com/qwasd7680/OrigamiFiles)"
+        private const val USER_AGENT = "OrigamiFiles/1.3.0 (https://github.com/qwasd7680/OrigamiFiles)"
         private const val TRANSLATION_ALIGN_WINDOW_MS = 350L
 
         /**
@@ -526,7 +526,7 @@ class OnlineLyricsMatcher(context: Context) {
                             httpClient.newCall(req).execute().use { resp ->
                                 if (!resp.isSuccessful) return@use null
                                 val body = resp.body?.string().orEmpty()
-                                if (body.contains("<p", ignoreCase = true) && body.contains("begin=\"", ignoreCase = true)) {
+                                if (TtmlLyrics.hasTimedParagraph(body)) {
                                     body
                                 } else {
                                     null
@@ -543,8 +543,8 @@ class OnlineLyricsMatcher(context: Context) {
                     val romaLrcText = neData?.get(3)
 
                     if (ttmlText != null) {
-                        val hasInlineTrans = ttmlText.contains("x-translation", ignoreCase = true)
-                        val hasInlineRoman = ttmlText.contains("x-roman", ignoreCase = true)
+                        val hasInlineTrans = TtmlLyrics.hasTranslationTrack(ttmlText)
+                        val hasInlineRoman = TtmlLyrics.hasRomanizationTrack(ttmlText)
                         val amllScore = LyricsMatchScorer.scoreCandidate(
                             targetTitle = targetTitle,
                             targetArtist = targetArtist,

@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.origami.files.ui.theme.FileCategory
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -480,9 +481,21 @@ internal class PreviewController(
             }
             FileCategory.APK -> {
                 previewJob = scope.launch {
-                    val meta = storageRepository.readApkInfo(item.path)
+                    if (FileCategory.isApk1FileName(item.name)) {
+                        showBanner(AppStrings.get(R.string.banner_preparing_open, item.name), BannerTone.INFO)
+                    }
+                    val prepared = try {
+                        storageRepository.prepareApk(item)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        showBanner(AppStrings.get(R.string.banner_prepare_fail, error.message ?: item.name), BannerTone.ERROR)
+                        return@launch
+                    }
+                    val meta = storageRepository.readApkInfo(prepared.path)
+                    ensureActive()
                     closeInsight()
-                    _activePreview.value = PreviewRequest.Apk(item, meta)
+                    _activePreview.value = PreviewRequest.Apk(prepared, meta)
                 }
             }
             else -> {

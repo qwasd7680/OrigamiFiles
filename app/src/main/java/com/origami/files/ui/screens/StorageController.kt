@@ -11,7 +11,6 @@ import com.origami.files.data.StorageScanPruner
 import com.origami.files.data.StorageScanResult
 import com.origami.files.data.StorageVolumeInfo
 import java.io.File
-import java.util.Collections
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,7 +26,7 @@ internal class StorageController(
     private val scope: CoroutineScope,
     private val storageRepository: StorageRepository,
     private val showBanner: (String, BannerTone) -> Unit,
-    private val pruneDeletedFromState: (List<String>) -> Unit,
+    private val pruneDeletedFromState: suspend (List<String>) -> Unit,
 ) {
     private val _volumes = MutableStateFlow<List<StorageVolumeInfo>>(emptyList())
     val volumes: StateFlow<List<StorageVolumeInfo>> = _volumes.asStateFlow()
@@ -41,7 +40,7 @@ internal class StorageController(
     private val _isScanning = MutableStateFlow(false)
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
-    private val deletedPathsDuringScan = Collections.synchronizedSet(HashSet<String>())
+    private val deletedPathsDuringScan = mutableSetOf<String>()
 
     private val _scanResult = MutableStateFlow<StorageScanResult?>(null)
     val scanResult: StateFlow<StorageScanResult?> = _scanResult.asStateFlow()
@@ -50,6 +49,7 @@ internal class StorageController(
     val activeInsightKind: StateFlow<StorageInsightKind?> = _activeInsightKind.asStateFlow()
 
     private var refreshJob: Job? = null
+    private var scanJob: Job? = null
     fun openStorageInsight(kind: StorageInsightKind) {
         _activeInsightKind.value = kind
         val cached = _scanResult.value
@@ -92,18 +92,19 @@ internal class StorageController(
 
     fun triggerStorageScan() {
         if (_isScanning.value) return
-        scope.launch {
+        scanJob = scope.launch {
             deletedPathsDuringScan.clear()
             _isScanning.value = true
             val started = System.nanoTime()
             val rawResult = storageRepository.runQuickScan()
             val elapsed = (System.nanoTime() - started) / 1_000_000L
             if (elapsed < 900L) delay(900L - elapsed)
-            val deletedSnapshot = synchronized(deletedPathsDuringScan) { deletedPathsDuringScan.toList() }
-            val result = if (deletedSnapshot.isNotEmpty()) {
-                StorageScanPruner.prune(rawResult, deletedSnapshot)
-            } else {
-                rawResult
+            var result = rawResult
+            // Drain deletions that arrive while the previous batch is being filtered.
+            while (deletedPathsDuringScan.isNotEmpty()) {
+                val batch = deletedPathsDuringScan.toSet()
+                deletedPathsDuringScan.clear()
+                result = withContext(Dispatchers.Default) { StorageScanPruner.pruneNormalized(result, batch) }
             }
             _scanResult.value = result
             _isScanning.value = false
@@ -114,14 +115,28 @@ internal class StorageController(
         }
     }
 
-
-    fun prune(deleted: List<String>) {
+    suspend fun prune(deleted: Set<String>) {
         if (_isScanning.value) deletedPathsDuringScan.addAll(deleted)
-        _scanResult.update { current -> current?.let { StorageScanPruner.prune(it, deleted) } }
-        _recentFiles.update { current -> StorageScanPruner.pruneItems(current, deleted) }
+        withContext(Dispatchers.Default) {
+            _scanResult.update { current -> current?.let { StorageScanPruner.pruneNormalized(it, deleted) } }
+            _recentFiles.update { current -> StorageScanPruner.pruneNormalizedItems(current, deleted) }
+        }
     }
 
-    fun rename(path: String, newName: String) {
-        _scanResult.update { current -> current?.let { StorageScanPruner.renameInScan(it, path, newName) } }
+    fun rename(item: FileItem, newName: String) {
+        if (_scanResult.value == null && !_isScanning.value) return
+        val root = StorageScanPruner.normalizePath(storageRepository.primaryRootPath())
+        if (!StorageScanPruner.normalizePath(item.path).startsWith("$root/")) return
+        _scanResult.update { current ->
+            current?.let {
+                StorageScanPruner.renameInScan(it, item.path, newName, item, storageRepository::guessMimeType)
+            }
+        }
+        // A traversal in flight may already have visited the old path.
+        if (_isScanning.value) {
+            scanJob?.cancel()
+            _isScanning.value = false
+            triggerStorageScan()
+        }
     }
 }

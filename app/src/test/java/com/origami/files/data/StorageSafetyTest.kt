@@ -141,4 +141,33 @@ class StorageSafetyTest {
         assertEquals(HostKeyRepository.OK, known.check("host", key))
         assertEquals(HostKeyRepository.CHANGED, known.check("host", byteArrayOf(2)))
     }
+
+    @Test fun cleanupDoesNotRemoveChangedFilesOrReplacementDirectories() {
+        val file = tmp.newFile("sample.tmp").apply { writeText("a") }
+        val item = FileItem(file.path, file.name, false, file.length(), file.lastModified())
+        val kind = StorageInsightKind.CLEANABLE
+        assertFalse(StorageScanPruner.deleteIfUnchanged(item.copy(lastModifiedMs = 0), kind))
+        assertFalse(StorageScanPruner.deleteIfUnchanged(item, StorageInsightKind.LARGE_FILES))
+        file.appendText("b")
+        assertFalse(StorageScanPruner.deleteIfUnchanged(item, kind))
+        assertTrue(StorageScanPruner.deleteIfUnchanged(item.copy(sizeBytes = 2, lastModifiedMs = file.lastModified()), kind))
+        assertTrue(file.mkdir())
+        val child = File(file, "keep").apply { writeText("safe") }
+        assertFalse(StorageScanPruner.deleteIfUnchanged(item, kind))
+        assertEquals("safe", child.readText())
+    }
+
+    @Test fun copyAndMoveKeepCompoundApkSuffixOnConflict() {
+        val src = tmp.newFile("app.APK.1").apply { writeText("new") }
+        val out = tmp.newFolder("out")
+        File(out, src.name).writeText("existing")
+        io.copyOrMove(listOf(src.path), out, move = false)
+        io.copyOrMove(listOf(src.path), out, move = true)
+        assertEquals("existing", File(out, src.name).readText())
+        for (i in 1..2) {
+            val copy = File(out, "app ($i).APK.1")
+            assertEquals("new", copy.readText())
+            assertTrue(com.origami.files.ui.theme.FileCategory.isApkPackageFileName(copy.name))
+        }
+    }
 }

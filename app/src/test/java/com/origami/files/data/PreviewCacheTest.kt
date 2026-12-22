@@ -69,4 +69,31 @@ class PreviewCacheTest {
         assertTrue(archive.exists())
         assertTrue(entry.exists())
     }
+
+    @Test fun apkUsesContentEvenWhenSizeAndTimestampStayTheSame() = runBlocking {
+        val cache = PreviewCache(tmp.newFolder("cache"))
+        val source = tmp.newFile("app.apk.1").apply { writeText("release-A") }
+        val time = source.lastModified()
+        val first = cache.stageApk(source)
+        source.writeText("release-B")
+        assertTrue(source.setLastModified(time))
+        val second = cache.stageApk(source)
+        assertNotEquals(first, second)
+        assertEquals("app.apk", second.name)
+        assertEquals("release-A", first.readText())
+        assertEquals("release-B", second.readText())
+        assertTrue(source.setLastModified(time + 10000))
+        assertEquals(second, cache.stageApk(source))
+    }
+
+    @Test fun mixedCaseApkGetsCanonicalNameAndConcurrentOpensShareOneFile() = runBlocking {
+        val root = tmp.newFolder("staged")
+        val cache = PreviewCache(root)
+        val source = tmp.newFile("app.APK.1").apply { writeText("content") }
+        val copies = List(3) { async { cache.stageApk(source) } }.awaitAll()
+        assertEquals(1, copies.distinct().size)
+        assertEquals("app.apk", copies.first().name)
+        assertEquals(1, root.walkTopDown().count { it.isFile })
+        assertEquals("content", source.readText())
+    }
 }

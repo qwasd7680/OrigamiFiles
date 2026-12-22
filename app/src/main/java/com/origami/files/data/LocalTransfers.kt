@@ -2,6 +2,7 @@ package com.origami.files.data
 
 import com.origami.files.R
 import com.origami.files.i18n.AppStrings
+import com.origami.files.ui.theme.FileCategory
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
@@ -46,7 +47,11 @@ internal class StagedOutput(val desired: File) : AutoCloseable {
         private val lock = Any()
 
         private fun availableName(parent: File, name: String): File {
-            val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+            val dot = if (FileCategory.isApk1FileName(name)) {
+                name.length - FileCategory.extensionOf(name).length - 1
+            } else {
+                name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+            }
             var target = File(parent, name)
             var index = 1
             while (Files.exists(target.toPath(), NOFOLLOW_LINKS)) {

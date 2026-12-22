@@ -252,7 +252,7 @@ fun OrigamiApp(
                                     onCheckUpdate = { viewModel.checkForUpdates(openAboutIfAvailable = false) },
                                     onDownloadUpdate = viewModel::downloadAndInstallUpdate,
                                     onCancelDownload = viewModel::cancelUpdateDownload,
-                                    onInstallUpdate = viewModel::installDownloadedUpdate,
+                                    onInstallUpdate = viewModel::installPackage,
                                     onOpenUrl = viewModel::openExternalUrl,
                                     onCopyText = viewModel::copyTextToSystemClipboard,
                                     bottomPadding = contentBottomPadding,
@@ -353,6 +353,7 @@ fun OrigamiApp(
                                     browse = playerState.videoBrowse,
                                     scanProgress = playerState.scanProgress,
                                     mediaFolders = prefs.mediaLibraryFolders,
+                                    offlineServerIds = playerState.offlineServerIds,
                                     onSelectSource = viewModel.playerLibrary::selectVideoSource,
                                     onSearchQueryChange = viewModel.playerLibrary::setVideoSearchQuery,
                                     onScanAll = viewModel.playerLibrary::scanAllFolders,
@@ -419,6 +420,7 @@ fun OrigamiApp(
                                     browse = playerState.musicBrowse,
                                     scanProgress = playerState.scanProgress,
                                     mediaFolders = prefs.mediaLibraryFolders,
+                                    offlineServerIds = playerState.offlineServerIds,
                                     playlists = playerState.playlists,
                                     allMusicTracks = playerState.allMusic,
                                     activeTrackPath = audioState.currentTrack?.path,
@@ -612,6 +614,8 @@ fun OrigamiApp(
                                 is PreviewRequest.Media -> MediaPreviewScreen(
                                     audioManager = viewModel.audioPlayer,
                                     keepAliveOnClose = playerMode,
+                                    lyricTranslation = prefs.lyricTranslation,
+                                    onLyricTranslationChange = viewModel.settings::setLyricTranslation,
                                     onClose = closeCurrentPreview,
                                     onOpenExternal = if (!playerMode) {
                                         { audio ->
@@ -669,7 +673,7 @@ fun OrigamiApp(
                     ApkPreviewSheet(
                         item = apkPreview.item,
                         metadata = apkPreview.metadata,
-                        onInstall = { viewModel.storageRepository.installApk(apkPreview.item.path) },
+                        onInstall = { viewModel.installPackage(apkPreview.item.path) },
                         onDismiss = viewModel.previews::closePreview,
                     )
                 }
@@ -725,6 +729,7 @@ fun OrigamiApp(
                         pickerState = playerState.folderPicker,
                         savedFolders = prefs.mediaLibraryFolders,
                         folderCounts = playerState.folderCounts,
+                        offlineServerIds = playerState.offlineServerIds,
                         remoteServers = prefs.smbConnections,
                         onSwitchMode = viewModel.playerLibrary::switchPickerMode,
                         onSelectServer = viewModel.playerLibrary::selectPickerServer,
@@ -774,7 +779,11 @@ fun OrigamiApp(
                             { viewModel.connections.downloadSmbFile(item) }
                         } else null,
                         onRename = { viewModel.renameItem(item, it) },
-                        onDelete = { viewModel.deletePaths(listOf(item.path)) },
+                        onDelete = {
+                            val kind = activeInsightKind
+                            if (kind != null) viewModel.deleteScanned(listOf(item), kind)
+                            else viewModel.deletePaths(listOf(item.path))
+                        },
                         onExtractZip = { viewModel.extractZipItem(item) },
                         onCopyPath = { viewModel.copyTextToSystemClipboard(viewModel.getApplication<android.app.Application>().getString(R.string.detail_path), item.path) },
                         onDismiss = viewModel.details::dismissDetails,
@@ -806,7 +815,7 @@ fun OrigamiApp(
                         onRescan = viewModel.dashboard::triggerStorageScan,
                         onOpenItem = viewModel.previews::openFileItem,
                         onShowDetails = viewModel.details::showDetails,
-                        onDeletePaths = viewModel::deletePaths,
+                        onDeleteScanned = viewModel::deleteScanned,
                         onDismiss = viewModel.dashboard::closeStorageInsight,
                     )
                 }

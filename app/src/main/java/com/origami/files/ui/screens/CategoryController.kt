@@ -48,11 +48,17 @@ internal class CategoryController(
         reload()
     }
 
-    fun prune(deleted: List<String>) {
+    suspend fun prune(deleted: Set<String>) {
         categoryLoadJob?.cancel()
         _categoryLoading.value = false
-        snapshot = snapshot?.let { StorageScanPruner.pruneItems(it, deleted) }
-        _categoryFiles.update { StorageScanPruner.pruneItems(it, deleted) }
+        val before = snapshot
+        snapshot = null // Searches started during filtering must not reuse the old entries.
+        val previousJob = categoryLoadJob
+        val filtered = withContext(Dispatchers.Default) {
+            _categoryFiles.update { StorageScanPruner.pruneNormalizedItems(it, deleted) }
+            before?.let { StorageScanPruner.pruneNormalizedItems(it, deleted) }
+        }
+        if (categoryLoadJob === previousJob) snapshot = filtered
     }
 
     fun reload() {

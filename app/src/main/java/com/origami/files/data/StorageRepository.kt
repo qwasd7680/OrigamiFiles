@@ -94,6 +94,7 @@ class StorageRepository(private val context: Context) {
             "tar" to "application/x-tar",
             "gz" to "application/gzip",
             "apk" to "application/vnd.android.package-archive",
+            "apk.1" to "application/vnd.android.package-archive",
             // Text & code
             "md" to "text/markdown",
             "markdown" to "text/markdown",
@@ -110,10 +111,8 @@ class StorageRepository(private val context: Context) {
             "log" to "text/plain",
         )
 
-        fun guessCanonicalMimeType(name: String): String? {
-            val ext = name.substringAfterLast('.', "").lowercase()
-            return CANONICAL_MIME_MAP[ext]
-        }
+        fun guessCanonicalMimeType(name: String): String? =
+            CANONICAL_MIME_MAP[FileCategory.extensionOf(name)]
     }
 
     fun hasAllFilesAccess(): Boolean {
@@ -384,13 +383,18 @@ class StorageRepository(private val context: Context) {
     }
 
     suspend fun loadRecentFiles(limit: Int = 10): List<FileItem> = withContext(Dispatchers.IO) {
-        val result = mutableListOf<FileItem>()
+        if (limit <= 0) return@withContext emptyList()
         val ordered = hasAllFilesAccess()
-        visitFiles(recent = true) { path, name, cat, size, modified, mime ->
-            result.add(FileItem(path, name, false, size, modified, cat, mimeType = mime ?: guessMimeType(name)))
-            !ordered || result.size < limit
+        val result = RecentFiles(limit)
+        var visited = 0
+        visitFiles(recent = true, indexed = ordered) { path, name, cat, size, modified, mime ->
+            result.offer(modified) {
+                FileItem(path, name, false, size, modified, cat, mimeType = mime ?: guessMimeType(name))
+            }
+            visited++
+            !ordered || visited < limit
         }
-        result.sortedByDescending { it.lastModifiedMs }.take(limit)
+        result.newestFirst()
     }
 
     // Stream summaries without retaining one FileItem per indexed file.
@@ -399,6 +403,7 @@ class StorageRepository(private val context: Context) {
         query: String = "",
         summaryOnly: Boolean = false,
         recent: Boolean = false,
+        indexed: Boolean = hasAllFilesAccess(),
         visit: (String, String, FileCategory, Long, Long, String?) -> Boolean,
     ) {
         val job = currentCoroutineContext()
@@ -407,7 +412,7 @@ class StorageRepository(private val context: Context) {
             val cat = FileCategory.fromFileName(name, false)
             return cat.takeIf { category == null || cat == category }
         }
-        if (!hasAllFilesAccess()) {
+        if (!indexed) {
             for (file in File(primaryRootPath()).walkTopDown().onEnter { !java.nio.file.Files.isSymbolicLink(it.toPath()) }) {
                 job.ensureActive()
                 if (!file.isFile) continue
@@ -460,7 +465,6 @@ class StorageRepository(private val context: Context) {
         var apkCount = 0
         var apkBytes = 0L
         var emptyFolders = 0
-        val largeThreshold = 50L * 1024L * 1024L
 
         runCatching {
             val pending = ArrayDeque<File>()
@@ -475,11 +479,9 @@ class StorageRepository(private val context: Context) {
                     pending.addAll(children)
                 } else {
                     val len = file.length()
-                    val lower = file.name.lowercase()
-                    val isLarge = len >= largeThreshold
-                    val isTemp = lower.endsWith(".tmp") || lower.endsWith(".log") || lower.endsWith(".bak") || lower.endsWith(".cache")
-                    val isApk = lower.endsWith(".apk")
-                    if (isLarge || isTemp || isApk) {
+                    val isLarge = len >= StorageScanPruner.LARGE_THRESHOLD
+                    val cleanable = StorageScanPruner.isCleanable(file.name)
+                    if (isLarge || cleanable) {
                         val item = FileItem(
                             path = file.absolutePath,
                             name = file.name,
@@ -493,14 +495,15 @@ class StorageRepository(private val context: Context) {
                             largeList.add(item)
                             largeBytes += len
                         }
-                        if (isTemp) {
+                        if (cleanable) {
                             cleanableList.add(item)
-                            tempCount++
-                            tempBytes += len
-                        } else if (isApk) {
-                            cleanableList.add(item)
-                            apkCount++
-                            apkBytes += len
+                            if (item.isApkPackage) {
+                                apkCount++
+                                apkBytes += len
+                            } else {
+                                tempCount++
+                                tempBytes += len
+                            }
                         }
                     }
                 }
@@ -561,6 +564,18 @@ class StorageRepository(private val context: Context) {
         val deletedPaths: List<String>,
         val failedPaths: List<String>,
     )
+
+    suspend fun deleteScanned(items: List<FileItem>, kind: StorageInsightKind): DeleteOutcome =
+        withContext(Dispatchers.IO) {
+            val deleted = mutableListOf<String>()
+            val skipped = mutableListOf<String>()
+            for (item in items) {
+                currentCoroutineContext().ensureActive()
+                val removed = runCatching { StorageScanPruner.deleteIfUnchanged(item, kind) }.getOrDefault(false)
+                if (removed) deleted.add(item.path) else skipped.add(item.path)
+            }
+            DeleteOutcome(deleted, skipped)
+        }
 
     suspend fun deletePaths(paths: List<String>): DeleteOutcome = withContext(Dispatchers.IO) {
         val deleted = mutableListOf<String>()
@@ -646,16 +661,27 @@ class StorageRepository(private val context: Context) {
         }.getOrDefault(emptyList())
     }
 
+    private fun readPackageInfo(path: String, flags: Int) = runCatching {
+        val pm = context.packageManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageArchiveInfo(path, PackageManager.PackageInfoFlags.of(flags.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageArchiveInfo(path, flags)
+        }
+    }.getOrNull()
+
+    suspend fun prepareApk(item: FileItem): FileItem {
+        if (!FileCategory.isApk1FileName(item.name)) return item
+        val staged = previewCache.stageApk(File(item.path))
+        return item.copy(path = staged.absolutePath)
+    }
+
     suspend fun readApkInfo(path: String): ApkMetadata? = withContext(Dispatchers.IO) {
         runCatching {
             val pm = context.packageManager
             val flags = PackageManager.GET_PERMISSIONS
-            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageArchiveInfo(path, PackageManager.PackageInfoFlags.of(flags.toLong()))
-            } else {
-                @Suppress("DEPRECATION")
-                pm.getPackageArchiveInfo(path, flags)
-            } ?: return@runCatching null
+            val info = readPackageInfo(path, flags) ?: return@runCatching null
             val appInfo = info.applicationInfo?.apply {
                 sourceDir = path
                 publicSourceDir = path
@@ -809,6 +835,7 @@ class StorageRepository(private val context: Context) {
 
     fun installApk(path: String): Boolean = runCatching {
         val file = File(path)
+        if (!file.isFile) return@runCatching false
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, "application/vnd.android.package-archive")
@@ -821,8 +848,8 @@ class StorageRepository(private val context: Context) {
     val previewCache by lazy { PreviewCache(File(context.cacheDir, "remote_preview")) }
 
     fun guessMimeType(name: String): String {
-        val ext = name.substringAfterLast('.', "").lowercase()
-        guessCanonicalMimeType(name)?.let { return it }
+        val ext = FileCategory.extensionOf(name)
+        CANONICAL_MIME_MAP[ext]?.let { return it }
         return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
     }
 }

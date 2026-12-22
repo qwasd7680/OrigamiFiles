@@ -4,6 +4,9 @@ import android.app.Application
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.origami.files.BuildConfig
@@ -26,6 +29,7 @@ import com.origami.files.data.UserPlaylistStore
 import com.origami.files.data.RootRepository
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.SmbPathUtils
+import com.origami.files.data.StorageInsightKind
 import com.origami.files.data.StorageRepository
 import com.origami.files.data.StorageScanPruner
 import com.origami.files.data.TransferManager
@@ -105,6 +109,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val notify: (String, BannerTone) -> Unit = { message, tone -> showBanner(message, tone) }
     internal val directory = BrowserController(
         viewModelScope, storageRepository, preferencesRepository, rootRepository, remoteFiles, _browser,
+        onRemoteSuccess = { connId -> playerLibrary.reportRemoteSuccess(connId) },
+        onRemoteError = { connId -> playerLibrary.reportRemoteError(connId) },
     )
     internal val dashboard = StorageController(viewModelScope, storageRepository, notify, ::pruneDeletedFromState)
     internal val categories = CategoryController(viewModelScope, storageRepository, preferencesRepository, notify)
@@ -133,6 +139,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 previews.closePreview()
             }
         },
+        onRemoteConnectionError = { connId ->
+            playerLibrary.reportRemoteError(connId)
+        },
     )
 
     internal val previews: PreviewController = PreviewController(
@@ -160,7 +169,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         showBanner = notify,
     )
 
+    private var connectivityManager: ConnectivityManager? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+
     init {
+        registerNetworkMonitor(application)
         viewModelScope.launch(Dispatchers.IO) {
             runCatching { storageRepository.previewCache.trim() }
             runCatching {
@@ -184,6 +197,43 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun registerNetworkMonitor(app: Application) {
+        runCatching {
+            val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val seenInitial = java.util.concurrent.atomic.AtomicBoolean(false)
+            val lastNetHandle = java.util.concurrent.atomic.AtomicLong(-1L)
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    val handle = network.networkHandle
+                    val prev = lastNetHandle.getAndSet(handle)
+                    if (!seenInitial.compareAndSet(false, true) && prev != handle) {
+                        playerLibrary.onNetworkChanged()
+                    }
+                }
+
+                override fun onLost(network: Network) {
+                    if (lastNetHandle.get() == network.networkHandle) {
+                        lastNetHandle.set(-1L)
+                    }
+                    remoteFiles.resetAllForNetworkChange()
+                    playerLibrary.onNetworkChanged()
+                }
+
+                override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                    val handle = network.networkHandle
+                    val prev = lastNetHandle.get()
+                    if (seenInitial.get() && prev != -1L && prev != handle) {
+                        lastNetHandle.set(handle)
+                        playerLibrary.onNetworkChanged()
+                    }
+                }
+            }
+            cm.registerDefaultNetworkCallback(cb)
+            connectivityManager = cm
+            networkCallback = cb
+        }
+    }
+
     fun onResumeCheckPermission() {
         val granted = storageRepository.hasAllFilesAccess()
         if (granted != _hasAllFilesAccess.value) {
@@ -194,6 +244,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             refreshAll()
         }
+        playerLibrary.verifyRemoteConnections(
+            autoRescanRecovered = true,
+            autoScanUnindexedOnline = false,
+            announceOffline = true,
+            forceResetSessions = false,
+        )
     }
 
     fun navigateTo(dest: AppDestination) {
@@ -283,7 +339,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             result.onSuccess { file ->
                 _updateState.value = AppUpdateState.ReadyToInstall(release, file.absolutePath)
                 showBanner(AppStrings.get(R.string.banner_update_ready), BannerTone.SUCCESS)
-                installDownloadedUpdate(file.absolutePath)
+                installPackage(file.absolutePath)
             }.onFailure { err ->
                 if (updateDownloadCancelled) {
                     _updateState.value = AppUpdateState.UpdateAvailable(release)
@@ -296,8 +352,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun installDownloadedUpdate(apkPath: String) {
-        if (!storageRepository.installApk(apkPath)) {
+    fun installPackage(path: String) {
+        if (!storageRepository.installApk(path)) {
             showBanner(AppStrings.get(R.string.banner_installer_fail), BannerTone.WARNING)
         }
     }
@@ -380,16 +436,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun pruneDeletedFromState(deleted: List<String>) {
+    private suspend fun pruneDeletedFromState(deleted: List<String>) {
         if (deleted.isEmpty()) return
-        val deletedNorm = StorageScanPruner.normalizeSet(deleted)
-        dashboard.prune(deleted)
-        categories.prune(deleted)
-        _browser.update { state ->
-            state.copy(
-                items = StorageScanPruner.pruneItems(state.items, deleted),
-                selectedPaths = state.selectedPaths.filterNot { StorageScanPruner.matchesDeleted(it, deletedNorm) }.toSet(),
-            )
+        val deletedNorm = withContext(Dispatchers.Default) { StorageScanPruner.normalizeSet(deleted) }
+        dashboard.prune(deletedNorm)
+        categories.prune(deletedNorm)
+        withContext(Dispatchers.Default) {
+            _browser.update { state ->
+                state.copy(
+                    items = StorageScanPruner.pruneNormalizedItems(state.items, deletedNorm),
+                    selectedPaths = state.selectedPaths.filterNot { StorageScanPruner.matchesDeleted(it, deletedNorm) }.toSet(),
+                )
+            }
         }
         details.detailItem.value?.let {
             if (StorageScanPruner.matchesDeleted(it.path, deletedNorm)) details.dismissDetails()
@@ -704,7 +762,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             res.onSuccess {
                 if (!item.isRemoteSmb && !item.isVirtualZipEntry) {
-                    dashboard.rename(item.path, newName)
+                    dashboard.rename(item, newName.trim())
                 }
                 showBanner(AppStrings.get(R.string.banner_renamed, newName), BannerTone.SUCCESS)
                 if (item.isRemoteSmb) refreshBrowser()
@@ -713,8 +771,40 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun deleteScanned(items: List<FileItem>, kind: StorageInsightKind) {
+        if (items.isEmpty() || _isDeleting.value) return
+        viewModelScope.launch {
+            _isDeleting.value = true
+            try {
+                val outcome = storageRepository.deleteScanned(items, kind)
+                applyLocalDeletions(outcome.deletedPaths)
+                if (outcome.failedPaths.isEmpty()) {
+                    showBanner(AppStrings.get(R.string.banner_deleted_count, outcome.deletedPaths.size), BannerTone.SUCCESS)
+                } else {
+                    showBanner(
+                        AppStrings.get(R.string.banner_scan_skipped, outcome.deletedPaths.size, outcome.failedPaths.size),
+                        BannerTone.WARNING,
+                    )
+                    dashboard.triggerStorageScan()
+                }
+            } finally {
+                _isDeleting.value = false
+            }
+        }
+    }
+
+    private suspend fun applyLocalDeletions(deleted: List<String>) {
+        if (deleted.isEmpty()) return
+        directory.clearSelection()
+        pruneDeletedFromState(deleted)
+        viewModelScope.launch {
+            storageRepository.notifyMediaStoreDeleted(deleted)
+            refreshLocalChanges(deleted.mapNotNullTo(mutableSetOf()) { File(it).parent })
+        }
+    }
+
     fun deletePaths(paths: List<String>) {
-        if (paths.isEmpty()) return
+        if (paths.isEmpty() || _isDeleting.value) return
         val state = _browser.value
         val rootEnabled = preferences.value.rootModeEnabled
         viewModelScope.launch {
@@ -730,8 +820,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                     runCatching {
                         val deletedRemote = mutableListOf<String>()
+                        val byPath = withContext(Dispatchers.Default) { state.items.associateBy { it.path } }
                         for (p in paths) {
-                            val item = state.items.firstOrNull { it.path == p } ?: continue
+                            val item = byPath[p] ?: continue
                             val rel = item.smbRelativePath ?: continue
                             val delRes = remoteFiles[smbCfg.protocol].delete(smbCfg, rel, item.isDirectory)
                             delRes.getOrThrow()
@@ -768,15 +859,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
 
-                if (deleted.isNotEmpty()) {
-                    directory.clearSelection()
-                    // Remove stale rows immediately while MediaStore catches up.
-                    pruneDeletedFromState(deleted)
-                    viewModelScope.launch {
-                        storageRepository.notifyMediaStoreDeleted(deleted)
-                        refreshLocalChanges(deleted.mapNotNullTo(mutableSetOf()) { File(it).parent })
-                    }
-                }
+                applyLocalDeletions(deleted)
 
                 when {
                     stillFailed.isEmpty() -> {
@@ -868,6 +951,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        networkCallback?.let { cb ->
+            runCatching { connectivityManager?.unregisterNetworkCallback(cb) }
+        }
+        networkCallback = null
+        connectivityManager = null
         audioPlayer.release()
         super.onCleared()
     }

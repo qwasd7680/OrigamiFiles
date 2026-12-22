@@ -1,6 +1,5 @@
 package com.origami.files.ui.screens
 
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.origami.files.R
 
@@ -103,7 +102,6 @@ fun SmbConnectionSheet(
     val scope = rememberCoroutineScope()
     val scheme = AppTheme.colorScheme
     val spacing = AppTheme.spacing
-    val context = LocalContext.current
     val pageBg = currentSurfaceColor(SurfaceLevel.PAGE)
 
     var protocol by remember(initial?.id) { mutableStateOf(initial?.protocol ?: RemoteProtocol.SMB) }
@@ -120,7 +118,7 @@ fun SmbConnectionSheet(
     var passwordVisible by remember { mutableStateOf(false) }
 
     var testing by remember { mutableStateOf(false) }
-    var testStatus by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
+    var testStatus by remember { mutableStateOf<Result<Int>?>(null) }
 
     fun defaultPortFor(proto: RemoteProtocol, https: Boolean): Int =
         if (proto == RemoteProtocol.WEBDAV && https) 443 else proto.defaultPort
@@ -202,8 +200,13 @@ fun SmbConnectionSheet(
                 enter = fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
                 exit = fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
             ) {
-                testStatus?.let { (ok, label) ->
-                    StatusPill(label = label, isWarning = !ok)
+                testStatus?.let { result ->
+                    val label = if (result.isSuccess) {
+                        stringResource(R.string.remote_test_ok, result.getOrThrow())
+                    } else {
+                        result.exceptionOrNull()?.message?.take(20) ?: stringResource(R.string.remote_test_fail)
+                    }
+                    StatusPill(label = label, isWarning = result.isFailure)
                 }
             }
         }
@@ -415,9 +418,7 @@ fun SmbConnectionSheet(
                                 scope.launch {
                                     testing = true
                                     testStatus = null
-                                    onTest(buildConfig())
-                                        .onSuccess { count -> testStatus = true to context.getString(R.string.remote_test_ok, count) }
-                                        .onFailure { err -> testStatus = false to (err.message?.take(20) ?: context.getString(R.string.remote_test_fail)) }
+                                    testStatus = onTest(buildConfig())
                                     testing = false
                                 }
                             },

@@ -9,6 +9,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.nio.file.Files
 import java.security.MessageDigest
 
 /** Serializes loads of the same version and never publishes an incomplete preview. */
@@ -24,6 +25,38 @@ class PreviewCache(
         val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray())
         val token = digest.take(16).joinToString("") { "%02x".format(it) }
         return File(File(root, token), name.takeIf(::validLeaf) ?: "preview")
+    }
+
+    /** Publish the exact bytes used for both package inspection and the installer. */
+    internal suspend fun stageApk(source: File): File = withContext(Dispatchers.IO) {
+        val size = source.length()
+        val modified = source.lastModified()
+        val base = source.name.dropLast(".apk.1".length).ifEmpty { "package" }
+        val name = "$base.apk"
+        val digest = MessageDigest.getInstance("SHA-256")
+        // Keep the in-progress copy out of trim() until its content key is known.
+        StagedOutput(File(root, name)).use { pending ->
+            source.inputStream().use { input ->
+                pending.file.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        currentCoroutineContext().ensureActive()
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        digest.update(buffer, 0, n)
+                        output.write(buffer, 0, n)
+                    }
+                }
+            }
+            check(pending.file.length() == size && source.length() == size && source.lastModified() == modified) {
+                AppStrings.get(R.string.err_source_changed, source.name)
+            }
+            val key = digest.digest().joinToString("") { "%02x".format(it) }
+            val destination = target("apk", key, name, size, 0L)
+            load(destination, size, protect = source) { temp ->
+                Files.move(pending.file.toPath(), temp.toPath())
+            }
+        }
     }
 
     private fun lock(file: File) = locks[file.hashCode().and(Int.MAX_VALUE) % locks.size]

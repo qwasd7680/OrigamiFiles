@@ -11,6 +11,7 @@ import com.origami.files.data.RemoteFiles
 import com.origami.files.data.RootRepository
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.SmbPathUtils
+import com.origami.files.data.SmbRepository
 import com.origami.files.data.SortField
 import com.origami.files.data.StorageRepository
 import com.origami.files.data.matchingNames
@@ -81,6 +82,8 @@ internal class BrowserController(
     private val rootRepository: RootRepository,
     private val remoteFiles: RemoteFiles,
     private val _browser: MutableStateFlow<BrowserState>,
+    private val onRemoteSuccess: (String) -> Unit = {},
+    private val onRemoteError: (String) -> Unit = {},
 ) {
     private var browserLoadJob: Job? = null
 
@@ -136,6 +139,7 @@ internal class BrowserController(
                 val numeric = prefs.smartNumericSort && prefs.sortField != SortField.SIZE &&
                     withContext(Dispatchers.Default) { FileSorter.hasNumericNamedGroup(listing.items) }
                 ensureActive()
+                location.activeSmbConfig?.id?.let(onRemoteSuccess)
                 _browser.update { current ->
                     val selected = if (current.selectedPaths.isEmpty()) emptySet() else
                         listing.items.mapNotNullTo(mutableSetOf()) { it.path.takeIf(current.selectedPaths::contains) }
@@ -148,6 +152,11 @@ internal class BrowserController(
                 throw cancelled
             } catch (e: Exception) {
                 ensureActive()
+                location.activeSmbConfig?.id?.let { connId ->
+                    if (SmbRepository.isConnectOrUnreachableError(e) || SmbRepository.isStaleTransportError(e)) {
+                        onRemoteError(connId)
+                    }
+                }
                 _browser.update { it.copy(
                     isLoading = false, items = emptyList(), selectedPaths = emptySet(),
                     isRootBrowsing = false, isNumericSortActive = false, error = e.message ?: AppStrings.get(R.string.browser_err_read_dir),

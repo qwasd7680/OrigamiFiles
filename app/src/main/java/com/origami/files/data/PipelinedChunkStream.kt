@@ -25,6 +25,7 @@ class ChunkBlockCache(private val maxChunks: Int = 8) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, Long>, ByteArray>?): Boolean =
             size > maxChunks
     }
+    private val lengths = HashMap<String, Long>()
 
     fun get(key: String, chunkIndex: Long): ByteArray? = synchronized(lock) {
         map[key to chunkIndex]
@@ -34,8 +35,18 @@ class ChunkBlockCache(private val maxChunks: Int = 8) {
         map[key to chunkIndex] = data
     }
 
+    fun getLength(key: String): Long? = synchronized(lock) {
+        lengths[key]
+    }
+
+    fun putLength(key: String, length: Long) {
+        if (length <= 0L) return
+        synchronized(lock) { lengths[key] = length }
+    }
+
     fun clear() = synchronized(lock) {
         map.clear()
+        lengths.clear()
     }
 }
 

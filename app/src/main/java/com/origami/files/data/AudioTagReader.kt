@@ -936,8 +936,9 @@ object AudioMetadataLoader {
     suspend fun loadBasicTags(
         item: FileItem,
         remoteFiles: RemoteFiles,
+        throwOnTransportError: Boolean = false,
     ): BasicAudioTags = withContext(Dispatchers.IO) {
-        var tags = runCatching {
+        var tags = try {
             if (item.isRemoteSmb) {
                 val connId = item.smbConnectionId
                 val relPath = item.smbRelativePath
@@ -957,7 +958,14 @@ object AudioMetadataLoader {
                     AudioTagData()
                 }
             }
-        }.getOrDefault(AudioTagData())
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (t: Throwable) {
+            if (throwOnTransportError && (SmbRepository.isStaleTransportError(t) || SmbRepository.isConnectOrUnreachableError(t))) {
+                throw t
+            }
+            AudioTagData()
+        }
 
         var durationMs = tags.durationMs ?: item.durationMs
         if (!item.isRemoteSmb && (

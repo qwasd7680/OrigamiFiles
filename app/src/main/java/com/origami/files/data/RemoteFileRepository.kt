@@ -1,6 +1,10 @@
 package com.origami.files.data
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
 
 interface RemoteStream : java.io.Closeable {
     val totalLength: Long
@@ -89,6 +93,26 @@ interface RemoteFileRepository {
     }
 
     suspend fun testConnection(config: SmbConnectionConfig): Result<Int>
+
+    /**
+     * Fast kernel-bounded TCP reachability probe (<= [timeoutMs]) used before scanning or
+     * resuming so offline NAS/servers fail fast without stalling on full protocol handshakes.
+     */
+    suspend fun isServerReachable(config: SmbConnectionConfig, timeoutMs: Int = 2_500): Boolean =
+        withContext(Dispatchers.IO) {
+            val host = config.host.trim()
+            if (host.isEmpty() || config.port !in 1..65535) return@withContext false
+            runCatching {
+                Socket().use { sock ->
+                    sock.connect(InetSocketAddress(host, config.port), timeoutMs)
+                }
+                true
+            }.getOrDefault(false)
+        }
+
+    fun isRecentlyUnreachable(connectionId: String): Boolean = false
+    fun clearUnreachable(connectionId: String) {}
+    fun markUnreachable(connectionId: String) {}
 
     suspend fun listDirectory(
         config: SmbConnectionConfig,
@@ -186,6 +210,10 @@ class RemoteFiles(
         smb.closeConnection(id)
         ftp.closeConnection(id)
         webdav.closeConnection(id)
+    }
+
+    fun resetAllForNetworkChange() {
+        smb.resetAllSessionsForNetworkChange()
     }
 
     fun config(id: String): SmbConnectionConfig? = smb.getConfig(id) ?: ftp.getConfig(id) ?: webdav.getConfig(id)

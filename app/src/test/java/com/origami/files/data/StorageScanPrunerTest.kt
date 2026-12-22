@@ -105,4 +105,64 @@ class StorageScanPrunerTest {
         assertEquals("new.apk", renamed.cleanableFiles.single().name)
         assertTrue(renamed.cleanableFiles.single().path.endsWith("/Download/new.apk"))
     }
+
+    @Test
+    fun `prune and rename treat apk1 files as apk packages`() {
+        val apk1 = file("/storage/emulated/0/Download/wechat.apk.1", 12L * 1024 * 1024)
+        val tmp = file("/storage/emulated/0/Download/junk.tmp", 1024L)
+        val scan = StorageScanResult(
+            tempFilesCount = 1,
+            tempFilesBytes = tmp.sizeBytes,
+            apkCount = 1,
+            apkBytes = apk1.sizeBytes,
+            cleanableFiles = listOf(apk1, tmp),
+        )
+
+        val renamed = StorageScanPruner.renameInScan(scan, apk1.path, "renamed.APK.1")
+        assertEquals(1, renamed.apkCount)
+        assertEquals(apk1.sizeBytes, renamed.apkBytes)
+        assertEquals(1, renamed.tempFilesCount)
+        assertEquals(tmp.sizeBytes, renamed.tempFilesBytes)
+
+        val pruned = StorageScanPruner.prune(renamed, listOf(tmp.path))
+        assertEquals(1, pruned.apkCount)
+        assertEquals(apk1.sizeBytes, pruned.apkBytes)
+        assertEquals(0, pruned.tempFilesCount)
+        assertEquals(0L, pruned.tempFilesBytes)
+    }
+
+    @Test fun renameReclassifiesBothListsAndDropsOrdinaryDocumentsFromCleanup() {
+        val apk = file("/sdcard/a.apk.1", 80L * 1024 * 1024)
+        val scan = StorageScanResult(largeFiles = listOf(apk), cleanableFiles = listOf(apk))
+        val changed = StorageScanPruner.renameInScan(scan, apk.path, "report.pdf")
+        assertTrue(changed.cleanableFiles.isEmpty())
+        assertEquals(0L, changed.reclaimableBytes)
+        val pdf = changed.largeFiles.single()
+        assertEquals("application/pdf", pdf.mimeType)
+        assertEquals(com.origami.files.ui.theme.FileCategory.PDF, pdf.category)
+        val restored = StorageScanPruner.renameInScan(changed, pdf.path, "report.APK.1")
+        assertEquals(restored.largeFiles, restored.cleanableFiles)
+        assertEquals(1, restored.apkCount)
+    }
+
+    @Test fun renameCanAddAnUnlistedFileAndRemapOnlyActualDescendants() {
+        val doc = file("/sdcard/docs/a.pdf", 700)
+        val keep = file("/sdcard/docs2/b.tmp", 500)
+        val initial = StorageScanResult(cleanableFiles = listOf(keep))
+        val added = StorageScanPruner.renameInScan(initial, doc.path, "a.tmp", doc)
+        val moved = StorageScanPruner.renameInScan(added, "/sdcard/docs", "new")
+        assertEquals(listOf("/storage/emulated/0/new/a.tmp", keep.path), moved.cleanableFiles.map { it.path })
+        assertEquals(1200L, moved.tempFilesBytes)
+    }
+
+    @Test fun batchRemovalLooksUpAncestorsWithoutIteratingDeletedPaths() {
+        val paths = (1..4000).map { "/storage/emulated/0/d$it" }.toSet()
+        val indexed = object : Set<String> by paths {
+            override fun iterator(): Iterator<String> = error("unexpected full scan")
+        }
+        assertTrue(StorageScanPruner.matchesDeleted("/sdcard/d123/child/file.tmp", indexed))
+        assertTrue(StorageScanPruner.matchesDeleted("/sdcard/d1", indexed))
+        assertTrue(!StorageScanPruner.matchesDeleted("/sdcard/d1234-copy/file.tmp", indexed))
+        assertTrue(!StorageScanPruner.matchesDeleted("/sdcard/file.tmp", setOf("/")))
+    }
 }

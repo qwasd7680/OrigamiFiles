@@ -37,6 +37,8 @@ class MimeTypeAndCategoryTest {
         assertEquals("video/x-matroska", StorageRepository.guessCanonicalMimeType("film.mkv"))
         assertEquals("application/pdf", StorageRepository.guessCanonicalMimeType("manual.pdf"))
         assertEquals("application/vnd.android.package-archive", StorageRepository.guessCanonicalMimeType("app.apk"))
+        assertEquals("application/vnd.android.package-archive", StorageRepository.guessCanonicalMimeType("app.apk.1"))
+        assertEquals("application/vnd.android.package-archive", StorageRepository.guessCanonicalMimeType("app.APK.1"))
         assertEquals("application/zip", StorageRepository.guessCanonicalMimeType("archive.zip"))
     }
 }
