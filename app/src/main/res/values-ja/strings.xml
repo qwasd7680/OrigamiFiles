@@ -989,4 +989,14 @@
     <string name="player_contributing_artists">参加アーティスト</string>
     <string name="player_album_copyright">著作権</string>
     <string name="player_video_folders_count">%1$d 個のフォルダ</string>
+    <string name="audio_source_online_lyrics">オンライン · %1$s</string>
+    <string name="settings_online_lyrics_title">オンライン歌詞を自動取得</string>
+    <string name="settings_online_lyrics_sub">LRCLIB と NetEase から同期歌詞・翻訳を自動検索</string>
+    <string name="audio_search_lyrics">歌詞を検索</string>
+    <string name="audio_search_lyrics_hint">曲名またはアーティスト</string>
+    <string name="audio_switch_lyrics">歌詞を変更</string>
+    <string name="audio_lyrics_restore_local">ローカルに戻す</string>
+    <string name="audio_lyrics_no_results">一致する歌詞が見つかりません</string>
+    <string name="audio_lyrics_badge_synced">同期</string>
+    <string name="audio_lyrics_badge_trans">訳</string>
 </resources>

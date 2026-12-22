@@ -553,4 +553,65 @@ class MediaLibraryFolderTest {
         assertEquals(1000L, bucketA.totalBytes)
         assertEquals("Anime/ShowA", bucketA.parentPathHint)
     }
+
+    @Test
+    fun cleansTrackTitlesForOnlineLyricsMatching() {
+        assertEquals("Blinding Lights", LyricsMatchScorer.cleanTrackTitle("01. Blinding Lights (Official Audio)"))
+        assertEquals("Ash Again", LyricsMatchScorer.cleanTrackTitle("03-Ash Again [feat. Artist]"))
+        assertEquals("Idol", LyricsMatchScorer.cleanTrackTitle("Idol (TV Size)"))
+        assertEquals("Song Name", LyricsMatchScorer.cleanTrackTitle("Song Name (Remastered 2024)"))
+    }
+
+    @Test
+    fun scoresSyncedExactDurationCandidatesAboveUnsyncedOrWrongDuration() {
+        val exactSynced = LyricsMatchScorer.scoreCandidate(
+            targetTitle = "01. Alicia (Official Audio)",
+            targetArtist = "Lorien Testard",
+            targetAlbum = "Clair Obscur: Expedition 33",
+            targetDurationSec = 240,
+            candidateTitle = "Alicia",
+            candidateArtist = "Lorien Testard",
+            candidateAlbum = "Clair Obscur: Expedition 33",
+            candidateDurationSec = 241,
+            hasSynced = true,
+            hasTranslation = true,
+        )
+        val wrongDurationUnsynced = LyricsMatchScorer.scoreCandidate(
+            targetTitle = "01. Alicia (Official Audio)",
+            targetArtist = "Lorien Testard",
+            targetAlbum = "Clair Obscur: Expedition 33",
+            targetDurationSec = 240,
+            candidateTitle = "Alicia",
+            candidateArtist = "Lorien Testard",
+            candidateAlbum = "Clair Obscur: Expedition 33",
+            candidateDurationSec = 90,
+            hasSynced = false,
+            hasTranslation = false,
+        )
+        assertTrue("Expected exact match >= threshold, was $exactSynced", exactSynced >= LyricsMatchScorer.AUTO_MATCH_MIN_SCORE)
+        assertTrue("Expected exact synced ($exactSynced) > wrong duration unsynced ($wrongDurationUnsynced)", exactSynced > wrongDurationUnsynced)
+    }
+
+    @Test
+    fun mergesTranslationLinesWithinTimestampWindow() {
+        val base = ParsedLyrics(
+            lines = listOf(
+                LyricLine(timeMs = 10_000L, text = "Hello world"),
+                LyricLine(timeMs = 20_000L, text = "Second line"),
+            ),
+            isSynced = true,
+            sourceLabel = "Online · NetEase",
+        )
+        val trans = ParsedLyrics(
+            lines = listOf(
+                LyricLine(timeMs = 10_200L, text = "你好世界"),
+                LyricLine(timeMs = 21_500L, text = "太远不匹配"),
+            ),
+            isSynced = true,
+            sourceLabel = "Online · NetEase",
+        )
+        val merged = OnlineLyricsMatcher.mergeTranslationLines(base, trans)
+        assertEquals("你好世界", merged.lines[0].translation)
+        assertNull(merged.lines[1].translation)
+    }
 }

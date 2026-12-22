@@ -195,6 +195,12 @@ internal class SettingsController(
         }
     }
 
+    fun setOnlineLyricsEnabled(enabled: Boolean) {
+        scope.launch {
+            preferencesRepository.setOnlineLyricsEnabled(enabled)
+        }
+    }
+
     fun addMediaLibraryFolder(folder: com.origami.files.data.MediaLibraryFolder) {
         scope.launch {
             val next = com.origami.files.data.MediaLibraryFolderStore.addOrUpdate(

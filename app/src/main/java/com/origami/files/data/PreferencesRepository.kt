@@ -49,6 +49,7 @@ data class AppPreferences(
     val pinnedFolders: List<PinnedFolder> = emptyList(),
     val playerModeEnabled: Boolean = false,
     val playerFilterShortAudio: Boolean = true,
+    val onlineLyricsEnabled: Boolean = true,
     val mediaLibraryFolders: List<MediaLibraryFolder> = emptyList(),
     val playerHomeCardOrder: List<PlayerHomeCardId> = DefaultPlayerHomeCardOrder,
     val playerHiddenCards: Set<PlayerHomeCardId> = emptySet(),
@@ -84,6 +85,7 @@ class PreferencesRepository(private val context: Context) {
         val PINNED_FOLDERS = stringPreferencesKey("pinned_folders_tsv")
         val PLAYER_MODE = booleanPreferencesKey("player_mode_enabled")
         val PLAYER_FILTER_SHORT_AUDIO = booleanPreferencesKey("player_filter_short_audio")
+        val ONLINE_LYRICS_ENABLED = booleanPreferencesKey("online_lyrics_enabled")
         val MEDIA_LIBRARY_FOLDERS = stringPreferencesKey("media_library_folders_tsv")
         val PLAYER_HOME_ORDER = stringPreferencesKey("player_home_order")
         val PLAYER_HIDDEN_CARDS = stringSetPreferencesKey("player_hidden_cards")
@@ -142,6 +144,7 @@ class PreferencesRepository(private val context: Context) {
             pinnedFolders = PinnedFolderStore.decode(prefs[Keys.PINNED_FOLDERS]),
             playerModeEnabled = prefs[Keys.PLAYER_MODE] ?: false,
             playerFilterShortAudio = prefs[Keys.PLAYER_FILTER_SHORT_AUDIO] ?: true,
+            onlineLyricsEnabled = prefs[Keys.ONLINE_LYRICS_ENABLED] ?: true,
             mediaLibraryFolders = MediaLibraryFolderStore.decode(prefs[Keys.MEDIA_LIBRARY_FOLDERS]),
             playerHomeCardOrder = rawPlayerOrder + missingPlayer,
             playerHiddenCards = playerHiddenCards,
@@ -241,6 +244,10 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setPlayerFilterShortAudio(enabled: Boolean) {
         context.dataStore.edit { it[Keys.PLAYER_FILTER_SHORT_AUDIO] = enabled }
+    }
+
+    suspend fun setOnlineLyricsEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.ONLINE_LYRICS_ENABLED] = enabled }
     }
 
     suspend fun setMediaLibraryFolders(folders: List<MediaLibraryFolder>) {

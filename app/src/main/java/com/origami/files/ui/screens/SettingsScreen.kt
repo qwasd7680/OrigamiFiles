@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Security
@@ -76,6 +77,7 @@ fun SettingsScreen(
     onOpenAppearance: () -> Unit,
     onTogglePlayerMode: (Boolean) -> Unit = {},
     onToggleFilterShortAudio: (Boolean) -> Unit = {},
+    onToggleOnlineLyrics: (Boolean) -> Unit = {},
     onManageMediaFolders: () -> Unit = {},
     onToggleShowHidden: (Boolean) -> Unit,
     onToggleGridView: () -> Unit,
@@ -276,6 +278,20 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { onTogglePlaybackHistory(!preferences.playbackHistoryEnabled) },
+                )
+                ListRowDivider()
+                PrismListRow(
+                    title = stringResource(R.string.settings_online_lyrics_title),
+                    subtitle = stringResource(R.string.settings_online_lyrics_sub),
+                    leadingIcon = Icons.Rounded.Lyrics,
+                    leadingPlateColor = AppAccents.purple,
+                    trailing = {
+                        Switch(
+                            checked = preferences.onlineLyricsEnabled,
+                            onCheckedChange = onToggleOnlineLyrics,
+                        )
+                    },
+                    onClick = { onToggleOnlineLyrics(!preferences.onlineLyricsEnabled) },
                 )
                 ListRowDivider()
                 PrismListRow(

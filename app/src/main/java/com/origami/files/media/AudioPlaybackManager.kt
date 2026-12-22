@@ -20,6 +20,8 @@ import com.origami.files.data.AudioLibrary
 import com.origami.files.data.AudioMetadataLoader
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
+import com.origami.files.data.OnlineLyricCandidate
+import com.origami.files.data.OnlineLyricsMatcher
 import com.origami.files.data.ParsedLyrics
 import com.origami.files.data.PlaybackHistoryStore
 import com.origami.files.data.PrebufferHeadCache
@@ -51,6 +53,14 @@ enum class AudioLoopMode(@StringRes val labelRes: Int) {
 }
 
 @Immutable
+data class OnlineLyricsSearchState(
+    val isLoading: Boolean = false,
+    val query: String = "",
+    val candidates: List<OnlineLyricCandidate> = emptyList(),
+    val searchedOnce: Boolean = false,
+)
+
+@Immutable
 data class AudioPlayerState(
     val library: AudioLibrary? = null,
     val tracks: List<FileItem> = emptyList(),
@@ -78,6 +88,7 @@ data class AudioPlayerState(
     val resumeBannerMs: Long? = null,
     val errorMessage: String? = null,
     val keepAliveOnClose: Boolean = false,
+    val hasOnlineLyricOverride: Boolean = false,
 ) {
     val hasActiveTrack: Boolean get() = currentTrack != null
 
@@ -129,12 +140,18 @@ class AudioPlaybackManager(
     private val _state = MutableStateFlow(AudioPlayerState())
     val state: StateFlow<AudioPlayerState> = _state.asStateFlow()
 
+    private val onlineLyricsMatcher = OnlineLyricsMatcher(appContext)
+    private val _lyricsSearchState = MutableStateFlow(OnlineLyricsSearchState())
+    val lyricsSearchState: StateFlow<OnlineLyricsSearchState> = _lyricsSearchState.asStateFlow()
+
     private var exoPlayer: ExoPlayer? = null
     private var playerListener: Player.Listener? = null
     private var analyticsListener: AnalyticsListener? = null
 
     private var loadJob: Job? = null
     private var metaJob: Job? = null
+    private var onlineLyricsJob: Job? = null
+    private var lyricsSearchJob: Job? = null
     private var prebufferJob: Job? = null
     private var artworkDecodeJob: Job? = null
     private var tickerJob: Job? = null
@@ -421,12 +438,15 @@ class AudioPlaybackManager(
         trackGeneration++
         loadJob?.cancel()
         metaJob?.cancel()
+        onlineLyricsJob?.cancel()
+        lyricsSearchJob?.cancel()
         prebufferJob?.cancel()
         artworkDecodeJob?.cancel()
         resumeBannerJob?.cancel()
         stopTickers()
         prebufferHeadCache.clear()
         synchronized(metaCacheLock) { metaCache.clear() }
+        _lyricsSearchState.value = OnlineLyricsSearchState()
         exoPlayer?.apply {
             pause()
             stop()
@@ -453,9 +473,12 @@ class AudioPlaybackManager(
         val gen = ++trackGeneration
         loadJob?.cancel()
         metaJob?.cancel()
+        onlineLyricsJob?.cancel()
+        lyricsSearchJob?.cancel()
         prebufferJob?.cancel()
         artworkDecodeJob?.cancel()
         resumeBannerJob?.cancel()
+        _lyricsSearchState.value = OnlineLyricsSearchState()
 
         val cachedMeta = synchronized(metaCacheLock) { metaCache[item.path] }
         val initialMeta = cachedMeta ?: ResolvedAudioMetadata(
@@ -481,6 +504,7 @@ class AudioPlaybackManager(
                 playerMetaTitle = null,
                 playerMetaArtist = null,
                 playerMetaAlbum = null,
+                hasOnlineLyricOverride = false,
             )
         }
 
@@ -522,13 +546,154 @@ class AudioPlaybackManager(
             metaJob = scope.launch {
                 val loaded = AudioMetadataLoader.loadForTrack(item, library, remoteFiles)
                 synchronized(metaCacheLock) { metaCache[item.path] = loaded }
+                val cachedOnline = withContext(Dispatchers.IO) { onlineLyricsMatcher.loadCached(item.path) }
                 if (gen != trackGeneration) return@launch
-                _state.update { it.copy(resolvedMeta = loaded) }
+                if (cachedOnline != null) {
+                    _state.update {
+                        it.copy(
+                            resolvedMeta = loaded.copy(lyrics = cachedOnline),
+                            hasOnlineLyricOverride = true,
+                        )
+                    }
+                } else {
+                    _state.update {
+                        it.copy(
+                            resolvedMeta = loaded,
+                            hasOnlineLyricOverride = false,
+                        )
+                    }
+                    maybeFetchOnlineLyrics(gen, item, loaded)
+                }
                 syncNotification()
+            }
+        } else {
+            metaJob = scope.launch {
+                val cachedOnline = withContext(Dispatchers.IO) { onlineLyricsMatcher.loadCached(item.path) }
+                if (gen != trackGeneration) return@launch
+                if (cachedOnline != null) {
+                    _state.update {
+                        it.copy(
+                            resolvedMeta = cachedMeta.copy(lyrics = cachedOnline),
+                            hasOnlineLyricOverride = true,
+                        )
+                    }
+                } else {
+                    maybeFetchOnlineLyrics(gen, item, cachedMeta)
+                }
             }
         }
 
         scheduleNeighborPrebuffer(gen = gen, currentIndex = _state.value.trackIndex, library = library)
+    }
+
+    private fun maybeFetchOnlineLyrics(gen: Long, item: FileItem, meta: ResolvedAudioMetadata) {
+        if (!preferences.value.onlineLyricsEnabled) return
+        val localLyrics = meta.lyrics
+        if (localLyrics.isSynced && localLyrics.lines.isNotEmpty()) return
+        onlineLyricsJob?.cancel()
+        onlineLyricsJob = scope.launch {
+            val cur = _state.value
+            val queryTitle = meta.title.takeIf { it.isNotBlank() } ?: cur.displayTitle
+            val queryArtist = meta.artist ?: cur.displayArtist
+            val queryAlbum = meta.album ?: cur.displayAlbum
+            val durationMs = cur.durationMs.takeIf { it > 0L } ?: item.durationMs
+            val matched = onlineLyricsMatcher.autoMatch(
+                track = item,
+                title = queryTitle,
+                artist = queryArtist,
+                album = queryAlbum,
+                durationMs = durationMs,
+            ) ?: return@launch
+            if (gen != trackGeneration) return@launch
+            val shouldApply = localLyrics.lines.isEmpty() || matched.isSynced
+            if (shouldApply) {
+                _state.update { state ->
+                    state.copy(
+                        resolvedMeta = state.resolvedMeta.copy(lyrics = matched),
+                        hasOnlineLyricOverride = true,
+                    )
+                }
+            }
+        }
+    }
+
+    fun resetLyricsSearchState(initialQuery: String? = null) {
+        lyricsSearchJob?.cancel()
+        val cur = _state.value
+        val fallbackQuery = listOfNotNull(
+            cur.displayTitle.takeIf { it.isNotBlank() },
+            cur.displayArtist?.takeIf { it.isNotBlank() },
+        ).joinToString(" ")
+        _lyricsSearchState.value = OnlineLyricsSearchState(
+            query = initialQuery ?: fallbackQuery,
+        )
+    }
+
+    fun searchOnlineLyrics(query: String) {
+        val cur = _state.value
+        val track = cur.currentTrack ?: return
+        val trimmed = query.trim()
+        _lyricsSearchState.update { it.copy(query = query, isLoading = trimmed.isNotEmpty(), searchedOnce = false) }
+        lyricsSearchJob?.cancel()
+        if (trimmed.isEmpty()) {
+            _lyricsSearchState.update { it.copy(isLoading = false, candidates = emptyList(), searchedOnce = true) }
+            return
+        }
+        val gen = trackGeneration
+        lyricsSearchJob = scope.launch {
+            val results = onlineLyricsMatcher.search(
+                query = trimmed,
+                targetTitle = cur.displayTitle,
+                targetArtist = cur.displayArtist,
+                targetAlbum = cur.displayAlbum,
+                targetDurationMs = cur.durationMs.takeIf { it > 0L } ?: track.durationMs,
+            )
+            if (gen != trackGeneration) return@launch
+            _lyricsSearchState.update {
+                it.copy(
+                    isLoading = false,
+                    candidates = results,
+                    searchedOnce = true,
+                )
+            }
+        }
+    }
+
+    fun applyOnlineLyric(candidate: OnlineLyricCandidate) {
+        val track = _state.value.currentTrack ?: return
+        val parsed = candidate.toParsedLyrics()
+        if (parsed.lines.isEmpty()) return
+        scope.launch(Dispatchers.IO) {
+            onlineLyricsMatcher.saveCached(track.path, candidate)
+        }
+        _state.update {
+            it.copy(
+                resolvedMeta = it.resolvedMeta.copy(lyrics = parsed),
+                hasOnlineLyricOverride = true,
+            )
+        }
+    }
+
+    fun clearOnlineLyricOverride() {
+        val cur = _state.value
+        val track = cur.currentTrack ?: return
+        val lib = cur.library ?: return
+        val gen = trackGeneration
+        onlineLyricsJob?.cancel()
+        scope.launch {
+            withContext(Dispatchers.IO) { onlineLyricsMatcher.clearCached(track.path) }
+            val cachedRaw = synchronized(metaCacheLock) { metaCache[track.path] }
+            val localMeta = cachedRaw ?: AudioMetadataLoader.loadForTrack(track, lib, remoteFiles).also {
+                synchronized(metaCacheLock) { metaCache[track.path] = it }
+            }
+            if (gen != trackGeneration) return@launch
+            _state.update {
+                it.copy(
+                    resolvedMeta = localMeta,
+                    hasOnlineLyricOverride = false,
+                )
+            }
+        }
     }
 
     private fun scheduleNeighborPrebuffer(gen: Long, currentIndex: Int, library: AudioLibrary) {

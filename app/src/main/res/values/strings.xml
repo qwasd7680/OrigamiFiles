@@ -991,4 +991,14 @@
     <string name="player_contributing_artists">Contributing Artists</string>
     <string name="player_album_copyright">Copyright</string>
     <string name="player_video_folders_count">%1$d folders</string>
+    <string name="audio_source_online_lyrics">Online · %1$s</string>
+    <string name="settings_online_lyrics_title">Auto-match online lyrics</string>
+    <string name="settings_online_lyrics_sub">Search LRCLIB &amp; NetEase for synced lyrics and translations</string>
+    <string name="audio_search_lyrics">Search online lyrics</string>
+    <string name="audio_search_lyrics_hint">Title or artist</string>
+    <string name="audio_switch_lyrics">Switch lyrics</string>
+    <string name="audio_lyrics_restore_local">Restore local</string>
+    <string name="audio_lyrics_no_results">No matching lyrics found</string>
+    <string name="audio_lyrics_badge_synced">Synced</string>
+    <string name="audio_lyrics_badge_trans">Trans</string>
 </resources>

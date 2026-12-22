@@ -476,6 +476,7 @@ fun OrigamiApp(
                                         viewModel.settings.setPlayerModeEnabled(enabled)
                                     },
                                     onToggleFilterShortAudio = viewModel.settings::setPlayerFilterShortAudio,
+                                    onToggleOnlineLyrics = viewModel.settings::setOnlineLyricsEnabled,
                                     onManageMediaFolders = { viewModel.playerLibrary.openFolderPicker(MediaFolderKind.BOTH) },
                                     onToggleShowHidden = viewModel.settings::setShowHiddenFiles,
                                     onToggleGridView = viewModel.settings::toggleGridView,
