@@ -755,7 +755,7 @@
     <string name="text_find_placeholder">Find text…</string>
     <string name="md_mode_render_cd">Rendered preview</string>
     <string name="md_mode_source_cd">Source code</string>
-    <string name="md_subtitle_rendered">%1$d lines · Markdown Preview</string>
+    <string name="md_subtitle_rendered">%1$d lines · Markdown</string>
     <string name="img_loading_direct">Loading via %1$s direct stream…</string>
     <string name="img_load_fail_cd">Failed to load</string>
     <string name="img_load_fail_text">Failed to load image</string>

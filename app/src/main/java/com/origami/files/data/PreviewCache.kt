@@ -97,8 +97,7 @@ class PreviewCache(
 
     suspend fun trim(protected: Set<File> = emptySet()) = withContext(Dispatchers.IO) {
         maintenance.withLock {
-            val files = root.walkTopDown().onEnter { !it.name.startsWith(".origami-") }
-                .filter { it.isFile }.toList()
+            val files = collectCachedFiles(root)
             var total = files.sumOf { it.length() }
             if (total <= maxBytes) return@withLock
             for (file in files.sortedBy { it.lastModified() }) {
@@ -118,5 +117,19 @@ class PreviewCache(
                 if (total <= maxBytes) break
             }
         }
+    }
+
+    private fun collectCachedFiles(dir: File): List<File> {
+        val out = mutableListOf<File>()
+        fun visit(current: File) {
+            val children = current.listFiles() ?: return
+            for (child in children) {
+                if (child.name.startsWith(".origami-")) continue
+                if (child.isDirectory) visit(child)
+                else if (child.isFile) out.add(child)
+            }
+        }
+        visit(dir)
+        return out
     }
 }

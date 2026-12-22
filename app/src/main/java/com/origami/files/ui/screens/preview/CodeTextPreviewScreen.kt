@@ -239,6 +239,8 @@ fun CodeTextPreviewScreen(
                     },
                     style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             if (isMarkdown && !editing) {
@@ -522,9 +524,15 @@ private fun MarkdownRenderedContent(
         }
     }
     val localImagesRef = remember { AtomicReference<Map<String, MarkdownHtmlRenderer.LocalImageResource>>(emptyMap()) }
-    var lastLoadedHtml by remember { mutableStateOf<String?>(null) }
-    var lastQuery by remember { mutableStateOf("") }
-    var lastNextTick by remember { mutableIntStateOf(0) }
+    val currentHtmlRef = remember { AtomicReference<String>("") }
+    val loadState = remember {
+        object {
+            var lastLoadedHtml: String? = null
+            var docVersion: Int = 0
+            var lastQuery: String = ""
+            var lastNextTick: Int = 0
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -552,7 +560,7 @@ private fun MarkdownRenderedContent(
                             @Suppress("DEPRECATION")
                             allowUniversalAccessFromFileURLs = false
                             // Network isolation is enforced unconditionally by shouldInterceptRequest below
-                            // so whitelisted virtual local image URLs can stream zero-copy without Base64 bloat.
+                            // so our virtual origin document & local images stream zero-copy without Base64 bloat.
                             blockNetworkLoads = false
                             blockNetworkImage = false
                             cacheMode = WebSettings.LOAD_NO_CACHE
@@ -568,27 +576,55 @@ private fun MarkdownRenderedContent(
                             override fun shouldInterceptRequest(
                                 view: WebView?,
                                 request: WebResourceRequest?,
-                            ): WebResourceResponse {
-                                val url = request?.url?.toString().orEmpty()
+                            ): WebResourceResponse? {
+                                val uri = request?.url ?: return blockedResponse()
+                                val schemeStr = uri.scheme?.lowercase()
+                                val url = uri.toString()
+
+                                // Allow about:blank (onRelease cleanup) and sanitized inline data:image/* URIs
+                                if (url == "about:blank" || schemeStr == "data") {
+                                    return null
+                                }
+
+                                // Serve the rendered Markdown HTML directly from RAM (avoids data: URL size limits)
+                                if (uri.host == MarkdownHtmlRenderer.VIRTUAL_HOST &&
+                                    uri.path?.startsWith("/doc/") == true
+                                ) {
+                                    val htmlBytes = currentHtmlRef.get().toByteArray(Charsets.UTF_8)
+                                    return WebResourceResponse(
+                                        "text/html",
+                                        "UTF-8",
+                                        200,
+                                        "OK",
+                                        mapOf("Cache-Control" to "no-store"),
+                                        ByteArrayInputStream(htmlBytes),
+                                    )
+                                }
+
+                                // Stream whitelisted local images directly from disk within baseDirectory
                                 if (url.startsWith(MarkdownHtmlRenderer.VIRTUAL_IMAGE_PREFIX)) {
                                     val id = url.removePrefix(MarkdownHtmlRenderer.VIRTUAL_IMAGE_PREFIX)
+                                        .substringBefore('?')
+                                        .substringBefore('#')
                                     val resource = localImagesRef.get()[id]
                                     if (resource != null && resource.file.isFile && resource.file.canRead()) {
                                         val stream = runCatching { FileInputStream(resource.file) }.getOrNull()
                                         if (stream != null) {
-                                            return WebResourceResponse(resource.mimeType, null, stream)
+                                            return WebResourceResponse(
+                                                resource.mimeType,
+                                                null,
+                                                200,
+                                                "OK",
+                                                mapOf("Cache-Control" to "no-store"),
+                                                stream,
+                                            )
                                         }
                                     }
+                                    return blockedResponse(404, "Not Found")
                                 }
+
                                 // Block every non-whitelisted request offline so zero external traffic occurs
-                                return WebResourceResponse(
-                                    "text/plain",
-                                    "UTF-8",
-                                    403,
-                                    "Blocked",
-                                    emptyMap(),
-                                    ByteArrayInputStream(ByteArray(0)),
-                                )
+                                return blockedResponse()
                             }
 
                             override fun shouldOverrideUrlLoading(
@@ -598,9 +634,13 @@ private fun MarkdownRenderedContent(
                                 val uri = request?.url ?: return true
                                 val urlStr = uri.toString()
                                 // Allow in-document heading anchor jumps on our virtual origin
-                                if (urlStr.startsWith("${MarkdownHtmlRenderer.VIRTUAL_BASE_URL}#") ||
-                                    urlStr.startsWith("#")
+                                if (uri.host == MarkdownHtmlRenderer.VIRTUAL_HOST &&
+                                    uri.path?.startsWith("/doc/") == true &&
+                                    !uri.fragment.isNullOrEmpty()
                                 ) {
+                                    return false
+                                }
+                                if (urlStr.startsWith("#")) {
                                     return false
                                 }
                                 val schemeStr = uri.scheme?.lowercase()
@@ -614,6 +654,16 @@ private fun MarkdownRenderedContent(
                                 }
                                 return true
                             }
+
+                            private fun blockedResponse(code: Int = 403, reason: String = "Blocked"): WebResourceResponse =
+                                WebResourceResponse(
+                                    "text/plain",
+                                    "UTF-8",
+                                    code,
+                                    reason,
+                                    emptyMap(),
+                                    ByteArrayInputStream(ByteArray(0)),
+                                )
                         }
                     }
                 },
@@ -624,26 +674,22 @@ private fun MarkdownRenderedContent(
                         webView.settings.textZoom = targetZoom
                     }
                     localImagesRef.set(currentDoc.localImages)
-                    if (lastLoadedHtml != currentDoc.html) {
-                        lastLoadedHtml = currentDoc.html
-                        webView.loadDataWithBaseURL(
-                            MarkdownHtmlRenderer.VIRTUAL_BASE_URL,
-                            currentDoc.html,
-                            "text/html",
-                            "UTF-8",
-                            null,
-                        )
+                    if (loadState.lastLoadedHtml != currentDoc.html) {
+                        loadState.lastLoadedHtml = currentDoc.html
+                        currentHtmlRef.set(currentDoc.html)
+                        loadState.docVersion++
+                        webView.loadUrl("${MarkdownHtmlRenderer.VIRTUAL_BASE_URL}doc/${loadState.docVersion}")
                     }
-                    if (lastQuery != searchQuery) {
-                        lastQuery = searchQuery
+                    if (loadState.lastQuery != searchQuery) {
+                        loadState.lastQuery = searchQuery
                         if (searchQuery.isBlank()) {
                             webView.clearMatches()
                         } else {
                             webView.findAllAsync(searchQuery)
                         }
                     }
-                    if (lastNextTick != searchNextTick) {
-                        lastNextTick = searchNextTick
+                    if (loadState.lastNextTick != searchNextTick) {
+                        loadState.lastNextTick = searchNextTick
                         if (searchQuery.isNotBlank()) {
                             webView.findNext(true)
                         }
@@ -651,6 +697,7 @@ private fun MarkdownRenderedContent(
                 },
                 onRelease = { webView ->
                     localImagesRef.set(emptyMap())
+                    currentHtmlRef.set("")
                     webView.stopLoading()
                     webView.loadUrl("about:blank")
                     webView.clearHistory()
