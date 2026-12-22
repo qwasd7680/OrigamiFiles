@@ -100,12 +100,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
@@ -121,7 +123,9 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -1119,6 +1123,7 @@ private fun InlineLyricsPreviewCard(
                     style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                     textAlign = textAlign,
                     maxLines = 1,
+                    compactScale = true,
                 )
             } else {
                 Text(
@@ -2006,8 +2011,8 @@ private fun rememberSmoothLyricPositionMs(
 }
 
 /**
- * Renders a word-by-word synced lyric line with a soft horizontal sweep gradient
- * across the currently sung syllable/character (Apple Music / Salt Player style).
+ * Renders a word-by-word synced lyric line with Apple Music-style soft horizontal sweep,
+ * luminous syllable glow, and zero-jitter GPU scale/float emphasis on the active word.
  */
 @Composable
 private fun KaraokeLyricLineText(
@@ -2019,89 +2024,125 @@ private fun KaraokeLyricLineText(
     style: TextStyle,
     textAlign: TextAlign = TextAlign.Start,
     maxLines: Int = Int.MAX_VALUE,
+    compactScale: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var layoutResult by remember(line.text, style, maxLines) { mutableStateOf<TextLayoutResult?>(null) }
+    val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
     val baseGlowPx = with(density) { 8.dp.toPx() }
     val longGlowPx = with(density) { 13.dp.toPx() }
+    val normalLiftPx = with(density) { (if (compactScale) 0.9.dp else 1.6.dp).toPx() }
+    val longLiftPx = with(density) { (if (compactScale) 1.4.dp else 2.8.dp).toPx() }
     val resolvedGlowTint = remember(activeColor, glowColor) { lerp(activeColor, glowColor, 0.45f) }
 
-    val annotated = remember(line.words, positionMs, activeColor, inactiveColor, resolvedGlowTint, baseGlowPx, longGlowPx, layoutResult) {
-        buildAnnotatedString {
-            var cursor = 0
-            for (word in line.words) {
-                val startIdx = cursor
-                append(word.text)
-                val endIdx = cursor + word.text.length
-                cursor = endIdx
-                if (startIdx >= endIdx) continue
+    // Pre-compute character offset ranges and cached single-word TextLayouts once per line
+    val wordLayouts = remember(line.words, style) {
+        var cursor = 0
+        line.words.map { word ->
+            val startIdx = cursor
+            val endIdx = startIdx + word.text.length
+            cursor = endIdx
+            val measured = if (word.text.isNotBlank()) {
+                runCatching { textMeasurer.measure(word.text, style = style, maxLines = 1, softWrap = false) }.getOrNull()
+            } else {
+                null
+            }
+            Triple(startIdx, endIdx, measured)
+        }
+    }
 
-                val progress = word.progressAt(positionMs)
-                val isSustained = word.durationMs >= 700L
-                val maxGlowRadius = if (isSustained) longGlowPx else baseGlowPx
-                val maxGlowAlpha = if (isSustained) 0.78f else 0.56f
+    data class ActiveWordOverlay(
+        val text: String,
+        val startIdx: Int,
+        val endIdx: Int,
+        val progress: Float,
+        val emphasis: Float,
+        val scale: Float,
+        val liftPx: Float,
+        val glowAlpha: Float,
+        val glowRadiusPx: Float,
+        val layout: TextLayoutResult,
+    )
 
+    val overlays = mutableListOf<ActiveWordOverlay>()
+
+    val baseAnnotated = buildAnnotatedString {
+        val lr = layoutResult
+        for (i in line.words.indices) {
+            val word = line.words[i]
+            val (startIdx, endIdx, measured) = wordLayouts[i]
+            append(word.text)
+            if (startIdx >= endIdx) continue
+
+            val progress = word.progressAt(positionMs)
+            val isSustained = word.durationMs >= 700L
+            val maxGlowRadius = if (isSustained) longGlowPx else baseGlowPx
+            val maxGlowAlpha = if (isSustained) 0.80f else 0.58f
+            val maxExtraScale = when {
+                compactScale && isSustained -> 0.06f
+                compactScale -> 0.035f
+                isSustained -> 0.11f
+                else -> 0.06f
+            }
+            val maxLift = if (isSustained) longLiftPx else normalLiftPx
+
+            // Continuous lift/glow envelope: eases up smoothly while sung (sin(p * π/2)),
+            // peaks at p = 1.0, and glides back down over 420ms after finishing.
+            val emphasis = when {
+                progress <= 0f -> 0f
+                progress < 1f -> kotlin.math.sin(progress * (Math.PI * 0.5)).toFloat().coerceIn(0f, 1f)
+                else -> {
+                    val tailMs = (positionMs - word.endMs).coerceAtLeast(0L)
+                    val t = (tailMs / 420f).coerceIn(0f, 1f)
+                    (1f - t) * (1f - t)
+                }
+            }
+
+            // Can we promote this word into a zero-jitter scaled/floating GPU overlay?
+            val canOverlay = emphasis > 0.015f &&
+                measured != null &&
+                lr != null &&
+                word.text.isNotBlank() &&
+                endIdx <= lr.layoutInput.text.length &&
+                runCatching {
+                    val fb = lr.getBoundingBox(startIdx)
+                    val lb = lr.getBoundingBox(endIdx - 1)
+                    fb.top == lb.top && lb.right > fb.left + 1f
+                }.getOrDefault(false)
+
+            if (canOverlay) {
+                overlays.add(
+                    ActiveWordOverlay(
+                        text = word.text,
+                        startIdx = startIdx,
+                        endIdx = endIdx,
+                        progress = progress,
+                        emphasis = emphasis,
+                        scale = 1f + maxExtraScale * emphasis,
+                        liftPx = maxLift * emphasis,
+                        glowAlpha = maxGlowAlpha * (0.28f + 0.72f * emphasis),
+                        glowRadiusPx = maxGlowRadius * (0.55f + 0.45f * emphasis),
+                        layout = measured,
+                    ),
+                )
+                // Hide base glyph so only the scaled, glowing overlay renders
+                addStyle(SpanStyle(color = Color.Transparent), startIdx, endIdx)
+            } else {
                 val spanStyle = when {
-                    progress >= 1f -> {
-                        // Gentle residual glow tail right after a syllable finishes (Apple Music-like release)
-                        val tailMs = (positionMs - word.endMs).coerceAtLeast(0L)
-                        val tailFactor = (1f - tailMs / 420f).coerceIn(0f, 1f)
-                        if (tailFactor > 0.02f && word.text.isNotBlank()) {
-                            SpanStyle(
-                                color = activeColor,
-                                shadow = Shadow(
-                                    color = resolvedGlowTint.copy(alpha = maxGlowAlpha * 0.45f * tailFactor),
-                                    offset = Offset.Zero,
-                                    blurRadius = maxGlowRadius * (0.55f + 0.35f * tailFactor),
-                                ),
-                            )
-                        } else {
-                            SpanStyle(color = activeColor)
-                        }
-                    }
+                    progress >= 1f -> SpanStyle(color = activeColor)
                     progress <= 0f -> SpanStyle(color = inactiveColor)
                     else -> {
-                        // Smooth bell-shaped bloom curve: swells in and peaks warmly mid-syllable
-                        val bloom = kotlin.math.sin(progress * Math.PI).toFloat().coerceIn(0f, 1f)
                         val glowShadow = if (word.text.isNotBlank()) {
                             Shadow(
-                                color = resolvedGlowTint.copy(alpha = maxGlowAlpha * (0.35f + 0.65f * bloom)),
+                                color = resolvedGlowTint.copy(alpha = maxGlowAlpha * emphasis),
                                 offset = Offset.Zero,
-                                blurRadius = maxGlowRadius * (0.6f + 0.4f * bloom),
+                                blurRadius = maxGlowRadius * (0.55f + 0.45f * emphasis),
                             )
                         } else {
                             null
                         }
-                        val lr = layoutResult
-                        val sweepBrush = if (lr != null && endIdx <= lr.layoutInput.text.length) {
-                            runCatching {
-                                val firstBox = lr.getBoundingBox(startIdx)
-                                val lastBox = lr.getBoundingBox(endIdx - 1)
-                                if (firstBox.top == lastBox.top && lastBox.right > firstBox.left + 1f) {
-                                    val softEdge = 0.14f
-                                    val p0 = (progress - softEdge).coerceIn(0f, 1f)
-                                    val p1 = (progress + softEdge).coerceIn(0f, 1f)
-                                    Brush.horizontalGradient(
-                                        0f to activeColor,
-                                        p0 to activeColor,
-                                        p1 to inactiveColor,
-                                        1f to inactiveColor,
-                                        startX = firstBox.left,
-                                        endX = lastBox.right,
-                                    )
-                                } else {
-                                    null
-                                }
-                            }.getOrNull()
-                        } else {
-                            null
-                        }
-                        if (sweepBrush != null) {
-                            SpanStyle(brush = sweepBrush, shadow = glowShadow)
-                        } else {
-                            SpanStyle(color = lerp(inactiveColor, activeColor, progress), shadow = glowShadow)
-                        }
+                        SpanStyle(color = lerp(inactiveColor, activeColor, progress), shadow = glowShadow)
                     }
                 }
                 addStyle(spanStyle, startIdx, endIdx)
@@ -2110,12 +2151,67 @@ private fun KaraokeLyricLineText(
     }
 
     Text(
-        text = annotated,
+        text = baseAnnotated,
         style = style,
         textAlign = textAlign,
         maxLines = maxLines,
         overflow = if (maxLines == 1) TextOverflow.Ellipsis else TextOverflow.Clip,
         onTextLayout = { layoutResult = it },
-        modifier = modifier,
+        modifier = modifier.drawWithContent {
+            drawContent()
+            val lr = layoutResult ?: return@drawWithContent
+            for (ov in overlays) {
+                if (ov.endIdx > lr.layoutInput.text.length) continue
+                val firstBox = lr.getBoundingBox(ov.startIdx)
+                val lastBox = lr.getBoundingBox(ov.endIdx - 1)
+                val lineIdx = lr.getLineForOffset(ov.startIdx)
+                val drawX = firstBox.left
+                val drawY = lr.getLineBaseline(lineIdx) - ov.layout.firstBaseline
+                val pivotX = (firstBox.left + lastBox.right) * 0.5f
+                val pivotY = (firstBox.top + lastBox.bottom) * 0.5f
+                val wordW = ov.layout.size.width.toFloat().coerceAtLeast(1f)
+                val glowShadow = Shadow(
+                    color = resolvedGlowTint.copy(alpha = ov.glowAlpha),
+                    offset = Offset.Zero,
+                    blurRadius = ov.glowRadiusPx,
+                )
+
+                withTransform({
+                    translate(top = -ov.liftPx)
+                    scale(
+                        scaleX = ov.scale,
+                        scaleY = ov.scale,
+                        pivot = Offset(pivotX, pivotY),
+                    )
+                }) {
+                    if (ov.progress >= 1f) {
+                        drawText(
+                            textLayoutResult = ov.layout,
+                            color = activeColor,
+                            topLeft = Offset(drawX, drawY),
+                            shadow = glowShadow,
+                        )
+                    } else {
+                        val softEdge = 0.14f
+                        val p0 = (ov.progress - softEdge).coerceIn(0f, 1f)
+                        val p1 = (ov.progress + softEdge).coerceIn(0f, 1f)
+                        val sweep = Brush.horizontalGradient(
+                            0f to activeColor,
+                            p0 to activeColor,
+                            p1 to inactiveColor,
+                            1f to inactiveColor,
+                            startX = 0f,
+                            endX = wordW,
+                        )
+                        drawText(
+                            textLayoutResult = ov.layout,
+                            brush = sweep,
+                            topLeft = Offset(drawX, drawY),
+                            shadow = glowShadow,
+                        )
+                    }
+                }
+            }
+        },
     )
 }
