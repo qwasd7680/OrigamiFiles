@@ -31,6 +31,7 @@ data class LyricLine(
     val endTimeMs: Long? = null,
     val words: List<LyricWord> = emptyList(),
     val alignment: LyricAlignment = LyricAlignment.START,
+    val romanization: String? = null,
 ) {
     val hasWordTiming: Boolean get() = words.isNotEmpty()
 }
@@ -357,11 +358,13 @@ object LyricsParser {
             val words = mutableListOf<LyricWord>()
             val plainText = StringBuilder()
             val translation = StringBuilder()
+            val romanization = StringBuilder()
 
             var cursor = 0
             var depth = 0
             var skipBgDepth = -1
             var transDepth = -1
+            var romanDepth = -1
             var activeWordStart: Long? = null
             var activeWordEnd: Long? = null
             val activeWordText = StringBuilder()
@@ -371,6 +374,7 @@ object LyricsParser {
                 val decoded = unescapeXml(raw)
                 when {
                     transDepth >= 0 -> translation.append(decoded)
+                    romanDepth >= 0 -> romanization.append(decoded)
                     skipBgDepth >= 0 -> Unit
                     activeWordStart != null -> activeWordText.append(decoded)
                     else -> {
@@ -392,7 +396,7 @@ object LyricsParser {
                 val rawAttrs = tm.groupValues[3]
                 val isSelfClosing = rawAttrs.trimEnd().endsWith("/")
 
-                if (tagName == "br" && transDepth < 0 && skipBgDepth < 0) {
+                if (tagName == "br" && transDepth < 0 && romanDepth < 0 && skipBgDepth < 0) {
                     continue
                 }
                 if (tagName != "span") continue
@@ -401,9 +405,11 @@ object LyricsParser {
                     depth = (depth - 1).coerceAtLeast(0)
                     if (transDepth >= 0 && depth == transDepth) {
                         transDepth = -1
+                    } else if (romanDepth >= 0 && depth == romanDepth) {
+                        romanDepth = -1
                     } else if (skipBgDepth >= 0 && depth == skipBgDepth) {
                         skipBgDepth = -1
-                    } else if (activeWordStart != null && transDepth < 0 && skipBgDepth < 0) {
+                    } else if (activeWordStart != null && transDepth < 0 && romanDepth < 0 && skipBgDepth < 0) {
                         val wText = activeWordText.toString()
                         if (wText.isNotEmpty()) {
                             val wStart = activeWordStart
@@ -422,10 +428,13 @@ object LyricsParser {
                         transDepth < 0 && role == "x-translation" -> {
                             if (!isSelfClosing) transDepth = depth
                         }
+                        romanDepth < 0 && (role == "x-roman" || role == "x-romaji" || role == "x-phonetic" || role == "roman") -> {
+                            if (!isSelfClosing) romanDepth = depth
+                        }
                         skipBgDepth < 0 && role == "x-bg" -> {
                             if (!isSelfClosing) skipBgDepth = depth
                         }
-                        transDepth < 0 && skipBgDepth < 0 && !isSelfClosing -> {
+                        transDepth < 0 && romanDepth < 0 && skipBgDepth < 0 && !isSelfClosing -> {
                             val wBegin = parseTtmlTimeMs(attrs["begin"])
                             if (wBegin != null) {
                                 activeWordStart = wBegin
@@ -456,6 +465,7 @@ object LyricsParser {
             }
             if (lineText.isEmpty()) continue
             val transText = translation.toString().replace(Regex("""\s+"""), " ").trim().takeIf { it.isNotEmpty() }
+            val romanText = romanization.toString().replace(Regex("""\s+"""), " ").trim().takeIf { it.isNotEmpty() }
             lines.add(
                 LyricLine(
                     timeMs = pBegin,
@@ -464,6 +474,7 @@ object LyricsParser {
                     endTimeMs = pEnd ?: cleanWords.lastOrNull()?.endMs,
                     words = cleanWords,
                     alignment = alignment,
+                    romanization = romanText,
                 ),
             )
         }

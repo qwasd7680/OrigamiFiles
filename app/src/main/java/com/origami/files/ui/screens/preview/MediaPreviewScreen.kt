@@ -1099,6 +1099,16 @@ private fun InlineLyricsPreviewCard(
         verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
     ) {
         if (previewLine != null) {
+            if (!previewLine.romanization.isNullOrBlank()) {
+                Text(
+                    text = previewLine.romanization,
+                    style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
+                    color = colors.onSecondary.copy(alpha = 0.85f),
+                    textAlign = textAlign,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (previewLine.hasWordTiming && lyrics.isSynced && activeLyricIndex in lyrics.lines.indices) {
                 KaraokeLyricLineText(
                     line = previewLine,
@@ -1597,8 +1607,17 @@ private fun LyricsStageContent(
                                 }
                                 .alpha(lineAlpha),
                             horizontalAlignment = if (isEndAligned) Alignment.End else Alignment.Start,
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
+                            if (!line.romanization.isNullOrBlank()) {
+                                Text(
+                                    text = line.romanization,
+                                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                                    color = if (isActive) colors.onSecondary.copy(alpha = 0.9f) else colors.onSecondary.copy(alpha = 0.72f),
+                                    textAlign = lineAlign,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                             if (isActive && line.hasWordTiming) {
                                 KaraokeLyricLineText(
                                     line = line,

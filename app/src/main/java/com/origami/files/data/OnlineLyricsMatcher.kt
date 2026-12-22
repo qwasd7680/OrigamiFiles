@@ -40,6 +40,7 @@ data class OnlineLyricCandidate(
     val plainLyrics: String? = null,
     val translationLyrics: String? = null,
     val wordLyrics: String? = null,
+    val romanLyrics: String? = null,
     val score: Int = 0,
 ) {
     val hasSynced: Boolean get() = hasWordTiming || !syncedLyrics.isNullOrBlank()
@@ -54,17 +55,26 @@ data class OnlineLyricCandidate(
             ?: plainLyrics.orEmpty()
         val label = AppStrings.get(R.string.audio_source_online_lyrics, provider.label)
         val base = LyricsParser.parse(raw, sourceLabel = label)
-        val effectiveBase = if (base.lines.isEmpty() && !syncedLyrics.isNullOrBlank() && raw != syncedLyrics) {
+        var effectiveBase = if (base.lines.isEmpty() && !syncedLyrics.isNullOrBlank() && raw != syncedLyrics) {
             LyricsParser.parse(syncedLyrics, sourceLabel = label)
         } else {
             base
         }
-        val tRaw = translationLyrics?.takeIf { it.isNotBlank() } ?: return effectiveBase
-        val transParsed = LyricsParser.parse(tRaw, sourceLabel = label)
-        if (!effectiveBase.isSynced || !transParsed.isSynced || transParsed.lines.isEmpty()) {
-            return effectiveBase
+        val tRaw = translationLyrics?.takeIf { it.isNotBlank() }
+        if (tRaw != null) {
+            val transParsed = LyricsParser.parse(tRaw, sourceLabel = label)
+            if (effectiveBase.isSynced && transParsed.isSynced && transParsed.lines.isNotEmpty()) {
+                effectiveBase = OnlineLyricsMatcher.mergeTranslationLines(effectiveBase, transParsed)
+            }
         }
-        return OnlineLyricsMatcher.mergeTranslationLines(effectiveBase, transParsed)
+        val rRaw = romanLyrics?.takeIf { it.isNotBlank() }
+        if (rRaw != null) {
+            val romanParsed = LyricsParser.parse(rRaw, sourceLabel = label)
+            if (effectiveBase.isSynced && romanParsed.isSynced && romanParsed.lines.isNotEmpty()) {
+                effectiveBase = OnlineLyricsMatcher.mergeRomanizationLines(effectiveBase, romanParsed)
+            }
+        }
+        return effectiveBase
     }
 }
 
@@ -221,6 +231,26 @@ class OnlineLyricsMatcher(context: Context) {
             return base.copy(lines = merged)
         }
 
+        /**
+         * Aligns romanized lyric lines (romaji / pinyin / romanization) onto original synced lines.
+         */
+        fun mergeRomanizationLines(base: ParsedLyrics, romanization: ParsedLyrics): ParsedLyrics {
+            if (!base.isSynced || !romanization.isSynced || romanization.lines.isEmpty()) return base
+            val romaTimed = romanization.lines.filter { it.timeMs != null && it.text.isNotBlank() }
+            if (romaTimed.isEmpty()) return base
+            val merged = base.lines.map { line ->
+                val ts = line.timeMs ?: return@map line
+                if (!line.romanization.isNullOrBlank()) return@map line
+                val best = romaTimed.minByOrNull { abs((it.timeMs ?: 0L) - ts) }
+                if (best != null && abs((best.timeMs ?: 0L) - ts) <= TRANSLATION_ALIGN_WINDOW_MS && best.text != line.text) {
+                    line.copy(romanization = best.text)
+                } else {
+                    line
+                }
+            }
+            return base.copy(lines = merged)
+        }
+
         private fun hashKey(raw: String): String {
             val md = MessageDigest.getInstance("SHA-256")
             return md.digest(raw.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }.take(32)
@@ -246,6 +276,7 @@ class OnlineLyricsMatcher(context: Context) {
             plainLyrics = json.optString("plainLyrics").takeIf { it.isNotBlank() },
             translationLyrics = json.optString("translationLyrics").takeIf { it.isNotBlank() },
             wordLyrics = json.optString("wordLyrics").takeIf { it.isNotBlank() },
+            romanLyrics = json.optString("romanLyrics").takeIf { it.isNotBlank() },
         )
         candidate.takeIf { it.hasAnyLyrics }?.toParsedLyrics()?.takeIf { it.lines.isNotEmpty() }
     }.getOrNull()
@@ -264,6 +295,7 @@ class OnlineLyricsMatcher(context: Context) {
                 put("plainLyrics", candidate.plainLyrics.orEmpty())
                 put("translationLyrics", candidate.translationLyrics.orEmpty())
                 put("wordLyrics", candidate.wordLyrics.orEmpty())
+                put("romanLyrics", candidate.romanLyrics.orEmpty())
             }
             cacheFileFor(trackPath).writeText(json.toString(), Charsets.UTF_8)
         }
@@ -464,9 +496,10 @@ class OnlineLyricsMatcher(context: Context) {
                                 val root = JSONObject(lResp.body?.string().orEmpty())
                                 val lrcText = root.optJSONObject("lrc")?.optString("lyric")?.takeIf { it.isNotBlank() }
                                 val tLrcText = root.optJSONObject("tlyric")?.optString("lyric")?.takeIf { it.isNotBlank() }
+                                val romaLrcText = root.optJSONObject("romalrc")?.optString("lyric")?.takeIf { it.isNotBlank() }
                                 val yrcText = root.optJSONObject("yrc")?.optString("lyric")?.takeIf { it.isNotBlank() && it.contains(Regex("""\[\d+,\d+]""")) }
                                 if (lrcText == null && yrcText == null) return@use null
-                                Triple(lrcText, tLrcText, yrcText)
+                                arrayOf(lrcText, tLrcText, yrcText, romaLrcText)
                             }
                         }.getOrNull()
                     }
@@ -504,12 +537,14 @@ class OnlineLyricsMatcher(context: Context) {
 
                     val neData = neDef.await()
                     val ttmlText = amllDef.await()
-                    val lrcText = neData?.first
-                    val tLrcText = neData?.second
-                    val yrcText = neData?.third
+                    val lrcText = neData?.get(0)
+                    val tLrcText = neData?.get(1)
+                    val yrcText = neData?.get(2)
+                    val romaLrcText = neData?.get(3)
 
                     if (ttmlText != null) {
                         val hasInlineTrans = ttmlText.contains("x-translation", ignoreCase = true)
+                        val hasInlineRoman = ttmlText.contains("x-roman", ignoreCase = true)
                         val amllScore = LyricsMatchScorer.scoreCandidate(
                             targetTitle = targetTitle,
                             targetArtist = targetArtist,
@@ -535,6 +570,7 @@ class OnlineLyricsMatcher(context: Context) {
                                 plainLyrics = null,
                                 translationLyrics = if (hasInlineTrans) null else tLrcText,
                                 wordLyrics = ttmlText,
+                                romanLyrics = if (hasInlineRoman) null else romaLrcText,
                                 score = amllScore,
                             ),
                         )
@@ -568,6 +604,7 @@ class OnlineLyricsMatcher(context: Context) {
                                 plainLyrics = if (!hasTime) lrcText else null,
                                 translationLyrics = tLrcText,
                                 wordLyrics = yrcText,
+                                romanLyrics = romaLrcText,
                                 score = score,
                             ),
                         )

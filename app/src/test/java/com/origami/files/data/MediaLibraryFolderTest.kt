@@ -714,4 +714,33 @@ class MediaLibraryFolderTest {
         assertFalse(parsedSolo.isDuet)
         assertEquals(LyricAlignment.START, parsedSolo.lines[0].alignment)
     }
+
+    @Test
+    fun extractsTtmlRomanizationSeparatelyAndMergesNeteaseRomanLrc() {
+        val ttml = """
+            <tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata">
+              <body><div>
+                <p begin="00:10.000" end="00:15.000"><span begin="00:10.000" end="00:10.500">モ</span><span begin="00:10.500" end="00:11.000">エ</span><span begin="00:11.000" end="00:11.500">ル</span><span ttm:role="x-roman" xml:lang="ja-Latn">mo e ru</span><span ttm:role="x-translation" xml:lang="zh-CN">燃烧</span></p>
+              </div></body>
+            </tt>
+        """.trimIndent()
+        val parsed = LyricsParser.parse(ttml)
+        assertEquals(1, parsed.lines.size)
+        val line = parsed.lines[0]
+        assertEquals("モエル", line.text)
+        assertEquals("mo e ru", line.romanization)
+        assertEquals("燃烧", line.translation)
+        assertEquals(3, line.words.size)
+
+        val base = ParsedLyrics(
+            lines = listOf(LyricLine(timeMs = 10_000L, text = "モエル")),
+            isSynced = true,
+        )
+        val roma = ParsedLyrics(
+            lines = listOf(LyricLine(timeMs = 10_150L, text = "mo e ru")),
+            isSynced = true,
+        )
+        val merged = OnlineLyricsMatcher.mergeRomanizationLines(base, roma)
+        assertEquals("mo e ru", merged.lines[0].romanization)
+    }
 }
