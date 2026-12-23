@@ -14,6 +14,7 @@ import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import androidx.core.graphics.createBitmap
 import androidx.exifinterface.media.ExifInterface
 import coil3.ImageLoader
 import coil3.asImage
@@ -25,6 +26,15 @@ import coil3.key.Keyer
 import coil3.memory.MemoryCache
 import coil3.request.Options
 import com.origami.files.ui.theme.FileCategory
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.security.MessageDigest
+import java.util.Collections
+import java.util.LinkedHashMap
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -35,14 +45,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.ByteArrayInputStream
-import java.io.File
-import java.io.FileOutputStream
-import java.nio.ByteBuffer
-import java.security.MessageDigest
-import java.util.Collections
-import java.util.LinkedHashMap
-import java.util.concurrent.atomic.AtomicBoolean
+import okhttp3.OkHttpClient
+import okhttp3.Request
 
 data class MultiFormatThumbRequest(
     val path: String,
@@ -102,12 +106,23 @@ data class RootImageRequest(
     fun cacheKey(): String = "root:$path:$maxDimensionPx:$lastModifiedMs"
 }
 
+data class RemoteHttpImageRequest(
+    val url: String,
+    val maxDimensionPx: Int = 640,
+) {
+    fun cacheKey(): String = "httpimg:$maxDimensionPx:$url"
+}
+
 class SmbImageKeyer : Keyer<SmbImageRequest> {
     override fun key(data: SmbImageRequest, options: Options): String = data.cacheKey()
 }
 
 class RootImageKeyer : Keyer<RootImageRequest> {
     override fun key(data: RootImageRequest, options: Options): String = data.cacheKey()
+}
+
+class RemoteHttpImageKeyer : Keyer<RemoteHttpImageRequest> {
+    override fun key(data: RemoteHttpImageRequest, options: Options): String = data.cacheKey()
 }
 
 class MultiFormatThumbKeyer : Keyer<MultiFormatThumbRequest> {
@@ -399,7 +414,7 @@ class MultiFormatThumbnailFetcher(
                     val scale = maxDim.toFloat() / maxOf(page.width, page.height).coerceAtLeast(1)
                     val w = (page.width * scale).toInt().coerceAtLeast(1)
                     val h = (page.height * scale).toInt().coerceAtLeast(1)
-                    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    val bmp = createBitmap(w, h, Bitmap.Config.ARGB_8888)
                     bmp.eraseColor(Color.WHITE)
                     page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                     bmp
@@ -424,7 +439,7 @@ class MultiFormatThumbnailFetcher(
         }
         val w = drawable.intrinsicWidth.takeIf { it > 0 } ?: 128
         val h = drawable.intrinsicHeight.takeIf { it > 0 } ?: 128
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val bmp = createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
         drawable.setBounds(0, 0, w, h)
         drawable.draw(canvas)
@@ -825,6 +840,118 @@ class RemoteMediaThumbFetcher(
     }
 }
 
+class RemoteHttpImageFetcher(
+    private val context: Context,
+    private val data: RemoteHttpImageRequest,
+) : Fetcher {
+    companion object {
+        private const val MAX_IMAGE_BYTES = 8 * 1024 * 1024
+        private const val MAX_DISK_CACHE_BYTES = 96L * 1024L * 1024L
+        private const val USER_AGENT = "OrigamiFiles/1.3.1 (https://github.com/qwasd7680/OrigamiFiles)"
+
+        private val httpClient: OkHttpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(8, TimeUnit.SECONDS)
+                .readTimeout(12, TimeUnit.SECONDS)
+                .followRedirects(true)
+                .build()
+        }
+
+        private fun cacheDir(context: Context): File = File(context.cacheDir, "video_artwork")
+
+        private fun cacheFile(context: Context, url: String): File {
+            val md = MessageDigest.getInstance("SHA-256")
+            val hash = md.digest(url.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }.take(32)
+            return File(cacheDir(context), "$hash.img")
+        }
+
+        private var cache: ArtworkDiskCache? = null
+
+        @Synchronized
+        private fun diskCache(context: Context): ArtworkDiskCache =
+            cache ?: ArtworkDiskCache(cacheDir(context), MAX_DISK_CACHE_BYTES).also { cache = it }
+
+        fun clearDiskCache(context: Context) {
+            runCatching { diskCache(context).clear() }
+        }
+    }
+
+    override suspend fun fetch(): FetchResult? = withContext(Dispatchers.IO) {
+        val url = data.url.trim()
+        if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
+            return@withContext null
+        }
+        val file = cacheFile(context, url)
+        if (file.exists() && file.length() > 0L) {
+            val cachedBytes = runCatching { file.readBytes() }.getOrNull()
+            if (cachedBytes != null && cachedBytes.isNotEmpty()) {
+                val bmp = decodeSampledBitmapWithExif(cachedBytes, data.maxDimensionPx, preferRgb565 = false)
+                if (bmp != null) {
+                    runCatching { file.setLastModified(System.currentTimeMillis()) }
+                    return@withContext ImageFetchResult(
+                        image = bmp.asImage(),
+                        isSampled = true,
+                        dataSource = DataSource.DISK,
+                    )
+                }
+            }
+        }
+
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .header("Accept", "image/*,*/*;q=0.8")
+            .build()
+        val call = httpClient.newCall(req)
+        val cancelReg = currentCoroutineContext().job.invokeOnCompletion { cause ->
+            if (cause != null) call.cancel()
+        }
+        try {
+            call.execute().use { resp ->
+                if (!resp.isSuccessful) return@withContext null
+                val body = resp.body ?: return@withContext null
+                val contentLen = body.contentLength()
+                if (contentLen > MAX_IMAGE_BYTES) return@withContext null
+                val bytes = body.byteStream().use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read == -1) break
+                        total += read
+                        if (total > MAX_IMAGE_BYTES) return@use null
+                        out.write(buf, 0, read)
+                    }
+                    out.toByteArray()
+                } ?: return@withContext null
+                if (bytes.isEmpty()) return@withContext null
+                val bmp = decodeSampledBitmapWithExif(bytes, data.maxDimensionPx, preferRgb565 = false)
+                    ?: return@withContext null
+                currentCoroutineContext().ensureActive()
+                runCatching { diskCache(context).put(file, bytes) }
+                ImageFetchResult(
+                    image = bmp.asImage(),
+                    isSampled = true,
+                    dataSource = DataSource.NETWORK,
+                )
+            }
+        } catch (_: Throwable) {
+            null
+        } finally {
+            cancelReg.dispose()
+        }
+    }
+
+    class Factory(private val context: Context) : Fetcher.Factory<RemoteHttpImageRequest> {
+        override fun create(
+            data: RemoteHttpImageRequest,
+            options: Options,
+            imageLoader: ImageLoader,
+        ): Fetcher = RemoteHttpImageFetcher(context.applicationContext, data)
+    }
+}
+
 object OrigamiImageLoader {
     fun create(
         context: Context,
@@ -839,10 +966,12 @@ object OrigamiImageLoader {
         .components {
             add(SmbImageKeyer())
             add(RootImageKeyer())
+            add(RemoteHttpImageKeyer())
             add(MultiFormatThumbKeyer())
             add(RemoteMediaThumbKeyer())
             add(SmbImageFetcher.Factory(remoteFiles))
             add(RootImageFetcher.Factory(rootRepository))
+            add(RemoteHttpImageFetcher.Factory(context))
             add(MultiFormatThumbnailFetcher.Factory(context))
             add(RemoteMediaThumbFetcher.Factory(context, remoteFiles))
         }

@@ -217,6 +217,12 @@ internal class SettingsController(
         }
     }
 
+    fun updateVideoScrapeConfig(config: com.origami.files.data.VideoScrapeConfig) {
+        scope.launch {
+            preferencesRepository.setVideoScrapeConfig(config)
+        }
+    }
+
     fun addMediaLibraryFolder(folder: com.origami.files.data.MediaLibraryFolder) {
         scope.launch {
             val next = com.origami.files.data.MediaLibraryFolderStore.addOrUpdate(

@@ -138,6 +138,7 @@ fun OrigamiApp(
     val banners by viewModel.banners.collectAsStateWithLifecycle()
     val inPip by PlaybackBridge.isInPipMode.collectAsStateWithLifecycle()
     val playerState by viewModel.playerLibrary.state.collectAsStateWithLifecycle()
+    val videoMetadataState by viewModel.videoMetadata.state.collectAsStateWithLifecycle()
     val audioState by viewModel.audioPlayer.state.collectAsStateWithLifecycle()
     val startupUpdatePrompt by viewModel.startupUpdatePrompt.collectAsStateWithLifecycle()
     val playerMode = prefs.playerModeEnabled
@@ -165,6 +166,8 @@ fun OrigamiApp(
         val contentBottomPadding = PaddingValues(bottom = bottomInset)
         val rootPath = viewModel.storageRepository.primaryRootPath()
         var pendingPlaylistTrackPath by remember { mutableStateOf<String?>(null) }
+        var pendingOpenVideoGroupKey by remember { mutableStateOf<String?>(null) }
+        val catalog by viewModel.playerLibrary.videoCatalog.collectAsStateWithLifecycle()
 
         val closeCurrentPreview: () -> Unit = {
             if (activePreview is PreviewRequest.Media && !playerMode) {
@@ -261,6 +264,8 @@ fun OrigamiApp(
                                 dest == AppDestination.HOME && playerMode -> PlayerHomeScreen(
                                     state = playerState,
                                     mediaFolders = prefs.mediaLibraryFolders,
+                                    homeVideoGroups = catalog.groups.take(12),
+                                    scrapedVideoMetadata = videoMetadataState.metadataByKey,
                                     cardOrder = prefs.playerHomeCardOrder,
                                     hiddenCards = prefs.playerHiddenCards,
                                     editMode = editMode,
@@ -289,6 +294,11 @@ fun OrigamiApp(
                                             video,
                                             viewModel.playerLibrary.sameDirectorySiblingsFor(video),
                                         )
+                                    },
+                                    onOpenVideoGroup = { group ->
+                                        viewModel.playerLibrary.selectVideoSource(PlayerBrowseState.SOURCE_ALL)
+                                        pendingOpenVideoGroupKey = group.key
+                                        viewModel.navigateTo(AppDestination.FILES)
                                     },
                                     onPlayMusic = { track, queue ->
                                         viewModel.previews.openAudioQueue(
@@ -354,11 +364,21 @@ fun OrigamiApp(
                                     browse = playerState.videoBrowse,
                                     scanProgress = playerState.scanProgress,
                                     mediaFolders = prefs.mediaLibraryFolders,
+                                    catalog = catalog,
+                                    metadataState = videoMetadataState,
+                                    scrapeConfig = prefs.videoScrapeConfig,
                                     offlineServerIds = playerState.offlineServerIds,
+                                    initialOpenGroupKey = pendingOpenVideoGroupKey,
+                                    onConsumeInitialOpenGroupKey = { pendingOpenVideoGroupKey = null },
                                     onSelectSource = viewModel.playerLibrary::selectVideoSource,
                                     onSearchQueryChange = viewModel.playerLibrary::setVideoSearchQuery,
                                     onScanAll = viewModel.playerLibrary::scanAllFolders,
                                     onCancelScan = viewModel.playerLibrary::cancelScan,
+                                    onScrapeAll = { viewModel.videoMetadata.scrapeAll(forceRefresh = true) },
+                                    onCancelScrape = viewModel.videoMetadata::cancelScrape,
+                                    onScrapeGroup = viewModel.videoMetadata::scrapeSingleGroup,
+                                    onOpenManualMatch = viewModel.videoMetadata::openManualMatch,
+                                    onOpenScrapeSettings = viewModel.videoMetadata::openSettingsSheet,
                                     onOpenFolderPicker = { viewModel.playerLibrary.openFolderPicker(MediaFolderKind.VIDEO) },
                                     onPlayVideo = { video ->
                                         viewModel.previews.openFileItem(
@@ -481,6 +501,7 @@ fun OrigamiApp(
                                     onToggleFilterShortAudio = viewModel.settings::setPlayerFilterShortAudio,
                                     onToggleOnlineLyrics = viewModel.settings::setOnlineLyricsEnabled,
                                     onToggleStrictRubyRomanization = viewModel.settings::setStrictRubyRomanization,
+                                    onOpenVideoScrapeSettings = viewModel.videoMetadata::openSettingsSheet,
                                     onManageMediaFolders = { viewModel.playerLibrary.openFolderPicker(MediaFolderKind.BOTH) },
                                     onToggleShowHidden = viewModel.settings::setShowHiddenFiles,
                                     onToggleGridView = viewModel.settings::toggleGridView,
@@ -725,6 +746,37 @@ fun OrigamiApp(
                             onDismiss = { pendingPlaylistTrackPath = null },
                         )
                     }
+                }
+
+                // Manual Video Metadata Search & Match Sheet
+                videoMetadataState.manualMatchTarget?.let { target ->
+                    VideoMetadataSearchSheet(
+                        target = target,
+                        hasExistingMatch = target.key in videoMetadataState.metadataByKey,
+                        hasTmdbKey = prefs.videoScrapeConfig.hasTmdbKey,
+                        searchState = videoMetadataState.searchState,
+                        onQueryChange = viewModel.videoMetadata::updateSearchQuery,
+                        onFilterChange = viewModel.videoMetadata::updateSearchMediaTypeFilter,
+                        onSearch = { q -> viewModel.videoMetadata.searchCandidates(q) },
+                        onSelectCandidate = viewModel.videoMetadata::applyCandidate,
+                        onClearMatch = { viewModel.videoMetadata.clearMetadataFor(target.key) },
+                        onOpenScrapeSettings = viewModel.videoMetadata::openSettingsSheet,
+                        onDismiss = viewModel.videoMetadata::closeManualMatch,
+                    )
+                }
+
+                // Video Scraping Settings Sheet (TMDB Key / Proxy / Bangumi / TVMaze / NFO / Cache)
+                if (videoMetadataState.showSettingsSheet) {
+                    VideoScrapeSettingsSheet(
+                        config = prefs.videoScrapeConfig,
+                        cachedCount = videoMetadataState.metadataByKey.size,
+                        isScraping = videoMetadataState.isScraping,
+                        onSaveConfig = viewModel.settings::updateVideoScrapeConfig,
+                        onTestTmdb = viewModel.videoMetadata::testTmdbConfig,
+                        onScrapeAllNow = { draft -> viewModel.videoMetadata.scrapeAll(forceRefresh = true, config = draft) },
+                        onClearCache = viewModel.videoMetadata::clearAllCache,
+                        onDismiss = viewModel.videoMetadata::closeSettingsSheet,
+                    )
                 }
 
                 // Media Library Folder Picker Sheet (Origami Player mode)

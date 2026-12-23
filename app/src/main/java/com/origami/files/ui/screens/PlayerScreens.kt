@@ -77,6 +77,8 @@ import com.origami.files.data.FileItem
 import com.origami.files.data.MediaFolderKind
 import com.origami.files.data.MediaLibraryFolder
 import com.origami.files.data.MediaLibraryFolderStore
+import com.origami.files.data.ScrapedVideoMetadata
+import com.origami.files.data.VideoLibraryGroup
 import com.origami.files.media.AudioPlayerState
 import com.origami.files.ui.components.DashboardCard
 import com.origami.files.ui.components.DashboardCardHeader
@@ -236,6 +238,9 @@ fun PlayerMiniPlayerBar(
 fun PlayerHomeScreen(
     state: PlayerLibraryUiState,
     mediaFolders: List<MediaLibraryFolder>,
+    modifier: Modifier = Modifier,
+    homeVideoGroups: List<VideoLibraryGroup> = emptyList(),
+    scrapedVideoMetadata: Map<String, ScrapedVideoMetadata> = emptyMap(),
     cardOrder: List<PlayerHomeCardId>,
     hiddenCards: Set<PlayerHomeCardId>,
     editMode: Boolean,
@@ -251,13 +256,13 @@ fun PlayerHomeScreen(
     onOpenFolderInPlayer: (MediaLibraryFolder) -> Unit,
     onRemoveFolder: (String) -> Unit,
     onPlayVideo: (FileItem) -> Unit,
+    onOpenVideoGroup: (VideoLibraryGroup) -> Unit = { onPlayVideo(it.coverItem) },
     onPlayMusic: (FileItem, List<FileItem>) -> Unit,
     onShuffleMusic: () -> Unit,
     onSeeAllVideos: () -> Unit,
     onSeeAllMusic: () -> Unit,
     bottomPadding: PaddingValues,
     listState: LazyListState = rememberLazyListState(),
-    modifier: Modifier = Modifier,
 ) {
     val spacing = AppTheme.spacing
     val scheme = AppTheme.colorScheme
@@ -452,14 +457,28 @@ fun PlayerHomeScreen(
                                         onAction = { if (!editMode) onOpenFolderPicker(MediaFolderKind.VIDEO) },
                                     )
                                 } else {
+                                    val hasAnyPoster = remember(homeVideoGroups, scrapedVideoMetadata) {
+                                        homeVideoGroups.any { scrapedVideoMetadata[it.key]?.posterRef != null }
+                                    }
                                     LazyRow(
                                         contentPadding = PaddingValues(horizontal = AppSpace.space18),
                                         horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
                                     ) {
-                                        items(state.allVideos.take(12), key = { "hv_${it.path}" }) { video ->
+                                        items(homeVideoGroups, key = { "hv_${it.key}" }) { group ->
+                                            val meta = scrapedVideoMetadata[group.key]
                                             VideoPosterRailCard(
-                                                item = video,
-                                                onClick = { if (!editMode) onPlayVideo(video) },
+                                                group = group,
+                                                metadata = meta,
+                                                posterAspect = hasAnyPoster,
+                                                onClick = {
+                                                    if (!editMode) {
+                                                        if (group.isSeries || meta != null) {
+                                                            onOpenVideoGroup(group)
+                                                        } else {
+                                                            onPlayVideo(group.coverItem)
+                                                        }
+                                                    }
+                                                },
                                                 onLongClick = enterEditMode,
                                             )
                                         }
@@ -690,14 +709,29 @@ fun PlayerHomeScreen(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VideoPosterRailCard(
-    item: FileItem,
+    group: VideoLibraryGroup,
+    metadata: ScrapedVideoMetadata?,
+    posterAspect: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
 ) {
     val scheme = AppTheme.colorScheme
+    val item = group.coverItem
+    val cardWidth = if (posterAspect) 118.dp else 184.dp
+    val ratio = if (posterAspect) 2f / 3f else 16f / 9f
+    val displayTitle = metadata?.title?.takeIf { it.isNotBlank() } ?: group.displayName
+    val subtitle = buildList {
+        (metadata?.year ?: group.query.year)?.let { add(it.toString()) }
+        if (group.isSeries && group.videos.size > 1) {
+            add(stringResource(R.string.video_episodes_badge, group.videos.size))
+        } else {
+            metadata?.genres?.firstOrNull()?.let { add(it) } ?: add(buildMediaItemMeta(item))
+        }
+    }.joinToString(" · ")
+
     Column(
         modifier = Modifier
-            .width(184.dp)
+            .width(cardWidth)
             .combinedClickable(
                 interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                 indication = null,
@@ -706,14 +740,19 @@ private fun VideoPosterRailCard(
             ),
         verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            FileThumbnail(
-                item = item,
-                size = null,
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(ratio)
+                .clip(AppShapes.Md),
+        ) {
+            VideoArtworkImage(
+                artworkRef = if (posterAspect) metadata?.posterRef else (metadata?.backdropRef ?: metadata?.posterRef),
+                contentDescription = displayTitle,
                 shape = AppShapes.Md,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f),
+                maxDimensionPx = 420,
+                fallbackItem = item,
+                modifier = Modifier.fillMaxSize(),
             )
             item.remoteProtocol?.let { proto ->
                 Box(
@@ -730,18 +769,24 @@ private fun VideoPosterRailCard(
                     )
                 }
             }
+            metadata?.rating?.let { rating ->
+                VideoRatingBadge(
+                    rating = rating,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(AppSpace.space6),
+                )
+            }
         }
         Text(
-            text = item.displayMediaTitle,
+            text = displayTitle,
             style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
             color = scheme.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Text(
-            text = item.mediaArtist?.takeIf { it.isNotBlank() }
-                ?: item.mediaAlbum?.takeIf { it.isNotBlank() }
-                ?: buildMediaItemMeta(item),
+            text = subtitle,
             style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
             color = scheme.onSurfaceVariant,
             maxLines = 1,

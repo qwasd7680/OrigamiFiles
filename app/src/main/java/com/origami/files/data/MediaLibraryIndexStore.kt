@@ -148,6 +148,7 @@ object MediaLibraryIndexCodec {
         "lrc", "yrc", "txt",
         "jpg", "jpeg", "png", "webp",
         "srt", "ass", "ssa", "vtt", "ttml",
+        "nfo",
     )
 
     private val SKIPPED_DIR_NAMES = setOf(

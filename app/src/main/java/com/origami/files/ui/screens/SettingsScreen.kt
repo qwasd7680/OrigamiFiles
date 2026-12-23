@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.DeleteSweep
@@ -80,6 +81,7 @@ fun SettingsScreen(
     onToggleFilterShortAudio: (Boolean) -> Unit = {},
     onToggleOnlineLyrics: (Boolean) -> Unit = {},
     onToggleStrictRubyRomanization: (Boolean) -> Unit = {},
+    onOpenVideoScrapeSettings: () -> Unit = {},
     onManageMediaFolders: () -> Unit = {},
     onToggleShowHidden: (Boolean) -> Unit,
     onToggleGridView: () -> Unit,
@@ -309,6 +311,32 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { onToggleStrictRubyRomanization(!preferences.strictRubyRomanization) },
+                )
+                ListRowDivider()
+                val scrapeCfg = preferences.videoScrapeConfig
+                val activeSources = buildList {
+                    if (scrapeCfg.hasTmdbKey) add("TMDB")
+                    if (scrapeCfg.bangumiEnabled) add("Bangumi")
+                    if (scrapeCfg.tvmazeEnabled) add("TVMaze")
+                    if (scrapeCfg.localNfoEnabled) add("NFO")
+                }
+                PrismListRow(
+                    title = stringResource(R.string.video_scrape_settings_title),
+                    subtitle = if (!scrapeCfg.enabled) {
+                        stringResource(R.string.video_scrape_settings_sub_off)
+                    } else {
+                        stringResource(R.string.video_scrape_settings_sub_on, activeSources.joinToString(" / ").ifBlank { "-" })
+                    },
+                    value = if (scrapeCfg.enabled) {
+                        stringResource(
+                            if (scrapeCfg.hasTmdbKey) R.string.video_scrape_settings_val_tmdb
+                            else R.string.video_scrape_settings_val_free,
+                        )
+                    } else null,
+                    leadingIcon = Icons.Rounded.AutoAwesome,
+                    leadingPlateColor = AppAccents.blue,
+                    showChevron = true,
+                    onClick = onOpenVideoScrapeSettings,
                 )
                 ListRowDivider()
                 PrismListRow(

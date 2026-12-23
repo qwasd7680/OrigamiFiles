@@ -25,8 +25,12 @@ import com.origami.files.data.StorageRepository
 import com.origami.files.data.UserPlaylist
 import com.origami.files.data.UserPlaylistCodec
 import com.origami.files.data.UserPlaylistStore
+import com.origami.files.data.VideoCatalog
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.FileCategory
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,19 +40,19 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
 
 @Immutable
 data class PlayerHistoryItem(
@@ -105,6 +109,7 @@ data class FolderPickerState(
 data class PlayerLibraryUiState(
     val history: List<PlayerHistoryItem> = emptyList(),
     val allVideos: List<FileItem> = emptyList(),
+    val videoSidecars: List<FileItem> = emptyList(),
     val allMusic: List<FileItem> = emptyList(),
     val folderCounts: Map<String, Pair<Int, Int>> = emptyMap(),
     val offlineServerIds: Set<String> = emptySet(),
@@ -141,6 +146,14 @@ internal class PlayerLibraryController(
 
     private val _state = MutableStateFlow(PlayerLibraryUiState())
     val state: StateFlow<PlayerLibraryUiState> = _state.asStateFlow()
+
+    val videoCatalog = state.map { it.allVideos to it.videoSidecars }
+        .distinctUntilChanged()
+        .conflate()
+        .map { (videos, sidecars) ->
+            withContext(Dispatchers.Default) { VideoCatalog(videos, sidecars) }
+        }
+        .stateIn(scope, SharingStarted.Eagerly, VideoCatalog.EMPTY)
 
     private var scanJob: Job? = null
     private var tagBackfillJob: Job? = null
@@ -1011,6 +1024,7 @@ internal class PlayerLibraryController(
         val allMusic = mutableListOf<FileItem>()
         val localVideos = mutableListOf<FileItem>()
         val localMusic = mutableListOf<FileItem>()
+        val videoSidecars = mutableListOf<FileItem>()
         val videosByFolder = mutableMapOf<String, List<FileItem>>()
         val musicByFolder = mutableMapOf<String, List<FileItem>>()
         val counts = mutableMapOf<String, Pair<Int, Int>>()
@@ -1029,6 +1043,7 @@ internal class PlayerLibraryController(
             val raw = indexByFolder[key].orEmpty()
 
             val vids = if (folder.matchesVideo()) {
+                raw.filterTo(videoSidecars) { !it.isDirectory && it.category != FileCategory.VIDEO && it.category != FileCategory.AUDIO }
                 FileSorter.sort(
                     raw.filter { !it.isDirectory && it.category == FileCategory.VIDEO },
                     SortField.NAME,
@@ -1089,6 +1104,7 @@ internal class PlayerLibraryController(
             }
             cur.copy(
                 allVideos = dedupVideos,
+                videoSidecars = videoSidecars.distinctBy { it.path },
                 allMusic = dedupMusic,
                 folderCounts = counts,
                 offlineServerIds = offlineSnapshot,
@@ -1099,6 +1115,13 @@ internal class PlayerLibraryController(
     }
 
     fun selectVideoSource(sourceKey: String) {
+        if (sourceKey == _state.value.videoBrowse.selectedSourceKey) return
+        if (sourceKey == PlayerBrowseState.SOURCE_ALL) {
+            _state.update {
+                it.copy(videoBrowse = it.videoBrowse.copy(selectedSourceKey = sourceKey, visibleItems = it.allVideos))
+            }
+            return
+        }
         _state.update { it.copy(videoBrowse = it.videoBrowse.copy(selectedSourceKey = sourceKey)) }
         rebuildUiFromIndex()
     }

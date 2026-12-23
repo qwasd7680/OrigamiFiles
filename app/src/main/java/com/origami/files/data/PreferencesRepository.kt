@@ -53,6 +53,7 @@ data class AppPreferences(
     val strictRubyRomanization: Boolean = true,
     val autoCheckUpdates: Boolean = true,
     val lyricTranslation: String = "auto",
+    val videoScrapeConfig: VideoScrapeConfig = VideoScrapeConfig(),
     val mediaLibraryFolders: List<MediaLibraryFolder> = emptyList(),
     val playerHomeCardOrder: List<PlayerHomeCardId> = DefaultPlayerHomeCardOrder,
     val playerHiddenCards: Set<PlayerHomeCardId> = emptySet(),
@@ -92,6 +93,14 @@ class PreferencesRepository(private val context: Context) {
         val ONLINE_LYRICS_ENABLED = booleanPreferencesKey("online_lyrics_enabled")
         val STRICT_RUBY_ROMANIZATION = booleanPreferencesKey("strict_ruby_romanization")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val VIDEO_SCRAPE_ENABLED = booleanPreferencesKey("video_scrape_enabled")
+        val TMDB_API_KEY = stringPreferencesKey("tmdb_api_key")
+        val TMDB_API_BASE_URL = stringPreferencesKey("tmdb_api_base_url")
+        val TMDB_IMAGE_BASE_URL = stringPreferencesKey("tmdb_image_base_url")
+        val VIDEO_SCRAPE_BANGUMI = booleanPreferencesKey("video_scrape_bangumi")
+        val VIDEO_SCRAPE_TVMAZE = booleanPreferencesKey("video_scrape_tvmaze")
+        val VIDEO_SCRAPE_LOCAL_NFO = booleanPreferencesKey("video_scrape_local_nfo")
+        val VIDEO_SCRAPE_LANGUAGE = stringPreferencesKey("video_scrape_language")
         val MEDIA_LIBRARY_FOLDERS = stringPreferencesKey("media_library_folders_tsv")
         val PLAYER_HOME_ORDER = stringPreferencesKey("player_home_order")
         val PLAYER_HIDDEN_CARDS = stringSetPreferencesKey("player_hidden_cards")
@@ -154,6 +163,16 @@ class PreferencesRepository(private val context: Context) {
             onlineLyricsEnabled = prefs[Keys.ONLINE_LYRICS_ENABLED] ?: true,
             strictRubyRomanization = prefs[Keys.STRICT_RUBY_ROMANIZATION] ?: true,
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            videoScrapeConfig = VideoScrapeConfig(
+                enabled = prefs[Keys.VIDEO_SCRAPE_ENABLED] ?: true,
+                tmdbApiKey = prefs[Keys.TMDB_API_KEY].orEmpty(),
+                tmdbApiBaseUrl = prefs[Keys.TMDB_API_BASE_URL].orEmpty(),
+                tmdbImageBaseUrl = prefs[Keys.TMDB_IMAGE_BASE_URL].orEmpty(),
+                bangumiEnabled = prefs[Keys.VIDEO_SCRAPE_BANGUMI] ?: true,
+                tvmazeEnabled = prefs[Keys.VIDEO_SCRAPE_TVMAZE] ?: true,
+                localNfoEnabled = prefs[Keys.VIDEO_SCRAPE_LOCAL_NFO] ?: true,
+                language = prefs[Keys.VIDEO_SCRAPE_LANGUAGE] ?: "auto",
+            ),
             mediaLibraryFolders = MediaLibraryFolderStore.decode(prefs[Keys.MEDIA_LIBRARY_FOLDERS]),
             playerHomeCardOrder = rawPlayerOrder + missingPlayer,
             playerHiddenCards = playerHiddenCards,
@@ -269,6 +288,19 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setAutoCheckUpdates(enabled: Boolean) {
         context.dataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
+    }
+
+    suspend fun setVideoScrapeConfig(config: VideoScrapeConfig) {
+        context.dataStore.edit {
+            it[Keys.VIDEO_SCRAPE_ENABLED] = config.enabled
+            it[Keys.TMDB_API_KEY] = config.tmdbApiKey.trim()
+            it[Keys.TMDB_API_BASE_URL] = config.tmdbApiBaseUrl.trim()
+            it[Keys.TMDB_IMAGE_BASE_URL] = config.tmdbImageBaseUrl.trim()
+            it[Keys.VIDEO_SCRAPE_BANGUMI] = config.bangumiEnabled
+            it[Keys.VIDEO_SCRAPE_TVMAZE] = config.tvmazeEnabled
+            it[Keys.VIDEO_SCRAPE_LOCAL_NFO] = config.localNfoEnabled
+            it[Keys.VIDEO_SCRAPE_LANGUAGE] = config.language.trim().ifBlank { "auto" }
+        }
     }
 
     suspend fun setMediaLibraryFolders(folders: List<MediaLibraryFolder>) {

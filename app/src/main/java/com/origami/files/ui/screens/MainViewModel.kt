@@ -12,7 +12,6 @@ import androidx.lifecycle.viewModelScope
 import com.origami.files.BuildConfig
 import com.origami.files.OrigamiApplication
 import com.origami.files.R
-import com.origami.files.i18n.AppStrings
 import com.origami.files.data.AppBannerMessage
 import com.origami.files.data.AppPreferences
 import com.origami.files.data.AppReleaseInfo
@@ -25,7 +24,7 @@ import com.origami.files.data.ClipboardMode
 import com.origami.files.data.ClipboardState
 import com.origami.files.data.FileItem
 import com.origami.files.data.MediaLibraryIndexStore
-import com.origami.files.data.UserPlaylistStore
+import com.origami.files.data.RemoteHttpImageFetcher
 import com.origami.files.data.RootRepository
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.SmbPathUtils
@@ -34,7 +33,11 @@ import com.origami.files.data.StorageRepository
 import com.origami.files.data.StorageScanPruner
 import com.origami.files.data.TransferManager
 import com.origami.files.data.TransferTask
+import com.origami.files.data.UserPlaylistStore
+import com.origami.files.data.VideoMetadataCacheStore
+import com.origami.files.data.VideoMetadataScraper
 import com.origami.files.data.validLeaf
+import com.origami.files.i18n.AppStrings
 import com.origami.files.media.AudioPlaybackManager
 import com.origami.files.ui.components.AppDestination
 import com.origami.files.ui.theme.FileCategory
@@ -45,11 +48,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -172,6 +175,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         playbackHistoryStore = playbackHistoryStore,
         indexStore = MediaLibraryIndexStore(File(application.filesDir, "player_media_index.tsv")),
         playlistStore = UserPlaylistStore(File(application.filesDir, "user_playlists.tsv")),
+        preferences = preferences,
+        showBanner = notify,
+    )
+    internal val videoMetadata = VideoMetadataController(
+        clearArtwork = { RemoteHttpImageFetcher.clearDiskCache(application) },
+        scope = viewModelScope,
+        scraper = VideoMetadataScraper(remoteFiles),
+        cacheStore = VideoMetadataCacheStore(File(application.filesDir, "video_metadata_cache")),
+        playerState = playerLibrary.state,
+        catalog = playerLibrary.videoCatalog,
         preferences = preferences,
         showBanner = notify,
     )
