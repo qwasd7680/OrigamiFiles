@@ -1,11 +1,16 @@
 package com.origami.files.data
 
 import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.core.net.toUri
 import com.origami.files.R
 import com.origami.files.i18n.AppStrings
-import android.content.Intent
-import android.net.Uri
-import android.os.Build
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.net.HttpURLConnection
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -13,11 +18,6 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import java.io.BufferedOutputStream
-import java.io.File
-import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.util.concurrent.TimeUnit
 
 data class AppReleaseAsset(
     val name: String,
@@ -565,7 +565,7 @@ class AppUpdateRepository(private val context: Context) {
     }
 
     fun openUrl(url: String): Boolean = runCatching {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        val intent = Intent(Intent.ACTION_VIEW, url.toUri()).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)

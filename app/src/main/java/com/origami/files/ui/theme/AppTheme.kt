@@ -15,12 +15,11 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 
 @Immutable
@@ -128,11 +127,11 @@ fun OrigamiTheme(
     val typography = remember(settings.fontFamily) {
         AppText.toTypography(settings.fontFamily)
     }
-    val configuration = LocalConfiguration.current
+    val windowWidth = LocalWindowInfo.current.containerDpSize.width
     val baseDensity = LocalDensity.current
     val clampedScale = (baseDensity.fontScale * settings.textScale).coerceIn(0.8f, 2.0f)
-    val spacing = remember(configuration.screenWidthDp, clampedScale) {
-        AppSpacing.forWidth(configuration.screenWidthDp.dp, clampedScale)
+    val spacing = remember(windowWidth, clampedScale) {
+        AppSpacing.forWidth(windowWidth, clampedScale)
     }
     val appDensity = remember(baseDensity, settings.textScale) {
         Density(

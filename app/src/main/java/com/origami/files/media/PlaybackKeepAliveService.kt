@@ -299,11 +299,7 @@ object PlaybackBridge {
             action = PlaybackKeepAliveService.ACTION_START_OR_UPDATE
         }
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                appCtx.startForegroundService(intent)
-            } else {
-                appCtx.startService(intent)
-            }
+            appCtx.startForegroundService(intent)
         }
     }
 }
@@ -465,12 +461,7 @@ class PlaybackKeepAliveService : Service() {
 
     private fun stopForegroundCompat() {
         runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-            } else {
-                @Suppress("DEPRECATION")
-                stopForeground(true)
-            }
+            stopForeground(STOP_FOREGROUND_REMOVE)
         }
     }
 
@@ -479,20 +470,18 @@ class PlaybackKeepAliveService : Service() {
     }
 
     private fun ensureChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = getSystemService(NotificationManager::class.java) ?: return
-            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    AppStrings.get(R.string.media_channel_name),
-                    NotificationManager.IMPORTANCE_LOW,
-                ).apply {
-                    description = AppStrings.get(R.string.media_channel_desc)
-                    setShowBadge(false)
-                    setSound(null, null)
-                }
-                nm.createNotificationChannel(channel)
+        val nm = getSystemService(NotificationManager::class.java) ?: return
+        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                AppStrings.get(R.string.media_channel_name),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = AppStrings.get(R.string.media_channel_desc)
+                setShowBadge(false)
+                setSound(null, null)
             }
+            nm.createNotificationChannel(channel)
         }
     }
 
@@ -507,12 +496,7 @@ class PlaybackKeepAliveService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, CHANNEL_ID)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
-        }
+        val builder = Notification.Builder(this, CHANNEL_ID)
 
         val stateText = if (info.isPlaying) {
             AppStrings.get(if (info.isVideo) R.string.media_video_bg_playing else R.string.media_playing)

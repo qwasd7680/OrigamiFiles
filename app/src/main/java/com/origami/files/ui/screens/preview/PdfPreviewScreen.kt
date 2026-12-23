@@ -5,6 +5,7 @@ import com.origami.files.R
 import com.origami.files.i18n.AppStrings
 
 import android.graphics.Bitmap
+import androidx.core.graphics.createBitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
@@ -128,7 +129,7 @@ fun PdfPreviewScreen(
                             val width = page.width.coerceAtLeast(1)
                             val height = page.height.coerceAtLeast(1)
                             val scaleFactor = minOf((width * 2f).coerceIn(720f, 1800f) / width, 3000f / height)
-                            val bmp = Bitmap.createBitmap(
+                            val bmp = createBitmap(
                                 (width * scaleFactor).toInt().coerceAtLeast(1),
                                 (height * scaleFactor).toInt().coerceAtLeast(1),
                                 Bitmap.Config.ARGB_8888,

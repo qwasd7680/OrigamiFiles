@@ -23,7 +23,9 @@ data class EpisodeKey(
 
 object FileSorter {
     private val NUMERIC_NAME_REGEX = Regex(""".*\d+.*""")
-    private val PURE_DIGITS_REGEX = Regex("""^\d+$""")
+    private val AUDIO_CHANNEL_PREFIX = Regex("""(?i)(?:^|[\s._-])(?:ddp?|aac|dts|e?ac3|truehd|flac)[._ -]?[257]$""")
+    private val DOTTED_CODEC = Regex("""(?i)\b[hx]\.26[45]\b""")
+    private val CODEC_TOKEN = Regex("""(?i)(?:^|[\s._-])(?:x|h|v|ddp?|aac|dts|e?ac3)$""")
 
     // Anime / series episode patterns (ordered from most specific to most general)
     private val SEASON_EP_REGEX = Regex("""(?i)(?:^|[\s._\-\[\(（【])S(\d{1,2})\s*E(?:P)?(\d{1,4})(?:\.(\d))?(?=$|[\s._\-\]\)）】vV])""")
@@ -65,23 +67,27 @@ object FileSorter {
             if (ep == 264 || ep == 265 || ep == 720 || ep == 480) return@forEach
             return EpisodeKey(1, ep, sub)
         }
-        DELIMITED_NUM_REGEX.findAll(base).forEach { m ->
+        val loose = DOTTED_CODEC.replace(base, " ")
+        DELIMITED_NUM_REGEX.findAll(loose).forEach { m ->
             val numStr = m.groupValues[1]
             val ep = numStr.toIntOrNull() ?: return@forEach
             val afterIdx = m.range.last + 1
-            val beforeIdx = (m.range.first - 1).coerceAtLeast(0)
-            val prevToken = base.substring(0, beforeIdx + 1).lowercase()
-            // Skip codec prefixes like x265 / h264 / ma10p
-            if (prevToken.endsWith("x") || prevToken.endsWith("h") || prevToken.endsWith("v")) return@forEach
-            val rest = if (afterIdx < base.length) base.substring(afterIdx).lowercase() else ""
+            val prefix = loose.take(m.range.first).trimEnd('.', '_', '-', ' ')
+            if (CODEC_TOKEN.containsMatchIn(prefix)) return@forEach
+            if (loose[m.range.first] == '.' && AUDIO_CHANNEL_PREFIX.containsMatchIn(prefix)) return@forEach
+            val rest = if (afterIdx < loose.length) loose.substring(afterIdx).lowercase() else ""
             if (rest.startsWith("p") || rest.startsWith("bit") || rest.startsWith("fps") ||
                 rest.startsWith("k") || rest.startsWith("m") || rest.startsWith("g") ||
                 rest.startsWith("x") || rest.startsWith("年")
             ) {
                 return@forEach
             }
-            if (ep == 264 || ep == 265 || ep == 720 || ep == 480) return@forEach
             val sub = m.groupValues[2].toIntOrNull() ?: 0
+            // Skip standalone audio channel specs like `5.1`, `7.1`, `2.0`
+            if (m.groupValues[2].isNotEmpty() && ((ep == 5 && sub == 1) || (ep == 7 && sub == 1) || (ep == 2 && (sub == 0 || sub == 1)))) {
+                return@forEach
+            }
+            if (ep == 264 || ep == 265 || ep == 720 || ep == 480) return@forEach
             return EpisodeKey(1, ep, sub)
         }
         return null
@@ -131,7 +137,10 @@ object FileSorter {
                 ia = endA
                 ib = endB
             } else {
-                val lowerDiff = ca.lowercaseChar().compareTo(cb.lowercaseChar())
+                // Keep Unicode and ASCII digit runs in one ordering class, even against text.
+                val left = if (da) '0' else ca.lowercaseChar()
+                val right = if (db) '0' else cb.lowercaseChar()
+                val lowerDiff = left.compareTo(right)
                 if (lowerDiff != 0) return lowerDiff
                 ia++
                 ib++
@@ -173,8 +182,7 @@ object FileSorter {
             if (group.size < 2) continue
             val numericCount = group.count { item ->
                 val base = item.name.substringBeforeLast('.', item.name)
-                PURE_DIGITS_REGEX.matches(base) || NUMERIC_NAME_REGEX.matches(base) ||
-                    ((cat == FileCategory.VIDEO || cat == FileCategory.AUDIO) && extractEpisodeKey(item.name) != null)
+                NUMERIC_NAME_REGEX.matches(base)
             }
             if (numericCount * 2 >= group.size) {
                 result.add(cat)
@@ -204,14 +212,14 @@ object FileSorter {
         ascending: Boolean,
         smartNumericSort: Boolean = true,
     ): SortResult {
-        val numericCats = if (smartNumericSort) numericCategoriesIn(items) else emptySet()
-        val episodeCats = if (smartNumericSort) episodeCategoriesIn(items) else emptySet()
-        val usedNumeric = numericCats.isNotEmpty() &&
-            (field == SortField.NAME || field == SortField.TYPE || field == SortField.DATE)
-
-        val episodeCache = if (episodeCats.isNotEmpty()) {
+        val smart = smartNumericSort && (field == SortField.NAME || field == SortField.DATE)
+        val numericCats = if (smartNumericSort && field != SortField.SIZE) numericCategoriesIn(items) else emptySet()
+        val episodeCache = if (smart) {
             items.asSequence()
-                .filter { !it.isDirectory && it.category in episodeCats }
+                .filter {
+                    !it.isDirectory && it.category in numericCats &&
+                        (it.category == FileCategory.VIDEO || it.category == FileCategory.AUDIO)
+                }
                 .associate { it.path to extractEpisodeKey(it.name) }
         } else emptyMap()
 
@@ -232,31 +240,7 @@ object FileSorter {
                 return@Comparator if (ascending) c else -c
             }
 
-            val bothEpisodeSameCategory = smartNumericSort &&
-                a.category == b.category &&
-                a.category in episodeCats &&
-                (field == SortField.NAME || field == SortField.DATE)
-
-            val bothNumericSameCategory = usedNumeric &&
-                a.category == b.category &&
-                a.category in numericCats &&
-                (field == SortField.NAME || field == SortField.DATE)
-
             val cmp = when {
-                bothEpisodeSameCategory -> {
-                    val ea = episodeCache[a.path]
-                    val eb = episodeCache[b.path]
-                    when {
-                        ea != null && eb != null -> {
-                            val ec = ea.compareTo(eb)
-                            if (ec != 0) ec else naturalNameComparator.compare(a, b)
-                        }
-                        ea != null -> -1
-                        eb != null -> 1
-                        else -> naturalNameComparator.compare(a, b)
-                    }
-                }
-                bothNumericSameCategory -> naturalNameComparator.compare(a, b)
                 field == SortField.NAME -> naturalNameComparator.compare(a, b)
                 field == SortField.TYPE -> {
                     val extCmp = naturalCompare(a.extension, b.extension)
@@ -275,9 +259,26 @@ object FileSorter {
             if (ascending) cmp else -cmp
         }
 
-        return SortResult(
-            items = items.sortedWith(itemComparator),
-            usedNumericSequence = usedNumeric,
-        )
+        // A pair-dependent comparator (date across categories, episode within one)
+        // can form cycles. Sort globally first, then permute only each category's slots.
+        val episodeOrderComparator = nullsLast<EpisodeKey>()
+        val result = items.toMutableList()
+        result.sortWith(itemComparator)
+        if (smart) {
+            for (category in numericCats) {
+                val positions = result.indices.filter { !result[it].isDirectory && result[it].category == category }
+                val useEpisodes = positions.count { episodeCache[result[it].path] != null } * 2 >= positions.size
+                if (!useEpisodes && field == SortField.NAME) continue
+                val ordered = positions.map { result[it] }.sortedWith { a, b ->
+                    val episodeOrder = if (useEpisodes) {
+                        episodeOrderComparator.compare(episodeCache[a.path], episodeCache[b.path])
+                    } else 0
+                    val cmp = if (episodeOrder != 0) episodeOrder else naturalNameComparator.compare(a, b)
+                    if (ascending) cmp else -cmp
+                }
+                positions.forEachIndexed { index, slot -> result[slot] = ordered[index] }
+            }
+        }
+        return SortResult(result, numericCats.isNotEmpty())
     }
 }

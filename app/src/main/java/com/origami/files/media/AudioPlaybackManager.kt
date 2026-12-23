@@ -250,7 +250,7 @@ class AudioPlaybackManager(
                             .takeIf { it.isNotBlank() }?.let { add(it) }
                         if (activeAudio.sampleRate > 0) {
                             val khz = activeAudio.sampleRate / 1000f
-                            val khzText = if (khz % 1f == 0f) "${khz.toInt()} kHz" else String.format("%.1f kHz", khz)
+                            val khzText = if (khz % 1f == 0f) "${khz.toInt()} kHz" else String.format(java.util.Locale.ROOT, "%.1f kHz", khz)
                             add(khzText)
                         }
                         when (activeAudio.channelCount) {

@@ -3,16 +3,18 @@ package com.origami.files.data
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import java.io.Closeable
+import androidx.core.graphics.get
+import androidx.core.graphics.scale
 import com.origami.files.R
 import com.origami.files.i18n.AppStrings
+import java.io.ByteArrayOutputStream
+import java.io.Closeable
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.charset.Charset
 import java.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 data class AudioTagData(
     val title: String? = null,
@@ -1154,7 +1156,7 @@ object AudioMetadataLoader {
     }.getOrNull()
 
     fun extractAmbientColor(bitmap: Bitmap): Int? = runCatching {
-        val small = Bitmap.createScaledBitmap(bitmap, 16, 16, true)
+        val small = bitmap.scale(16, 16, true)
         var rSum = 0L
         var gSum = 0L
         var bSum = 0L
@@ -1162,7 +1164,7 @@ object AudioMetadataLoader {
         val hsv = FloatArray(3)
         for (y in 0 until small.height) {
             for (x in 0 until small.width) {
-                val px = small.getPixel(x, y)
+                val px = small[x, y]
                 val r = (px shr 16) and 0xFF
                 val g = (px shr 8) and 0xFF
                 val b = px and 0xFF

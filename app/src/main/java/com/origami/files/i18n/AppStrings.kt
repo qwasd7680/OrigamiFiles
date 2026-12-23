@@ -7,6 +7,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
 import androidx.annotation.StringRes
+import androidx.core.content.edit
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicReference
 
@@ -103,18 +104,16 @@ object LocaleHelper {
             }
             localeManager?.applicationLocales = locales
             // Keep mirror updated for any early reads / consistency.
-            activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putString(KEY_LANGUAGE_TAG, language.tag)
-                .apply()
+            activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit {
+                putString(KEY_LANGUAGE_TAG, language.tag)
+            }
             AppStrings.updateContext(wrapContext(activity.applicationContext, language))
             return
         }
         if (current == language) return
-        activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_LANGUAGE_TAG, language.tag)
-            .commit()
+        activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit(commit = true) {
+            putString(KEY_LANGUAGE_TAG, language.tag)
+        }
         val wrapped = wrapContext(activity.applicationContext, language)
         AppStrings.updateContext(wrapped)
         activity.recreate()

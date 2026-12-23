@@ -5,7 +5,7 @@ import com.origami.files.R
 import com.origami.files.i18n.AppStrings
 
 import android.content.Intent
-import android.net.Uri
+import androidx.core.net.toUri
 import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -646,7 +646,7 @@ private fun MarkdownRenderedContent(
                                 val schemeStr = uri.scheme?.lowercase()
                                 if (schemeStr == "http" || schemeStr == "https" || schemeStr == "mailto") {
                                     runCatching {
-                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(urlStr)).apply {
+                                        val intent = Intent(Intent.ACTION_VIEW, urlStr.toUri()).apply {
                                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                         }
                                         ctx.startActivity(intent)

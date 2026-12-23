@@ -123,4 +123,34 @@ class FileSorterTest {
         assertEquals(10, FileSorter.extractEpisodeKey("[Show][10v2][FLAC].mkv")?.episode)
         assertEquals(null, FileSorter.extractEpisodeKey("[Group][Movie][1080p][x265][2026].mkv"))
     }
+
+    @Test fun mixedDigitScriptsKeepANaturalOrder() {
+        val names = listOf("a", "２", "10")
+        assertEquals(listOf("２", "10", "a"), names.sortedWith(FileSorter::naturalCompare))
+        assertTrue(FileSorter.naturalCompare("２", "a") < 0)
+    }
+
+    @Test fun mixedMediaSortIsIndependentOfInputOrder() {
+        val files = (1..50).flatMap { n ->
+            listOf(file("Z$n S01E$n.mkv"), file("A$n S02E$n.mkv"), file("M$n.jpg"))
+        }
+        val mixed = files.toMutableList()
+        java.util.Collections.shuffle(mixed, java.util.Random(34))
+        for (field in listOf(SortField.NAME, SortField.DATE)) {
+            val sorted = FileSorter.sort(mixed, field, true).items
+            assertEquals(FileSorter.sort(files, field, true).items, sorted)
+            assertEquals(sorted.reversed(), FileSorter.sort(files, field, false).items)
+            assertEquals((1..50).map { "Z$it S01E$it.mkv" },
+                sorted.filter { it.name.endsWith(".mkv") }.take(50).map { it.name })
+        }
+    }
+
+    @Test fun recognizesEpisodesAfterNumericTitlesWithoutCountingAudioChannels() {
+        for (name in listOf("Show2.01.mkv", "Show.2024.01.mkv", "Flash.01.mkv")) {
+            assertEquals(name, 1, FileSorter.extractEpisodeKey(name)?.episode)
+        }
+        for (name in listOf("Title.DDP5.1.mkv", "Title.AAC2.0.mkv", "Title.H.265.7.1.mkv")) {
+            assertEquals(name, null, FileSorter.extractEpisodeKey(name))
+        }
+    }
 }

@@ -2,6 +2,8 @@ package com.origami.files.data
 
 import android.graphics.Bitmap
 import androidx.compose.runtime.Immutable
+import androidx.core.graphics.get
+import androidx.core.graphics.scale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -45,7 +47,7 @@ object AlbumPaletteExtractor {
     }
 
     fun fromBitmap(bitmap: Bitmap): AlbumPalette {
-        val small = Bitmap.createScaledBitmap(bitmap, 24, 24, true)
+        val small = bitmap.scale(24, 24, true)
         return try {
             val pixels = IntArray(small.width * small.height)
             small.getPixels(pixels, 0, small.width, 0, 0, small.width, small.height)
