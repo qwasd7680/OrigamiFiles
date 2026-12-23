@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.gradle.jvm.tasks.Jar
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -123,7 +124,28 @@ kotlin {
     }
 }
 
+// Strips desktop-only Android/XmlPull framework stub classes (XmlResourceParser, AttributeSet,
+// org.xmlpull.v1.*) bundled inside ARSCLib so they never shadow Android's bootclasspath or get
+// obfuscated by R8 (which otherwise breaks FileProvider and XML parsing in Release builds).
+val arscLibRaw by configurations.creating {
+    isCanBeConsumed = false
+    isCanBeResolved = true
+}
+
+val stripArscFrameworkStubs by tasks.registering(Jar::class) {
+    archiveBaseName.set("ARSCLib-android")
+    destinationDirectory.set(layout.buildDirectory.dir("generated/arsc-stripped"))
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    from(arscLibRaw.elements.map { locations -> locations.map { zipTree(it.asFile) } }) {
+        exclude("android/**")
+        exclude("org/xmlpull/**")
+    }
+}
+
 dependencies {
+    arscLibRaw(libs.arsclib)
+    implementation(files(stripArscFrameworkStubs))
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -158,7 +180,6 @@ dependencies {
     implementation(libs.bouncycastle.bcprov)
     implementation(libs.bouncycastle.bcpkix)
     implementation(libs.apksig)
-    implementation(libs.arsclib)
     implementation(libs.commons.net)
     implementation(libs.jsch)
     implementation(libs.okhttp)

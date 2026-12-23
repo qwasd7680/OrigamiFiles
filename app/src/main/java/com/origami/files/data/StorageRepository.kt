@@ -966,6 +966,8 @@ class StorageRepository(private val context: Context) {
         }
         context.startActivity(intent)
         true
+    }.onFailure { err ->
+        android.util.Log.e("OrigamiInstall", "installApk failed for $path", err)
     }.getOrDefault(false)
 
     val previewCache by lazy { PreviewCache(File(context.cacheDir, "remote_preview")) }

@@ -67,3 +67,8 @@
 -dontwarn com.android.apksig.**
 -keep class com.reandroid.** { *; }
 -dontwarn com.reandroid.**
+
+# Never allow R8 to obfuscate Android XML framework interfaces
+-keep class org.xmlpull.v1.** { *; }
+-keep class android.content.res.XmlResourceParser { *; }
+-keep class android.util.AttributeSet { *; }
