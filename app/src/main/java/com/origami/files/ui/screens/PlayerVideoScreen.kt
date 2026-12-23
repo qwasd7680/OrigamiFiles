@@ -44,6 +44,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ManageSearch
@@ -70,6 +71,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -199,6 +201,7 @@ fun PlayerVideoScreen(
     metadataState: VideoMetadataUiState = VideoMetadataUiState(),
     scrapeConfig: VideoScrapeConfig = VideoScrapeConfig(),
     offlineServerIds: Set<String> = emptySet(),
+    isOverlayActive: Boolean = false,
     initialOpenGroupKey: String? = null,
     onConsumeInitialOpenGroupKey: () -> Unit = {},
     onSelectSource: (String) -> Unit,
@@ -218,10 +221,10 @@ fun PlayerVideoScreen(
     val spacing = AppTheme.spacing
     val scheme = AppTheme.colorScheme
     val sideMargin = if (spacing.viewMode.isDesktop) AppSpace.space20 else spacing.mobileSideMargin
-    var searchOpen by remember { mutableStateOf(false) }
-    var viewMode by remember { mutableStateOf(VideoViewMode.LIBRARY) }
-    var selectedGroupKey by remember { mutableStateOf<String?>(null) }
-    var selectedFolderKey by remember { mutableStateOf<String?>(null) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var viewMode by rememberSaveable { mutableStateOf(VideoViewMode.LIBRARY) }
+    var selectedGroupKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedFolderKey by rememberSaveable { mutableStateOf<String?>(null) }
 
     val fallbackFolderName = stringResource(R.string.nav_videos)
 
@@ -234,7 +237,7 @@ fun PlayerVideoScreen(
         }
     }
 
-    BackHandler(enabled = selectedGroupKey != null || selectedFolderKey != null) {
+    BackHandler(enabled = !isOverlayActive && (selectedGroupKey != null || selectedFolderKey != null)) {
         selectedGroupKey = null
         selectedFolderKey = null
     }
@@ -334,7 +337,6 @@ fun PlayerVideoScreen(
                         onBack = { selectedGroupKey = null },
                         onPlayVideo = onPlayVideo,
                         onManualMatch = { onOpenManualMatch(group) },
-                        onRefreshScrape = { onScrapeGroup(group) },
                     )
                 }
 
@@ -353,7 +355,6 @@ fun PlayerVideoScreen(
                             onBack = { selectedFolderKey = null },
                             onPlayVideo = onPlayVideo,
                             onManualMatch = { onOpenManualMatch(matchedSeries) },
-                            onRefreshScrape = { onScrapeGroup(matchedSeries) },
                         )
                     } else {
                         VideoFolderDetailView(
@@ -662,7 +663,7 @@ private fun VideoPosterWallCard(
     with(sharedTransitionScope) {
         Column(
             modifier = modifier
-                .clip(AppShapes.Md)
+                .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick,
@@ -750,7 +751,7 @@ private fun VideoPosterWallCard(
             }
 
             Column(
-                modifier = Modifier.padding(horizontal = 2.dp),
+                modifier = Modifier.padding(start = 3.dp, end = 3.dp, bottom = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
@@ -794,7 +795,6 @@ private fun VideoMediaDetailView(
     onBack: () -> Unit,
     onPlayVideo: (FileItem) -> Unit,
     onManualMatch: () -> Unit,
-    onRefreshScrape: () -> Unit,
 ) {
     val scheme = AppTheme.colorScheme
     val isDark = AppTheme.isDark
@@ -834,39 +834,22 @@ private fun VideoMediaDetailView(
                         .padding(top = AppSpace.space8),
                     verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
                 ) {
-                    // Top navigation & scrape actions
+                    // Top navigation bar
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
-                        ) {
-                            GlassCircleButton(
-                                icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = stringResource(R.string.common_back),
-                                onClick = onBack,
-                            )
-                            Text(
-                                text = stringResource(if (group.isSeries) R.string.video_type_tv else R.string.video_type_movie),
-                                style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                color = scheme.onSurfaceVariant,
-                            )
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
-                            GlassCircleButton(
-                                icon = Icons.AutoMirrored.Rounded.ManageSearch,
-                                contentDescription = stringResource(R.string.video_scrape_rematch),
-                                onClick = onManualMatch,
-                            )
-                            GlassCircleButton(
-                                icon = Icons.Rounded.AutoAwesome,
-                                contentDescription = stringResource(R.string.video_scrape_refresh_item),
-                                onClick = onRefreshScrape,
-                            )
-                        }
+                        GlassCircleButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.common_back),
+                            onClick = onBack,
+                        )
+                        Text(
+                            text = stringResource(if (group.isSeries) R.string.video_type_tv else R.string.video_type_movie),
+                            style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = scheme.onSurfaceVariant,
+                        )
                     }
 
                     // Hero Backdrop + Poster Card

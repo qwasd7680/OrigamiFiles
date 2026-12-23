@@ -70,6 +70,7 @@ import com.origami.files.ui.components.WavyMeter
 import com.origami.files.data.StorageRepository.ModuleLaunchResult
 import com.origami.files.ui.screens.preview.ApkAnalyzerScreen
 import com.origami.files.ui.screens.preview.ApkPreviewSheet
+import com.origami.files.ui.screens.preview.ApkToolkitScreen
 import com.origami.files.ui.screens.preview.CodeTextPreviewScreen
 import com.origami.files.ui.screens.preview.ImagePreviewScreen
 import com.origami.files.ui.screens.preview.MediaPreviewScreen
@@ -181,11 +182,13 @@ fun OrigamiApp(
         val homeListState = rememberLazyListState()
         val browserListState = rememberLazyListState()
         val browserGridState = rememberLazyGridState()
+        var lastAppliedBrowserLocation by remember { mutableStateOf("") }
         val categoriesListState = rememberLazyListState()
         val settingsListState = rememberLazyListState()
         val playerHomeListState = rememberLazyListState()
         val playerVideoListState = rememberLazyListState()
         val playerMusicListState = rememberLazyListState()
+        val hasTopLevelOverlay = activePreview != null || editingSmb.first || playerState.folderPicker.isOpen
 
         BackHandler(
             enabled = activePreview != null || editingSmb.first || playerState.folderPicker.isOpen || showAppearance || showAbout || destination != AppDestination.HOME || editMode,
@@ -369,6 +372,7 @@ fun OrigamiApp(
                                     metadataState = videoMetadataState,
                                     scrapeConfig = prefs.videoScrapeConfig,
                                     offlineServerIds = playerState.offlineServerIds,
+                                    isOverlayActive = hasTopLevelOverlay,
                                     initialOpenGroupKey = pendingOpenVideoGroupKey,
                                     onConsumeInitialOpenGroupKey = { pendingOpenVideoGroupKey = null },
                                     onSelectSource = viewModel.playerLibrary::selectVideoSource,
@@ -437,12 +441,17 @@ fun OrigamiApp(
                                     bottomPadding = contentBottomPadding,
                                     listState = browserListState,
                                     gridState = browserGridState,
+                                    lastAppliedLocationKey = lastAppliedBrowserLocation,
+                                    onLocationScrollApplied = { lastAppliedBrowserLocation = it },
+                                    getSavedScrollPosition = viewModel.browserScrollMemory::get,
+                                    onSaveScrollPosition = viewModel.browserScrollMemory::save,
                                 )
                                 dest == AppDestination.CATEGORIES && playerMode -> PlayerMusicScreen(
                                     browse = playerState.musicBrowse,
                                     scanProgress = playerState.scanProgress,
                                     mediaFolders = prefs.mediaLibraryFolders,
                                     offlineServerIds = playerState.offlineServerIds,
+                                    isOverlayActive = hasTopLevelOverlay,
                                     playlists = playerState.playlists,
                                     allMusicTracks = playerState.allMusic,
                                     activeTrackPath = audioState.currentTrack?.path,
@@ -604,6 +613,7 @@ fun OrigamiApp(
                     label = "fullscreenPreview",
                 ) { preview ->
                     if (preview != null) {
+                        BackHandler(onBack = closeCurrentPreview)
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
@@ -691,8 +701,22 @@ fun OrigamiApp(
                                     item = preview.item,
                                     analyzeLocal = { preview.loader() },
                                     onInstall = { prepared -> viewModel.installPackage(prepared.path) },
+                                    onOpenToolkit = { prepared -> viewModel.previews.openApkToolkit(prepared) },
                                     onBrowseArchive = { prepared -> viewModel.previews.openZipDirect(prepared) },
                                     onCopyText = { label, text -> viewModel.copyTextToSystemClipboard(label, text) },
+                                    onClose = viewModel.previews::closePreview,
+                                )
+                                is PreviewRequest.ApkToolkit -> ApkToolkitScreen(
+                                    item = preview.item,
+                                    keystoreManager = viewModel.apkKeystoreManager,
+                                    prepareLocalApk = { preview.loader() },
+                                    onInstallOutput = { outFile -> viewModel.installPackage(outFile.absolutePath) },
+                                    onAnalyzeOutput = { outFile -> viewModel.previews.openApkAnalysisForFile(outFile) },
+                                    onLocateOutput = { outFile ->
+                                        viewModel.previews.closePreview()
+                                        outFile.parent?.let { parentDir -> viewModel.openDirectory(parentDir) }
+                                    },
+                                    onOutputCreated = viewModel::onApkOutputCreated,
                                     onClose = viewModel.previews::closePreview,
                                 )
                                 else -> {}
@@ -709,6 +733,7 @@ fun OrigamiApp(
                         metadata = apkPreview.metadata,
                         onInstall = { viewModel.installPackage(apkPreview.item.path) },
                         onAnalyze = { viewModel.previews.openApkAnalysis(apkPreview.item) },
+                        onOpenToolkit = { viewModel.previews.openApkToolkit(apkPreview.item) },
                         onBrowseArchive = { viewModel.previews.openZipDirect(apkPreview.item) },
                         onDismiss = viewModel.previews::closePreview,
                     )
@@ -854,6 +879,9 @@ fun OrigamiApp(
                         onExtractZip = { viewModel.extractZipItem(item) },
                         onAnalyzeApk = if (item.isApkPackage) {
                             { viewModel.previews.openApkAnalysis(item) }
+                        } else null,
+                        onOpenApkToolkit = if (item.isApkPackage) {
+                            { viewModel.previews.openApkToolkit(item) }
                         } else null,
                         onCopyPath = { viewModel.copyTextToSystemClipboard(viewModel.getApplication<android.app.Application>().getString(R.string.detail_path), item.path) },
                         onDismiss = viewModel.details::dismissDetails,

@@ -18,6 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Android
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material3.Button
@@ -63,6 +64,7 @@ fun ApkPreviewSheet(
     metadata: ApkMetadata?,
     onInstall: () -> Unit,
     onAnalyze: () -> Unit = {},
+    onOpenToolkit: () -> Unit = {},
     onBrowseArchive: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
@@ -156,26 +158,38 @@ fun ApkPreviewSheet(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = AppSpace.space20),
-                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                 ) {
                     FilledTonalButton(
                         onClick = onAnalyze,
                         shape = AppShapes.Full,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.Rounded.Analytics, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(AppSpace.space6))
+                        Icon(Icons.Rounded.Analytics, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(AppSpace.space4))
                         Text(stringResource(R.string.apk_analyze_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    OutlinedButton(
-                        onClick = onBrowseArchive,
+                    FilledTonalButton(
+                        onClick = onOpenToolkit,
                         shape = AppShapes.Full,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Icon(Icons.Rounded.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(AppSpace.space6))
-                        Text(stringResource(R.string.apk_browse_contents_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Icon(Icons.Rounded.Build, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(AppSpace.space4))
+                        Text(stringResource(R.string.apk_toolkit_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
+                }
+                Spacer(Modifier.height(AppSpace.space8))
+                OutlinedButton(
+                    onClick = onBrowseArchive,
+                    shape = AppShapes.Full,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AppSpace.space20),
+                ) {
+                    Icon(Icons.Rounded.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(AppSpace.space6))
+                    Text(stringResource(R.string.apk_browse_contents_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
                 ListSectionHeader(title = stringResource(R.string.apk_section_info), topPadding = AppSpace.space22)

@@ -98,6 +98,8 @@ android {
                 "/META-INF/{AL2.0,LGPL2.1}",
                 "/META-INF/versions/9/OSGI-INF/MANIFEST.MF",
                 "/META-INF/BCKEY.*",
+                "/META-INF/LICENSE*",
+                "/META-INF/NOTICE*",
                 "/META-INF/DEPENDENCIES",
                 "/META-INF/INDEX.LIST",
             )
@@ -154,6 +156,9 @@ dependencies {
         exclude(group = "org.bouncycastle", module = "bcprov-jdk15to18")
     }
     implementation(libs.bouncycastle.bcprov)
+    implementation(libs.bouncycastle.bcpkix)
+    implementation(libs.apksig)
+    implementation(libs.arsclib)
     implementation(libs.commons.net)
     implementation(libs.jsch)
     implementation(libs.okhttp)

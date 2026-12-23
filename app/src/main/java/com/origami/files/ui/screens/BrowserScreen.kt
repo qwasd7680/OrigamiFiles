@@ -73,10 +73,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -162,6 +164,10 @@ fun BrowserScreen(
     bottomPadding: PaddingValues,
     listState: LazyListState = rememberLazyListState(),
     gridState: LazyGridState = rememberLazyGridState(),
+    lastAppliedLocationKey: String = "",
+    onLocationScrollApplied: (String) -> Unit = {},
+    getSavedScrollPosition: (locationKey: String, isGrid: Boolean) -> BrowserScrollPosition = { _, _ -> BrowserScrollPosition() },
+    onSaveScrollPosition: (locationKey: String, isGrid: Boolean, index: Int, offset: Int) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val spacing = AppTheme.spacing
@@ -171,6 +177,36 @@ fun BrowserScreen(
     }
     val folders = remember(filteredItems) { filteredItems.filter { it.isDirectory } }
     val files = remember(filteredItems) { filteredItems.filter { !it.isDirectory } }
+
+    LaunchedEffect(state.loadedLocationKey, state.locationKey, state.isLoading, gridView) {
+        val settledKey = state.loadedLocationKey
+        if (settledKey.isEmpty() || settledKey != state.locationKey || state.isLoading) return@LaunchedEffect
+        if (lastAppliedLocationKey != settledKey) {
+            val saved = getSavedScrollPosition(settledKey, gridView)
+            if (gridView) {
+                val maxIdx = (filteredItems.size - 1).coerceAtLeast(0)
+                gridState.scrollToItem(saved.index.coerceIn(0, maxIdx), saved.offset.coerceAtLeast(0))
+            } else {
+                val totalLazyItems = folders.size + files.size +
+                    (if (folders.isNotEmpty()) 1 else 0) +
+                    (if (files.isNotEmpty()) 1 else 0)
+                val maxIdx = (totalLazyItems - 1).coerceAtLeast(0)
+                listState.scrollToItem(saved.index.coerceIn(0, maxIdx), saved.offset.coerceAtLeast(0))
+            }
+            onLocationScrollApplied(settledKey)
+        }
+        snapshotFlow {
+            if (gridView) {
+                gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
+            } else {
+                listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
+            }
+        }.collect { (index, offset) ->
+            if (state.searchQuery.isEmpty() && state.items.isNotEmpty()) {
+                onSaveScrollPosition(settledKey, gridView, index, offset)
+            }
+        }
+    }
 
     var showSortMenu by remember { mutableStateOf(false) }
     var showCreateMenu by remember { mutableStateOf(false) }

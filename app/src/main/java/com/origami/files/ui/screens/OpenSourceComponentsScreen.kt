@@ -175,7 +175,7 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent>
     ),
     OpenSourceComponent(
         name = "BouncyCastle",
-        version = "1.78.1",
+        version = "1.86",
         license = "MIT",
         category = OpenSourceCategory.NETWORK,
         description = AppStrings.get(R.string.about_oss_bc),
@@ -226,6 +226,24 @@ private val CoreOpenSourceComponents: List<OpenSourceComponent>
         description = AppStrings.get(R.string.about_oss_coroutines),
         url = "https://github.com/Kotlin/kotlinx.coroutines",
         accentColor = Color(0xFF7F52FF),
+    ),
+    OpenSourceComponent(
+        name = "Android apksig",
+        version = "9.4.1",
+        license = "Apache-2.0",
+        category = OpenSourceCategory.NETWORK,
+        description = AppStrings.get(R.string.about_oss_apksig),
+        url = "https://android.googlesource.com/platform/tools/apksig",
+        accentColor = Color(0xFF34C759),
+    ),
+    OpenSourceComponent(
+        name = "ARSCLib",
+        version = "1.4.0",
+        license = "Apache-2.0",
+        category = OpenSourceCategory.NETWORK,
+        description = AppStrings.get(R.string.about_oss_arsclib),
+        url = "https://github.com/REAndroid/ARSCLib",
+        accentColor = Color(0xFFFF9500),
     ),
     OpenSourceComponent(
         name = "prism_ui",

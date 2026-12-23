@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FolderZip
@@ -98,6 +99,7 @@ fun ApkAnalyzerScreen(
     item: FileItem,
     analyzeLocal: suspend (FileItem) -> Result<Pair<FileItem, ApkAnalysisReport>>,
     onInstall: (FileItem) -> Unit,
+    onOpenToolkit: (FileItem) -> Unit = {},
     onBrowseArchive: (FileItem) -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
     onClose: () -> Unit,
@@ -163,6 +165,11 @@ fun ApkAnalyzerScreen(
                 )
             }
             if (!loading && currentReport != null) {
+                GlassCircleButton(
+                    icon = Icons.Rounded.Build,
+                    contentDescription = stringResource(R.string.apk_toolkit_btn),
+                    onClick = { onOpenToolkit(resolvedItem) },
+                )
                 GlassCircleButton(
                     icon = Icons.Rounded.FolderZip,
                     contentDescription = stringResource(R.string.apk_browse_contents_btn),

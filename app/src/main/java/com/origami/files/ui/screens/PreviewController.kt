@@ -40,6 +40,10 @@ sealed interface PreviewRequest {
         val item: FileItem,
         val loader: suspend () -> Result<Pair<FileItem, com.origami.files.data.ApkAnalysisReport>>,
     ) : PreviewRequest
+    data class ApkToolkit(
+        val item: FileItem,
+        val loader: suspend () -> Result<Pair<FileItem, File>>,
+    ) : PreviewRequest
     data class RootModule(val item: FileItem, val info: RootModuleInfo) : PreviewRequest
 }
 
@@ -514,6 +518,51 @@ internal class PreviewController(
         openZipArchive(item.path, "")
     }
 
+    private suspend fun stageApkLocally(
+        item: FileItem,
+        cfg: SmbConnectionConfig?,
+    ): FileItem {
+        val localFileItem = when {
+            item.isRemoteSmb -> {
+                val activeCfg = cfg ?: error(AppStrings.get(R.string.banner_remote_expired))
+                val relPath = item.smbRelativePath ?: error(AppStrings.get(R.string.banner_remote_expired))
+                val cache = storageRepository.previewCache
+                val cacheFile = cache.target(activeCfg.cacheSource, relPath, item.name, item.sizeBytes, item.lastModifiedMs)
+                val cached = cache.find(cacheFile, item.sizeBytes) ?: cache.load(cacheFile, item.sizeBytes) { temp ->
+                    remoteFiles[activeCfg.protocol].downloadToLocal(activeCfg, relPath, temp).getOrThrow()
+                }
+                item.copy(path = cached.absolutePath, isRemoteSmb = false, remoteProtocol = null)
+            }
+            item.isRootProtected -> {
+                val cache = storageRepository.previewCache
+                val cacheFile = cache.target("root", item.path, item.name, item.sizeBytes, item.lastModifiedMs)
+                val cached = cache.load(cacheFile, item.sizeBytes) { temp ->
+                    temp.writeBytes(rootRepository.readFileBytes(item.path).getOrThrow())
+                }
+                item.copy(path = cached.absolutePath, isRootProtected = false)
+            }
+            item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null -> {
+                val extracted = storageRepository.extractZipEntryToTemp(item.zipContainerPath, item.zipEntryPath).getOrThrow()
+                item.copy(path = extracted.absolutePath, isVirtualZipEntry = false)
+            }
+            else -> item
+        }
+        return storageRepository.prepareApk(localFileItem)
+    }
+
+    private fun resolveToolkitOutputDir(originalItem: FileItem): File {
+        if (!originalItem.isRemoteSmb && !originalItem.isRootProtected && !originalItem.isVirtualZipEntry) {
+            val parent = File(originalItem.path).parentFile
+            if (parent != null && parent.isDirectory && parent.canWrite()) {
+                return parent
+            }
+        }
+        val dlRoot = android.os.Environment.getExternalStoragePublicDirectory(
+            android.os.Environment.DIRECTORY_DOWNLOADS,
+        )
+        return File(dlRoot, "OrigamiFiles").apply { mkdirs() }
+    }
+
     /**
      * Opens the full-screen APK Analyzer for local, .apk.1, ZIP-extracted, Root, or remote SMB/WebDAV APKs.
      * Remote/Root files are staged silently into private previewCache (zero download transfer task).
@@ -526,32 +575,7 @@ internal class PreviewController(
         val loader: suspend () -> Result<Pair<FileItem, com.origami.files.data.ApkAnalysisReport>> = {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    val localFileItem = when {
-                        item.isRemoteSmb -> {
-                            val activeCfg = cfg ?: error(AppStrings.get(R.string.banner_remote_expired))
-                            val relPath = item.smbRelativePath ?: error(AppStrings.get(R.string.banner_remote_expired))
-                            val cache = storageRepository.previewCache
-                            val cacheFile = cache.target(activeCfg.cacheSource, relPath, item.name, item.sizeBytes, item.lastModifiedMs)
-                            val cached = cache.find(cacheFile, item.sizeBytes) ?: cache.load(cacheFile, item.sizeBytes) { temp ->
-                                remoteFiles[activeCfg.protocol].downloadToLocal(activeCfg, relPath, temp).getOrThrow()
-                            }
-                            item.copy(path = cached.absolutePath, isRemoteSmb = false, remoteProtocol = null)
-                        }
-                        item.isRootProtected -> {
-                            val cache = storageRepository.previewCache
-                            val cacheFile = cache.target("root", item.path, item.name, item.sizeBytes, item.lastModifiedMs)
-                            val cached = cache.load(cacheFile, item.sizeBytes) { temp ->
-                                temp.writeBytes(rootRepository.readFileBytes(item.path).getOrThrow())
-                            }
-                            item.copy(path = cached.absolutePath, isRootProtected = false)
-                        }
-                        item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null -> {
-                            val extracted = storageRepository.extractZipEntryToTemp(item.zipContainerPath, item.zipEntryPath).getOrThrow()
-                            item.copy(path = extracted.absolutePath, isVirtualZipEntry = false)
-                        }
-                        else -> item
-                    }
-                    val prepared = storageRepository.prepareApk(localFileItem)
+                    val prepared = stageApkLocally(item, cfg)
                     val report = storageRepository.analyzeApk(prepared.path)
                     prepared to report
                 }
@@ -559,6 +583,40 @@ internal class PreviewController(
         }
         closeInsight()
         _activePreview.value = PreviewRequest.ApkAnalysis(item, loader)
+    }
+
+    /**
+     * Opens the full-screen APK Toolkit (Signing, Optimization, Resource Shrinking / Obfuscation /
+     * De-obfuscation / Deduplication, XML Translation & Batch Replace).
+     */
+    fun openApkToolkit(item: FileItem) {
+        invalidatePending()
+        val cfg = if (item.isRemoteSmb) {
+            browser.value.activeSmbConfig ?: item.smbConnectionId?.let { id -> remoteFiles.config(id) }
+        } else null
+        val targetOutputDir = resolveToolkitOutputDir(item)
+        val loader: suspend () -> Result<Pair<FileItem, File>> = {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val prepared = stageApkLocally(item, cfg)
+                    prepared to targetOutputDir
+                }
+            }
+        }
+        closeInsight()
+        _activePreview.value = PreviewRequest.ApkToolkit(item, loader)
+    }
+
+    fun openApkAnalysisForFile(file: File) {
+        val fileItem = FileItem(
+            path = file.absolutePath,
+            name = file.name,
+            isDirectory = false,
+            sizeBytes = file.length(),
+            lastModifiedMs = file.lastModified(),
+            category = FileCategory.APK,
+        )
+        openApkAnalysis(fileItem)
     }
 
     fun closePreview() {

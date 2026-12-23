@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Analytics
+import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
@@ -76,6 +77,7 @@ fun FileDetailSheet(
     onDelete: () -> Unit,
     onExtractZip: () -> Unit,
     onAnalyzeApk: (() -> Unit)? = null,
+    onOpenApkToolkit: (() -> Unit)? = null,
     onCopyPath: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -266,6 +268,19 @@ fun FileDetailSheet(
                                 onClick = {
                                     onDismiss()
                                     onAnalyzeApk()
+                                },
+                            )
+                            ListRowDivider()
+                        }
+                        if (item.isApkPackage && onOpenApkToolkit != null) {
+                            PrismListRow(
+                                title = stringResource(R.string.apk_toolkit_btn),
+                                leadingIcon = Icons.Rounded.Build,
+                                leadingPlateColor = scheme.primary,
+                                showChevron = true,
+                                onClick = {
+                                    onDismiss()
+                                    onOpenApkToolkit()
                                 },
                             )
                             ListRowDivider()

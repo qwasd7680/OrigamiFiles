@@ -70,6 +70,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -133,6 +134,7 @@ fun PlayerMusicScreen(
     scanProgress: PlayerScanProgress,
     mediaFolders: List<MediaLibraryFolder>,
     offlineServerIds: Set<String> = emptySet(),
+    isOverlayActive: Boolean = false,
     playlists: List<UserPlaylist>,
     allMusicTracks: List<FileItem>,
     activeTrackPath: String?,
@@ -154,9 +156,9 @@ fun PlayerMusicScreen(
     val spacing = AppTheme.spacing
     val scheme = AppTheme.colorScheme
     val sideMargin = if (spacing.viewMode.isDesktop) AppSpace.space20 else spacing.mobileSideMargin
-    var searchOpen by remember { mutableStateOf(false) }
-    var viewMode by remember { mutableStateOf(MusicViewMode.TRACKS) }
-    var selectedGroupKey by remember { mutableStateOf<String?>(null) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var viewMode by rememberSaveable { mutableStateOf(MusicViewMode.TRACKS) }
+    var selectedGroupKey by rememberSaveable { mutableStateOf<String?>(null) }
 
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var renamingPlaylist by remember { mutableStateOf<UserPlaylist?>(null) }
@@ -167,7 +169,7 @@ fun PlayerMusicScreen(
     val unknownAlbumLabel = stringResource(R.string.player_unknown_album)
     val unknownArtistLabel = stringResource(R.string.player_unknown_artist)
 
-    BackHandler(enabled = selectedGroupKey != null) {
+    BackHandler(enabled = !isOverlayActive && selectedGroupKey != null) {
         selectedGroupKey = null
     }
 

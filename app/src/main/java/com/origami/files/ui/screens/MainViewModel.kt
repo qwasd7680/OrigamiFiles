@@ -36,6 +36,7 @@ import com.origami.files.data.TransferTask
 import com.origami.files.data.UserPlaylistStore
 import com.origami.files.data.VideoMetadataCacheStore
 import com.origami.files.data.VideoMetadataScraper
+import com.origami.files.data.apk.ApkKeystoreManager
 import com.origami.files.data.validLeaf
 import com.origami.files.i18n.AppStrings
 import com.origami.files.media.AudioPlaybackManager
@@ -66,6 +67,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val rootRepository: RootRepository = origamiApp.rootRepository
     val playbackHistoryStore = origamiApp.playbackHistoryStore
     val appUpdateRepository = AppUpdateRepository(application)
+    val apkKeystoreManager = ApkKeystoreManager(application.filesDir)
 
     private val bannerIdGen = AtomicLong(1L)
     private val _banners = MutableStateFlow<List<AppBannerMessage>>(emptyList())
@@ -96,6 +98,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _browser = MutableStateFlow(BrowserState())
     val browser: StateFlow<BrowserState> = _browser.asStateFlow()
+    internal val browserScrollMemory = BrowserScrollMemory()
 
     private val _clipboard = MutableStateFlow<ClipboardState?>(null)
     val clipboard: StateFlow<ClipboardState?> = _clipboard.asStateFlow()
@@ -413,6 +416,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun onApkOutputCreated(file: File) {
+        file.parent?.let { refreshLocalChanges(setOf(it)) }
+    }
+
     fun cancelUpdateDownload() {
         val downloading = _updateState.value as? AppUpdateState.Downloading
         val release = downloading?.release ?: activeDownloadRelease
@@ -443,9 +450,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         remotePath: String = "",
         fromHome: Boolean = false,
         preserveEntryOrigin: Boolean = false,
+        isNavigatingBack: Boolean = false,
     ) {
         previews.invalidatePending()
         val normalized = SmbPathUtils.normalize(remotePath)
+        val fromKey = _browser.value.locationKey
+        val toKey = "remote:${config.id}::$normalized"
+        browserScrollMemory.onNavigate(fromKey, toKey, isNavigatingBack = isNavigatingBack)
         _browser.update {
             val keepsHomeOrigin = it.openedFromHome && (it.activeSmbConfig?.id == config.id || normalized.isEmpty())
             val nextFromHome = when {
@@ -554,9 +565,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         fromHome: Boolean = false,
         preserveEntryOrigin: Boolean = false,
         asSourceRoot: Boolean = false,
+        isNavigatingBack: Boolean = false,
     ) {
         previews.invalidatePending()
         val normPath = StorageScanPruner.normalizePath(path)
+        val fromKey = _browser.value.locationKey
+        val toKey = "local:$normPath"
+        browserScrollMemory.onNavigate(fromKey, toKey, isNavigatingBack = isNavigatingBack)
         _browser.update {
             val staysUnderEntry = it.openedFromHome &&
                 it.entryRootPath != null &&
@@ -597,8 +612,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshBrowser()
     }
 
-    fun openZipArchive(zipPath: String, innerPrefix: String = "") {
+    fun openZipArchive(zipPath: String, innerPrefix: String = "", isNavigatingBack: Boolean = false) {
         dashboard.closeStorageInsight()
+        val fromKey = _browser.value.locationKey
+        val toKey = "zip:$zipPath::${innerPrefix.trim('/')}"
+        browserScrollMemory.onNavigate(fromKey, toKey, isNavigatingBack = isNavigatingBack)
         val currentDest = _currentDestination.value
         _browser.update {
             val enteringNewZip = innerPrefix.isEmpty() && it.activeZipPath != zipPath
@@ -655,12 +673,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             is BrowserBackAction.NavigateSmbParent -> {
                 val cfg = state.activeSmbConfig ?: return false
-                openSmbConnection(cfg, action.parentPath, preserveEntryOrigin = true)
+                openSmbConnection(cfg, action.parentPath, preserveEntryOrigin = true, isNavigatingBack = true)
                 true
             }
             is BrowserBackAction.NavigateZipParent -> {
                 val zip = state.activeZipPath ?: return false
-                openZipArchive(zip, action.parentPrefix)
+                openZipArchive(zip, action.parentPrefix, isNavigatingBack = true)
                 true
             }
             BrowserBackAction.ExitZipToOrigin -> {
@@ -669,6 +687,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val originSmbPath = state.zipReturnSmbPath
                 when {
                     originDest != null -> {
+                        browserScrollMemory.clear(state.locationKey)
                         _browser.update {
                             it.copy(
                                 activeZipPath = null,
@@ -682,10 +701,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         true
                     }
                     originSmbCfg != null -> {
-                        openSmbConnection(originSmbCfg, originSmbPath, preserveEntryOrigin = true)
+                        openSmbConnection(originSmbCfg, originSmbPath, preserveEntryOrigin = true, isNavigatingBack = true)
                         true
                     }
                     else -> {
+                        val toKey = "local:${StorageScanPruner.normalizePath(state.currentPath)}"
+                        browserScrollMemory.onNavigate(state.locationKey, toKey, isNavigatingBack = true)
                         _browser.update { it.copy(activeZipPath = null, zipInnerPrefix = "") }
                         refreshBrowser()
                         true
@@ -693,6 +714,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             BrowserBackAction.ExitZipToBrowser -> {
+                val toKey = "local:${StorageScanPruner.normalizePath(state.currentPath)}"
+                browserScrollMemory.onNavigate(state.locationKey, toKey, isNavigatingBack = true)
                 _browser.update {
                     it.copy(
                         activeZipPath = null,
@@ -706,7 +729,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 true
             }
             is BrowserBackAction.NavigateLocalParent -> {
-                openDirectory(action.parentPath, preserveEntryOrigin = true)
+                openDirectory(action.parentPath, preserveEntryOrigin = true, isNavigatingBack = true)
                 true
             }
             BrowserBackAction.ReturnToHome -> false
