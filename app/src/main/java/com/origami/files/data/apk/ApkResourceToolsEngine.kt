@@ -129,27 +129,17 @@ object ApkResourceToolsEngine {
 
                 val resFiles = module.listResFiles()
                 var obfuscatedCount = 0
-                val hashGroups = linkedMapOf<String, MutableList<Long>>()
                 for (rf in resFiles) {
-                    val path = rf.filePath
-                    if (isLikelyObfuscatedResPath(path)) obfuscatedCount++
-                    runCatching {
-                        val bytes = rf.inputSource.openStream().use { it.readBytes() }
-                        val ext = extractNormalizedExtension(path)
-                        val key = "${bytes.size}|$ext|${sha256Hex(bytes)}"
-                        hashGroups.getOrPut(key) { mutableListOf() }.add(bytes.size.toLong())
-                    }
+                    if (isLikelyObfuscatedResPath(rf.filePath)) obfuscatedCount++
                 }
-
+                val dupGroupsList = findDuplicateResGroups(resFiles)
                 var dupGroups = 0
                 var dupFiles = 0
                 var reclaimBytes = 0L
-                for (sizes in hashGroups.values) {
-                    if (sizes.size > 1) {
-                        dupGroups++
-                        dupFiles += sizes.size - 1
-                        reclaimBytes += sizes.first() * (sizes.size - 1)
-                    }
+                for (grp in dupGroupsList) {
+                    dupGroups++
+                    dupFiles += grp.files.size - 1
+                    reclaimBytes += grp.byteSize * (grp.files.size - 1)
                 }
 
                 val densityOrder = listOf("ldpi", "mdpi", "tvdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")
@@ -189,8 +179,8 @@ object ApkResourceToolsEngine {
             val originalBytes = inputApk.length()
             outputApk.parentFile?.mkdirs()
 
-            val workTemp = File.createTempFile("origami_shrink_", ".apk", outputApk.parentFile)
-            val signedTemp = File.createTempFile("origami_shrinksign_", ".apk", outputApk.parentFile)
+            val workTemp = File.createTempFile(".origami_shrink_", ".tmp", outputApk.parentFile)
+            val signedTemp = File.createTempFile(".origami_shrinksign_", ".tmp", outputApk.parentFile)
             var removedConfigs = 0
             var removedFiles = 0
 
@@ -298,8 +288,8 @@ object ApkResourceToolsEngine {
             val originalBytes = inputApk.length()
             outputApk.parentFile?.mkdirs()
 
-            val workTemp = File.createTempFile("origami_deobf_", ".apk", outputApk.parentFile)
-            val signedTemp = File.createTempFile("origami_deobfsign_", ".apk", outputApk.parentFile)
+            val workTemp = File.createTempFile(".origami_deobf_", ".tmp", outputApk.parentFile)
+            val signedTemp = File.createTempFile(".origami_deobfsign_", ".tmp", outputApk.parentFile)
             var renamedCount = 0
 
             try {
@@ -379,8 +369,8 @@ object ApkResourceToolsEngine {
             val originalBytes = inputApk.length()
             outputApk.parentFile?.mkdirs()
 
-            val workTemp = File.createTempFile("origami_obf_", ".apk", outputApk.parentFile)
-            val signedTemp = File.createTempFile("origami_obfsign_", ".apk", outputApk.parentFile)
+            val workTemp = File.createTempFile(".origami_obf_", ".tmp", outputApk.parentFile)
+            val signedTemp = File.createTempFile(".origami_obfsign_", ".tmp", outputApk.parentFile)
             var obfuscatedCount = 0
             var skippedCount = 0
 
@@ -396,24 +386,32 @@ object ApkResourceToolsEngine {
                         .map { it.alias }
                         .filterTo(hashSetOf()) { it !in resFilePaths }
 
-                    val dirCodeByType = linkedMapOf<String, String>()
-                    val fileCounterByDir = linkedMapOf<String, Int>()
-
+                    // Pre-reserve every whitelisted path BEFORE generating short paths so an
+                    // already-obfuscated kept entry can never collide with a newly generated path.
+                    val toObfuscate = ArrayList<ResFile>(resFiles.size)
                     for (rf in resFiles) {
-                        val oldPath = rf.filePath
                         val entry = rf.pickOne()
                         val typeName = entry?.typeName?.lowercase(Locale.ROOT).orEmpty()
                         val entryName = entry?.name.orEmpty()
-
                         val keepUnchanged = typeName in options.keepTypes ||
                             options.keepNamePrefixes.any { prefix ->
                                 prefix.isNotBlank() && entryName.startsWith(prefix, ignoreCase = true)
                             }
                         if (keepUnchanged) {
-                            usedPaths += oldPath
+                            usedPaths += rf.filePath
                             skippedCount++
-                            continue
+                        } else {
+                            toObfuscate += rf
                         }
+                    }
+
+                    val dirCodeByType = linkedMapOf<String, String>()
+                    val fileCounterByDir = linkedMapOf<String, Int>()
+
+                    for (rf in toObfuscate) {
+                        val oldPath = rf.filePath
+                        val entry = rf.pickOne()
+                        val typeName = entry?.typeName?.lowercase(Locale.ROOT).orEmpty()
 
                         val ext = extractNormalizedExtension(oldPath)
                         val typeKey = entry?.typeBlock?.buildUniqueDirectoryName() ?: typeName.ifBlank { "d" }
@@ -471,8 +469,8 @@ object ApkResourceToolsEngine {
             val originalBytes = inputApk.length()
             outputApk.parentFile?.mkdirs()
 
-            val workTemp = File.createTempFile("origami_dedup_", ".apk", outputApk.parentFile)
-            val signedTemp = File.createTempFile("origami_dedupsign_", ".apk", outputApk.parentFile)
+            val workTemp = File.createTempFile(".origami_dedup_", ".tmp", outputApk.parentFile)
+            val signedTemp = File.createTempFile(".origami_dedupsign_", ".tmp", outputApk.parentFile)
             var mergedFiles = 0
             var mergedGroups = 0
 
@@ -482,16 +480,10 @@ object ApkResourceToolsEngine {
                     require(module.hasTableBlock()) { "APK does not contain resources.arsc" }
 
                     val resFiles = module.listResFiles()
-                    val groups = linkedMapOf<String, MutableList<ResFile>>()
-                    for (rf in resFiles) {
-                        val bytes = rf.inputSource.openStream().use { it.readBytes() }
-                        val ext = extractNormalizedExtension(rf.filePath)
-                        val key = "${bytes.size}|$ext|${sha256Hex(bytes)}"
-                        groups.getOrPut(key) { mutableListOf() }.add(rf)
-                    }
+                    val duplicateGroups = findDuplicateResGroups(resFiles)
 
-                    for (group in groups.values) {
-                        if (group.size < 2) continue
+                    for (dupGroup in duplicateGroups) {
+                        val group = dupGroup.files
                         val canonical = group.first()
                         val canonicalPath = canonical.filePath
                         var groupHadMerge = false
@@ -576,10 +568,82 @@ object ApkResourceToolsEngine {
         return sb.reverse().toString()
     }
 
-    private fun sha256Hex(bytes: ByteArray): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+    private data class DuplicateResGroup(
+        val byteSize: Long,
+        val files: List<ResFile>,
+    )
+
+    /**
+     * Two-phase streaming duplicate finder:
+     * 1. Buckets `res/` files by `(extension, uncompressedLength, crc32)` straight from ZIP
+     *    central-directory metadata (O(1), zero decompression).
+     * 2. Verifies only candidate multi-file buckets via streaming SHA-256 with a reusable 16 KB
+     *    buffer, avoiding multi-hundred-MB `readBytes()` heap allocations on large APKs.
+     */
+    private fun findDuplicateResGroups(resFiles: List<ResFile>): List<DuplicateResGroup> {
+        if (resFiles.size < 2) return emptyList()
+        data class QuickKey(val ext: String, val length: Long, val crc: Long)
+        val quickBuckets = linkedMapOf<QuickKey, MutableList<ResFile>>()
+        val fallbackByExt = linkedMapOf<String, MutableList<ResFile>>()
+
+        for (rf in resFiles) {
+            val ext = extractNormalizedExtension(rf.filePath)
+            val meta = runCatching {
+                val src = rf.inputSource
+                src.length to src.crc
+            }.getOrNull()
+            if (meta != null && meta.first >= 0L) {
+                quickBuckets.getOrPut(QuickKey(ext, meta.first, meta.second)) { mutableListOf() }.add(rf)
+            } else {
+                fallbackByExt.getOrPut(ext) { mutableListOf() }.add(rf)
+            }
+        }
+
+        val candidateBuckets = buildList {
+            for ((key, list) in quickBuckets) {
+                if (list.size > 1) add(key.ext to list)
+            }
+            for ((ext, list) in fallbackByExt) {
+                if (list.size > 1) add(ext to list)
+            }
+        }
+        if (candidateBuckets.isEmpty()) return emptyList()
+
+        val md = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(16 * 1024)
+        val result = mutableListOf<DuplicateResGroup>()
+
+        for ((ext, bucket) in candidateBuckets) {
+            val exactGroups = linkedMapOf<String, Pair<Long, MutableList<ResFile>>>()
+            for (rf in bucket) {
+                val hashed = runCatching { streamSha256AndSize(rf, md, buffer) }.getOrNull() ?: continue
+                val (size, hex) = hashed
+                val key = "$size|$ext|$hex"
+                exactGroups.getOrPut(key) { size to mutableListOf() }.second.add(rf)
+            }
+            for ((size, group) in exactGroups.values) {
+                if (group.size > 1) {
+                    result += DuplicateResGroup(byteSize = size, files = group)
+                }
+            }
+        }
+        return result
+    }
+
+    private fun streamSha256AndSize(rf: ResFile, md: MessageDigest, buffer: ByteArray): Pair<Long, String> {
+        md.reset()
+        var total = 0L
+        rf.inputSource.openStream().use { input ->
+            while (true) {
+                val n = input.read(buffer)
+                if (n <= 0) break
+                md.update(buffer, 0, n)
+                total += n
+            }
+        }
+        val digest = md.digest()
         val sb = StringBuilder(digest.size * 2)
         for (b in digest) sb.append(String.format(Locale.ROOT, "%02x", b.toInt() and 0xFF))
-        return sb.toString()
+        return total to sb.toString()
     }
 }

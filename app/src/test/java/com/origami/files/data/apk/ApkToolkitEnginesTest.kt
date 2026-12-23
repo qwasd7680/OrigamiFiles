@@ -317,4 +317,31 @@ class ApkToolkitEnginesTest {
         val afterPreview = ApkXmlEditorEngine.previewBatchReplace(repOut, opts).getOrThrow()
         assertEquals(0, afterPreview.totalReplacements)
     }
+
+    @Test
+    fun xmlQualifierNormalizesBcp47AndRejectsInvalidQualifier() = runTest {
+        assertEquals("zh-rCN", ApkXmlEditorEngine.normalizeResourceQualifier("zh-CN"))
+        assertEquals("en-rUS", ApkXmlEditorEngine.normalizeResourceQualifier("-en-us"))
+        assertEquals("ja", ApkXmlEditorEngine.normalizeResourceQualifier("ja"))
+
+        val cfg = ApkXmlEditorEngine.parseTargetResConfig("zh-CN")
+        assertFalse(cfg.isDefault)
+        assertEquals("zh-rCN", cfg.qualifiers.removePrefix("-"))
+
+        val input = buildSyntheticTestApk()
+        val mgr = ApkKeystoreManager(tempFolder.newFolder("ks_qual"))
+        val key = mgr.loadSigningKey(ApkKeystoreManager.BUILTIN_DEBUG_ID).getOrThrow()
+        val snap = ApkXmlEditorEngine.loadStringTable(input).getOrThrow()
+        val greeting = snap.entries.first { it.name == "greeting" }
+
+        val badOut = tempFolder.newFile("bad_qual.apk")
+        val failed = ApkXmlEditorEngine.applyStringTranslations(
+            inputApk = input,
+            outputApk = badOut,
+            signingKey = key,
+            targetQualifier = "not_a_valid_locale!!!",
+            editsByResourceId = mapOf(greeting.resourceId to "Oops"),
+        )
+        assertTrue("Invalid qualifier must fail rather than overwrite default strings", failed.isFailure)
+    }
 }

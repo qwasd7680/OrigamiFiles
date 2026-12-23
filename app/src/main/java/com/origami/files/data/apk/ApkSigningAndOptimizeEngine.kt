@@ -129,8 +129,8 @@ object ApkSigningAndOptimizeEngine {
             val originalBytes = inputApk.length()
             outputApk.parentFile?.mkdirs()
 
-            val alignedTemp = File.createTempFile("origami_align_", ".apk", outputApk.parentFile)
-            val signedTemp = File.createTempFile("origami_sign_", ".apk", outputApk.parentFile)
+            val alignedTemp = File.createTempFile(".origami_align_", ".tmp", outputApk.parentFile)
+            val signedTemp = File.createTempFile(".origami_sign_", ".tmp", outputApk.parentFile)
             try {
                 // Clean old JAR signatures and page-align uncompressed entries first
                 prepareCleanAlignedApk(inputApk, alignedTemp, options.pageAlignmentBytes)
@@ -180,8 +180,8 @@ object ApkSigningAndOptimizeEngine {
             val originalBytes = inputApk.length()
             outputApk.parentFile?.mkdirs()
 
-            val workTemp = File.createTempFile("origami_opt_", ".apk", outputApk.parentFile)
-            val signedTemp = File.createTempFile("origami_optsign_", ".apk", outputApk.parentFile)
+            val workTemp = File.createTempFile(".origami_opt_", ".tmp", outputApk.parentFile)
+            val signedTemp = File.createTempFile(".origami_optsign_", ".tmp", outputApk.parentFile)
             var removedAbiFiles = 0
             var removedMetaFiles = 0
             try {

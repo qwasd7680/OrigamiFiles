@@ -147,8 +147,8 @@ object ApkXmlEditorEngine {
             val originalBytes = inputApk.length()
             outputApk.parentFile?.mkdirs()
 
-            val workTemp = File.createTempFile("origami_tr_", ".apk", outputApk.parentFile)
-            val signedTemp = File.createTempFile("origami_trsign_", ".apk", outputApk.parentFile)
+            val workTemp = File.createTempFile(".origami_tr_", ".tmp", outputApk.parentFile)
+            val signedTemp = File.createTempFile(".origami_trsign_", ".tmp", outputApk.parentFile)
             var updatedCount = 0
 
             try {
@@ -156,12 +156,7 @@ object ApkXmlEditorEngine {
                     module.setLoadDefaultFramework(false)
                     require(module.hasTableBlock()) { "APK does not contain resources.arsc" }
                     val table = module.tableBlock
-                    val cleanQual = targetQualifier.trim().removePrefix("-")
-                    val targetConfig = if (cleanQual.isEmpty()) {
-                        ResConfig.getDefault()
-                    } else {
-                        ResConfig.parse("-$cleanQual")
-                    }
+                    val targetConfig = parseTargetResConfig(targetQualifier)
 
                     val pkgById = linkedMapOf<Int, com.reandroid.arsc.chunk.PackageBlock>()
                     val pkgIt = table.packages
@@ -324,8 +319,8 @@ object ApkXmlEditorEngine {
             val originalBytes = inputApk.length()
             outputApk.parentFile?.mkdirs()
 
-            val workTemp = File.createTempFile("origami_xmlrep_", ".apk", outputApk.parentFile)
-            val signedTemp = File.createTempFile("origami_xmlrepsign_", ".apk", outputApk.parentFile)
+            val workTemp = File.createTempFile(".origami_xmlrep_", ".tmp", outputApk.parentFile)
+            val signedTemp = File.createTempFile(".origami_xmlrepsign_", ".tmp", outputApk.parentFile)
             var totalReplacements = 0
             val modifiedSources = linkedSetOf<String>()
 
@@ -435,6 +430,30 @@ object ApkXmlEditorEngine {
                 signedTemp.delete()
             }
         }
+    }
+
+    private val BCP47_LANG_REGION = Regex("^([a-zA-Z]{2})-([a-zA-Z]{2})$")
+
+    internal fun normalizeResourceQualifier(rawQualifier: String): String {
+        val clean = rawQualifier.trim().removePrefix("-")
+        if (clean.isEmpty()) return ""
+        val match = BCP47_LANG_REGION.matchEntire(clean)
+        return if (match != null) {
+            "${match.groupValues[1].lowercase()}-r${match.groupValues[2].uppercase()}"
+        } else {
+            clean
+        }
+    }
+
+    internal fun parseTargetResConfig(rawQualifier: String): ResConfig {
+        val normalized = normalizeResourceQualifier(rawQualifier)
+        if (normalized.isEmpty()) return ResConfig.getDefault()
+        val cfg = ResConfig()
+        val unknown = cfg.parseQualifiers("-$normalized")
+        require(!cfg.isDefault && (unknown == null || unknown.isEmpty())) {
+            "Invalid Android resource qualifier: '$rawQualifier' (use e.g. zh-rCN, ja, en)"
+        }
+        return cfg
     }
 
     internal fun buildReplacer(options: ApkXmlBatchReplaceOptions): (String) -> String {

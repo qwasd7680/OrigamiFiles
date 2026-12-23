@@ -43,8 +43,8 @@ android {
         applicationId = "com.origami.files"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.3.1"
+        versionCode = 8
+        versionName = "1.4.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -127,12 +127,12 @@ kotlin {
 // Strips desktop-only Android/XmlPull framework stub classes (XmlResourceParser, AttributeSet,
 // org.xmlpull.v1.*) bundled inside ARSCLib so they never shadow Android's bootclasspath or get
 // obfuscated by R8 (which otherwise breaks FileProvider and XML parsing in Release builds).
-val arscLibRaw by configurations.creating {
+val arscLibRaw = configurations.create("arscLibRaw") {
     isCanBeConsumed = false
     isCanBeResolved = true
 }
 
-val stripArscFrameworkStubs by tasks.registering(Jar::class) {
+val stripArscFrameworkStubs = tasks.register<Jar>("stripArscFrameworkStubs") {
     archiveBaseName.set("ARSCLib-android")
     destinationDirectory.set(layout.buildDirectory.dir("generated/arsc-stripped"))
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE

@@ -1,5 +1,6 @@
 package com.origami.files.data
 
+import com.origami.files.BuildConfig
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
@@ -27,7 +28,7 @@ internal class VideoMetadataProviders(
     private val httpClient: OkHttpClient = defaultHttpClient(),
 ) {
     companion object {
-        private const val USER_AGENT = "OrigamiFiles/1.3.1 (https://github.com/qwasd7680/OrigamiFiles)"
+        private val USER_AGENT = "OrigamiFiles/${BuildConfig.VERSION_NAME} (https://github.com/qwasd7680/OrigamiFiles)"
         private const val MAX_SEASONS_PER_FETCH = 5
 
         fun defaultHttpClient(): OkHttpClient = OkHttpClient.Builder()

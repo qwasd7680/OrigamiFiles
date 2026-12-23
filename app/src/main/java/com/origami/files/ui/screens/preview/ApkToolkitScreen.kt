@@ -171,9 +171,11 @@ fun ApkToolkitScreen(
             }
     }
 
-    BackHandler(enabled = activeTool != ApkToolkitTool.HUB && !running) {
-        activeTool = ApkToolkitTool.HUB
-        actionError = null
+    BackHandler(enabled = activeTool != ApkToolkitTool.HUB || running) {
+        if (!running) {
+            activeTool = ApkToolkitTool.HUB
+            actionError = null
+        }
     }
 
     val selectedProfile = signingProfiles.firstOrNull { it.id == selectedProfileId } ?: signingProfiles.firstOrNull()

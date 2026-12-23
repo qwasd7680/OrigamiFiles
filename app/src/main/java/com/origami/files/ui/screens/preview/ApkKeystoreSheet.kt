@@ -434,7 +434,9 @@ internal fun ApkKeystoreSheet(
                                         busy = true
                                         formError = null
                                         val result = withContext(Dispatchers.IO) {
-                                            val ext = importDisplayName.substringAfterLast('.', "keystore")
+                                            val ext = importDisplayName.substringAfterLast('.', "")
+                                                .filter { it.isLetterOrDigit() }
+                                                .ifBlank { "keystore" }
                                             val tmp = File.createTempFile("imp_ks_", ".$ext", context.cacheDir)
                                             try {
                                                 context.contentResolver.openInputStream(pickedUri)?.use { input ->
