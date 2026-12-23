@@ -188,6 +188,9 @@ data class ApkMetadata(
     val versionName: String,
     val versionCode: Long,
     val minSdk: Int,
+    val targetSdk: Int = 0,
+    val abis: List<String> = emptyList(),
+    val installedCompare: ApkInstalledCompare = ApkInstalledCompare(ApkInstallRelation.NOT_INSTALLED),
     val permissions: List<String>,
 )
 

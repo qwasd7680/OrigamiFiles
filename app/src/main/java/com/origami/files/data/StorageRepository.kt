@@ -26,7 +26,73 @@ import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+
+/**
+ * Pure-Kotlin iterative storage walker for non-media categories (APKs, documents, archives, code)
+ * that Android 11+ MediaStore skips when directories contain `.nomedia` (e.g. `Download/QQ`,
+ * `Download/WeiXin`) or when files are owned by third-party downloaders.
+ */
+internal object LocalFileCatalogWalker {
+    val MEDIA_STORE_CATEGORIES: Set<FileCategory> = setOf(
+        FileCategory.IMAGE,
+        FileCategory.VIDEO,
+        FileCategory.AUDIO,
+    )
+
+    fun isNonMediaCategory(category: FileCategory): Boolean = category !in MEDIA_STORE_CATEGORIES
+
+    fun shouldSkipDirectory(dir: File, volumeRoot: File): Boolean {
+        val name = dir.name
+        if (name.startsWith('.')) return true
+        val parent = dir.parentFile ?: return false
+        if (parent.name.equals("Android", ignoreCase = true) &&
+            parent.parentFile?.absolutePath == volumeRoot.absolutePath &&
+            (name.equals("data", ignoreCase = true) || name.equals("obb", ignoreCase = true))
+        ) {
+            return true
+        }
+        return false
+    }
+
+    fun walkRoots(
+        roots: List<File>,
+        isCancelled: () -> Boolean = { false },
+        onFile: (File, FileCategory) -> Boolean,
+    ) {
+        val visitedDirs = hashSetOf<String>()
+        for (root in roots) {
+            if (!root.exists() || !root.isDirectory) continue
+            val stack = ArrayDeque<File>()
+            stack.add(root)
+            while (stack.isNotEmpty()) {
+                if (isCancelled()) return
+                val dir = stack.removeLast()
+                if (java.nio.file.Files.isSymbolicLink(dir.toPath())) continue
+                if (dir != root && shouldSkipDirectory(dir, root)) continue
+                val key = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
+                if (!visitedDirs.add(key)) continue
+                val children = dir.listFiles() ?: continue
+                for (child in children) {
+                    if (isCancelled()) return
+                    if (child.isDirectory) {
+                        if (!java.nio.file.Files.isSymbolicLink(child.toPath()) &&
+                            !shouldSkipDirectory(child, root)
+                        ) {
+                            stack.add(child)
+                        }
+                    } else if (child.isFile) {
+                        val name = child.name
+                        if (name.startsWith('.')) continue
+                        val cat = FileCategory.fromFileName(name, false)
+                        if (!onFile(child, cat)) return
+                    }
+                }
+            }
+        }
+    }
+}
 
 class StorageRepository(private val context: Context) {
 
@@ -386,72 +452,113 @@ class StorageRepository(private val context: Context) {
         if (limit <= 0) return@withContext emptyList()
         val ordered = hasAllFilesAccess()
         val result = RecentFiles(limit)
-        var visited = 0
-        visitFiles(recent = true, indexed = ordered) { path, name, cat, size, modified, mime ->
+        visitFiles(recent = true, recentMediaLimit = limit, indexed = ordered) { path, name, cat, size, modified, mime ->
             result.offer(modified) {
                 FileItem(path, name, false, size, modified, cat, mimeType = mime ?: guessMimeType(name))
             }
-            visited++
-            !ordered || visited < limit
+            true
         }
         result.newestFirst()
     }
 
-    // Stream summaries without retaining one FileItem per indexed file.
+    private fun searchableVolumeRoots(): List<File> {
+        if (!hasAllFilesAccess()) return listOf(File(primaryRootPath()))
+        val roots = getStorageVolumes()
+            .map { File(it.rootPath) }
+            .distinctBy { it.absolutePath }
+        return roots.ifEmpty { listOf(File(primaryRootPath())) }
+    }
+
+    /**
+     * Hybrid catalog visitor:
+     * - Media categories (IMAGE / VIDEO / AUDIO) query MediaStore when All Files Access is granted
+     *   so `.nomedia` folders (app caches, stickers, game assets) stay cleanly excluded.
+     * - Non-media categories (APK / DOCUMENT / PDF / SPREADSHEET / PRESENTATION / ARCHIVE / CODE /
+     *   EBOOK / FONT) walk storage volumes directly because Android 11+ MediaStore skips `.nomedia`
+     *   download folders (such as `Download/QQ`, `Download/WeiXin`) and often omits `.apk` / `.apk.1`
+     *   files owned by third-party apps.
+     */
     private suspend fun visitFiles(
         category: FileCategory? = null,
         query: String = "",
         summaryOnly: Boolean = false,
         recent: Boolean = false,
+        recentMediaLimit: Int = Int.MAX_VALUE,
         indexed: Boolean = hasAllFilesAccess(),
         visit: (String, String, FileCategory, Long, Long, String?) -> Boolean,
     ) {
         val job = currentCoroutineContext()
-        fun matches(name: String): FileCategory? {
-            if (name.startsWith('.') || !name.contains(query, ignoreCase = true)) return null
-            val cat = FileCategory.fromFileName(name, false)
-            return cat.takeIf { category == null || cat == category }
+        fun matches(name: String, cat: FileCategory): Boolean {
+            if (name.startsWith('.') || !name.contains(query, ignoreCase = true)) return false
+            return category == null || cat == category
         }
+
         if (!indexed) {
-            for (file in File(primaryRootPath()).walkTopDown().onEnter { !java.nio.file.Files.isSymbolicLink(it.toPath()) }) {
+            LocalFileCatalogWalker.walkRoots(
+                roots = listOf(File(primaryRootPath())),
+                isCancelled = { !job.isActive },
+            ) { file, cat ->
                 job.ensureActive()
-                if (!file.isFile) continue
-                val cat = matches(file.name) ?: continue
-                if (!visit(file.path, file.name, cat, file.length(), file.lastModified(), null)) break
+                if (!matches(file.name, cat)) return@walkRoots true
+                visit(file.absolutePath, file.name, cat, file.length(), file.lastModified(), null)
             }
             return
         }
 
-        val columns = arrayOf(
-            MediaStore.Files.FileColumns.DATA,
-            MediaStore.Files.FileColumns.DISPLAY_NAME,
-            MediaStore.Files.FileColumns.SIZE,
-            MediaStore.Files.FileColumns.DATE_MODIFIED,
-            MediaStore.Files.FileColumns.MIME_TYPE,
-        )
-        val sort = if (recent) "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC" else null
-        try {
-            context.contentResolver.query(
-                MediaStore.Files.getContentUri("external"),
-                if (summaryOnly) columns.take(3).toTypedArray() else columns,
-                null, null, sort,
-            )?.use { cursor ->
-                while (cursor.moveToNext()) {
-                    job.ensureActive()
-                    val path = cursor.getString(0) ?: continue
-                    val name = cursor.getString(1) ?: path.substringAfterLast('/')
-                    val cat = matches(name) ?: continue
-                    val size = cursor.getLong(2)
-                    if (!File(path).isFile) continue
-                    val modified = if (summaryOnly) 0L else cursor.getLong(3) * 1000L
-                    val mime = if (summaryOnly) null else cursor.getString(4)
-                    if (!visit(path, name, cat, size, modified, mime)) break
+        val queryMediaStore = category == null || !LocalFileCatalogWalker.isNonMediaCategory(category)
+        val walkNonMedia = category == null || LocalFileCatalogWalker.isNonMediaCategory(category)
+
+        if (queryMediaStore) {
+            val columns = arrayOf(
+                MediaStore.Files.FileColumns.DATA,
+                MediaStore.Files.FileColumns.DISPLAY_NAME,
+                MediaStore.Files.FileColumns.SIZE,
+                MediaStore.Files.FileColumns.DATE_MODIFIED,
+                MediaStore.Files.FileColumns.MIME_TYPE,
+            )
+            val sort = if (recent) "${MediaStore.Files.FileColumns.DATE_MODIFIED} DESC" else null
+            var mediaVisited = 0
+            try {
+                context.contentResolver.query(
+                    MediaStore.Files.getContentUri("external"),
+                    if (summaryOnly) columns.take(3).toTypedArray() else columns,
+                    null, null, sort,
+                )?.use { cursor ->
+                    while (cursor.moveToNext()) {
+                        job.ensureActive()
+                        val path = cursor.getString(0) ?: continue
+                        val name = cursor.getString(1)?.takeIf { it.isNotBlank() } ?: path.substringAfterLast('/')
+                        val cat = FileCategory.fromFileName(name, false)
+                        // When also doing a direct walk for non-media, keep MediaStore strictly on media to avoid duplicates.
+                        if (walkNonMedia && LocalFileCatalogWalker.isNonMediaCategory(cat)) continue
+                        if (!matches(name, cat)) continue
+                        val size = cursor.getLong(2)
+                        if (!File(path).isFile) continue
+                        val modified = if (summaryOnly) 0L else cursor.getLong(3) * 1000L
+                        val mime = if (summaryOnly) null else cursor.getString(4)
+                        if (!visit(path, name, cat, size, modified, mime)) return
+                        mediaVisited++
+                        if (recent && mediaVisited >= recentMediaLimit) break
+                    }
                 }
+            } catch (_: SecurityException) {
+                // Access can be revoked while a query is running.
+            } catch (_: android.database.SQLException) {
+                // A removable volume may disappear while its cursor is being consumed.
             }
-        } catch (_: SecurityException) {
-            // Access can be revoked while a query is running.
-        } catch (_: android.database.SQLException) {
-            // A removable volume may disappear while its cursor is being consumed.
+        }
+
+        if (walkNonMedia) {
+            LocalFileCatalogWalker.walkRoots(
+                roots = searchableVolumeRoots(),
+                isCancelled = { !job.isActive },
+            ) { file, cat ->
+                job.ensureActive()
+                if (!LocalFileCatalogWalker.isNonMediaCategory(cat)) return@walkRoots true
+                if (!matches(file.name, cat)) return@walkRoots true
+                val modified = if (summaryOnly) 0L else file.lastModified()
+                visit(file.absolutePath, file.name, cat, file.length(), modified, null)
+            }
         }
     }
 
@@ -680,23 +787,39 @@ class StorageRepository(private val context: Context) {
     suspend fun readApkInfo(path: String): ApkMetadata? = withContext(Dispatchers.IO) {
         runCatching {
             val pm = context.packageManager
-            val flags = PackageManager.GET_PERMISSIONS
-            val info = readPackageInfo(path, flags) ?: return@runCatching null
+            val flags = PackageManager.GET_PERMISSIONS or if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageManager.GET_SIGNING_CERTIFICATES
+            } else {
+                @Suppress("DEPRECATION")
+                PackageManager.GET_SIGNATURES
+            }
+            val info = readPackageInfo(path, flags)
+                ?: readPackageInfo(path, PackageManager.GET_PERMISSIONS)
+                ?: return@runCatching null
             val appInfo = info.applicationInfo?.apply {
                 sourceDir = path
                 publicSourceDir = path
             }
             val label = appInfo?.let { pm.getApplicationLabel(it).toString() } ?: info.packageName
+            val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
+            val quickArchive = ApkArchiveInspector.inspectArchive(File(path), computeSha256 = false)
+            val apkCerts = ApkAnalyzer.extractCertificates(info)
+            val installedCompare = ApkAnalyzer.compareWithInstalled(pm, info.packageName, versionCode, apkCerts)
             ApkMetadata(
                 appName = label,
                 packageName = info.packageName,
                 versionName = info.versionName ?: AppStrings.get(R.string.common_unknown),
-                versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong(),
+                versionCode = versionCode,
                 minSdk = appInfo?.minSdkVersion ?: 0,
+                targetSdk = appInfo?.targetSdkVersion ?: 0,
+                abis = quickArchive.abis,
+                installedCompare = installedCompare,
                 permissions = info.requestedPermissions?.toList().orEmpty(),
             )
         }.getOrNull()
     }
+
+    suspend fun analyzeApk(path: String): ApkAnalysisReport = ApkAnalyzer.analyze(context, path)
 
     data class DetectedRootManager(
         val packageName: String,

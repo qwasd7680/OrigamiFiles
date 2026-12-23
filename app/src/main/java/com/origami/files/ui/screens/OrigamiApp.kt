@@ -68,6 +68,7 @@ import com.origami.files.ui.components.OrigamiBottomNav
 import com.origami.files.ui.components.OrigamiNavRail
 import com.origami.files.ui.components.WavyMeter
 import com.origami.files.data.StorageRepository.ModuleLaunchResult
+import com.origami.files.ui.screens.preview.ApkAnalyzerScreen
 import com.origami.files.ui.screens.preview.ApkPreviewSheet
 import com.origami.files.ui.screens.preview.CodeTextPreviewScreen
 import com.origami.files.ui.screens.preview.ImagePreviewScreen
@@ -686,6 +687,14 @@ fun OrigamiApp(
                                     onError = { viewModel.showBanner(it, com.origami.files.data.BannerTone.ERROR) },
                                     onClose = viewModel.previews::closePreview,
                                 )
+                                is PreviewRequest.ApkAnalysis -> ApkAnalyzerScreen(
+                                    item = preview.item,
+                                    analyzeLocal = { preview.loader() },
+                                    onInstall = { prepared -> viewModel.installPackage(prepared.path) },
+                                    onBrowseArchive = { prepared -> viewModel.previews.openZipDirect(prepared) },
+                                    onCopyText = { label, text -> viewModel.copyTextToSystemClipboard(label, text) },
+                                    onClose = viewModel.previews::closePreview,
+                                )
                                 else -> {}
                             }
                         }
@@ -699,6 +708,8 @@ fun OrigamiApp(
                         item = apkPreview.item,
                         metadata = apkPreview.metadata,
                         onInstall = { viewModel.installPackage(apkPreview.item.path) },
+                        onAnalyze = { viewModel.previews.openApkAnalysis(apkPreview.item) },
+                        onBrowseArchive = { viewModel.previews.openZipDirect(apkPreview.item) },
                         onDismiss = viewModel.previews::closePreview,
                     )
                 }
@@ -841,6 +852,9 @@ fun OrigamiApp(
                             else viewModel.deletePaths(listOf(item.path))
                         },
                         onExtractZip = { viewModel.extractZipItem(item) },
+                        onAnalyzeApk = if (item.isApkPackage) {
+                            { viewModel.previews.openApkAnalysis(item) }
+                        } else null,
                         onCopyPath = { viewModel.copyTextToSystemClipboard(viewModel.getApplication<android.app.Application>().getString(R.string.detail_path), item.path) },
                         onDismiss = viewModel.details::dismissDetails,
                     )

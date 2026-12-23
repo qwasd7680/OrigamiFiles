@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
@@ -74,6 +75,7 @@ fun FileDetailSheet(
     onRename: (String) -> Unit,
     onDelete: () -> Unit,
     onExtractZip: () -> Unit,
+    onAnalyzeApk: (() -> Unit)? = null,
     onCopyPath: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -255,6 +257,19 @@ fun FileDetailSheet(
                 if (!item.isVirtualZipEntry) {
                     Spacer(Modifier.height(AppSpace.space18))
                     GroupedListSection {
+                        if (item.isApkPackage && onAnalyzeApk != null) {
+                            PrismListRow(
+                                title = stringResource(R.string.apk_analyze_btn),
+                                leadingIcon = Icons.Rounded.Analytics,
+                                leadingPlateColor = scheme.primary,
+                                showChevron = true,
+                                onClick = {
+                                    onDismiss()
+                                    onAnalyzeApk()
+                                },
+                            )
+                            ListRowDivider()
+                        }
                         if (item.isArchive) {
                             PrismListRow(
                                 title = stringResource(R.string.detail_extract_here),
