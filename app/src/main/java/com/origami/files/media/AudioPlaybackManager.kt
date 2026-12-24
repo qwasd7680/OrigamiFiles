@@ -92,6 +92,7 @@ data class AudioPlayerState(
     val errorMessage: String? = null,
     val keepAliveOnClose: Boolean = false,
     val hasOnlineLyricOverride: Boolean = false,
+    val timelineEpoch: Long = 0L,
 ) {
     val hasActiveTrack: Boolean get() = currentTrack != null
 
@@ -420,12 +421,15 @@ class AudioPlaybackManager(
         exoPlayer?.pause()
     }
 
+    fun livePositionMs(): Long =
+        exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: _state.value.positionMs
+
     fun seekTo(targetMs: Long, ensurePlaying: Boolean = false) {
         val player = exoPlayer ?: return
         val dur = player.duration.coerceAtLeast(_state.value.durationMs)
         val clamped = if (dur > 0L) targetMs.coerceIn(0L, dur) else targetMs.coerceAtLeast(0L)
         player.seekTo(clamped)
-        _state.update { it.copy(positionMs = clamped) }
+        _state.update { it.copy(positionMs = clamped, timelineEpoch = it.timelineEpoch + 1L) }
         if (ensurePlaying && !player.isPlaying) {
             player.play()
         }
@@ -496,7 +500,10 @@ class AudioPlaybackManager(
         }
         PlaybackBridge.syncBackgroundService(appContext, null)
         PlaybackBridge.clearControls()
-        _state.value = AudioPlayerState(loopMode = _state.value.loopMode)
+        _state.value = AudioPlayerState(
+            loopMode = _state.value.loopMode,
+            timelineEpoch = _state.value.timelineEpoch + 1L,
+        )
     }
 
     fun release() {
@@ -550,6 +557,7 @@ class AudioPlaybackManager(
                 playerMetaArtist = null,
                 playerMetaAlbum = null,
                 hasOnlineLyricOverride = false,
+                timelineEpoch = it.timelineEpoch + 1L,
             )
         }
         if (item.isRemoteSmb && prebufferHeadCache.get(item.path) == null) {

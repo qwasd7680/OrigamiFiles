@@ -25,23 +25,23 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.origami.files.data.LyricLine
-import com.origami.files.data.LyricWord
 import com.origami.files.data.RubySegment
 import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.sqrt
 
 private data class TimedSubRun(
-    val word: LyricWord,
+    val group: VisualWordGroup,
+    val slices: List<VisualTimingSlice>,
+    val sliceStartMs: Long,
+    val sliceEndMs: Long,
     val layout: TextLayoutResult,
     val localX: Float,
     val width: Float,
     val height: Float,
-    val from: Float,
-    val until: Float,
 ) {
     fun progress(positionMs: Long): Float =
-        ((word.progressAt(positionMs) - from) / (until - from)).coerceIn(0f, 1f)
+        evaluatePiecewiseProgress(slices, sliceStartMs, sliceEndMs, positionMs)
 }
 
 private data class MeasuredRubyItem(
@@ -88,20 +88,9 @@ private fun measureRubyItems(
     rubyMinGapPx: Float,
     measurer: TextMeasurer,
 ): List<MeasuredRubyItem> {
-    // Build character ranges for each LyricWord so karaoke timing maps accurately onto every ruby segment
-    data class WordSpan(val word: LyricWord, val start: Int, val end: Int)
-    val wordSpans = buildList {
-        var cursor = 0
-        for (w in line.words) {
-            val s = cursor
-            cursor += w.text.length
-            val first = s + w.text.indexOfFirst { !it.isWhitespace() }
-            val end = s + w.text.indexOfLast { !it.isWhitespace() } + 1
-            if (first >= s && end > first && end <= line.text.length) {
-                add(WordSpan(w, first, end))
-            }
-        }
-    }
+    // Group adjacent non-CJK split syllables (e.g. "c" + "ry" -> "cry") so English words inside
+    // ruby-annotated lyrics animate as one cohesive unit with piecewise syllable sweep timing.
+    val wordGroups = groupVisualWords(line.text, line.words)
 
     return segments.map { seg ->
         val mainLayout = measurer.measure(seg.text, style = mainStyle, maxLines = 1, softWrap = false)
@@ -114,44 +103,48 @@ private fun measureRubyItems(
         val mainOffsetX = (slotW - mainW) * 0.5f
         val rubyOffsetX = (slotW - rubyW) * 0.5f
 
-        val intersecting = wordSpans.filter { it.end > seg.charStart && it.start < seg.charEnd }
+        val intersecting = wordGroups.filter { it.charEnd > seg.charStart && it.charStart < seg.charEnd }
         val timedRuns = buildList {
-            for (ws in intersecting) {
-                val a = maxOf(seg.charStart, ws.start)
-                val b = minOf(seg.charEnd, ws.end)
+            for (group in intersecting) {
+                val a = maxOf(seg.charStart, group.charStart)
+                val b = minOf(seg.charEnd, group.charEnd)
                 if (a >= b) continue
                 val localA = a - seg.charStart
                 val localB = b - seg.charStart
-                val from = (a - ws.start).toFloat() / (ws.end - ws.start).coerceAtLeast(1)
-                val until = (b - ws.start).toFloat() / (ws.end - ws.start).coerceAtLeast(1)
                 if (localA == 0 && localB == seg.text.length) {
+                    val slices = buildTimingSlicesForRange(group, a, b, mainLayout, rtl = false)
+                    if (slices.isEmpty()) continue
                     add(
                         TimedSubRun(
-                            word = ws.word,
+                            group = group,
+                            slices = slices,
+                            sliceStartMs = slices.minOf { it.startMs },
+                            sliceEndMs = slices.maxOf { it.endMs },
                             layout = mainLayout,
                             localX = 0f,
                             width = mainW.coerceAtLeast(1f),
                             height = mainLayout.size.height.toFloat().coerceAtLeast(1f),
-                            from = from,
-                            until = until,
                         ),
                     )
                 } else {
                     val subText = seg.text.substring(localA, localB)
                     if (subText.isBlank()) continue
                     val subLayout = measurer.measure(subText, style = mainStyle, maxLines = 1, softWrap = false)
+                    val slices = buildTimingSlicesForRange(group, a, b, subLayout, rtl = false)
+                    if (slices.isEmpty()) continue
                     val boxA = mainLayout.getBoundingBox(localA)
                     val boxB = mainLayout.getBoundingBox(localB - 1)
                     val localLeft = minOf(boxA.left, boxB.left)
                     add(
                         TimedSubRun(
-                            word = ws.word,
+                            group = group,
+                            slices = slices,
+                            sliceStartMs = slices.minOf { it.startMs },
+                            sliceEndMs = slices.maxOf { it.endMs },
                             layout = subLayout,
                             localX = localLeft,
                             width = subLayout.size.width.toFloat().coerceAtLeast(1f),
                             height = subLayout.size.height.toFloat().coerceAtLeast(1f),
-                            from = from,
-                            until = until,
                         ),
                     )
                 }
@@ -167,8 +160,8 @@ private fun measureRubyItems(
             rubyOffsetX = rubyOffsetX,
             isWhitespace = seg.text.isBlank(),
             timedRuns = timedRuns,
-            combinedStartMs = intersecting.minOfOrNull { it.word.startMs },
-            combinedEndMs = intersecting.maxOfOrNull { it.word.endMs },
+            combinedStartMs = intersecting.minOfOrNull { it.startMs },
+            combinedEndMs = intersecting.maxOfOrNull { it.endMs },
         )
     }
 }
@@ -379,7 +372,7 @@ internal fun RubyLyricLineText(
 
                     // Active word-timed karaoke rendering: ruby smoothly brightens & floats alongside its word
                     val rProgress = item.rubyProgress(now)
-                    val segEmphasis = item.timedRuns.maxOfOrNull { it.word.emphasisAt(now) } ?: 0f
+                    val segEmphasis = item.timedRuns.maxOfOrNull { it.group.emphasisAt(now) } ?: 0f
                     val rLift = sungLift * sungRiseAt(rProgress) + heldExtraLift * segEmphasis * 1.5f
                     item.rubyLayout?.let { rLayout ->
                         val rTopLeft = Offset(p.slotX + item.rubyOffsetX, p.rubyTopY - rLift)
@@ -480,7 +473,7 @@ private fun DrawScope.drawRubyTimedRun(
         )
         return
     }
-    val emphasis = run.word.emphasisAt(now)
+    val emphasis = run.group.emphasisAt(now)
     if (progress >= 1f && emphasis == 0f) {
         drawText(
             textLayoutResult = run.layout,

@@ -8,6 +8,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -37,27 +38,98 @@ import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.sqrt
 
+/**
+ * Monotonic phase-locked lyric clock that tracks live player playback at display refresh rate.
+ *
+ * Audio HAL / AudioTrack / Bluetooth timestamps on Android occasionally jump forward or backward
+ * by 60–200 ms between polls. During continuous playback this clock gently adjusts its rate
+ * (0.0x..2.4x) rather than ever rewinding, completely preventing syllables from flashing backwards
+ * or dropping down mid-word. Explicit seeks, scrubbing, and track changes snap immediately.
+ */
+internal class SmoothLyricClock(initialPositionMs: Long = 0L) {
+    private var positionMs: Double = initialPositionMs.coerceAtLeast(0L).toDouble()
+
+    val currentMs: Long get() = positionMs.toLong()
+
+    fun snap(targetMs: Long): Long {
+        positionMs = targetMs.coerceAtLeast(0L).toDouble()
+        return positionMs.toLong()
+    }
+
+    fun step(targetMs: Long, deltaMs: Double): Long {
+        val clampedDt = deltaMs.coerceIn(0.0, 50.0)
+        val target = targetMs.coerceAtLeast(0L).toDouble()
+        val error = target - positionMs
+        if (abs(error) > SNAP_THRESHOLD_MS) {
+            positionMs = target
+            return positionMs.toLong()
+        }
+        val rate = when {
+            error < 0.0 -> (1.0 + error / BACKWARD_DAMP_MS).coerceIn(0.0, 1.0)
+            else -> (1.0 + error / FORWARD_CATCHUP_MS).coerceIn(1.0, MAX_CATCHUP_RATE)
+        }
+        val next = positionMs + clampedDt * rate
+        positionMs = when {
+            error >= 0.0 && next > target -> maxOf(positionMs + clampedDt, target)
+            else -> maxOf(positionMs, next)
+        }
+        return positionMs.toLong()
+    }
+
+    companion object {
+        const val SNAP_THRESHOLD_MS = 650.0
+        private const val BACKWARD_DAMP_MS = 260.0
+        private const val FORWARD_CATCHUP_MS = 160.0
+        private const val MAX_CATCHUP_RATE = 2.4
+    }
+}
+
 /** Only the drawing layer and derived line index observe the frame clock. */
 @Composable
 internal fun rememberSmoothLyricPositionMs(
     basePositionMs: Long,
     isPlaying: Boolean,
     enabled: Boolean,
+    livePositionProvider: (() -> Long)? = null,
+    timelineKey: Any = Unit,
+    snapWhenPaused: Boolean = true,
 ): State<Long> {
     val running = enabled && isPlaying
-    val time = remember(running) { mutableLongStateOf(basePositionMs) }
-    LaunchedEffect(basePositionMs, running) {
-        val previous = time.longValue
-        val correction = if (running && abs(previous - basePositionMs) < 65) previous - basePositionMs else 0L
-        time.longValue = basePositionMs + correction
+    val clock = remember { SmoothLyricClock(basePositionMs) }
+    val time = remember { mutableLongStateOf(basePositionMs) }
+    val latestBaseMs by rememberUpdatedState(basePositionMs)
+    val latestLiveProvider by rememberUpdatedState(livePositionProvider)
+
+    // Snap immediately on track change or explicit seek (timelineKey change)
+    LaunchedEffect(timelineKey) {
+        time.longValue = clock.snap(latestBaseMs)
+    }
+
+    // Keep position synchronized while paused, scrubbing, or when word timing is inactive
+    LaunchedEffect(basePositionMs, running, enabled, snapWhenPaused) {
+        if (!running) {
+            val shouldSnap = !enabled || snapWhenPaused || abs(clock.currentMs - basePositionMs) > 350L
+            if (shouldSnap) {
+                time.longValue = clock.snap(basePositionMs)
+            }
+        }
+    }
+
+    // Single uninterrupted vsync PLL loop while actively playing word-timed lyrics
+    LaunchedEffect(running, timelineKey) {
         if (!running) return@LaunchedEffect
-        val anchor = System.nanoTime()
-        // Bridge the player's 150 ms samples, but never run far ahead during a stall.
-        do {
-            val elapsed = withFrameNanos { (System.nanoTime() - anchor) / 1_000_000L }
-            val drift = (correction * (1f - elapsed / 125f).coerceAtLeast(0f)).toLong()
-            time.longValue = basePositionMs + elapsed.coerceAtMost(350L) + drift
-        } while (elapsed < 350L)
+        var lastFrameNanos = 0L
+        while (true) {
+            val frameNanos = withFrameNanos { it }
+            val dtMs = if (lastFrameNanos == 0L) {
+                0.0
+            } else {
+                (frameNanos - lastFrameNanos) / 1_000_000.0
+            }
+            lastFrameNanos = frameNanos
+            val sampledTarget = latestLiveProvider?.invoke() ?: latestBaseMs
+            time.longValue = clock.step(sampledTarget, dtMs)
+        }
     }
     return time
 }
@@ -78,42 +150,233 @@ internal fun sungRiseAt(progress: Float): Float =
     smoothStep((progress * 1.15f).coerceIn(0f, 1f))
 
 /** Short syllables only sweep & stay lifted. A held note blooms higher and eases back onto the lifted baseline. */
-internal fun LyricWord.emphasisAt(positionMs: Long): Float {
-    if (durationMs <= 400 || positionMs <= startMs || positionMs >= endMs + 260) return 0f
-    val strength = smoothStep((durationMs - 400) / 480f)
+internal fun wordEmphasisAt(startMs: Long, endMs: Long, positionMs: Long): Float {
+    val durationMs = (endMs - startMs).coerceAtLeast(1L)
+    if (durationMs <= 400L || positionMs <= startMs || positionMs >= endMs + 260L) return 0f
+    val strength = smoothStep((durationMs - 400L) / 480f)
     val attack = smoothStep((positionMs - startMs) / min(durationMs * 0.62f, 520f))
-    val release = 1f - smoothStep((positionMs - endMs + 80) / 340f)
+    val release = 1f - smoothStep((positionMs - endMs + 80L) / 340f)
     return strength * attack * release
 }
 
-private data class Fragment(
+internal fun LyricWord.emphasisAt(positionMs: Long): Float =
+    wordEmphasisAt(startMs, endMs, positionMs)
+
+internal data class WordCharSpan(
     val word: LyricWord,
+    val charStart: Int,
+    val charEnd: Int,
+)
+
+/**
+ * Groups consecutive syllable-split non-CJK words (e.g. TTML `<span>c</span><span>ry</span>`
+ * forming `"cry"`) into one cohesive visual word unit so lift, scale, and bloom never tear a single
+ * English/Latin word vertically in half, while preserving exact per-syllable sweep timing across
+ * its constituent spans. CJK syllables remain independent so each character animates individually.
+ */
+internal data class VisualWordGroup(
+    val charStart: Int,
+    val charEnd: Int,
+    val startMs: Long,
+    val endMs: Long,
+    val parts: List<WordCharSpan>,
+) {
+    fun emphasisAt(positionMs: Long): Float = wordEmphasisAt(startMs, endMs, positionMs)
+}
+
+internal data class VisualTimingSlice(
+    val startMs: Long,
+    val endMs: Long,
+    val startFraction: Float,
+    val endFraction: Float,
+)
+
+internal fun evaluatePiecewiseProgress(
+    slices: List<VisualTimingSlice>,
+    groupStartMs: Long,
+    groupEndMs: Long,
+    positionMs: Long,
+): Float {
+    if (slices.isEmpty() || positionMs <= groupStartMs) return 0f
+    if (positionMs >= groupEndMs) return 1f
+    var progress = 0f
+    for (slice in slices) {
+        when {
+            positionMs >= slice.endMs -> progress = maxOf(progress, slice.endFraction)
+            positionMs <= slice.startMs -> break
+            else -> {
+                val dur = (slice.endMs - slice.startMs).coerceAtLeast(1L).toFloat()
+                val frac = ((positionMs - slice.startMs).toFloat() / dur).coerceIn(0f, 1f)
+                val mapped = slice.startFraction + (slice.endFraction - slice.startFraction) * frac
+                progress = maxOf(progress, mapped)
+            }
+        }
+    }
+    return progress.coerceIn(0f, 1f)
+}
+
+private const val MAX_SYLLABLE_JOIN_GAP_MS = 120L
+
+private fun isJoinableSyllableChar(ch: Char): Boolean {
+    if (!ch.isLetterOrDigit()) return false
+    return when (Character.UnicodeScript.of(ch.code)) {
+        Character.UnicodeScript.HAN,
+        Character.UnicodeScript.HIRAGANA,
+        Character.UnicodeScript.KATAKANA,
+        Character.UnicodeScript.HANGUL,
+        Character.UnicodeScript.BOPOMOFO -> false
+        else -> true
+    }
+}
+
+private fun canJoinSyllables(
+    prevText: String,
+    nextText: String,
+    prevEndMs: Long,
+    nextStartMs: Long,
+): Boolean {
+    if (prevText.isEmpty() || nextText.isEmpty()) return false
+    if (nextStartMs - prevEndMs > MAX_SYLLABLE_JOIN_GAP_MS) return false
+    val prevLast = prevText.last()
+    val nextFirst = nextText.first()
+    // Do not merge unspaced CamelCase word collisions (e.g. broken YRC "Cry"+"Cry")
+    if (prevLast.isLowerCase() && nextFirst.isUpperCase()) return false
+    if (isJoinableSyllableChar(prevLast) && isJoinableSyllableChar(nextFirst)) return true
+    if (prevLast in "'’-" && prevText.any(::isJoinableSyllableChar) && isJoinableSyllableChar(nextFirst)) return true
+    if (isJoinableSyllableChar(prevLast) && nextFirst in "'’-" && nextText.any(::isJoinableSyllableChar)) return true
+    return false
+}
+
+internal fun groupVisualWords(lineText: String, words: List<LyricWord>): List<VisualWordGroup> {
+    if (words.isEmpty() || lineText.isEmpty()) return emptyList()
+    val spans = buildList<WordCharSpan> {
+        var cursor = 0
+        for (word in words) {
+            val start = cursor
+            cursor += word.text.length
+            val firstIdx = word.text.indexOfFirst { !it.isWhitespace() }
+            val lastIdx = word.text.indexOfLast { !it.isWhitespace() }
+            if (firstIdx < 0 || lastIdx < firstIdx) continue
+            val first = start + firstIdx
+            val end = start + lastIdx + 1
+            if (end <= lineText.length) {
+                add(WordCharSpan(word, first, end))
+            }
+        }
+    }
+    if (spans.isEmpty()) return emptyList()
+
+    val groups = mutableListOf<VisualWordGroup>()
+    var currentParts = mutableListOf(spans.first())
+    for (i in 1 until spans.size) {
+        val prev = currentParts.last()
+        val next = spans[i]
+        val directlyAdjacent = prev.charEnd == next.charStart
+        val join = directlyAdjacent && canJoinSyllables(
+            prevText = lineText.substring(prev.charStart, prev.charEnd),
+            nextText = lineText.substring(next.charStart, next.charEnd),
+            prevEndMs = prev.word.endMs,
+            nextStartMs = next.word.startMs,
+        )
+        if (join) {
+            currentParts.add(next)
+        } else {
+            groups.add(buildVisualWordGroup(currentParts))
+            currentParts = mutableListOf(next)
+        }
+    }
+    groups.add(buildVisualWordGroup(currentParts))
+    return groups
+}
+
+private fun buildVisualWordGroup(parts: List<WordCharSpan>): VisualWordGroup =
+    VisualWordGroup(
+        charStart = parts.first().charStart,
+        charEnd = parts.last().charEnd,
+        startMs = parts.minOf { it.word.startMs },
+        endMs = parts.maxOf { it.word.endMs },
+        parts = parts.toList(),
+    )
+
+internal fun buildTimingSlicesForRange(
+    group: VisualWordGroup,
+    sliceCharStart: Int,
+    sliceCharEnd: Int,
+    layout: TextLayoutResult,
+    rtl: Boolean,
+): List<VisualTimingSlice> {
+    val sliceLen = (sliceCharEnd - sliceCharStart).coerceAtLeast(1)
+    val layoutW = layout.size.width.toFloat()
+    val intersecting = mutableListOf<Pair<WordCharSpan, IntRange>>()
+    for (part in group.parts) {
+        val a = maxOf(sliceCharStart, part.charStart)
+        val b = minOf(sliceCharEnd, part.charEnd)
+        if (a < b) {
+            intersecting.add(part to (a until b))
+        }
+    }
+    if (intersecting.isEmpty()) return emptyList()
+
+    var prevFrac = 0f
+    return intersecting.mapIndexed { idx, (part, range) ->
+        val partLen = (part.charEnd - part.charStart).coerceAtLeast(1).toFloat()
+        val partDur = (part.word.endMs - part.word.startMs).coerceAtLeast(1L)
+        val subStartMs = part.word.startMs + (partDur * ((range.first - part.charStart) / partLen)).toLong()
+        val subEndMs = (part.word.startMs + (partDur * ((range.last + 1 - part.charStart) / partLen)).toLong())
+            .coerceAtLeast(subStartMs + 1L)
+
+        val endFrac = if (idx == intersecting.lastIndex) {
+            1f
+        } else {
+            val localLastChar = (range.last - sliceCharStart).coerceIn(0, sliceLen - 1)
+            val computed = if (layoutW > 0f) {
+                runCatching {
+                    val box = layout.getBoundingBox(localLastChar)
+                    if (rtl) (layoutW - box.left) / layoutW else box.right / layoutW
+                }.getOrNull()
+            } else null
+            (computed ?: ((range.last + 1 - sliceCharStart).toFloat() / sliceLen.toFloat()))
+                .coerceIn(prevFrac, 1f)
+        }
+        val slice = VisualTimingSlice(
+            startMs = subStartMs,
+            endMs = subEndMs,
+            startFraction = prevFrac,
+            endFraction = endFrac,
+        )
+        prevFrac = endFrac
+        slice
+    }
+}
+
+private data class Fragment(
+    val group: VisualWordGroup,
+    val slices: List<VisualTimingSlice>,
+    val sliceStartMs: Long,
+    val sliceEndMs: Long,
     val bounds: Rect,
     val wordLayout: TextLayoutResult,
     val drawTopLeft: Offset,
     val pivot: Offset,
     val rtl: Boolean,
-    val from: Float,
-    val until: Float,
 ) {
     fun progress(position: Long): Float =
-        ((word.progressAt(position) - from) / (until - from)).coerceIn(0f, 1f)
+        evaluatePiecewiseProgress(slices, sliceStartMs, sliceEndMs, position)
 }
 
-// Retain exact paragraph wrapping/bidi placement while pre-measuring each single-word visual slice
-// once so glowing held words render WITHOUT clipRect (unclipped 360-degree Apple Music bloom).
+// Retain exact paragraph wrapping/bidi placement while pre-measuring each visual word once so
+// glowing held words render WITHOUT clipRect (unclipped 360-degree Apple Music bloom) and split
+// Latin syllables (e.g. `c` + `ry` -> `cry`) lift, scale, and glow seamlessly as one word.
 private fun TextLayoutResult.fragments(
     line: LyricLine,
     style: TextStyle,
     measurer: TextMeasurer,
 ): List<Fragment> = buildList {
-    var cursor = 0
-    for (word in line.words) {
-        val start = cursor
-        cursor += word.text.length
-        val first = start + word.text.indexOfFirst { !it.isWhitespace() }
-        val end = start + word.text.indexOfLast { !it.isWhitespace() } + 1
-        if (first < start || end <= first || end > line.text.length) continue
+    val groups = groupVisualWords(line.text, line.words)
+    for (group in groups) {
+        val first = group.charStart
+        val end = group.charEnd
+        if (first < 0 || end <= first || end > line.text.length) continue
         val firstLine = getLineForOffset(first)
         val lastLine = getLineForOffset(end - 1)
         for (row in firstLine..lastLine) {
@@ -131,17 +394,21 @@ private fun TextLayoutResult.fragments(
             val measured = runCatching {
                 measurer.measure(sliceText, style = style, maxLines = 1, softWrap = false)
             }.getOrNull() ?: continue
+            val rtl = getBidiRunDirection(a) == ResolvedTextDirection.Rtl
+            val slices = buildTimingSlicesForRange(group, a, b, measured, rtl)
+            if (slices.isEmpty()) continue
             val drawY = getLineBaseline(row) - measured.firstBaseline
             add(
                 Fragment(
-                    word = word,
+                    group = group,
+                    slices = slices,
+                    sliceStartMs = slices.minOf { it.startMs },
+                    sliceEndMs = slices.maxOf { it.endMs },
                     bounds = rect,
                     wordLayout = measured,
                     drawTopLeft = Offset(left, drawY),
                     pivot = Offset((left + right) * 0.5f, rect.center.y),
-                    rtl = getBidiRunDirection(a) == ResolvedTextDirection.Rtl,
-                    from = (a - first).toFloat() / (end - first),
-                    until = (b - first).toFloat() / (end - first),
+                    rtl = rtl,
                 ),
             )
         }
@@ -202,7 +469,7 @@ internal fun KaraokeLyricLineText(
                     val progress = run.progress(now)
                     if (progress <= 0f) continue
                     started.addRect(run.bounds)
-                    if (progress >= 1f && run.word.emphasisAt(now) == 0f) {
+                    if (progress >= 1f && run.group.emphasisAt(now) == 0f) {
                         completed.addRect(run.bounds)
                     }
                 }
@@ -225,7 +492,7 @@ internal fun KaraokeLyricLineText(
                 for (run in runs) {
                     val progress = run.progress(now)
                     if (progress <= 0f) continue
-                    val emphasis = run.word.emphasisAt(now)
+                    val emphasis = run.group.emphasisAt(now)
                     if (progress >= 1f && emphasis == 0f) continue
 
                     val box = run.bounds

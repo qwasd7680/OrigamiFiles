@@ -208,8 +208,11 @@ fun MediaPreviewScreen(
     }
     val smoothPositionMs = rememberSmoothLyricPositionMs(
         basePositionMs = displayPositionMs,
+        livePositionProvider = audioManager::livePositionMs,
+        timelineKey = item.path to state.timelineEpoch,
         isPlaying = state.isPlaying && !state.isBuffering && !scrubbing,
         enabled = lyrics.hasWordTiming,
+        snapWhenPaused = scrubbing,
     )
     val activeLyricIndex by remember(lyrics, smoothPositionMs) {
         derivedStateOf { lyrics.activeIndexAt(smoothPositionMs.value) }
