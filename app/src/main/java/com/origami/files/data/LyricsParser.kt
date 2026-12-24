@@ -36,6 +36,17 @@ data class LyricLine(
     val translations: Map<String, String> = emptyMap(),
 ) {
     val hasWordTiming: Boolean get() = words.isNotEmpty()
+
+    /**
+     * Whether this word-timed line is actively singing (including its brief held-note bloom tail),
+     * enabling Apple Music-style concurrent highlighting when duet lines overlap in time.
+     */
+    fun isSingingAt(positionMs: Long, bloomTailMs: Long = 260L): Boolean {
+        if (words.isEmpty()) return false
+        val start = words.minOf { it.startMs }
+        val end = maxOf(endTimeMs ?: 0L, words.maxOf { it.endMs })
+        return positionMs in start until (end + bloomTailMs)
+    }
 }
 
 data class ParsedLyrics(
@@ -183,7 +194,7 @@ object LyricsParser {
                 } else {
                     strippedContent
                 }
-                val endMs = lineWords.lastOrNull()?.endMs
+                val endMs = lineWords.maxOfOrNull { it.endMs }
                 timedEntries.add(
                     LyricLine(
                         timeMs = ts,
@@ -212,22 +223,28 @@ object LyricsParser {
                     merged.add(entry)
                 }
             }
-            // Clamp the last word's endMs of each ELRC line against the next line start if reasonable
+            // Align ELRC line starts to actual first-word timing (after translation pairing at line tag ts)
+            // and clamp the last word's endMs against the next line start if reasonable.
             val normalized = merged.mapIndexed { idx, line ->
                 if (!line.hasWordTiming) return@mapIndexed line
-                val nextStart = merged.getOrNull(idx + 1)?.timeMs
+                val firstWordStart = line.words.minOf { it.startMs }
+                val nextStart = merged.getOrNull(idx + 1)?.let { next ->
+                    next.words.minOfOrNull { it.startMs } ?: next.timeMs
+                }
                 val last = line.words.last()
                 val fixedEnd = if (nextStart != null && nextStart > last.startMs && last.endMs > nextStart) {
                     nextStart
                 } else {
                     last.endMs
                 }
-                if (fixedEnd == last.endMs) line
+                val updatedWords = if (fixedEnd == last.endMs) line.words else line.words.dropLast(1) + last.copy(endMs = fixedEnd)
+                if (firstWordStart == line.timeMs && fixedEnd == last.endMs) line
                 else line.copy(
+                    timeMs = firstWordStart,
                     endTimeMs = fixedEnd,
-                    words = line.words.dropLast(1) + last.copy(endMs = fixedEnd),
+                    words = updatedWords,
                 )
-            }
+            }.sortedBy { it.timeMs ?: 0L }
             return ParsedLyrics(lines = normalized, isSynced = true, sourceLabel = sourceLabel)
         }
 
@@ -267,10 +284,12 @@ object LyricsParser {
             }
             val fullText = words.joinToString("") { it.text }.trim()
             if (fullText.isEmpty()) continue
-            val endMs = if (lineDur > 0L) lineStart + lineDur else words.lastOrNull()?.endMs
+            val effectiveStart = words.minOfOrNull { it.startMs } ?: lineStart
+            val wordsEnd = words.maxOfOrNull { it.endMs }
+            val endMs = wordsEnd ?: if (lineDur > 0L) lineStart + lineDur else null
             lines.add(
                 LyricLine(
-                    timeMs = lineStart,
+                    timeMs = effectiveStart,
                     text = fullText,
                     endTimeMs = endMs,
                     words = words,

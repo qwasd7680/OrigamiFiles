@@ -151,8 +151,9 @@ internal object TtmlLyrics {
             }
         }
         collect(p, 0)
-        val start = p.time("begin") ?: segments.firstOrNull()?.start ?: return null
-        val end = p.end(start)
+        val pBegin = p.time("begin")
+        val start = pBegin ?: segments.firstOrNull()?.start ?: return null
+        val pEnd = p.end(start)
         if (segments.isNotEmpty()) segments.first().text.insert(0, prefix)
         val parts = segments.filter { it.text.isNotEmpty() }
         val words = parts.mapIndexedNotNull { index, segment ->
@@ -160,7 +161,7 @@ internal object TtmlLyrics {
             if (index == 0) text = text.trimStart()
             if (index == parts.lastIndex) text = text.trimEnd()
             if (text.isEmpty()) return@mapIndexedNotNull null
-            val stop = segment.end ?: parts.getOrNull(index + 1)?.start ?: end ?: (segment.start + 600)
+            val stop = segment.end ?: parts.getOrNull(index + 1)?.start ?: pEnd ?: (segment.start + 600)
             LyricWord(text, segment.start, stop.coerceAtLeast(segment.start + 1))
         }
         val text = if (words.isEmpty()) prefix.toString().trim() else words.joinToString("") { it.text }
@@ -170,8 +171,12 @@ internal object TtmlLyrics {
             linked?.let { putAll(it.translations) }
             putAll(inline.translations)
         }
+        // Align timed word-by-word lines to actual vocal span bounds so an early <p begin>
+        // (common in AMLL / Apple Music duets) never hijacks and cuts off the previous line mid-sweep.
+        val effectiveStart = words.minOfOrNull { it.startMs } ?: start
+        val effectiveEnd = words.maxOfOrNull { it.endMs } ?: pEnd
         return LyricLine(
-            timeMs = start, text = text, endTimeMs = end ?: words.lastOrNull()?.endMs,
+            timeMs = effectiveStart, text = text, endTimeMs = effectiveEnd,
             words = words, alignment = alignment, translations = translations,
             translation = translations.values.firstOrNull(),
             romanization = inline.roman ?: linked?.roman ?: timed?.roman,

@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -412,7 +413,12 @@ internal fun LyricsStageContent(
                     items = lyrics.lines,
                     key = { idx, line -> "${idx}_${line.timeMs ?: -1L}" },
                 ) { idx, line ->
-                    val isActive = lyrics.isSynced && idx == activeLyricIndex
+                    val isCurrentlySinging by remember(line, lyrics.isSynced, positionMs) {
+                        derivedStateOf {
+                            lyrics.isSynced && line.hasWordTiming && line.isSingingAt(positionMs.value)
+                        }
+                    }
+                    val isActive = lyrics.isSynced && (idx == activeLyricIndex || isCurrentlySinging)
                     val isEndAligned = lyrics.isDuet && line.alignment == LyricAlignment.END
                     val lineAlign = if (isEndAligned) TextAlign.End else TextAlign.Start
                     val lineAlpha by animateFloatAsState(

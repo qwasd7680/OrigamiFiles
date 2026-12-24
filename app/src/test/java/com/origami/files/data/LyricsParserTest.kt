@@ -178,4 +178,33 @@ class LyricsParserTest {
         assertEquals("鳥", lyrics.withTranslation("auto", Locale.TAIWAN).lines.single().translation)
         assertEquals("鳥", lyrics.withTranslation("zh-Hant", Locale.CHINA).lines.single().translation)
     }
+
+    @Test fun ttmlAlignsLineStartToFirstWordAndSupportsOverlappingDuets() {
+        val raw = """
+            <tt xmlns:ttm="http://www.w3.org/ns/ttml#metadata" xmlns:itunes="http://music.apple.com/lyric-ttml-internal">
+              <body><div>
+                <p begin="56.030" end="58.243" itunes:key="L16" ttm:agent="v2"><span begin="56.030" end="56.565">Woah-</span><span begin="56.565" end="57.024">oh-</span><span begin="57.024" end="57.450">oh-</span><span begin="57.450" end="57.773">oh-</span><span begin="57.773" end="58.243">oh!</span></p>
+                <p begin="56.629" end="1:00.068" itunes:key="L17" ttm:agent="v1"><span begin="58.473" end="58.718">Keep</span> <span begin="58.718" end="1:00.068">movin'</span></p>
+                <p begin="1:07.764" end="1:09.923" itunes:key="L22" ttm:agent="v2"><span begin="1:07.764" end="1:08.182">Woah-</span><span begin="1:08.182" end="1:09.923">oh!</span></p>
+                <p begin="1:09.817" end="1:11.470" itunes:key="L23" ttm:agent="v1"><span begin="1:09.817" end="1:10.025">Jump</span> <span begin="1:10.025" end="1:11.470">high</span></p>
+              </div></body>
+            </tt>
+        """.trimIndent()
+        val parsed = LyricsParser.parse(raw)
+        assertEquals(4, parsed.lines.size)
+
+        // L17's <p begin="56.629"> is 1.84s earlier than its first word (58.473):
+        // line.timeMs MUST align to 58_473 so L16 ("Woah-oh-oh-oh-oh!") finishes completely!
+        assertEquals(56_030L, parsed.lines[0].timeMs)
+        assertEquals(58_473L, parsed.lines[1].timeMs)
+        assertEquals(0, parsed.activeIndexAt(57_800L))
+        assertEquals(0, parsed.activeIndexAt(58_242L))
+        assertEquals(1, parsed.activeIndexAt(58_473L))
+
+        // L22 (1:07.764..1:09.923) and L23 (1:09.817..1:11.470) genuinely overlap by 106ms:
+        // both lines report isSingingAt(1:09.860) == true so L22 finishes its last syllable & glow cleanly!
+        assertTrue(parsed.lines[2].isSingingAt(69_860L))
+        assertTrue(parsed.lines[3].isSingingAt(69_860L))
+        assertFalse(parsed.lines[2].isSingingAt(70_250L))
+    }
 }
