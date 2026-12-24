@@ -990,7 +990,7 @@
     <string name="player_video_folders_count">%1$d folders</string>
     <string name="audio_source_online_lyrics">Online · %1$s</string>
     <string name="settings_online_lyrics_title">Auto-match online lyrics</string>
-    <string name="settings_online_lyrics_sub">Search LRCLIB &amp; NetEase for synced lyrics and translations</string>
+    <string name="settings_online_lyrics_sub">Search AMLL, LrcShare, NetEase &amp; LRCLIB for synced lyrics</string>
     <string name="settings_strict_ruby_title">Strict romanization alignment</string>
     <string name="settings_strict_ruby_sub">Align romanization above each Japanese kanji/kana; off shows above full line</string>
     <string name="audio_search_lyrics">Search online lyrics</string>

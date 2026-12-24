@@ -1,6 +1,7 @@
 package com.origami.files.data
 
 import android.content.Context
+import com.origami.files.BuildConfig
 import com.origami.files.R
 import com.origami.files.i18n.AppStrings
 import kotlinx.coroutines.Dispatchers
@@ -20,6 +21,7 @@ import kotlin.math.abs
 
 enum class OnlineLyricProvider(val label: String) {
     AMLL("AMLL"),
+    LRCSHARE("LrcShare"),
     NETEASE("网易云音乐"),
     LRCLIB("LRCLIB");
 
@@ -74,7 +76,7 @@ data class OnlineLyricCandidate(
                 effectiveBase = OnlineLyricsMatcher.mergeRomanizationLines(effectiveBase, romanParsed)
             }
         }
-        return effectiveBase
+        return LrcShareProtocol.stripOutOfBoundsAttributionLines(effectiveBase)
     }
 }
 
@@ -207,8 +209,12 @@ class OnlineLyricsMatcher(context: Context) {
             .build()
     }
 
+    private val lrcShareClient: LrcShareClient by lazy {
+        LrcShareClient(httpClient = httpClient, cacheDir = cacheDir)
+    }
+
     companion object {
-        private const val USER_AGENT = "OrigamiFiles/1.3.1 (https://github.com/qwasd7680/OrigamiFiles)"
+        private val USER_AGENT = "OrigamiFiles/${BuildConfig.VERSION_NAME} (https://github.com/qwasd7680/OrigamiFiles)"
         private const val TRANSLATION_ALIGN_WINDOW_MS = 350L
 
         /**
@@ -325,6 +331,7 @@ class OnlineLyricsMatcher(context: Context) {
             targetArtist = cleanArtist,
             targetAlbum = album,
             targetDurationMs = durationMs ?: track.durationMs,
+            isManualSearch = false,
         )
         val best = candidates.firstOrNull { it.score >= LyricsMatchScorer.AUTO_MATCH_MIN_SCORE && it.hasAnyLyrics }
             ?: return@withContext null
@@ -338,6 +345,7 @@ class OnlineLyricsMatcher(context: Context) {
         targetArtist: String?,
         targetAlbum: String?,
         targetDurationMs: Long?,
+        isManualSearch: Boolean = true,
     ): List<OnlineLyricCandidate> = withContext(Dispatchers.IO) {
         val cleanQuery = query.trim()
         if (cleanQuery.isEmpty()) return@withContext emptyList()
@@ -346,13 +354,25 @@ class OnlineLyricsMatcher(context: Context) {
         val rawCandidates = coroutineScope {
             val lrcDef = async { runCatching { searchLrcLib(cleanQuery, targetTitle, targetArtist, targetAlbum, durationSec) }.getOrDefault(emptyList()) }
             val neDef = async { runCatching { searchNetease(cleanQuery, targetTitle, targetArtist, targetAlbum, durationSec) }.getOrDefault(emptyList()) }
-            lrcDef.await() + neDef.await()
+            val lsDef = async {
+                runCatching {
+                    lrcShareClient.search(
+                        query = cleanQuery,
+                        targetTitle = targetTitle,
+                        targetArtist = targetArtist,
+                        targetAlbum = targetAlbum,
+                        targetDurationSec = durationSec,
+                        isManualSearch = isManualSearch,
+                    )
+                }.getOrDefault(emptyList())
+            }
+            lrcDef.await() + neDef.await() + lsDef.await()
         }
 
         rawCandidates
             .filter { it.hasAnyLyrics }
             .sortedByDescending { it.score }
-            .take(16)
+            .take(18)
     }
 
     private fun searchLrcLib(
