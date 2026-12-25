@@ -394,6 +394,7 @@ private fun ReleaseNotesScrollBox(body: String, maxHeightDp: Int = 148) {
 private fun UpdateDownloadProgressSection(
     state: AppUpdateState.Downloading,
     onCancelDownload: () -> Unit,
+    onRunInBackground: (() -> Unit)? = null,
 ) {
     val scheme = AppTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -432,9 +433,35 @@ private fun UpdateDownloadProgressSection(
                 text = bytesText,
                 style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                 color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
-            TextButton(onClick = onCancelDownload) {
-                Text(AppStrings.get(R.string.common_cancel))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                if (onRunInBackground != null) {
+                    TextButton(
+                        onClick = onRunInBackground,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = AppStrings.get(R.string.update_download_background),
+                            maxLines = 1,
+                        )
+                    }
+                }
+                TextButton(
+                    onClick = onCancelDownload,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = AppStrings.get(R.string.common_cancel),
+                        color = if (onRunInBackground != null) scheme.onSurfaceVariant else scheme.primary,
+                        maxLines = 1,
+                    )
+                }
             }
         }
     }
@@ -446,6 +473,7 @@ internal fun StartupUpdateDialog(
     updateState: AppUpdateState,
     onDownloadUpdate: (AppReleaseInfo) -> Unit,
     onCancelDownload: () -> Unit,
+    onRunInBackground: () -> Unit,
     onInstallUpdate: (String) -> Unit,
     onOpenUrl: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -463,7 +491,9 @@ internal fun StartupUpdateDialog(
     val ready = updateState as? AppUpdateState.ReadyToInstall
 
     AlertDialog(
-        onDismissRequest = { if (downloading == null) onDismiss() },
+        onDismissRequest = {
+            if (downloading != null) onRunInBackground() else onDismiss()
+        },
         shape = AppShapes.Alert,
         title = {
             UpdatePanelHeader(
@@ -488,6 +518,7 @@ internal fun StartupUpdateDialog(
                         UpdateDownloadProgressSection(
                             state = downloading,
                             onCancelDownload = onCancelDownload,
+                            onRunInBackground = onRunInBackground,
                         )
                     }
                     ready != null -> {

@@ -812,9 +812,11 @@ class StorageRepository(private val context: Context) {
             }
             val label = appInfo?.let { pm.getApplicationLabel(it).toString() } ?: info.packageName
             val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()
-            val quickArchive = ApkArchiveInspector.inspectArchive(File(path), computeSha256 = false)
+            val apkFile = File(path)
+            val quickArchive = ApkArchiveInspector.inspectArchive(apkFile, computeSha256 = false)
             val apkCerts = ApkAnalyzer.extractCertificates(info)
-            val installedCompare = ApkAnalyzer.compareWithInstalled(pm, info.packageName, versionCode, apkCerts)
+                .ifEmpty { ApkAnalyzer.readJarFallbackCertificates(apkFile) }
+            val installedCompare = ApkAnalyzer.compareWithInstalled(context, info.packageName, versionCode, apkCerts)
             ApkMetadata(
                 appName = label,
                 packageName = info.packageName,

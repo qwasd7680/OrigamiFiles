@@ -435,6 +435,17 @@
     <string name="settings_auto_update_title">启动时自动检查更新</string>
     <string name="settings_auto_update_sub">打开应用时静默检查 GitHub Releases 新版本</string>
     <string name="update_dialog_later">稍后再说</string>
+    <string name="update_download_background">后台下载</string>
+    <string name="banner_update_background">已转入后台下载，可在通知栏查看进度</string>
+    <string name="update_channel_progress_name">应用更新下载</string>
+    <string name="update_channel_progress_desc">后台下载更新安装包时显示实时进度</string>
+    <string name="update_channel_result_name">应用更新完成提醒</string>
+    <string name="update_channel_result_desc">更新包下载完成或失败时发出提醒</string>
+    <string name="update_notif_downloading_title">正在后台下载更新 %1$s</string>
+    <string name="update_notif_preparing">正在连接服务器…</string>
+    <string name="update_notif_ready_title">更新包 %1$s 已下载完成</string>
+    <string name="update_notif_ready_text">点击通知即可立即安装</string>
+    <string name="update_notif_failed_title">更新包下载失败</string>
     <string name="appearance_theme_mode">主题模式</string>
     <string name="appearance_oled_title">纯黑模式（OLED）</string>
     <string name="appearance_dark_standard">标准深色</string>
@@ -873,6 +884,7 @@
     <string name="video_seek_back_10">后退 10 秒</string>
     <string name="video_seek_fwd_10">快进 10 秒</string>
     <string name="video_hud_resume">继续播放</string>
+    <string name="video_resume_playing">继续播放</string>
     <string name="video_zoom_reset_fmt">%1$s× · 还原</string>
     <string name="video_boost_fmt">%1$s 倍速快进中</string>
     <string name="video_error_details_label">播放错误详情</string>

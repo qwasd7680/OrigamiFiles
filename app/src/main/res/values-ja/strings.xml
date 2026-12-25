@@ -435,6 +435,17 @@
     <string name="settings_auto_update_title">起動時に自動アップデート確認</string>
     <string name="settings_auto_update_sub">アプリ起動時に GitHub Releases で新バージョンを静かに確認</string>
     <string name="update_dialog_later">あとで</string>
+    <string name="update_download_background">バックグラウンド</string>
+    <string name="banner_update_background">バックグラウンドでダウンロード中 · 通知で進捗を確認できます</string>
+    <string name="update_channel_progress_name">アプリ更新ダウンロード</string>
+    <string name="update_channel_progress_desc">更新パッケージのバックグラウンドダウンロード進捗を表示します</string>
+    <string name="update_channel_result_name">アプリ更新完了通知</string>
+    <string name="update_channel_result_desc">更新 APK のダウンロード完了や失敗を通知します</string>
+    <string name="update_notif_downloading_title">アップデート %1$s をダウンロード中</string>
+    <string name="update_notif_preparing">サーバーに接続中…</string>
+    <string name="update_notif_ready_title">アップデート %1$s の準備が完了しました</string>
+    <string name="update_notif_ready_text">タップして今すぐインストール</string>
+    <string name="update_notif_failed_title">アップデートのダウンロードに失敗しました</string>
     <string name="appearance_theme_mode">テーマモード</string>
     <string name="appearance_oled_title">純黒モード（OLED）</string>
     <string name="appearance_dark_standard">標準ダーク</string>
@@ -873,6 +884,7 @@
     <string name="video_seek_back_10">10 秒戻る</string>
     <string name="video_seek_fwd_10">10 秒進む</string>
     <string name="video_hud_resume">再生再開</string>
+    <string name="video_resume_playing">再生を続ける</string>
     <string name="video_zoom_reset_fmt">%1$s× · リセット</string>
     <string name="video_boost_fmt">%1$s 倍速再生中</string>
     <string name="video_error_details_label">再生エラー詳細</string>

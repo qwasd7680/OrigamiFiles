@@ -23,7 +23,8 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -36,15 +37,23 @@ import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -99,7 +108,9 @@ import com.origami.files.media.PlaybackDisplayPolicy
 import com.origami.files.media.VideoAspectMode
 import com.origami.files.ui.theme.*
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal enum class VideoMenu(@StringRes val titleRes: Int) {
@@ -116,10 +127,11 @@ internal enum class VideoMenu(@StringRes val titleRes: Int) {
 internal sealed interface GestureHud {
     data class Brightness(val fraction: Float) : GestureHud
     data class Volume(val fraction: Float) : GestureHud
+    data class Seek(val positionMs: Long, val durationMs: Long, val deltaMs: Long) : GestureHud
     data class Flash(val label: String, val isForward: Boolean? = null, val isPlaying: Boolean? = null) : GestureHud
 }
 
-private enum class VideoDragMode { NONE, BRIGHTNESS, VOLUME, ZOOM_PAN }
+private enum class VideoDragMode { NONE, BRIGHTNESS, VOLUME, SEEK, ZOOM_PAN }
 
 @Stable
 internal class VideoState(val player: ExoPlayer) : Player.Listener {
@@ -140,6 +152,7 @@ internal class VideoState(val player: ExoPlayer) : Player.Listener {
         }
     }
     var playing by mutableStateOf(false)
+    var playWhenReady by mutableStateOf(false)
     var buffering by mutableStateOf(true)
     var ended by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
@@ -167,6 +180,7 @@ internal class VideoState(val player: ExoPlayer) : Player.Listener {
     var zoomOffset by mutableStateOf(Offset.Zero)
     var gestureHud by mutableStateOf<GestureHud?>(null)
     var gestureHudNonce by mutableIntStateOf(0)
+    var gestureSeekPositionMs by mutableStateOf<Long?>(null)
 
     fun resetZoom() {
         zoomScale = 1f
@@ -180,6 +194,7 @@ internal class VideoState(val player: ExoPlayer) : Player.Listener {
 
     override fun onEvents(player: Player, events: Player.Events) {
         playing = player.isPlaying
+        playWhenReady = player.playWhenReady
         buffering = player.playbackState == Player.STATE_BUFFERING
         ended = player.playbackState == Player.STATE_ENDED
         tracks = player.currentTracks
@@ -441,6 +456,7 @@ internal fun VideoPreviewScreen(
         state.ended = false
         state.controls = true
         state.scrubbing = false
+        state.gestureSeekPositionMs = null
         state.resumeBannerMs = null
         state.touch++
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -502,14 +518,15 @@ internal fun VideoPreviewScreen(
             if (autoNext && next != null) switchTo(index + 1)
         }
     }
-    LaunchedEffect(state.controls, state.playing, state.menu, state.scrubbing, state.touch, state.locked) {
-        if (state.controls && state.playing && state.menu == null && !state.scrubbing) {
+    LaunchedEffect(state.controls, state.playing, state.menu, state.scrubbing, state.gestureSeekPositionMs, state.touch, state.locked) {
+        if (state.controls && state.playing && state.menu == null && !state.scrubbing && state.gestureSeekPositionMs == null) {
             delay(if (state.locked) 2_200L else AppDurations.VIDEO_CONTROLS_MS)
             state.controls = false
         }
     }
     LaunchedEffect(inPip, fullscreen) {
         state.gestureHud = null
+        state.gestureSeekPositionMs = null
         state.scrubbing = false
         state.stopLongPressBoost()
     }
@@ -549,24 +566,169 @@ internal fun VideoPreviewScreen(
             }
         }
         FullscreenWindow(activity, theater, fullscreen && !inPip)
-        val targetHeightDp = PlaybackDisplayPolicy.computeAdaptivePlayerHeightDp(
+        val density = LocalDensity.current
+        val scope = rememberCoroutineScope()
+        val detailsListState = rememberLazyListState()
+        val heightBounds = PlaybackDisplayPolicy.computePortraitPlayerHeightBounds(
             containerWidthDp = maxWidth.value,
             containerHeightDp = maxHeight.value,
             videoWidth = state.videoWidth,
             videoHeight = state.videoHeight,
             mode = state.aspectMode,
         )
-        val playerHeight by animateDpAsState(
-            targetValue = targetHeightDp.dp,
-            animationSpec = tween(220),
-            label = "adaptiveVideoHeight",
-        )
+        val expandedPx = with(density) { heightBounds.expandedDp.dp.toPx() }.coerceAtLeast(1f)
+        val minPlayingPx = with(density) { heightBounds.minPlayingDp.dp.toPx() }.coerceIn(1f, expandedPx)
+        val minimizedPx = with(density) { heightBounds.minimizedDp.dp.toPx() }.coerceIn(1f, minPlayingPx)
+        val effectivePlaying = (state.playing || state.playWhenReady) && !state.ended && state.error == null
+        val minAllowedPx = if (effectivePlaying) minPlayingPx else minimizedPx
+
+        var portraitHeightPx by remember { mutableFloatStateOf(expandedPx) }
+        var prevMinPlayingPx by remember { mutableFloatStateOf(minPlayingPx) }
+        var prevMinimizedPx by remember { mutableFloatStateOf(minimizedPx) }
+        var settleJob by remember { mutableStateOf<Job?>(null) }
+        var userDragging by remember { mutableStateOf(false) }
+
+        val latestExpandedPx by rememberUpdatedState(expandedPx)
+        val latestMinPlayingPx by rememberUpdatedState(minPlayingPx)
+        val latestMinimizedPx by rememberUpdatedState(minimizedPx)
+        val latestMinAllowedPx by rememberUpdatedState(minAllowedPx)
+        val latestEffectivePlaying by rememberUpdatedState(effectivePlaying)
+
+        fun isDetailsAtTop(): Boolean =
+            detailsListState.firstVisibleItemIndex == 0 && detailsListState.firstVisibleItemScrollOffset == 0
+
+        fun animatePortraitHeightTo(targetPx: Float, durationMs: Int = 220) {
+            val clamped = targetPx.coerceIn(latestMinimizedPx, latestExpandedPx)
+            settleJob?.cancel()
+            if (abs(portraitHeightPx - clamped) <= 0.5f) {
+                portraitHeightPx = clamped
+                return
+            }
+            settleJob = scope.launch {
+                animate(
+                    initialValue = portraitHeightPx,
+                    targetValue = clamped,
+                    animationSpec = tween(durationMs, easing = FastOutSlowInEasing),
+                ) { value, _ ->
+                    portraitHeightPx = value
+                }
+            }
+        }
+
+        LaunchedEffect(expandedPx, minPlayingPx, minimizedPx) {
+            val wasMinimized = portraitHeightPx <= prevMinimizedPx + 4f && !effectivePlaying
+            val wasShrunk = portraitHeightPx <= prevMinPlayingPx + 4f && !isDetailsAtTop()
+            prevMinPlayingPx = minPlayingPx
+            prevMinimizedPx = minimizedPx
+            if (!theater && !inPip && !userDragging) {
+                val nextTarget = when {
+                    wasMinimized -> minimizedPx
+                    wasShrunk -> minPlayingPx
+                    else -> expandedPx
+                }
+                animatePortraitHeightTo(nextTarget, durationMs = 220)
+            } else {
+                settleJob?.cancel()
+                portraitHeightPx = expandedPx
+            }
+        }
+        LaunchedEffect(index, theater, inPip) {
+            if (!theater && !inPip) {
+                animatePortraitHeightTo(expandedPx, durationMs = 220)
+            } else {
+                settleJob?.cancel()
+                portraitHeightPx = expandedPx
+            }
+        }
+        LaunchedEffect(effectivePlaying) {
+            if (effectivePlaying && !theater && !inPip && portraitHeightPx < minPlayingPx - 1f) {
+                animatePortraitHeightTo(if (isDetailsAtTop()) expandedPx else minPlayingPx, durationMs = 240)
+            }
+        }
+
+        val collapseNestedScroll = remember(detailsListState) {
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    val dy = available.y
+                    if (dy == 0f) return Offset.Zero
+                    if (source == NestedScrollSource.UserInput) {
+                        userDragging = true
+                        settleJob?.cancel()
+                    }
+                    val atTop = isDetailsAtTop()
+                    val allowDownward = source == NestedScrollSource.UserInput ||
+                        portraitHeightPx > latestMinAllowedPx + 1f
+                    val step = PlaybackDisplayPolicy.consumePortraitPreScroll(
+                        deltaY = dy,
+                        currentHeightPx = portraitHeightPx,
+                        minAllowedHeightPx = latestMinAllowedPx,
+                        expandedHeightPx = latestExpandedPx,
+                        listAtTop = atTop,
+                        allowDownwardFlingExpand = allowDownward,
+                    )
+                    if (step.consumedY != 0f) {
+                        settleJob?.cancel()
+                        portraitHeightPx = step.nextHeightPx
+                        return Offset(0f, step.consumedY)
+                    }
+                    return Offset.Zero
+                }
+
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset {
+                    if (source != NestedScrollSource.UserInput || available.y <= 0f) return Offset.Zero
+                    val step = PlaybackDisplayPolicy.consumePortraitPostScroll(
+                        availableY = available.y,
+                        currentHeightPx = portraitHeightPx,
+                        expandedHeightPx = latestExpandedPx,
+                    )
+                    if (step.consumedY != 0f) {
+                        settleJob?.cancel()
+                        portraitHeightPx = step.nextHeightPx
+                        return Offset(0f, step.consumedY)
+                    }
+                    return Offset.Zero
+                }
+
+                override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                    userDragging = false
+                    val current = portraitHeightPx
+                    val target = PlaybackDisplayPolicy.computePortraitSettleTargetPx(
+                        currentHeightPx = current,
+                        velocityY = available.y,
+                        isPlaying = latestEffectivePlaying,
+                        listAtTop = isDetailsAtTop(),
+                        expandedHeightPx = latestExpandedPx,
+                        minPlayingHeightPx = latestMinPlayingPx,
+                        minimizedHeightPx = latestMinimizedPx,
+                    )
+                    if (abs(target - current) > 1f) {
+                        animatePortraitHeightTo(target, durationMs = 220)
+                    }
+                    return Velocity.Zero
+                }
+            }
+        }
+
+        val clampedPortraitHeightPx = portraitHeightPx.coerceIn(minimizedPx, expandedPx)
+        val playerHeight = with(density) { clampedPortraitHeightPx.toDp() }
+        val minimizedFraction = if (theater || inPip) 0f else {
+            PlaybackDisplayPolicy.computeMinimizedFraction(
+                currentHeightPx = clampedPortraitHeightPx,
+                minPlayingHeightPx = minPlayingPx,
+                minimizedHeightPx = minimizedPx,
+            )
+        }
         Column(Modifier.fillMaxSize().then(if (theater || inPip) Modifier else Modifier
             .background(currentSurfaceColor(SurfaceLevel.PAGE)).statusBarsPadding())) {
             VideoSurface(
                 state, item, theater, inPip, backgroundPlay,
                 episodeCount = library.videos.size,
                 activity = activity,
+                minimizedFraction = minimizedFraction,
                 back = { if (theater) leaveTheater() else onClose() },
                 external = external,
                 onFullscreen = { if (theater) leaveTheater() else fullscreen = true },
@@ -582,6 +744,27 @@ internal fun VideoPreviewScreen(
                     }
                     retry++
                 },
+                onResumeFromMinimized = {
+                    if (state.ended) player.seekTo(0L)
+                    player.play()
+                    state.touch++
+                    animatePortraitHeightTo(if (isDetailsAtTop()) expandedPx else minPlayingPx, durationMs = 260)
+                },
+                onExpandFromMinimized = {
+                    animatePortraitHeightTo(if (isDetailsAtTop()) expandedPx else minPlayingPx, durationMs = 240)
+                },
+                onMinimizedDragDelta = { dy ->
+                    userDragging = true
+                    settleJob?.cancel()
+                    portraitHeightPx = (portraitHeightPx + dy).coerceIn(latestMinimizedPx, latestExpandedPx)
+                },
+                onMinimizedDragEnd = { totalDragY ->
+                    userDragging = false
+                    val expandTarget = if (isDetailsAtTop()) latestExpandedPx else latestMinPlayingPx
+                    val threshold = (expandTarget - latestMinimizedPx) * 0.22f
+                    val target = if (totalDragY > threshold) expandTarget else latestMinimizedPx
+                    animatePortraitHeightTo(target, durationMs = 220)
+                },
                 modifier = if (theater || inPip) Modifier.fillMaxSize() else Modifier.fillMaxWidth().height(playerHeight),
             )
             if (!theater && !inPip) {
@@ -591,6 +774,8 @@ internal fun VideoPreviewScreen(
                     onToggleBackgroundPlay = { backgroundPlay = !backgroundPlay },
                     onEnterPip = ::enterPip,
                     onPick = ::switchTo,
+                    listState = detailsListState,
+                    modifier = Modifier.weight(1f).fillMaxWidth().nestedScroll(collapseNestedScroll),
                 )
             }
         }
@@ -637,6 +822,7 @@ private fun VideoSurface(
     backgroundPlay: Boolean,
     episodeCount: Int,
     activity: Activity?,
+    minimizedFraction: Float,
     back: () -> Unit,
     external: () -> Unit,
     onFullscreen: () -> Unit,
@@ -644,6 +830,10 @@ private fun VideoSurface(
     onToggleBackgroundPlay: () -> Unit,
     onNext: (() -> Unit)?,
     onRetry: () -> Unit,
+    onResumeFromMinimized: () -> Unit,
+    onExpandFromMinimized: () -> Unit,
+    onMinimizedDragDelta: (Float) -> Unit,
+    onMinimizedDragEnd: (Float) -> Unit,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
@@ -678,7 +868,9 @@ private fun VideoSurface(
         VideoAspectMode.ORIGINAL,
         -> AspectRatioFrameLayout.RESIZE_MODE_FIT
     }
-    val edgeGuardPx = with(androidx.compose.ui.platform.LocalDensity.current) { 28.dp.toPx() }
+    val edgeGuardPx = with(LocalDensity.current) { 28.dp.toPx() }
+    val latestMinimizedFraction by rememberUpdatedState(minimizedFraction)
+    val showNormalChrome = minimizedFraction < 0.05f
     val displayScale = if (inPip) 1f else state.zoomScale
     val displayOffset = if (inPip) Offset.Zero else state.zoomOffset
     Box(modifier.background(Color.Black).clipToBounds()) {
@@ -736,11 +928,12 @@ private fun VideoSurface(
                     .pointerInput(state, error) {
                         detectTapGestures(
                             onTap = {
+                                if (latestMinimizedFraction > 0.2f) return@detectTapGestures
                                 state.controls = !state.controls
                                 state.touch++
                             },
                             onDoubleTap = { point ->
-                                if (state.locked || error != null) return@detectTapGestures
+                                if (state.locked || error != null || latestMinimizedFraction > 0.2f) return@detectTapGestures
                                 when {
                                     point.x < size.width / 3f -> {
                                         player.seekBack()
@@ -765,7 +958,7 @@ private fun VideoSurface(
                                 state.touch++
                             },
                             onLongPress = {
-                                if (!state.locked && error == null && state.zoomScale <= 1.03f) {
+                                if (!state.locked && error == null && latestMinimizedFraction <= 0.2f && state.zoomScale <= 1.03f) {
                                     haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                                     state.startLongPressBoost()
                                 }
@@ -783,12 +976,18 @@ private fun VideoSurface(
                         val touchSlop = viewConfiguration.touchSlop
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            if (state.locked || error != null) return@awaitEachGesture
+                            if (state.locked || error != null || latestMinimizedFraction > 0.2f) return@awaitEachGesture
                             val startPos = down.position
-                            val nearEdge = startPos.y < edgeGuardPx || startPos.y > size.height - edgeGuardPx
+                            val nearVerticalEdge = startPos.y < edgeGuardPx || startPos.y > size.height - edgeGuardPx
+                            val nearHorizontalEdge = startPos.x < edgeGuardPx || startPos.x > size.width - edgeGuardPx
                             var mode = VideoDragMode.NONE
                             var accumDx = 0f
                             var accumDy = 0f
+                            var seekStartPosMs = 0L
+                            var seekDurationMs = 0L
+                            var seekDragDx = 0f
+                            var seekTargetMs = 0L
+                            var seekCancelled = false
                             var brightness = run {
                                 val current = activity?.window?.attributes?.screenBrightness ?: -1f
                                 if (current >= 0f) current.coerceIn(0.02f, 1f)
@@ -805,6 +1004,11 @@ private fun VideoSurface(
                                     if (pressed.isEmpty()) break
 
                                     if (pressed.size >= 2) {
+                                        if (mode == VideoDragMode.SEEK) {
+                                            seekCancelled = true
+                                            state.gestureSeekPositionMs = null
+                                            state.gestureHud = null
+                                        }
                                         mode = VideoDragMode.ZOOM_PAN
                                         state.stopLongPressBoost()
                                         val zoomChange = event.calculateZoom()
@@ -850,7 +1054,29 @@ private fun VideoSurface(
                                             mode = VideoDragMode.ZOOM_PAN
                                             state.stopLongPressBoost()
                                             change.consume()
-                                        } else if (!nearEdge && absY > touchSlop && absY > absX * 1.25f) {
+                                        } else if (
+                                            !nearHorizontalEdge &&
+                                            startPos.y >= edgeGuardPx &&
+                                            absX > touchSlop &&
+                                            absX > absY * 1.25f
+                                        ) {
+                                            val dur = player.duration
+                                            if (dur > 0L && player.isCurrentMediaItemSeekable) {
+                                                state.stopLongPressBoost()
+                                                mode = VideoDragMode.SEEK
+                                                seekStartPosMs = player.currentPosition.coerceIn(0L, dur)
+                                                seekDurationMs = dur
+                                                seekDragDx = 0f
+                                                seekTargetMs = seekStartPosMs
+                                                state.gestureSeekPositionMs = seekTargetMs
+                                                state.gestureHud = GestureHud.Seek(
+                                                    positionMs = seekTargetMs,
+                                                    durationMs = seekDurationMs,
+                                                    deltaMs = 0L,
+                                                )
+                                                change.consume()
+                                            }
+                                        } else if (!nearVerticalEdge && absY > touchSlop && absY > absX * 1.25f) {
                                             state.stopLongPressBoost()
                                             mode = if (startPos.x < size.width / 2f) {
                                                 VideoDragMode.BRIGHTNESS
@@ -884,12 +1110,34 @@ private fun VideoSurface(
                                             state.gestureHud = GestureHud.Volume(volumeFrac)
                                             change.consume()
                                         }
-                                        else -> Unit
+                                        VideoDragMode.SEEK -> {
+                                            seekDragDx += delta.x
+                                            seekTargetMs = PlaybackDisplayPolicy.computeHorizontalSeekTargetMs(
+                                                startPositionMs = seekStartPosMs,
+                                                durationMs = seekDurationMs,
+                                                dragDeltaPx = seekDragDx,
+                                                containerWidthPx = size.width.toFloat(),
+                                            )
+                                            state.gestureSeekPositionMs = seekTargetMs
+                                            state.gestureHud = GestureHud.Seek(
+                                                positionMs = seekTargetMs,
+                                                durationMs = seekDurationMs,
+                                                deltaMs = seekTargetMs - seekStartPosMs,
+                                            )
+                                            change.consume()
+                                        }
                                     }
                                 }
+                                if (mode == VideoDragMode.SEEK && !seekCancelled && seekDurationMs > 0L) {
+                                    player.seekTo(seekTargetMs)
+                                    state.touch++
+                                }
                             } finally {
-                                if (mode == VideoDragMode.BRIGHTNESS || mode == VideoDragMode.VOLUME) {
+                                if (mode == VideoDragMode.BRIGHTNESS || mode == VideoDragMode.VOLUME || mode == VideoDragMode.SEEK) {
                                     state.gestureHud = null
+                                }
+                                if (mode == VideoDragMode.SEEK) {
+                                    state.gestureSeekPositionMs = null
                                 }
                                 if (state.zoomScale in 1f..1.04f) {
                                     state.resetZoom()
@@ -899,15 +1147,33 @@ private fun VideoSurface(
                     },
             )
             androidx.compose.animation.AnimatedVisibility(
-                visible = state.gestureHud != null,
+                visible = state.gestureHud != null && showNormalChrome,
                 enter = fadeIn(tween(90)),
                 exit = fadeOut(tween(150)),
                 modifier = Modifier.align(Alignment.Center),
             ) {
                 state.gestureHud?.let { hud -> VideoGestureHudPill(hud) }
             }
+            val seekHud = state.gestureHud as? GestureHud.Seek
+            if (seekHud != null && seekHud.durationMs > 0L && !state.controls && showNormalChrome && error == null) {
+                val frac = (seekHud.positionMs.toFloat() / seekHud.durationMs.toFloat()).coerceIn(0f, 1f)
+                Box(
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(3.dp)
+                        .background(Color.White.copy(alpha = 0.24f)),
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(frac)
+                            .fillMaxHeight()
+                            .background(AppTheme.colorScheme.primary),
+                    )
+                }
+            }
             androidx.compose.animation.AnimatedVisibility(
-                visible = state.zoomScale > 1.04f && !state.locked && error == null,
+                visible = state.zoomScale > 1.04f && !state.locked && error == null && showNormalChrome,
                 enter = fadeIn(tween(120)),
                 exit = fadeOut(tween(160)),
                 modifier = Modifier
@@ -941,7 +1207,7 @@ private fun VideoSurface(
                 }
             }
         androidx.compose.animation.AnimatedVisibility(
-            visible = state.longPressBoosting,
+            visible = state.longPressBoosting && showNormalChrome,
             enter = fadeIn(tween(120)),
             exit = fadeOut(tween(160)),
             modifier = Modifier
@@ -970,7 +1236,7 @@ private fun VideoSurface(
             }
         }
         androidx.compose.animation.AnimatedVisibility(
-            visible = state.resumeBannerMs != null && !state.longPressBoosting && error == null,
+            visible = state.resumeBannerMs != null && !state.longPressBoosting && error == null && showNormalChrome,
             enter = fadeIn(tween(180)),
             exit = fadeOut(tween(220)),
             modifier = Modifier
@@ -1005,8 +1271,8 @@ private fun VideoSurface(
                 }
             }
         }
-        if (state.buffering && error == null) LoadingIndicator(Modifier.align(Alignment.Center))
-        if (error != null) {
+        if (state.buffering && error == null && showNormalChrome) LoadingIndicator(Modifier.align(Alignment.Center))
+        if (error != null && showNormalChrome) {
             val ctx = LocalContext.current
             val detailsLabel = stringResource(R.string.video_error_details_label)
             val copiedMessage = stringResource(R.string.video_error_copied)
@@ -1087,7 +1353,7 @@ private fun VideoSurface(
             }
         }
         androidx.compose.animation.AnimatedVisibility(
-            visible = (state.controls && !state.locked) || error != null || state.ended,
+            visible = ((state.controls && !state.locked) || error != null || state.ended) && showNormalChrome,
             enter = fadeIn(tween(AppDurations.SHORT_MS)),
             exit = fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
         ) {
@@ -1146,12 +1412,150 @@ private fun VideoSurface(
                 }
             }
         }
+        if (!theater && !inPip && minimizedFraction > 0.01f) {
+            val barBgAlpha = ((minimizedFraction - 0.12f) / 0.88f).coerceIn(0f, 1f)
+            val barContentAlpha = ((minimizedFraction - 0.30f) / 0.70f).coerceIn(0f, 1f)
+            val scheme = AppTheme.colorScheme
+            val barBg = currentSurfaceColor(SurfaceLevel.CARD)
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(barBg.copy(alpha = barBgAlpha))
+                    .pointerInput(onMinimizedDragDelta, onMinimizedDragEnd) {
+                        var totalDragY = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { totalDragY = 0f },
+                            onVerticalDrag = { change, dragAmount ->
+                                change.consume()
+                                totalDragY += dragAmount
+                                onMinimizedDragDelta(dragAmount)
+                            },
+                            onDragEnd = { onMinimizedDragEnd(totalDragY) },
+                            onDragCancel = { onMinimizedDragEnd(totalDragY) },
+                        )
+                    }
+                    .clickable(
+                        enabled = barContentAlpha > 0.5f,
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = onExpandFromMinimized,
+                    ),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = AppSpace.space4)
+                        .graphicsLayer { alpha = barContentAlpha },
+                ) {
+                    IconButton(
+                        onClick = back,
+                        modifier = Modifier.align(Alignment.CenterStart),
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.common_back),
+                            tint = scheme.onSurface,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .clip(AppShapes.Full)
+                            .background(scheme.primaryContainer.copy(alpha = 0.78f))
+                            .clickable(enabled = barContentAlpha > 0.5f, onClick = onResumeFromMinimized)
+                            .padding(horizontal = AppSpace.space16, vertical = AppSpace.space8),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
+                    ) {
+                        Icon(
+                            imageVector = if (state.ended) Icons.Rounded.Replay else Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            tint = scheme.onPrimaryContainer,
+                            modifier = Modifier.size(AppSpace.space20),
+                        )
+                        Text(
+                            text = stringResource(
+                                if (state.ended) R.string.video_replay else R.string.video_resume_playing,
+                            ),
+                            style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = scheme.onPrimaryContainer,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+                HorizontalDivider(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .graphicsLayer { alpha = barContentAlpha * 0.45f },
+                    color = scheme.outlineVariant,
+                )
+            }
+        }
         }
     }
 }
 
 @Composable
 private fun VideoGestureHudPill(hud: GestureHud) {
+    if (hud is GestureHud.Seek) {
+        val fraction = if (hud.durationMs > 0L) (hud.positionMs.toFloat() / hud.durationMs.toFloat()).coerceIn(0f, 1f) else 0f
+        val deltaText = PlaybackDisplayPolicy.formatSeekDelta(hud.deltaMs)
+        Column(
+            modifier = Modifier
+                .background(Color.Black.copy(alpha = 0.78f), AppShapes.Lg)
+                .padding(horizontal = AppSpace.space18, vertical = AppSpace.space10),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
+            ) {
+                Icon(
+                    imageVector = if (hud.deltaMs >= 0L) Icons.Rounded.FastForward else Icons.Rounded.FastRewind,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(AppSpace.space18),
+                )
+                Text(
+                    text = FileFormatters.formatDuration(hud.positionMs),
+                    style = AppText.CALLOUT.style(emphasized = true, fontFamily = AppTheme.fontFamily).toTabular(),
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+                Text(
+                    text = "/ ${FileFormatters.formatDuration(hud.durationMs)}",
+                    style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily).toTabular(),
+                    color = Color.White.copy(alpha = 0.72f),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+            Text(
+                text = deltaText,
+                style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily).toTabular(),
+                color = if (hud.deltaMs == 0L) Color.White.copy(alpha = 0.72f) else AppTheme.colorScheme.primary,
+                maxLines = 1,
+                softWrap = false,
+            )
+            Box(
+                Modifier
+                    .width(140.dp)
+                    .height(3.dp)
+                    .background(Color.White.copy(alpha = 0.28f), AppShapes.Full),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(fraction)
+                        .fillMaxHeight()
+                        .background(AppTheme.colorScheme.primary, AppShapes.Full),
+                )
+            }
+        }
+        return
+    }
     Row(
         modifier = Modifier
             .background(Color.Black.copy(alpha = 0.72f), AppShapes.Full)
@@ -1225,6 +1629,7 @@ private fun VideoGestureHudPill(hud: GestureHud) {
                     color = Color.White,
                 )
             }
+            is GestureHud.Seek -> Unit
         }
     }
 }
@@ -1288,8 +1693,18 @@ private fun VideoTransport(
             delay(250)
         }
     }
-    val progress = if (state.scrubbing) scrubPosition else if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
-    val displayPosMs = if (state.scrubbing) (progress * duration).toLong() else position
+    val gestureSeekMs = state.gestureSeekPositionMs
+    val progress = when {
+        gestureSeekMs != null && duration > 0L -> (gestureSeekMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+        state.scrubbing -> scrubPosition
+        duration > 0L -> (position.toFloat() / duration).coerceIn(0f, 1f)
+        else -> 0f
+    }
+    val displayPosMs = when {
+        gestureSeekMs != null -> gestureSeekMs
+        state.scrubbing -> (scrubPosition * duration).toLong()
+        else -> position
+    }
     val seekEnabled = duration > 0 && player.isCurrentMediaItemSeekable
     val timeWidth = if (duration >= 3_600_000L) 60.dp else 46.dp
     val timeStyle = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily).toTabular()

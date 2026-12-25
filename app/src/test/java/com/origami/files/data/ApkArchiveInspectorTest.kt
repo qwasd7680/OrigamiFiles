@@ -147,4 +147,27 @@ class ApkArchiveInspectorTest {
         assertEquals("API 36 · Android 16", ApkArchiveInspector.formatApiLabel(36))
         assertEquals("-", ApkArchiveInspector.formatApiLabel(0))
     }
+
+    @Test
+    fun resolvesMissingPackageRelationBasedOnQueryVisibility() {
+        // Pre-Android 11: full visibility by default -> NOT_INSTALLED
+        assertEquals(
+            ApkInstallRelation.NOT_INSTALLED,
+            ApkAnalyzer.resolveMissingPackageRelation(sdkInt = 29, hasQueryAllPackages = false),
+        )
+        // Android 11+ with QUERY_ALL_PACKAGES -> NOT_INSTALLED instead of UNKNOWN
+        assertEquals(
+            ApkInstallRelation.NOT_INSTALLED,
+            ApkAnalyzer.resolveMissingPackageRelation(sdkInt = 30, hasQueryAllPackages = true),
+        )
+        assertEquals(
+            ApkInstallRelation.NOT_INSTALLED,
+            ApkAnalyzer.resolveMissingPackageRelation(sdkInt = 36, hasQueryAllPackages = true),
+        )
+        // Android 11+ without QUERY_ALL_PACKAGES -> UNKNOWN
+        assertEquals(
+            ApkInstallRelation.UNKNOWN,
+            ApkAnalyzer.resolveMissingPackageRelation(sdkInt = 30, hasQueryAllPackages = false),
+        )
+    }
 }

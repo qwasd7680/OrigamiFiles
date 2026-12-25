@@ -1,5 +1,6 @@
 package com.origami.files
 
+import android.Manifest
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
@@ -7,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.os.Build
@@ -20,6 +22,7 @@ import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.lifecycleScope
+import com.origami.files.data.AppUpdateDownloadCoordinator
 import com.origami.files.i18n.AppStrings
 import com.origami.files.i18n.LocaleHelper
 import com.origami.files.media.PipSpec
@@ -47,6 +50,9 @@ class MainActivity : ComponentActivity() {
     private val legacyAccess = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         viewModel.onResumeCheckPermission()
     }
+
+    private var requestedNotifPermissionThisSession = false
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     private val pipActionReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -76,12 +82,15 @@ class MainActivity : ComponentActivity() {
         )
 
         PlaybackBridge.bindPipRequester(::tryEnterPipMode)
+        AppUpdateDownloadCoordinator.bindNotificationPermissionRequester(::requestNotificationPermissionOnce)
 
         lifecycleScope.launch {
             PlaybackBridge.pipSpec.collectLatest { spec ->
                 updatePipParams(spec)
             }
         }
+
+        handleUpdateNotificationIntent(intent)
 
         setContent {
             OrigamiApp(
@@ -96,6 +105,22 @@ class MainActivity : ComponentActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         AppStrings.updateContext(this)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AppUpdateDownloadCoordinator.setAppForeground(true)
+    }
+
+    override fun onStop() {
+        AppUpdateDownloadCoordinator.setAppForeground(false)
+        super.onStop()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleUpdateNotificationIntent(intent)
     }
 
     override fun onResume() {
@@ -124,8 +149,35 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         PlaybackBridge.bindPipRequester(null)
+        AppUpdateDownloadCoordinator.bindNotificationPermissionRequester(null)
         runCatching { unregisterReceiver(pipActionReceiver) }
         super.onDestroy()
+    }
+
+    private fun handleUpdateNotificationIntent(intent: Intent?) {
+        when (intent?.action) {
+            AppUpdateDownloadCoordinator.ACTION_OPEN_UPDATE_PAGE -> {
+                viewModel.openUpdatePage()
+            }
+            AppUpdateDownloadCoordinator.ACTION_INSTALL_DOWNLOADED_UPDATE -> {
+                val apkPath = intent.getStringExtra(AppUpdateDownloadCoordinator.EXTRA_APK_PATH).orEmpty()
+                if (apkPath.isNotBlank()) {
+                    viewModel.handleNotificationInstallUpdate(apkPath)
+                } else {
+                    viewModel.openUpdatePage()
+                }
+            }
+        }
+    }
+
+    private fun requestNotificationPermissionOnce() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (requestedNotifPermissionThisSession) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+            return
+        }
+        requestedNotifPermissionThisSession = true
+        runCatching { notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS) }
     }
 
     private fun buildPipParams(spec: PipSpec): PictureInPictureParams {

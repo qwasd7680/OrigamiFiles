@@ -1,5 +1,6 @@
 package com.origami.files.data
 
+import android.Manifest
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
@@ -93,7 +94,7 @@ object ApkAnalyzer {
         )
 
         val certs = extractCertificates(pkgInfo).ifEmpty { readJarFallbackCertificates(file) }
-        val installedCompare = compareWithInstalled(pm, pkgInfo.packageName, versionCode, certs)
+        val installedCompare = compareWithInstalled(context, pkgInfo.packageName, versionCode, certs)
 
         val permissions = pkgInfo.requestedPermissions.orEmpty()
             .distinct()
@@ -194,28 +195,27 @@ object ApkAnalyzer {
     }
 
     fun compareWithInstalled(
-        pm: PackageManager,
+        context: Context,
         packageName: String,
         apkVersionCode: Long,
         apkCerts: List<ApkCertificateInfo>,
     ): ApkInstalledCompare {
         if (packageName.isBlank()) return ApkInstalledCompare(ApkInstallRelation.NOT_INSTALLED)
+        val pm = context.packageManager
         val sigFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             PackageManager.GET_SIGNING_CERTIFICATES
         } else {
             @Suppress("DEPRECATION")
             PackageManager.GET_SIGNATURES
         }
-        val installed = runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(sigFlag.toLong()))
-            } else {
-                @Suppress("DEPRECATION")
-                pm.getPackageInfo(packageName, sigFlag)
-            }
-        }.getOrNull() ?: return ApkInstalledCompare(
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ApkInstallRelation.UNKNOWN else ApkInstallRelation.NOT_INSTALLED,
-        )
+        val installed = readInstalledPackageInfo(pm, packageName, sigFlag)
+            ?: readInstalledPackageInfo(pm, packageName, 0)
+            ?: return ApkInstalledCompare(
+                resolveMissingPackageRelation(
+                    sdkInt = Build.VERSION.SDK_INT,
+                    hasQueryAllPackages = hasQueryAllPackagesPermission(context),
+                ),
+            )
 
         val installedCode = installed.compatVersionCode()
         val relation = when {
@@ -243,6 +243,35 @@ object ApkAnalyzer {
             signatureMatches = sigMatch,
         )
     }
+
+    fun hasQueryAllPackagesPermission(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return true
+        return context.checkSelfPermission(Manifest.permission.QUERY_ALL_PACKAGES) ==
+            PackageManager.PERMISSION_GRANTED
+    }
+
+    internal fun resolveMissingPackageRelation(
+        sdkInt: Int,
+        hasQueryAllPackages: Boolean,
+    ): ApkInstallRelation =
+        if (sdkInt < Build.VERSION_CODES.R || hasQueryAllPackages) {
+            ApkInstallRelation.NOT_INSTALLED
+        } else {
+            ApkInstallRelation.UNKNOWN
+        }
+
+    private fun readInstalledPackageInfo(
+        pm: PackageManager,
+        packageName: String,
+        flags: Int,
+    ): PackageInfo? = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(packageName, flags)
+        }
+    }.getOrNull()
 
     private fun buildArchiveFlags(includeComponents: Boolean, includeSignatures: Boolean): Int {
         var flags = PackageManager.GET_PERMISSIONS or PackageManager.GET_CONFIGURATIONS
@@ -301,7 +330,7 @@ object ApkAnalyzer {
         }.distinctBy { it.sha256 }
     }
 
-    private fun readJarFallbackCertificates(file: File): List<ApkCertificateInfo> = runCatching {
+    internal fun readJarFallbackCertificates(file: File): List<ApkCertificateInfo> = runCatching {
         if (!file.isFile) return@runCatching emptyList()
         val cf = CertificateFactory.getInstance("X.509")
         val out = mutableListOf<ApkCertificateInfo>()

@@ -436,6 +436,17 @@
     <string name="settings_auto_update_title">Auto-check updates on launch</string>
     <string name="settings_auto_update_sub">Silently check GitHub Releases for new versions at startup</string>
     <string name="update_dialog_later">Later</string>
+    <string name="update_download_background">Background</string>
+    <string name="banner_update_background">Downloading update in background · check notifications for progress</string>
+    <string name="update_channel_progress_name">App update download</string>
+    <string name="update_channel_progress_desc">Shows background download progress for app update packages</string>
+    <string name="update_channel_result_name">App update alerts</string>
+    <string name="update_channel_result_desc">Notifies when an update APK finishes downloading or fails</string>
+    <string name="update_notif_downloading_title">Downloading update %1$s</string>
+    <string name="update_notif_preparing">Connecting…</string>
+    <string name="update_notif_ready_title">Update %1$s ready to install</string>
+    <string name="update_notif_ready_text">Tap to install now</string>
+    <string name="update_notif_failed_title">Update download failed</string>
     <string name="appearance_theme_mode">Theme mode</string>
     <string name="appearance_oled_title">Pure black mode (OLED)</string>
     <string name="appearance_dark_standard">Standard dark</string>
@@ -874,6 +885,7 @@
     <string name="video_seek_back_10">-10 s</string>
     <string name="video_seek_fwd_10">+10 s</string>
     <string name="video_hud_resume">Resumed</string>
+    <string name="video_resume_playing">Resume</string>
     <string name="video_zoom_reset_fmt">%1$s× · Reset</string>
     <string name="video_boost_fmt">%1$s speed boost</string>
     <string name="video_error_details_label">Playback error details</string>

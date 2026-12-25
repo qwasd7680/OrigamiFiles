@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -45,11 +46,12 @@ internal fun VideoDetails(
     onToggleBackgroundPlay: () -> Unit,
     onEnterPip: () -> Unit,
     onPick: (Int) -> Unit,
+    listState: LazyListState = rememberLazyListState(),
+    modifier: Modifier = Modifier,
 ) {
     val scheme = AppTheme.colorScheme
     val margin = AppTheme.spacing.listInsets.margin
     val font = AppTheme.fontFamily
-    val list = rememberLazyListState()
     val audio = remember(state.tracks) { state.tracks.choices(C.TRACK_TYPE_AUDIO) }
     val text = remember(state.tracks) { state.tracks.choices(C.TRACK_TYPE_TEXT) }
     val format = state.tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }?.let { group ->
@@ -59,10 +61,10 @@ internal fun VideoDetails(
         video.extension.uppercase(), format?.videoDescription()?.takeIf { it.isNotEmpty() },
         FileFormatters.formatBytes(video.sizeBytes), video.remoteProtocol?.label,
     ).joinToString("  ·  ")
-    LaunchedEffect(index) { list.scrollToItem(0) }
+    LaunchedEffect(index) { listState.scrollToItem(0) }
     LazyColumn(
-        state = list,
-        modifier = Modifier.fillMaxSize().navigationBarsPadding(),
+        state = listState,
+        modifier = modifier.fillMaxSize().navigationBarsPadding(),
         contentPadding = PaddingValues(bottom = AppSpace.space24),
     ) {
         item(key = "current") {

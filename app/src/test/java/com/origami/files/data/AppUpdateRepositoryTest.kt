@@ -187,4 +187,63 @@ class AppUpdateRepositoryTest {
         assertTrue(formatted.spanStyles.isNotEmpty())
         assertTrue(AppPreferences().autoCheckUpdates)
     }
+
+    @Test
+    fun backgroundDownloadPolicyThrottlesNotificationsAndResolvesStatesCleanly() {
+        // Progress percentage: null (indeterminate) when totalBytes <= 0, clamped 0..100 otherwise
+        assertNull(AppUpdateDownloadPolicy.computeNotificationProgressPercent(0.5f, 0L))
+        assertEquals(0, AppUpdateDownloadPolicy.computeNotificationProgressPercent(-0.2f, 1000L))
+        assertEquals(42, AppUpdateDownloadPolicy.computeNotificationProgressPercent(0.429f, 1000L))
+        assertEquals(100, AppUpdateDownloadPolicy.computeNotificationProgressPercent(1.5f, 1000L))
+
+        // Notification throttling
+        assertTrue(AppUpdateDownloadPolicy.shouldEmitNotificationUpdate(0L, 100L, null, 0))
+        assertFalse(AppUpdateDownloadPolicy.shouldEmitNotificationUpdate(1000L, 1150L, 10, 11))
+        assertFalse(AppUpdateDownloadPolicy.shouldEmitNotificationUpdate(1000L, 1150L, 10, 15))
+        assertTrue(AppUpdateDownloadPolicy.shouldEmitNotificationUpdate(1000L, 1250L, 10, 12))
+        assertTrue(AppUpdateDownloadPolicy.shouldEmitNotificationUpdate(1000L, 1500L, 10, 10))
+        assertTrue(AppUpdateDownloadPolicy.shouldEmitNotificationUpdate(1000L, 1050L, 10, 10, force = true))
+
+        // Foreground vs background completion action
+        assertEquals(
+            PostDownloadAction.LAUNCH_INSTALLER_FOREGROUND,
+            AppUpdateDownloadPolicy.resolvePostDownloadAction(isAppInForeground = true),
+        )
+        assertEquals(
+            PostDownloadAction.NOTIFY_READY_BACKGROUND,
+            AppUpdateDownloadPolicy.resolvePostDownloadAction(isAppInForeground = false),
+        )
+
+        // State restoration after cancellation
+        val release = AppReleaseInfo(
+            tagName = "v1.4.3",
+            releaseName = "Origami Files v1.4.3",
+            body = "",
+            htmlUrl = AppUpdateRepository.RELEASES_URL,
+            publishedAt = "",
+            isPrerelease = false,
+            apkAsset = AppReleaseAsset("app-arm64-v8a.apk", "https://example.com/a.apk", 10_000_000L),
+        )
+        assertEquals(
+            AppUpdateState.UpdateAvailable(release),
+            AppUpdateDownloadPolicy.resolveStateAfterCancel(
+                currentState = AppUpdateState.Downloading(release, 0.3f, 3_000_000L, 10_000_000L),
+                fallbackRelease = null,
+            ),
+        )
+        assertEquals(
+            AppUpdateState.UpdateAvailable(release),
+            AppUpdateDownloadPolicy.resolveStateAfterCancel(
+                currentState = AppUpdateState.Idle,
+                fallbackRelease = release,
+            ),
+        )
+        assertEquals(
+            AppUpdateState.Idle,
+            AppUpdateDownloadPolicy.resolveStateAfterCancel(
+                currentState = AppUpdateState.Idle,
+                fallbackRelease = null,
+            ),
+        )
+    }
 }

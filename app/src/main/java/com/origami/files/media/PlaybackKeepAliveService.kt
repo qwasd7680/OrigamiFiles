@@ -22,6 +22,8 @@ import android.os.IBinder
 import android.os.Looper
 import android.util.Rational
 import com.origami.files.MainActivity
+import kotlin.math.abs
+import kotlin.math.roundToLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -69,11 +71,33 @@ enum class VideoAspectMode(
 }
 
 /**
- * Pure helper functions for PiP aspect clamping, adaptive sizing, speed boost, and video error gating (unit-tested on JVM).
+ * Portrait video player height bounds (dp):
+ * - [expandedDp]: full adaptive portrait height for the video's aspect ratio.
+ * - [minPlayingDp]: compact pinned height reached when scrolling up while playing.
+ * - [minimizedDp]: collapsed top-bar height reached when scrolling up while paused.
+ */
+data class PortraitPlayerHeightBounds(
+    val expandedDp: Float,
+    val minPlayingDp: Float,
+    val minimizedDp: Float,
+)
+
+/** Result of consuming a vertical scroll delta against portrait player height. */
+data class PortraitCollapseScrollStep(
+    val nextHeightPx: Float,
+    val consumedY: Float,
+)
+
+/**
+ * Pure helper functions for PiP aspect clamping, adaptive sizing, speed boost, horizontal gesture
+ * seeking, portrait scroll-collapse physics, and video error gating (unit-tested on JVM).
  */
 object PlaybackDisplayPolicy {
     private const val MIN_PIP_RATIO = 0.42f // Android enforces >= 1/2.39 (~0.4184)
     private const val MAX_PIP_RATIO = 2.38f // Android enforces <= 2.39
+    const val PORTRAIT_MINIMIZED_HEIGHT_DP = 56f
+    private const val PORTRAIT_MIN_PLAYING_FLOOR_DP = 156f
+    private const val SETTLE_FLING_VELOCITY_PX = 350f
 
     fun clampPipAspectPair(width: Int, height: Int): Pair<Int, Int> {
         if (width <= 0 || height <= 0) return 16 to 9
@@ -168,6 +192,182 @@ object PlaybackDisplayPolicy {
         currentSpeed < preferredBoost - 0.01f -> preferredBoost
         currentSpeed < 2.99f -> 3f
         else -> currentSpeed
+    }
+
+    /**
+     * Full-width horizontal swipe seek span (ms) scaled to video duration so short clips feel
+     * precise and long movies scrub comfortably without huge jumps.
+     */
+    fun computeHorizontalSeekSpanMs(durationMs: Long): Long {
+        if (durationMs <= 0L) return 0L
+        return when {
+            durationMs <= 90_000L -> durationMs
+            durationMs <= 600_000L -> 90_000L
+            else -> (durationMs * 0.15).roundToLong().coerceIn(90_000L, 180_000L)
+        }
+    }
+
+    /** Computes the target playback position (ms) for a horizontal swipe across [containerWidthPx]. */
+    fun computeHorizontalSeekTargetMs(
+        startPositionMs: Long,
+        durationMs: Long,
+        dragDeltaPx: Float,
+        containerWidthPx: Float,
+    ): Long {
+        if (durationMs <= 0L || containerWidthPx <= 0f) return startPositionMs.coerceAtLeast(0L)
+        val spanMs = computeHorizontalSeekSpanMs(durationMs)
+        val deltaMs = ((dragDeltaPx / containerWidthPx) * spanMs).roundToLong()
+        return (startPositionMs + deltaMs).coerceIn(0L, durationMs)
+    }
+
+    /** Formats a signed horizontal-seek offset for the center HUD (e.g. "+12s", "-1m 05s", "0s"). */
+    fun formatSeekDelta(deltaMs: Long): String {
+        val totalSeconds = (deltaMs / 1000L)
+        if (totalSeconds == 0L) return "0s"
+        val sign = if (totalSeconds > 0L) "+" else "-"
+        val absSec = abs(totalSeconds)
+        val minutes = absSec / 60L
+        val seconds = absSec % 60L
+        return if (minutes > 0L) {
+            if (seconds == 0L) "$sign${minutes}m"
+            else "$sign${minutes}m ${seconds.toString().padStart(2, '0')}s"
+        } else {
+            "$sign${absSec}s"
+        }
+    }
+
+    /**
+     * Computes portrait expanded, compact-playing, and paused-minimized heights (dp).
+     * - Tall/square/4:3/vertical videos shrink to standard 16:9 while playing.
+     * - Standard 16:9 / ultrawide videos shrink gently (~72%, floored at 156dp) while playing so
+     *   scroll-up shrink remains responsive across every aspect ratio.
+     * - While paused, all videos collapse down to a 56dp top bar.
+     */
+    fun computePortraitPlayerHeightBounds(
+        containerWidthDp: Float,
+        containerHeightDp: Float,
+        videoWidth: Int,
+        videoHeight: Int,
+        mode: VideoAspectMode,
+    ): PortraitPlayerHeightBounds {
+        val expanded = computeAdaptivePlayerHeightDp(
+            containerWidthDp = containerWidthDp,
+            containerHeightDp = containerHeightDp,
+            videoWidth = videoWidth,
+            videoHeight = videoHeight,
+            mode = mode,
+        )
+        val standard16x9 = if (containerWidthDp > 0f && containerHeightDp > 0f) {
+            minOf(containerWidthDp * 9f / 16f, containerHeightDp * 0.52f)
+        } else {
+            expanded
+        }
+        val minPlaying = if (expanded > standard16x9 + 32f) {
+            standard16x9.coerceIn(minOf(PORTRAIT_MIN_PLAYING_FLOOR_DP, expanded), expanded)
+        } else {
+            minOf(expanded, maxOf(PORTRAIT_MIN_PLAYING_FLOOR_DP, expanded * 0.72f))
+        }
+        val minimized = minOf(PORTRAIT_MINIMIZED_HEIGHT_DP, minPlaying)
+        return PortraitPlayerHeightBounds(
+            expandedDp = expanded,
+            minPlayingDp = minPlaying,
+            minimizedDp = minimized,
+        )
+    }
+
+    /**
+     * Returns 0f when height is at or above [minPlayingHeightPx], ramping smoothly to 1f as the
+     * player collapses from [minPlayingHeightPx] down to [minimizedHeightPx].
+     */
+    fun computeMinimizedFraction(
+        currentHeightPx: Float,
+        minPlayingHeightPx: Float,
+        minimizedHeightPx: Float,
+    ): Float {
+        val span = minPlayingHeightPx - minimizedHeightPx
+        if (span <= 1f) return 0f
+        return ((minPlayingHeightPx - currentHeightPx) / span).coerceIn(0f, 1f)
+    }
+
+    /**
+     * Consumes vertical pre-scroll deltas before the details list scrolls:
+     * - Upward scroll (`deltaY < 0`) shrinks the player down to [minAllowedHeightPx] first.
+     * - Downward scroll (`deltaY > 0`) expands the player back toward [expandedHeightPx] when the
+     *   list is already at the top (avoiding top stretch-overscroll swallowing the expand drag).
+     */
+    fun consumePortraitPreScroll(
+        deltaY: Float,
+        currentHeightPx: Float,
+        minAllowedHeightPx: Float,
+        expandedHeightPx: Float,
+        listAtTop: Boolean,
+        allowDownwardFlingExpand: Boolean = true,
+    ): PortraitCollapseScrollStep {
+        if (deltaY < 0f && currentHeightPx > minAllowedHeightPx) {
+            val next = (currentHeightPx + deltaY).coerceAtLeast(minAllowedHeightPx)
+            return PortraitCollapseScrollStep(nextHeightPx = next, consumedY = next - currentHeightPx)
+        }
+        if (deltaY > 0f && listAtTop && allowDownwardFlingExpand && currentHeightPx < expandedHeightPx) {
+            val next = (currentHeightPx + deltaY).coerceAtMost(expandedHeightPx)
+            return PortraitCollapseScrollStep(nextHeightPx = next, consumedY = next - currentHeightPx)
+        }
+        return PortraitCollapseScrollStep(nextHeightPx = currentHeightPx, consumedY = 0f)
+    }
+
+    /**
+     * Consumes leftover downward scroll (`availableY > 0`) after the details list reaches index 0
+     * during a continuous drag, seamlessly expanding the video viewport back open.
+     */
+    fun consumePortraitPostScroll(
+        availableY: Float,
+        currentHeightPx: Float,
+        expandedHeightPx: Float,
+    ): PortraitCollapseScrollStep {
+        if (availableY > 0f && currentHeightPx < expandedHeightPx) {
+            val next = (currentHeightPx + availableY).coerceAtMost(expandedHeightPx)
+            return PortraitCollapseScrollStep(nextHeightPx = next, consumedY = next - currentHeightPx)
+        }
+        return PortraitCollapseScrollStep(nextHeightPx = currentHeightPx, consumedY = 0f)
+    }
+
+    /**
+     * Computes the magnetic settle target height (px) when a drag/fling finishes.
+     */
+    fun computePortraitSettleTargetPx(
+        currentHeightPx: Float,
+        velocityY: Float,
+        isPlaying: Boolean,
+        listAtTop: Boolean,
+        expandedHeightPx: Float,
+        minPlayingHeightPx: Float,
+        minimizedHeightPx: Float,
+    ): Float {
+        if (isPlaying) {
+            if (expandedHeightPx - minPlayingHeightPx <= 1f) return expandedHeightPx
+            if (!listAtTop) return minPlayingHeightPx
+            if (velocityY < -SETTLE_FLING_VELOCITY_PX) return minPlayingHeightPx
+            if (velocityY > SETTLE_FLING_VELOCITY_PX) return expandedHeightPx
+            val frac = (currentHeightPx - minPlayingHeightPx) / (expandedHeightPx - minPlayingHeightPx)
+            return if (frac < 0.5f) minPlayingHeightPx else expandedHeightPx
+        }
+        // Paused / ended: can collapse all the way to minimizedHeightPx
+        if (!listAtTop) {
+            if (currentHeightPx <= minimizedHeightPx + 1f) return minimizedHeightPx
+            if (currentHeightPx >= minPlayingHeightPx - 1f) {
+                return if (velocityY < -SETTLE_FLING_VELOCITY_PX) minimizedHeightPx else minPlayingHeightPx
+            }
+            if (velocityY < -SETTLE_FLING_VELOCITY_PX) return minimizedHeightPx
+            if (velocityY > SETTLE_FLING_VELOCITY_PX) return minPlayingHeightPx
+            val span = (minPlayingHeightPx - minimizedHeightPx).coerceAtLeast(1f)
+            return if ((currentHeightPx - minimizedHeightPx) / span < 0.55f) minimizedHeightPx else minPlayingHeightPx
+        }
+        // Paused at top of list
+        if (velocityY < -SETTLE_FLING_VELOCITY_PX) return minimizedHeightPx
+        if (velocityY > SETTLE_FLING_VELOCITY_PX) return expandedHeightPx
+        if (currentHeightPx <= minimizedHeightPx + 1f) return minimizedHeightPx
+        if (currentHeightPx >= expandedHeightPx - 1f) return expandedHeightPx
+        val totalSpan = (expandedHeightPx - minimizedHeightPx).coerceAtLeast(1f)
+        return if ((currentHeightPx - minimizedHeightPx) / totalSpan < 0.55f) minimizedHeightPx else expandedHeightPx
     }
 }
 

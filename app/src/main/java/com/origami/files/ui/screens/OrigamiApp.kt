@@ -535,6 +535,17 @@ fun OrigamiApp(
                 }
 
                 LiveTransferPill(viewModel, visible = !playerMode && !inPip && !showTransfers && activePreview == null && !editingSmb.first)
+                LiveUpdatePill(
+                    viewModel = viewModel,
+                    updateState = updateState,
+                    miniPlayerVisible = showMiniPlayer,
+                    visible = !inPip &&
+                        !showTransfers &&
+                        activePreview == null &&
+                        !editingSmb.first &&
+                        startupUpdatePrompt == null &&
+                        !(destination == AppDestination.SETTINGS && settingsSubPage == SettingsSubPage.ABOUT),
+                )
 
                 // Bottom Floating Mini Player + Floating/Docked Nav
                 Column(
@@ -1005,6 +1016,7 @@ fun OrigamiApp(
                             updateState = updateState,
                             onDownloadUpdate = viewModel::downloadAndInstallUpdate,
                             onCancelDownload = viewModel::cancelUpdateDownload,
+                            onRunInBackground = viewModel::runUpdateDownloadInBackground,
                             onInstallUpdate = viewModel::installPackage,
                             onOpenUrl = viewModel::openExternalUrl,
                             onDismiss = viewModel::dismissStartupUpdatePrompt,
@@ -1080,6 +1092,78 @@ private fun BoxScope.LiveTransferPill(viewModel: MainViewModel, visible: Boolean
                     }
                     WavyMeter(
                         progress = task.progress,
+                        amplitudeFraction = 0.8f,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxScope.LiveUpdatePill(
+    viewModel: MainViewModel,
+    updateState: com.origami.files.data.AppUpdateState,
+    miniPlayerVisible: Boolean,
+    visible: Boolean,
+) {
+    val spacing = AppTheme.spacing
+    val isWide = spacing.viewMode.isDesktop
+    val transferTasks by viewModel.transferTasks.collectAsStateWithLifecycle()
+    val hasActiveTransfer = transferTasks.any { it.status == TransferStatus.RUNNING }
+    val downloading = updateState as? com.origami.files.data.AppUpdateState.Downloading
+    val bottomPadding = (if (isWide) AppSpace.space18 else spacing.navBarHeight + spacing.navBarBottomPadding + AppSpace.space12) +
+        if (miniPlayerVisible) 76.dp else 0.dp
+    AnimatedVisibility(
+        visible = downloading != null && visible && !hasActiveTransfer,
+        enter = slideInVertically(AppSprings.navLensTravel()) { it } + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
+        exit = slideOutVertically(tween(AppDurations.OVERLAY_ENTER_MS)) { it } + fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .navigationBarsPadding()
+            .padding(
+                start = AppSpace.space20,
+                end = AppSpace.space20,
+                bottom = bottomPadding,
+            ),
+    ) {
+        downloading?.let { dl ->
+            val pct = (dl.progress * 100f).toInt().coerceIn(0, 100)
+            GlassSurface(
+                shape = AppShapes.Xl,
+                preset = GlassPreset.PILL,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { viewModel.openUpdatePage() },
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AppSpace.space16, vertical = AppSpace.space10),
+                    verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.update_notif_downloading_title, dl.release.tagName),
+                            style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = AppTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = "$pct%",
+                            style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = AppTheme.colorScheme.primary,
+                            maxLines = 1,
+                        )
+                    }
+                    WavyMeter(
+                        progress = dl.progress,
                         amplitudeFraction = 0.8f,
                     )
                 }

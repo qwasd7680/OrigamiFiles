@@ -15,8 +15,10 @@ import com.origami.files.R
 import com.origami.files.data.AppBannerMessage
 import com.origami.files.data.AppPreferences
 import com.origami.files.data.AppReleaseInfo
+import com.origami.files.data.AppUpdateDownloadCoordinator
 import com.origami.files.data.AppUpdateRepository
 import com.origami.files.data.AppUpdateState
+import com.origami.files.data.UpdateDownloadEvent
 import com.origami.files.data.BannerTone
 import com.origami.files.data.BrowserBackAction
 import com.origami.files.data.BrowserNavigationPolicy
@@ -106,18 +108,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _showTransferSheet = MutableStateFlow(false)
     val showTransferSheet: StateFlow<Boolean> = _showTransferSheet.asStateFlow()
 
-    private val _updateState = MutableStateFlow<AppUpdateState>(AppUpdateState.Idle)
-    val updateState: StateFlow<AppUpdateState> = _updateState.asStateFlow()
+    val updateState: StateFlow<AppUpdateState> = AppUpdateDownloadCoordinator.state
 
     private val _startupUpdatePrompt = MutableStateFlow<AppReleaseInfo?>(null)
     val startupUpdatePrompt: StateFlow<AppReleaseInfo?> = _startupUpdatePrompt.asStateFlow()
 
-    private var updateJob: Job? = null
-    @Volatile
-    private var updateDownloadCancelled: Boolean = false
-    @Volatile
-    private var downloadGeneration: Long = 0L
-    private var activeDownloadRelease: AppReleaseInfo? = null
+    private var updateCheckJob: Job? = null
 
     private val notify: (String, BannerTone) -> Unit = { message, tone -> showBanner(message, tone) }
     internal val directory = BrowserController(
@@ -219,6 +215,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             refreshAll()
         }
         viewModelScope.launch {
+            AppUpdateDownloadCoordinator.events.collect { event ->
+                when (event) {
+                    is UpdateDownloadEvent.Completed -> {
+                        if (event.autoInstall) {
+                            showBanner(AppStrings.get(R.string.banner_update_ready), BannerTone.SUCCESS)
+                            installPackage(event.apkPath)
+                        }
+                    }
+                    is UpdateDownloadEvent.Failed -> {
+                        showBanner(event.message, BannerTone.ERROR)
+                    }
+                    UpdateDownloadEvent.Cancelled -> {
+                        showBanner(AppStrings.get(R.string.banner_update_cancelled), BannerTone.INFO)
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
             delay(1_500L)
             val autoCheck = runCatching { preferencesRepository.currentSettings().autoCheckUpdates }.getOrDefault(true)
             if (autoCheck) {
@@ -308,13 +322,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun checkForUpdates(openAboutIfAvailable: Boolean = false, silent: Boolean = false) {
-        val current = _updateState.value
+        val current = updateState.value
         if (current is AppUpdateState.Checking || current is AppUpdateState.Downloading) return
         if (silent && (current is AppUpdateState.UpdateAvailable || current is AppUpdateState.ReadyToInstall)) return
-        updateJob?.cancel()
-        updateJob = viewModelScope.launch {
+        updateCheckJob?.cancel()
+        updateCheckJob = viewModelScope.launch {
             if (!silent) {
-                _updateState.value = AppUpdateState.Checking
+                AppUpdateDownloadCoordinator.setCheckState(AppUpdateState.Checking)
             }
             val result = try {
                 appUpdateRepository.checkLatestRelease(BuildConfig.VERSION_NAME)
@@ -324,28 +338,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (silent) {
                 when (result) {
                     is AppUpdateState.UpdateAvailable -> {
-                        _updateState.value = result
+                        AppUpdateDownloadCoordinator.setCheckState(result)
                         _startupUpdatePrompt.value = result.release
                     }
                     is AppUpdateState.UpToDate -> {
-                        _updateState.value = result
+                        AppUpdateDownloadCoordinator.setCheckState(result)
                     }
                     else -> Unit // Stay completely silent on startup network errors or no-release
                 }
                 return@launch
             }
-            _updateState.value = result
+            AppUpdateDownloadCoordinator.setCheckState(result)
             when (result) {
                 is AppUpdateState.UpdateAvailable -> {
                     showBanner(
                         message = AppStrings.get(R.string.banner_update_available, result.release.tagName),
                         tone = BannerTone.SUCCESS,
                         actionLabel = AppStrings.get(R.string.common_view),
-                        onAction = { navigateTo(AppDestination.SETTINGS); settings.openAboutScreen() },
+                        onAction = ::openUpdatePage,
                     )
                     if (openAboutIfAvailable) {
-                        navigateTo(AppDestination.SETTINGS)
-                        settings.openAboutScreen()
+                        openUpdatePage()
                     }
                 }
                 is AppUpdateState.UpToDate -> {
@@ -366,54 +379,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _startupUpdatePrompt.value = null
     }
 
-    fun downloadAndInstallUpdate(release: AppReleaseInfo) {
-        val current = _updateState.value
-        if (current is AppUpdateState.Downloading) return
-        val gen = ++downloadGeneration
-        updateDownloadCancelled = false
-        activeDownloadRelease = release
-        updateJob?.cancel()
-        updateJob = viewModelScope.launch {
-            val totalHint = release.apkAsset?.sizeBytes ?: 0L
-            _updateState.value = AppUpdateState.Downloading(
-                release = release,
-                progress = 0f,
-                downloadedBytes = 0L,
-                totalBytes = totalHint,
-            )
-            val result = try {
-                appUpdateRepository.downloadApk(
-                    release = release,
-                    onProgress = { progress, downloaded, total ->
-                        if (gen == downloadGeneration && !updateDownloadCancelled) {
-                            _updateState.value = AppUpdateState.Downloading(
-                                release = release,
-                                progress = progress,
-                                downloadedBytes = downloaded,
-                                totalBytes = total,
-                            )
-                        }
-                    },
-                    isCancelled = { updateDownloadCancelled || gen != downloadGeneration },
-                )
-            } catch (e: CancellationException) {
-                // Cancellation already handled immediately in cancelUpdateDownload()
-                throw e
-            }
-            if (gen != downloadGeneration || updateDownloadCancelled) return@launch
-            activeDownloadRelease = null
-            result.onSuccess { file ->
-                _updateState.value = AppUpdateState.ReadyToInstall(release, file.absolutePath)
-                showBanner(AppStrings.get(R.string.banner_update_ready), BannerTone.SUCCESS)
-                installPackage(file.absolutePath)
-            }.onFailure { err ->
-                _updateState.value = AppUpdateState.Error(err.message ?: AppStrings.get(R.string.banner_update_dl_fail))
-                showBanner(err.message ?: AppStrings.get(R.string.banner_update_dl_fail), BannerTone.ERROR)
-            }
+    fun runUpdateDownloadInBackground() {
+        _startupUpdatePrompt.value = null
+        showBanner(AppStrings.get(R.string.banner_update_background), BannerTone.INFO)
+    }
+
+    fun openUpdatePage() {
+        navigateTo(AppDestination.SETTINGS)
+        settings.openAboutScreen()
+    }
+
+    fun handleNotificationInstallUpdate(apkPath: String) {
+        AppUpdateDownloadCoordinator.clearResultNotification(getApplication())
+        if (File(apkPath).isFile) {
+            installPackage(apkPath)
+        } else {
+            openUpdatePage()
+            showBanner(AppStrings.get(R.string.banner_installer_fail), BannerTone.WARNING)
         }
     }
 
+    fun downloadAndInstallUpdate(release: AppReleaseInfo) {
+        updateCheckJob?.cancel()
+        AppUpdateDownloadCoordinator.startDownload(getApplication(), release)
+    }
+
     fun installPackage(path: String) {
+        AppUpdateDownloadCoordinator.clearResultNotification(getApplication())
         if (!storageRepository.installApk(path)) {
             showBanner(AppStrings.get(R.string.banner_installer_fail), BannerTone.WARNING)
         }
@@ -424,19 +416,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun cancelUpdateDownload() {
-        val downloading = _updateState.value as? AppUpdateState.Downloading
-        val release = downloading?.release ?: activeDownloadRelease
-        updateDownloadCancelled = true
-        downloadGeneration++
-        activeDownloadRelease = null
-        updateJob?.cancel()
-        updateJob = null
-        if (release != null) {
-            _updateState.value = AppUpdateState.UpdateAvailable(release)
-        } else if (downloading != null) {
-            _updateState.value = AppUpdateState.Idle
-        }
-        showBanner(AppStrings.get(R.string.banner_update_cancelled), BannerTone.INFO)
+        updateCheckJob?.cancel()
+        AppUpdateDownloadCoordinator.cancelDownload(getApplication())
     }
 
     fun openExternalUrl(url: String) {
@@ -1062,7 +1043,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        updateJob?.cancel()
+        updateCheckJob?.cancel()
         networkCallback?.let { cb ->
             runCatching { connectivityManager?.unregisterNetworkCallback(cb) }
         }
