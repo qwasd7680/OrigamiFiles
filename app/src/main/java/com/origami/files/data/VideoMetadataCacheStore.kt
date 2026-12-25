@@ -101,7 +101,11 @@ class VideoMetadataCacheStore(private val dir: File) {
             if (missesFile.exists()) missesFile.forEachLine(Charsets.UTF_8) { line ->
                 val tab = line.lastIndexOf('\t')
                 if (tab <= 0) return@forEachLine
-                val key = line.substring(0, tab)
+                val raw = line.substring(0, tab)
+                    val key = if (raw.startsWith("v2:")) {
+                        runCatching { java.util.Base64.getDecoder().decode(raw.drop(3)).decodeToString() }
+                            .getOrNull() ?: return@forEachLine
+                    } else raw
                 val ts = line.substring(tab + 1).toLongOrNull() ?: return@forEachLine
                 if (nowMs - ts <= MISS_TTL_MS) out[key] = ts
             }
@@ -113,7 +117,9 @@ class VideoMetadataCacheStore(private val dir: File) {
         misses.entries.removeAll { nowMs - it.value > MISS_TTL_MS }
         runCatching {
             dir.mkdirs()
-            val text = misses.entries.joinToString("\n") { (k, v) -> "$k\t$v" }
+            val text = misses.entries.joinToString("\n") { (k, v) ->
+                "v2:${java.util.Base64.getEncoder().encodeToString(k.toByteArray())}\t$v"
+            }
             val tmp = File(dir, "_misses.tmp")
             tmp.writeText(text, Charsets.UTF_8)
             if (!tmp.renameTo(missesFile)) {

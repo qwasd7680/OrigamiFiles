@@ -234,7 +234,7 @@ object FileSorter {
             if (a.isDirectory && b.isDirectory) {
                 val c = when (field) {
                     SortField.DATE -> a.lastModifiedMs.compareTo(b.lastModifiedMs)
-                    SortField.SIZE -> a.sizeBytes.compareTo(b.sizeBytes)
+                    SortField.SIZE -> a.sizeBytes.compareTo(b.sizeBytes).takeIf { it != 0 } ?: naturalNameComparator.compare(a, b)
                     SortField.NAME, SortField.TYPE -> naturalNameComparator.compare(a, b)
                 }
                 return@Comparator if (ascending) c else -c

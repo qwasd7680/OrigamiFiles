@@ -176,7 +176,7 @@ fun MediaPreviewScreen(
     val tracks = state.tracks.ifEmpty { listOf(item) }
     val trackIndex = state.trackIndex.coerceIn(0, tracks.lastIndex)
 
-    var scrubbing by remember { mutableStateOf(false) }
+    var scrubbing by remember(item.path) { mutableStateOf(false) }
     var scrubFraction by remember { mutableFloatStateOf(0f) }
     var showLyricsFull by remember { mutableStateOf(false) }
     var showPlaylistSheet by remember { mutableStateOf(false) }
@@ -357,6 +357,7 @@ fun MediaPreviewScreen(
             val isLandscape = maxWidth > maxHeight
             // Ensure light status bar icons after every rotation
             LaunchedEffect(isLandscape) {
+                scrubbing = false
                 val window = view.context.findActivity()?.window
                 val controller = window?.let { WindowCompat.getInsetsController(it, view) }
                 if (controller != null) {

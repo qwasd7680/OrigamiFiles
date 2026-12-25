@@ -20,6 +20,9 @@ class PreviewCache(
     private val locks = Array(32) { Mutex() }
     private val maintenance = Mutex()
 
+    fun contains(file: File): Boolean = file.absoluteFile.toPath().normalize()
+        .startsWith(root.absoluteFile.toPath().normalize())
+
     fun target(source: String, path: String, name: String, size: Long, modified: Long): File {
         val key = "${source.length}:$source${path.length}:$path:$size:$modified"
         val digest = MessageDigest.getInstance("SHA-256").digest(key.toByteArray())

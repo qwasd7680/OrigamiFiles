@@ -1,5 +1,7 @@
 package com.origami.files.data
 
+import java.util.concurrent.TimeoutException
+import java.util.concurrent.Executors
 import com.origami.files.R
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.FileCategory
@@ -13,8 +15,8 @@ import java.util.concurrent.TimeUnit
 class RootRepository {
 
     companion object {
-        private val FULL_TIME_FORMAT = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
-        private val SHORT_DATE_FORMAT = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+        private val FULL_TIME_FORMAT get() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+        private val SHORT_DATE_FORMAT get() = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
 
         // Matches Toybox/BusyBox `ls -la --full-time` lines:
         // drwxr-xr-x  2 root root   4096 2026-12-20 12:34:56.000000000 +0800 dirname
@@ -39,6 +41,7 @@ class RootRepository {
             output: String,
             parentPath: String,
             showHidden: Boolean,
+            directoryLinks: Set<String> = emptySet(),
         ): List<FileItem> {
             val cleanParent = parentPath.trimEnd('/').ifEmpty { "/" }
             val result = mutableListOf<FileItem>()
@@ -86,7 +89,7 @@ class RootRepository {
                 if (displayName == "." || displayName == ".." || displayName.isEmpty()) continue
                 if (!showHidden && displayName.startsWith('.')) continue
 
-                val isDir = perms.startsWith('d') || (isSymlink && !displayName.contains('.'))
+                val isDir = perms.startsWith('d') || (isSymlink && displayName in directoryLinks)
                 val fullPath = if (cleanParent == "/") "/$displayName" else "$cleanParent/$displayName"
 
                 result.add(
@@ -107,32 +110,72 @@ class RootRepository {
     }
 
     suspend fun checkRootAccess(): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            val process = ProcessBuilder("su", "-c", "id").start()
-            val finished = process.waitFor(5, TimeUnit.SECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                return@runCatching false
-            }
-            val output = process.inputStream.bufferedReader().readText()
-            process.exitValue() == 0 && output.contains("uid=0")
-        }.getOrDefault(false)
+        execSuText("id", 5).getOrNull()?.contains("uid=0") == true
     }
 
-    private fun execSuText(command: String, timeoutSec: Long = 15): Result<String> = runCatching {
+    private fun runSu(
+        command: String,
+        timeoutSec: Long,
+        maxBytes: Int = 16 * 1024 * 1024,
+        input: ByteArray? = null,
+        timeoutMessage: Int = R.string.err_root_timeout,
+        failureMessage: Int? = null,
+    ): ByteArray {
+        val workers = Executors.newFixedThreadPool(3)
         val process = ProcessBuilder("su", "-c", command).start()
-        val stdout = process.inputStream.bufferedReader().readText()
-        val stderr = process.errorStream.bufferedReader().readText()
-        val finished = process.waitFor(timeoutSec, TimeUnit.SECONDS)
-        if (!finished) {
-            process.destroyForcibly()
-            error(AppStrings.get(R.string.err_root_timeout))
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSec)
+        fun remaining() = (deadline - System.nanoTime()).coerceAtLeast(1L)
+        try {
+            val output = workers.submit<ByteArray> {
+                process.inputStream.use { stream ->
+                    val out = ByteArrayOutputStream()
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val count = stream.read(buffer)
+                        if (count < 0) break
+                        if (count > maxBytes - out.size()) {
+                            process.destroyForcibly()
+                            error(AppStrings.get(R.string.err_preview_mem_limit, FileFormatters.formatBytes(maxBytes.toLong())))
+                        }
+                        out.write(buffer, 0, count)
+                    }
+                    out.toByteArray()
+                }
+            }
+            val errors = workers.submit<String> {
+                process.errorStream.bufferedReader().use { reader ->
+                    val buf = CharArray(4096)
+                    val message = StringBuilder()
+                    while (true) {
+                        val count = reader.read(buf)
+                        if (count < 0) break
+                        if (message.length < 8192) message.append(buf, 0, count)
+                    }
+                    message.toString()
+                }
+            }
+            val writer = workers.submit { process.outputStream.use { if (input != null) it.write(input) } }
+            if (!process.waitFor(remaining(), TimeUnit.NANOSECONDS)) throw TimeoutException()
+            val result = output.get(remaining(), TimeUnit.NANOSECONDS)
+            val stderr = errors.get(remaining(), TimeUnit.NANOSECONDS)
+            check(process.exitValue() == 0) {
+                stderr.ifBlank {
+                    failureMessage?.let { AppStrings.get(it) }
+                        ?: AppStrings.get(R.string.err_root_exit_code, process.exitValue())
+                }
+            }
+            writer.get(remaining(), TimeUnit.NANOSECONDS)
+            return result
+        } catch (_: TimeoutException) {
+            error(AppStrings.get(timeoutMessage))
+        } finally {
+            if (process.isAlive) process.destroyForcibly()
+            workers.shutdownNow()
         }
-        if (process.exitValue() != 0 && stdout.isBlank()) {
-            error(stderr.ifBlank { AppStrings.get(R.string.err_root_exit_code, process.exitValue()) })
-        }
-        stdout
     }
+
+    private fun execSuText(command: String, timeoutSec: Long = 15): Result<String> =
+        runCatching { runSu(command, timeoutSec).decodeToString() }
 
     suspend fun listDirectory(
         path: String,
@@ -143,8 +186,17 @@ class RootRepository {
     ): Result<List<FileItem>> = withContext(Dispatchers.IO) {
         val quoted = shellQuote(path)
         val outResult = execSuText("ls -la --full-time $quoted 2>/dev/null || ls -la $quoted")
-        outResult.map { out ->
-            val items = parseLsOutput(out, path, showHidden)
+        outResult.mapCatching { out ->
+            val initial = parseLsOutput(out, path, showHidden)
+            val links = initial.filter { it.permissions?.startsWith('l') == true }
+            val items = if (links.isEmpty()) initial else {
+                val script = links.mapIndexed { index, link ->
+                    "if [ -d ${shellQuote(link.path)} ]; then echo $index; fi"
+                }.joinToString("\n")
+                val dirs = execSuText(script).getOrThrow().lineSequence()
+                    .mapNotNull { it.toIntOrNull()?.let(links::getOrNull)?.name }.toSet()
+                parseLsOutput(out, path, showHidden, dirs)
+            }
             FileSorter.sort(items, sortField, sortAscending, smartNumericSort).items
         }
     }
@@ -154,83 +206,59 @@ class RootRepository {
         maxBytes: Int = 64 * 1024 * 1024,
     ): Result<ByteArray> = withContext(Dispatchers.IO) {
         runCatching {
-            val process = ProcessBuilder("su", "-c", "cat ${shellQuote(path)}").start()
-            try {
-                val out = ByteArrayOutputStream()
-                val buf = ByteArray(64 * 1024)
-                process.inputStream.use { input ->
-                    while (true) {
-                        val read = input.read(buf)
-                        if (read <= 0) break
-                        if (out.size() + read > maxBytes) {
-                            process.destroyForcibly()
-                            error(AppStrings.get(R.string.err_preview_mem_limit, FileFormatters.formatBytes(maxBytes.toLong())))
-                        }
-                        out.write(buf, 0, read)
-                    }
-                }
-                val finished = process.waitFor(20, TimeUnit.SECONDS)
-                if (!finished) {
-                    process.destroyForcibly()
-                    error(AppStrings.get(R.string.err_read_timeout))
-                }
-                if (process.exitValue() != 0) {
-                    val err = process.errorStream.bufferedReader().readText()
-                    error(err.ifBlank { AppStrings.get(R.string.err_root_read_failed) })
-                }
-                out.toByteArray()
-            } finally {
-                runCatching { process.destroy() }
-            }
+            runSu("cat ${shellQuote(path)}", 20, maxBytes,
+                timeoutMessage = R.string.err_read_timeout, failureMessage = R.string.err_root_read_failed)
         }
     }
 
-    suspend fun readTextFile(
-        path: String,
-        maxBytes: Int = 512 * 1024,
-    ): Result<TextPreview> = withContext(Dispatchers.IO) {
-        readFileBytes(path, maxBytes).mapCatching { bytes ->
-            bytes.inputStream().use { it.readTextPreview(maxBytes) }
+    suspend fun readTextFile(path: String, maxBytes: Int = 512 * 1024): Result<TextPreview> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                runSu("head -c ${maxBytes + 1} ${shellQuote(path)}", 20, maxBytes + 1,
+                    timeoutMessage = R.string.err_read_timeout, failureMessage = R.string.err_root_read_failed)
+                    .inputStream().readTextPreview(maxBytes)
+            }
         }
-    }
 
     suspend fun writeTextFile(path: String, content: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val process = ProcessBuilder("su", "-c", "cat > ${shellQuote(path)}").start()
-            process.outputStream.use { out ->
-                out.write(content.toByteArray(Charsets.UTF_8))
-                out.flush()
-            }
-            val finished = process.waitFor(15, TimeUnit.SECONDS)
-            if (!finished) {
-                process.destroyForcibly()
-                error(AppStrings.get(R.string.err_write_timeout))
-            }
-            if (process.exitValue() != 0) {
-                error(process.errorStream.bufferedReader().readText().ifBlank { AppStrings.get(R.string.err_write_failed) })
-            }
+            val bytes = content.toByteArray(Charsets.UTF_8)
+            val q = shellQuote(path)
+            // Keep the original file until stdin has been fully written and checked.
+            val script = """
+                set -e
+                [ -f $q ] && [ ! -L $q ] || exit 1
+                tmp=$(mktemp $q.origami.XXXXXX)
+                trap 'rm -f "${'$'}tmp"' EXIT
+                cp -p $q "${'$'}tmp"
+                cat > "${'$'}tmp"
+                [ "$(wc -c < "${'$'}tmp")" -eq ${bytes.size} ]
+                mv -f "${'$'}tmp" $q
+            """.trimIndent()
+            runSu(script, 15, input = bytes, timeoutMessage = R.string.err_write_timeout, failureMessage = R.string.err_write_failed)
+            Unit
         }
     }
 
     suspend fun createFolder(parentPath: String, name: String): Result<Unit> = withContext(Dispatchers.IO) {
         val target = if (parentPath == "/") "/$name" else "${parentPath.trimEnd('/')}/$name"
-        execSuText("mkdir -p ${shellQuote(target)}").map { }
+        execSuText("mkdir ${shellQuote(target)}").map { }
     }
 
     suspend fun createTextFile(parentPath: String, name: String): Result<Unit> = withContext(Dispatchers.IO) {
         val target = if (parentPath == "/") "/$name" else "${parentPath.trimEnd('/')}/$name"
-        execSuText("touch ${shellQuote(target)}").map { }
+        execSuText("[ ! -e ${shellQuote(target)} ] && [ ! -L ${shellQuote(target)} ] && (set -C; : > ${shellQuote(target)})").map { }
     }
 
     suspend fun rename(path: String, newName: String): Result<Unit> = withContext(Dispatchers.IO) {
         val parent = path.substringBeforeLast('/').ifEmpty { "/" }
         val dest = if (parent == "/") "/$newName" else "$parent/$newName"
-        execSuText("[ ! -e ${shellQuote(dest)} ] && mv ${shellQuote(path)} ${shellQuote(dest)}").map { }
+        execSuText("[ ! -e ${shellQuote(dest)} ] && [ ! -L ${shellQuote(dest)} ] && mv ${shellQuote(path)} ${shellQuote(dest)}").map { }
     }
 
     suspend fun exists(path: String): Boolean = withContext(Dispatchers.IO) {
         if (path.isBlank()) return@withContext false
-        execSuText("[ -e ${shellQuote(path)} ]").isSuccess
+        execSuText("[ -e ${shellQuote(path)} ] || [ -L ${shellQuote(path)} ]").isSuccess
     }
 
     suspend fun deletePaths(paths: List<String>): Result<Int> = withContext(Dispatchers.IO) {
@@ -239,7 +267,7 @@ class RootRepository {
             for (p in paths) {
                 if (p == "/" || p.isBlank()) continue
                 val q = shellQuote(p)
-                execSuText("rm -rf $q && [ ! -e $q ]").getOrThrow()
+                execSuText("rm -rf $q && [ ! -e $q ] && [ ! -L $q ]").getOrThrow()
                 count++
             }
             count
@@ -255,7 +283,7 @@ class RootRepository {
                         append("echo FAIL:$idx\n")
                     } else {
                         val q = shellQuote(p)
-                        append("rm -rf $q 2>/dev/null; if [ ! -e $q ]; then echo OK:$idx; else echo FAIL:$idx; fi\n")
+                        append("rm -rf $q 2>/dev/null; if [ ! -e $q ] && [ ! -L $q ]; then echo OK:$idx; else echo FAIL:$idx; fi\n")
                     }
                 }
             }
@@ -282,11 +310,18 @@ class RootRepository {
     suspend fun copyOrMove(paths: List<String>, destDir: String, isMove: Boolean): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val cmd = if (isMove) "mv" else "cp -r"
+                val cmd = if (isMove) "mv" else "cp -RP"
                 for (src in paths) {
-                    requireOutside(java.io.File(src), java.io.File(destDir))
+                    val source = shellQuote(src)
+                val destination = shellQuote(destDir)
+                require(!java.io.File(destDir).toPath().normalize().startsWith(java.io.File(src).toPath().normalize()))
                     val target = shellQuote(java.io.File(destDir, java.io.File(src).name).path)
-                    execSuText("[ ! -e $target ] && [ ! -L $target ] && $cmd ${shellQuote(src)} $target").getOrThrow()
+                    execSuText("""
+                    from=$(realpath $source) || exit 1
+                    dest=$(realpath $destination) || exit 1
+                    case "${'$'}dest/" in "${'$'}from/"*) exit 1;; esac
+                    [ ! -e $target ] && [ ! -L $target ] && $cmd $source $target
+                """.trimIndent()).getOrThrow()
                 }
             }
         }

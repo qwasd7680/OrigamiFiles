@@ -180,8 +180,10 @@ internal object XlsxParser {
         val colsEl = root.firstChildElement("cols")
         val widthByCol = mutableMapOf<Int, Float>()
         colsEl?.childElements("col")?.forEach { colEl ->
-            val minC = (colEl.attr("min")?.toIntOrNull() ?: 1) - 1
-            val maxC = (colEl.attr("max")?.toIntOrNull() ?: (minC + 1)) - 1
+            val first = colEl.attr("min")?.toIntOrNull() ?: 1
+            if (first !in 1..MAX_SHEET_COLS) return@forEach
+            val minC = first - 1
+            val maxC = (colEl.attr("max")?.toIntOrNull() ?: first).coerceIn(0, MAX_SHEET_COLS) - 1
             val widthChars = colEl.attr("width")?.toFloatOrNull() ?: return@forEach
             val widthDp = (widthChars * 8.2f + 16f).coerceIn(56f, 260f)
             for (c in minC..minOf(maxC, MAX_SHEET_COLS - 1)) {
@@ -193,7 +195,7 @@ internal object XlsxParser {
         val rowElements = sheetDataEl?.childElements("row").orEmpty()
         for ((fallbackRowIdx, rowEl) in rowElements.withIndex()) {
             val rowIdx = (rowEl.attr("r")?.toIntOrNull()?.minus(1)) ?: fallbackRowIdx
-            if (rowIdx >= MAX_SHEET_ROWS) {
+            if (rowIdx !in 0 until MAX_SHEET_ROWS) {
                 truncated = true
                 break
             }
@@ -261,7 +263,11 @@ internal object XlsxParser {
             if (parts.size != 2) return@mapNotNull null
             val s = OfficeXmlUtils.parseCellRef(parts[0]) ?: return@mapNotNull null
             val e = OfficeXmlUtils.parseCellRef(parts[1]) ?: return@mapNotNull null
-            MergedCellRange(s.first, s.second, e.first, e.second)
+            if (minOf(s.first, e.first) >= MAX_SHEET_ROWS || minOf(s.second, e.second) >= MAX_SHEET_COLS) return@mapNotNull null
+            MergedCellRange(
+                s.first.coerceAtMost(MAX_SHEET_ROWS - 1), s.second.coerceAtMost(MAX_SHEET_COLS - 1),
+                e.first.coerceAtMost(MAX_SHEET_ROWS - 1), e.second.coerceAtMost(MAX_SHEET_COLS - 1),
+            )
         }.orEmpty()
 
         val finalRowCount = maxRow.coerceAtMost(MAX_SHEET_ROWS)

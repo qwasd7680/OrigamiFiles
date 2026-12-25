@@ -114,6 +114,7 @@ enum class ClipboardMode {
 
 @Immutable
 data class ClipboardState(
+    val fromRoot: Boolean = false,
     val mode: ClipboardMode,
     val paths: List<String>,
 )

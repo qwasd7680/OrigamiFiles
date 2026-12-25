@@ -90,28 +90,43 @@ internal class StorageController(
         }
     }
 
+    fun toggleStorageScan() {
+        if (_isScanning.value) {
+            scanJob?.cancel()
+            scanJob = null
+            _isScanning.value = false
+        } else triggerStorageScan()
+    }
+
     fun triggerStorageScan() {
         if (_isScanning.value) return
         scanJob = scope.launch {
             deletedPathsDuringScan.clear()
             _isScanning.value = true
-            val started = System.nanoTime()
-            val rawResult = storageRepository.runQuickScan()
-            val elapsed = (System.nanoTime() - started) / 1_000_000L
-            if (elapsed < 900L) delay(900L - elapsed)
-            var result = rawResult
-            // Drain deletions that arrive while the previous batch is being filtered.
-            while (deletedPathsDuringScan.isNotEmpty()) {
-                val batch = deletedPathsDuringScan.toSet()
-                deletedPathsDuringScan.clear()
-                result = withContext(Dispatchers.Default) { StorageScanPruner.pruneNormalized(result, batch) }
+            try {
+                val started = System.nanoTime()
+                val rawResult = storageRepository.runQuickScan()
+                val elapsed = (System.nanoTime() - started) / 1_000_000L
+                if (elapsed < 900L) delay(900L - elapsed)
+                var result = rawResult
+                // Drain deletions that arrive while the previous batch is being filtered.
+                while (deletedPathsDuringScan.isNotEmpty()) {
+                    val batch = deletedPathsDuringScan.toSet()
+                    deletedPathsDuringScan.clear()
+                    result = withContext(Dispatchers.Default) { StorageScanPruner.pruneNormalized(result, batch) }
+                }
+                _scanResult.value = result
+                showBanner(
+                    AppStrings.get(R.string.banner_scan_done, result.largeFilesCount, result.tempFilesCount),
+                    BannerTone.SUCCESS,
+                )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showBanner(e.message ?: AppStrings.get(R.string.player_load_failed), BannerTone.ERROR)
+            } finally {
+                if (scanJob == coroutineContext[kotlinx.coroutines.Job]) _isScanning.value = false
             }
-            _scanResult.value = result
-            _isScanning.value = false
-            showBanner(
-                AppStrings.get(R.string.banner_scan_done, result.largeFilesCount, result.tempFilesCount),
-                BannerTone.SUCCESS,
-            )
         }
     }
 

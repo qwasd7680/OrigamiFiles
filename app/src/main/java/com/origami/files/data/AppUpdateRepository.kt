@@ -338,7 +338,7 @@ class AppUpdateRepository(private val context: Context) {
 
             val universal = apks.firstOrNull { asset ->
                 val lower = asset.name.lowercase()
-                lower.contains("universal") || lower.contains("all")
+                Regex("(^|[^a-z0-9])(universal|all)([^a-z0-9]|$)").containsMatchIn(lower)
             }
             if (universal != null) return universal
 
@@ -346,7 +346,7 @@ class AppUpdateRepository(private val context: Context) {
                 val lower = asset.name.lowercase()
                 !lower.contains("arm64") && !lower.contains("armeabi") && !lower.contains("x86")
             }
-            return nonAbiSpecific ?: apks.first()
+            return nonAbiSpecific
         }
 
         private fun mapToRelease(
@@ -392,7 +392,7 @@ class AppUpdateRepository(private val context: Context) {
             .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
             .readTimeout(READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
             .followRedirects(true)
-            .followSslRedirects(true)
+            .followSslRedirects(false)
             .build()
     }
 
@@ -401,7 +401,7 @@ class AppUpdateRepository(private val context: Context) {
             .connectTimeout(CONNECT_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
             .readTimeout(DOWNLOAD_READ_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
             .followRedirects(true)
-            .followSslRedirects(true)
+            .followSslRedirects(false)
             .build()
     }
 
@@ -541,6 +541,9 @@ class AppUpdateRepository(private val context: Context) {
 
                 if (isCancelled() || call.isCanceled()) {
                     throw CancellationException(AppStrings.get(R.string.err_download_cancelled))
+                }
+                check(totalBytes <= 0 || downloaded == totalBytes) {
+                    AppStrings.get(R.string.err_file_size_mismatch, asset.name)
                 }
                 if (targetFile.exists()) targetFile.delete()
                 if (!partFile.renameTo(targetFile)) {

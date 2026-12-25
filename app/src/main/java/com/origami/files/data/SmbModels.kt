@@ -135,6 +135,7 @@ object SmbPathUtils {
         path.replace('\\', '/')
             .split('/')
             .filter { it.isNotEmpty() && it != "." }
+            .onEach { require(it != "..") { "Invalid relative path" } }
             .joinToString("/")
 
     /**
@@ -252,7 +253,8 @@ object SmbPathUtils {
         val normalized = cleaned.replace('\\', '/')
         val parts = normalized.split('/').filter { it.isNotEmpty() }
         if (parts.isEmpty()) return null
-        val hostPort = parts.first()
+        val hostPort = parts.first().substringAfterLast('@')
+        if (hostPort.isBlank()) return null
         val host: String
         val port: Int?
         if (hostPort.startsWith("[")) {
@@ -279,10 +281,15 @@ object SmbPathUtils {
                 port = null
             }
         }
+        val segments = parts.drop(1).map { segment ->
+            val value = if ("://" in trimmed) WebDavRepository.percentDecodePath(segment) else segment
+            if (!validLeaf(value)) return null
+            value
+        }
         val share = if (protocol == RemoteProtocol.FTP || protocol == RemoteProtocol.SFTP || protocol == RemoteProtocol.WEBDAV) {
-            parts.drop(1).joinToString("/").takeIf { it.isNotBlank() }
+            segments.joinToString("/").takeIf { it.isNotBlank() }
         } else {
-            parts.getOrNull(1)?.takeIf { it.isNotBlank() }
+            segments.firstOrNull()?.takeIf { it.isNotBlank() }
         }
         return ParsedEndpoint(
             host = host,

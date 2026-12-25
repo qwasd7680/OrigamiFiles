@@ -156,6 +156,8 @@ internal class PlayerLibraryController(
         .stateIn(scope, SharingStarted.Eagerly, VideoCatalog.EMPTY)
 
     private var scanJob: Job? = null
+    private val queuedFolders = linkedMapOf<String, MediaLibraryFolder>()
+    private var rebuildJob: Job? = null
     private var tagBackfillJob: Job? = null
     private var connectivityJob: Job? = null
     private var networkDebounceJob: Job? = null
@@ -291,7 +293,15 @@ internal class PlayerLibraryController(
         forceResetSessions: Boolean = false,
     ) {
         if (!preferences.value.playerModeEnabled) return
-        if (!forceResetSessions && scanJob?.isActive == true) return
+        if (!forceResetSessions && scanJob?.isActive == true) {
+            if (autoScanUnindexedOnline) {
+                preferences.value.mediaLibraryFolders.forEach { folder ->
+                    val key = MediaLibraryFolderStore.normalizeKey(folder.path)
+                    if (key !in indexByFolder) queuedFolders[key] = folder
+                }
+            }
+            return
+        }
         val folders = preferences.value.mediaLibraryFolders
         val remoteFolders = folders.filter { it.isRemote && it.connectionId != null }
         if (remoteFolders.isEmpty()) return
@@ -540,6 +550,7 @@ internal class PlayerLibraryController(
     }
 
     fun cancelScan() {
+        queuedFolders.clear()
         connectivityJob?.cancel()
         connectivityJob = null
         scanJob?.cancel()
@@ -551,8 +562,11 @@ internal class PlayerLibraryController(
 
     private fun scanFolders(targets: List<MediaLibraryFolder>, showCompletionBanner: Boolean) {
         if (targets.isEmpty()) return
+        if (scanJob?.isActive == true) {
+            targets.forEach { queuedFolders[MediaLibraryFolderStore.normalizeKey(it.path)] = it }
+            return
+        }
         connectivityJob?.cancel()
-        scanJob?.cancel()
         tagBackfillJob?.cancel()
         scanJob = scope.launch {
             ensureDiskIndexLoaded()
@@ -729,7 +743,13 @@ internal class PlayerLibraryController(
                     BannerTone.ERROR,
                 )
             } finally {
-                _state.update { it.copy(scanProgress = PlayerScanProgress()) }
+                if (scanJob == coroutineContext[Job]) {
+                    scanJob = null
+                    _state.update { it.copy(scanProgress = PlayerScanProgress()) }
+                    val pending = queuedFolders.values.filter { it in preferences.value.mediaLibraryFolders }
+                    queuedFolders.clear()
+                    if (pending.isNotEmpty()) scanFolders(pending, showCompletionBanner = true)
+                }
             }
         }
     }
@@ -1020,97 +1040,103 @@ internal class PlayerLibraryController(
         val smartNumeric = prefs.smartNumericSort
         val offlineSnapshot = offlineServers.toSet()
 
-        val allVideos = mutableListOf<FileItem>()
-        val allMusic = mutableListOf<FileItem>()
-        val localVideos = mutableListOf<FileItem>()
-        val localMusic = mutableListOf<FileItem>()
-        val videoSidecars = mutableListOf<FileItem>()
-        val videosByFolder = mutableMapOf<String, List<FileItem>>()
-        val musicByFolder = mutableMapOf<String, List<FileItem>>()
-        val counts = mutableMapOf<String, Pair<Int, Int>>()
-        val offlineFolderKeys = mutableSetOf<String>()
+        val snapshot = LinkedHashMap(indexByFolder)
+        rebuildJob?.cancel()
+        rebuildJob = scope.launch(Dispatchers.Default) {
+            val allVideos = mutableListOf<FileItem>()
+            val allMusic = mutableListOf<FileItem>()
+            val localVideos = mutableListOf<FileItem>()
+            val localMusic = mutableListOf<FileItem>()
+            val videoSidecars = mutableListOf<FileItem>()
+            val videosByFolder = mutableMapOf<String, List<FileItem>>()
+            val musicByFolder = mutableMapOf<String, List<FileItem>>()
+            val counts = mutableMapOf<String, Pair<Int, Int>>()
+            val offlineFolderKeys = mutableSetOf<String>()
 
-        for (folder in folders) {
-            val key = MediaLibraryFolderStore.normalizeKey(folder.path)
-            if (folder.isRemote && folder.connectionId in offlineSnapshot) {
-                // Hide all videos and songs from disconnected SMB/remote servers immediately
-                offlineFolderKeys.add(key)
-                videosByFolder[key] = emptyList()
-                musicByFolder[key] = emptyList()
-                counts[key] = 0 to 0
-                continue
-            }
-            val raw = indexByFolder[key].orEmpty()
-
-            val vids = if (folder.matchesVideo()) {
-                raw.filterTo(videoSidecars) { !it.isDirectory && it.category != FileCategory.VIDEO && it.category != FileCategory.AUDIO }
-                FileSorter.sort(
-                    raw.filter { !it.isDirectory && it.category == FileCategory.VIDEO },
-                    SortField.NAME,
-                    ascending = true,
-                    smartNumericSort = smartNumeric,
-                ).items
-            } else emptyList()
-
-            val auds = if (folder.matchesMusic()) {
-                val baseAuds = raw.filter { item ->
-                    !item.isDirectory && item.category == FileCategory.AUDIO &&
-                        (folder.isRemote || !filterShort || !PlayerMediaRules.isLikelyJunkLocalAudio(item))
+            for (folder in folders) {
+                val key = MediaLibraryFolderStore.normalizeKey(folder.path)
+                if (folder.isRemote && folder.connectionId in offlineSnapshot) {
+                    // Hide all videos and songs from disconnected SMB/remote servers immediately
+                    offlineFolderKeys.add(key)
+                    videosByFolder[key] = emptyList()
+                    musicByFolder[key] = emptyList()
+                    counts[key] = 0 to 0
+                    continue
                 }
-                FileSorter.sort(
-                    baseAuds,
-                    SortField.NAME,
-                    ascending = true,
-                    smartNumericSort = smartNumeric,
-                ).items
-            } else emptyList()
+                val raw = snapshot[key].orEmpty()
 
-            videosByFolder[key] = vids
-            musicByFolder[key] = auds
-            counts[key] = vids.size to auds.size
-            allVideos += vids
-            allMusic += auds
-            if (!folder.isRemote) {
-                localVideos += vids
-                localMusic += auds
-            }
-        }
+                val vids = if (folder.matchesVideo()) {
+                    raw.filterTo(videoSidecars) { !it.isDirectory && it.category != FileCategory.VIDEO && it.category != FileCategory.AUDIO }
+                    FileSorter.sort(
+                        raw.filter { !it.isDirectory && it.category == FileCategory.VIDEO },
+                        SortField.NAME,
+                        ascending = true,
+                        smartNumericSort = smartNumeric,
+                    ).items
+                } else emptyList()
 
-        val dedupVideos = allVideos.distinctBy { it.path }
-        val dedupMusic = allMusic.distinctBy { it.path }
-        val dedupLocalVideos = localVideos.distinctBy { it.path }
-        val dedupLocalMusic = localMusic.distinctBy { it.path }
+                val auds = if (folder.matchesMusic()) {
+                    val baseAuds = raw.filter { item ->
+                        !item.isDirectory && item.category == FileCategory.AUDIO &&
+                            (folder.isRemote || !filterShort || !PlayerMediaRules.isLikelyJunkLocalAudio(item))
+                    }
+                    FileSorter.sort(
+                        baseAuds,
+                        SortField.NAME,
+                        ascending = true,
+                        smartNumericSort = smartNumeric,
+                    ).items
+                } else emptyList()
 
-        _state.update { cur ->
-            val vSource = if (cur.videoBrowse.selectedSourceKey in offlineFolderKeys) {
-                PlayerBrowseState.SOURCE_ALL
-            } else {
-                cur.videoBrowse.selectedSourceKey
+                videosByFolder[key] = vids
+                musicByFolder[key] = auds
+                counts[key] = vids.size to auds.size
+                allVideos += vids
+                allMusic += auds
+                if (!folder.isRemote) {
+                    localVideos += vids
+                    localMusic += auds
+                }
             }
-            val mSource = if (cur.musicBrowse.selectedSourceKey in offlineFolderKeys) {
-                PlayerBrowseState.SOURCE_ALL
-            } else {
-                cur.musicBrowse.selectedSourceKey
+
+            val dedupVideos = allVideos.distinctBy { it.path }
+            val dedupMusic = allMusic.distinctBy { it.path }
+            val dedupLocalVideos = localVideos.distinctBy { it.path }
+            val dedupLocalMusic = localMusic.distinctBy { it.path }
+
+            ensureActive()
+            _state.update { cur ->
+                ensureActive()
+                val vSource = if (cur.videoBrowse.selectedSourceKey in offlineFolderKeys) {
+                    PlayerBrowseState.SOURCE_ALL
+                } else {
+                    cur.videoBrowse.selectedSourceKey
+                }
+                val mSource = if (cur.musicBrowse.selectedSourceKey in offlineFolderKeys) {
+                    PlayerBrowseState.SOURCE_ALL
+                } else {
+                    cur.musicBrowse.selectedSourceKey
+                }
+                val visibleVideos = when (vSource) {
+                    PlayerBrowseState.SOURCE_ALL -> dedupVideos
+                    PlayerBrowseState.SOURCE_LOCAL -> dedupLocalVideos
+                    else -> videosByFolder[vSource].orEmpty()
+                }
+                val visibleMusic = when (mSource) {
+                    PlayerBrowseState.SOURCE_ALL -> dedupMusic
+                    PlayerBrowseState.SOURCE_LOCAL -> dedupLocalMusic
+                    else -> musicByFolder[mSource].orEmpty()
+                }
+                cur.copy(
+                    allVideos = dedupVideos,
+                    videoSidecars = videoSidecars.distinctBy { it.path },
+                    allMusic = dedupMusic,
+                    folderCounts = counts,
+                    offlineServerIds = offlineSnapshot,
+                    videoBrowse = cur.videoBrowse.copy(selectedSourceKey = vSource, visibleItems = visibleVideos),
+                    musicBrowse = cur.musicBrowse.copy(selectedSourceKey = mSource, visibleItems = visibleMusic),
+                )
             }
-            val visibleVideos = when (vSource) {
-                PlayerBrowseState.SOURCE_ALL -> dedupVideos
-                PlayerBrowseState.SOURCE_LOCAL -> dedupLocalVideos
-                else -> videosByFolder[vSource].orEmpty()
-            }
-            val visibleMusic = when (mSource) {
-                PlayerBrowseState.SOURCE_ALL -> dedupMusic
-                PlayerBrowseState.SOURCE_LOCAL -> dedupLocalMusic
-                else -> musicByFolder[mSource].orEmpty()
-            }
-            cur.copy(
-                allVideos = dedupVideos,
-                videoSidecars = videoSidecars.distinctBy { it.path },
-                allMusic = dedupMusic,
-                folderCounts = counts,
-                offlineServerIds = offlineSnapshot,
-                videoBrowse = cur.videoBrowse.copy(selectedSourceKey = vSource, visibleItems = visibleVideos),
-                musicBrowse = cur.musicBrowse.copy(selectedSourceKey = mSource, visibleItems = visibleMusic),
-            )
         }
     }
 
@@ -1363,6 +1389,7 @@ internal class PlayerLibraryController(
                     ).map { list -> list.filter { it.isDirectory } }
                 }
             }
+            ensureActive()
             result.onSuccess { dirs ->
                 if (cur.isRemote) {
                     cur.selectedServer?.id?.let { reportRemoteSuccess(it) }

@@ -196,7 +196,8 @@ class MainActivity : ComponentActivity() {
                 }
                 startActivity(intent)
             }.onFailure {
-                startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                runCatching { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+                    .onFailure { viewModel.showBanner(getString(R.string.storage_settings_unavailable)) }
             }
         }
     }

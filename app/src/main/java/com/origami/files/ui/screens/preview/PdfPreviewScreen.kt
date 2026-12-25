@@ -1,5 +1,7 @@
 package com.origami.files.ui.screens.preview
 
+import kotlin.math.roundToInt
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import com.origami.files.R
 import com.origami.files.i18n.AppStrings
@@ -90,10 +92,17 @@ fun PdfPreviewScreen(
 
     var scale by remember(pageIndex) { mutableFloatStateOf(1f) }
     var offset by remember(pageIndex) { mutableStateOf(Offset.Zero) }
+    var viewport by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
     val transformState = rememberTransformableState { zoomChange, panChange, _ ->
         val next = (scale * zoomChange).coerceIn(1f, 4f)
         scale = next
-        offset = if (next > 1f) offset + panChange else Offset.Zero
+        val bmp = pageBitmap
+        if (bmp != null) {
+            val fit = minOf(viewport.width.toFloat() / bmp.width, viewport.height.toFloat() / bmp.height)
+            val x = ((bmp.width * fit * next - viewport.width) / 2f).coerceAtLeast(0f)
+            val y = ((bmp.height * fit * next - viewport.height) / 2f).coerceAtLeast(0f)
+            offset = Offset((offset.x + panChange.x).coerceIn(-x, x), (offset.y + panChange.y).coerceIn(-y, y))
+        }
     }
 
     // A single worker owns the renderer and closes pages before rendering the next request.
@@ -128,7 +137,10 @@ fun PdfPreviewScreen(
                         val bitmap = cache.get(index) ?: pdf.openPage(index).use { page ->
                             val width = page.width.coerceAtLeast(1)
                             val height = page.height.coerceAtLeast(1)
-                            val scaleFactor = minOf((width * 2f).coerceIn(720f, 1800f) / width, 3000f / height)
+                            val scaleFactor = minOf(
+                            (width * 2f).coerceIn(720f, 1800f) / width, 3000f / height,
+                            kotlin.math.sqrt(3_900_000f / width / height),
+                        )
                             val bmp = createBitmap(
                                 (width * scaleFactor).toInt().coerceAtLeast(1),
                                 (height * scaleFactor).toInt().coerceAtLeast(1),
@@ -196,6 +208,7 @@ fun PdfPreviewScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(vertical = AppSpace.space72, horizontal = AppSpace.space12)
+                        .onSizeChanged { viewport = it; offset = Offset.Zero }
                         .pointerInput(pageIndex) {
                             detectTapGestures(
                                 onDoubleTap = {
@@ -295,7 +308,7 @@ fun PdfPreviewScreen(
                     }
                     Slider(
                         value = pageIndex.toFloat(),
-                        onValueChange = { pageIndex = it.toInt().coerceIn(0, pageCount - 1) },
+                        onValueChange = { pageIndex = it.roundToInt().coerceIn(0, pageCount - 1) },
                         valueRange = 0f..(pageCount - 1).toFloat(),
                         modifier = Modifier.weight(1f),
                     )

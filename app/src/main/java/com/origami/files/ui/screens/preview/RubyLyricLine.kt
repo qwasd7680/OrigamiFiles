@@ -1,5 +1,9 @@
 package com.origami.files.ui.screens.preview
 
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
@@ -413,7 +417,17 @@ internal fun RubyLyricLineText(
                             topLeft = Offset(p.slotX + item.mainOffsetX, p.mainTopY),
                         )
                     } else {
-                        for (run in item.timedRuns) {
+                        // Keep untimed punctuation and gaps visible underneath the animated runs.
+                    val origin = Offset(p.slotX + item.mainOffsetX, p.mainTopY)
+                    val mask = Path()
+                    for (run in item.timedRuns) {
+                        val left = origin.x + run.localX
+                        mask.addRect(Rect(left, origin.y, left + run.width, origin.y + run.height))
+                    }
+                    clipPath(mask, ClipOp.Difference) {
+                        drawText(item.mainLayout, color = inactiveColor, topLeft = origin)
+                    }
+                    for (run in item.timedRuns) {
                             drawRubyTimedRun(
                                 run = run,
                                 drawTopLeft = Offset(p.slotX + item.mainOffsetX + run.localX, p.mainTopY),

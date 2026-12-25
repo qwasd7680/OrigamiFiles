@@ -149,13 +149,17 @@ fun ApkToolkitScreen(
     var showKeystoreSheet by remember { mutableStateOf(false) }
 
     var running by remember { mutableStateOf(false) }
-    var actionError by remember { mutableStateOf<String?>(null) }
-    var lastOutcome by remember { mutableStateOf<Pair<ApkToolkitTool, ApkToolOutcome>?>(null) }
+    var actionError by remember(item.path) { mutableStateOf<String?>(null) }
+    var lastOutcome by remember(item.path) { mutableStateOf<Pair<ApkToolkitTool, ApkToolOutcome>?>(null) }
 
     LaunchedEffect(item.path) {
         loading = true
         loadError = null
-        signingProfiles = keystoreManager.listProfiles()
+        signingProfiles = runCatching { keystoreManager.listProfiles() }.getOrElse {
+            loadError = it.message ?: "Cannot load signing keys"
+            loading = false
+            return@LaunchedEffect
+        }
         prepareLocalApk()
             .onSuccess { (prepared, targetDir) ->
                 resolvedItem = prepared
@@ -178,35 +182,42 @@ fun ApkToolkitScreen(
         }
     }
 
-    val selectedProfile = signingProfiles.firstOrNull { it.id == selectedProfileId } ?: signingProfiles.firstOrNull()
+    val selectedProfile = signingProfiles.firstOrNull { it.id == selectedProfileId }
 
     fun executeTool(
         tool: ApkToolkitTool,
         suffix: String,
         block: suspend (inputApk: File, outApk: File, key: com.origami.files.data.apk.LoadedSigningKey) -> Result<ApkToolOutcome>,
     ) {
+        if (running) return
         val dir = outputDir ?: return
         val inputApk = File(resolvedItem.path)
+        running = true
         scope.launch {
-            running = true
-            actionError = null
-            lastOutcome = null
-            val keyRes = keystoreManager.loadSigningKey(selectedProfileId)
-            val signingKey = keyRes.getOrElse { err ->
-                actionError = err.message ?: "Failed to load signing key"
+            try {
+                actionError = null
+                lastOutcome = null
+                val keyRes = keystoreManager.loadSigningKey(selectedProfileId)
+                val signingKey = keyRes.getOrElse { err ->
+                    actionError = err.message ?: "Failed to load signing key"
+                    return@launch
+                }
+                val outApk = ApkSigningAndOptimizeEngine.buildOutputFile(dir, item.name, suffix)
+                block(inputApk, outApk, signingKey)
+                    .onSuccess { outcome ->
+                        lastOutcome = tool to outcome
+                        onOutputCreated(outcome.outputFile)
+                    }
+                    .onFailure { err ->
+                        actionError = err.message ?: "Operation failed"
+                    }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                actionError = e.message
+            } finally {
                 running = false
-                return@launch
             }
-            val outApk = ApkSigningAndOptimizeEngine.buildOutputFile(dir, item.name, suffix)
-            block(inputApk, outApk, signingKey)
-                .onSuccess { outcome ->
-                    lastOutcome = tool to outcome
-                    onOutputCreated(outcome.outputFile)
-                }
-                .onFailure { err ->
-                    actionError = err.message ?: "Operation failed"
-                }
-            running = false
         }
     }
 
@@ -428,9 +439,9 @@ fun ApkToolkitScreen(
                             error = actionError,
                             outcome = lastOutcome?.takeIf { it.first == ApkToolkitTool.XML_TRANSLATE }?.second,
                             onManageKeys = { showKeystoreSheet = true },
-                            onSave = { qualifier, edits ->
+                            onSave = { edits ->
                                 executeTool(ApkToolkitTool.XML_TRANSLATE, "translated") { inp, out, key ->
-                                    ApkXmlEditorEngine.applyStringTranslations(inp, out, key, qualifier, edits)
+                                    ApkXmlEditorEngine.applyTranslations(inp, out, key, edits)
                                 }
                             },
                             onInstallOutput = onInstallOutput,
@@ -462,7 +473,7 @@ fun ApkToolkitScreen(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(currentSurfaceColor(SurfaceLevel.PAGE).copy(alpha = 0.78f))
-                                .clickable(enabled = false) {},
+                                .clickable {},
                             contentAlignment = Alignment.Center,
                         ) {
                             DashboardCard(padding = PaddingValues(AppSpace.space20)) {
@@ -732,7 +743,7 @@ private fun SignToolPanel(
     var v1 by remember { mutableStateOf(true) }
     var v2 by remember { mutableStateOf(true) }
     var v3 by remember { mutableStateOf(true) }
-    var pageAlign by remember { mutableIntStateOf(4096) }
+    var pageAlign by remember { mutableIntStateOf(16384) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -819,7 +830,7 @@ private fun OptimizeToolPanel(
     var selectedAbis by remember(profile.abis) { mutableStateOf(profile.abis.toSet()) }
     var recompress by remember { mutableStateOf(true) }
     var stripMeta by remember { mutableStateOf(true) }
-    var pageAlign by remember { mutableIntStateOf(4096) }
+    var pageAlign by remember { mutableIntStateOf(16384) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1305,7 +1316,7 @@ private fun XmlTranslateToolPanel(
     error: String?,
     outcome: ApkToolOutcome?,
     onManageKeys: () -> Unit,
-    onSave: (targetQualifier: String, edits: Map<Int, String>) -> Unit,
+    onSave: (edits: Map<String, Map<Int, String>>) -> Unit,
     onInstallOutput: (File) -> Unit,
     onAnalyzeOutput: (File) -> Unit,
     onLocateOutput: (File) -> Unit,
@@ -1521,7 +1532,7 @@ private fun XmlTranslateToolPanel(
             }
         }
 
-        if (currentLocaleEdits.isNotEmpty()) {
+        if (editsByKey.isNotEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1530,7 +1541,10 @@ private fun XmlTranslateToolPanel(
             ) {
                 Button(
                     enabled = !running,
-                    onClick = { onSave(selectedQualifier, currentLocaleEdits) },
+                    onClick = {
+                        onSave(editsByKey.entries.groupBy { it.key.first }
+                            .mapValues { (_, rows) -> rows.associate { it.key.second to it.value } })
+                    },
                     shape = AppShapes.Full,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1538,7 +1552,7 @@ private fun XmlTranslateToolPanel(
                 ) {
                     Icon(Icons.Rounded.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(AppSpace.space6))
-                    Text(stringResource(R.string.apk_toolkit_tr_save, currentLocaleEdits.size))
+                    Text(stringResource(R.string.apk_toolkit_tr_save, editsByKey.size))
                 }
             }
         }
@@ -1625,9 +1639,9 @@ private fun XmlTranslateToolPanel(
             },
             confirmButton = {
                 TextButton(
-                    enabled = newQual.trim().isNotEmpty(),
+                    enabled = newQual.trim().isNotEmpty() && runCatching { ApkXmlEditorEngine.parseTargetResConfig(newQual) }.isSuccess,
                     onClick = {
-                        val cleaned = newQual.trim().removePrefix("-")
+                        val cleaned = ApkXmlEditorEngine.normalizeResourceQualifier(newQual)
                         if (cleaned.isNotEmpty()) {
                             if (cleaned !in qualifiers) qualifiers = qualifiers + cleaned
                             selectedQualifier = cleaned
@@ -1677,7 +1691,8 @@ private fun XmlBatchReplaceToolPanel(
     var includeResXml by remember { mutableStateOf(true) }
     var includeManifest by remember { mutableStateOf(false) }
 
-    var previewLoading by remember { mutableStateOf(false) }
+    var previewJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val previewLoading = previewJob != null
     var previewError by remember { mutableStateOf<String?>(null) }
     var preview by remember { mutableStateOf<ApkBatchReplacePreview?>(null) }
 
@@ -1690,6 +1705,14 @@ private fun XmlBatchReplaceToolPanel(
         includeResXml = includeResXml,
         includeManifest = includeManifest,
     )
+
+    val options = currentOpts()
+    LaunchedEffect(apkFile.path, options) {
+        previewJob?.cancel()
+        previewJob = null
+        preview = null
+        previewError = null
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1764,13 +1787,17 @@ private fun XmlBatchReplaceToolPanel(
                         FilledTonalButton(
                             enabled = !running && !previewLoading && findText.isNotEmpty() && (includeArsc || includeResXml || includeManifest),
                             onClick = {
-                                scope.launch {
-                                    previewLoading = true
-                                    previewError = null
-                                    ApkXmlEditorEngine.previewBatchReplace(apkFile, currentOpts())
-                                        .onSuccess { preview = it }
-                                        .onFailure { previewError = it.message }
-                                    previewLoading = false
+                                if (previewJob == null) {
+                                    previewJob = scope.launch {
+                                        previewError = null
+                                        try {
+                                            ApkXmlEditorEngine.previewBatchReplace(apkFile, options)
+                                                .onSuccess { if (options == currentOpts()) preview = it }
+                                                .onFailure { if (options == currentOpts()) previewError = it.message }
+                                        } finally {
+                                            if (previewJob === coroutineContext[kotlinx.coroutines.Job]) previewJob = null
+                                        }
+                                    }
                                 }
                             },
                             shape = AppShapes.Full,

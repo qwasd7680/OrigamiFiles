@@ -655,18 +655,18 @@ internal fun VideoScrapeSettingsSheet(
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var enabled by remember(config) { mutableStateOf(config.enabled) }
-    var tmdbKey by remember(config) { mutableStateOf(config.tmdbApiKey) }
+    var enabled by remember { mutableStateOf(config.enabled) }
+    var tmdbKey by remember { mutableStateOf(config.tmdbApiKey) }
     var showKey by remember { mutableStateOf(false) }
-    var apiBase by remember(config) { mutableStateOf(config.tmdbApiBaseUrl) }
-    var imgBase by remember(config) { mutableStateOf(config.tmdbImageBaseUrl) }
-    var showProxyFields by remember(config) {
+    var apiBase by remember { mutableStateOf(config.tmdbApiBaseUrl) }
+    var imgBase by remember { mutableStateOf(config.tmdbImageBaseUrl) }
+    var showProxyFields by remember {
         mutableStateOf(config.tmdbApiBaseUrl.isNotBlank() || config.tmdbImageBaseUrl.isNotBlank())
     }
-    var bangumiEnabled by remember(config) { mutableStateOf(config.bangumiEnabled) }
-    var tvmazeEnabled by remember(config) { mutableStateOf(config.tvmazeEnabled) }
-    var localNfoEnabled by remember(config) { mutableStateOf(config.localNfoEnabled) }
-    var language by remember(config) { mutableStateOf(config.language) }
+    var bangumiEnabled by remember { mutableStateOf(config.bangumiEnabled) }
+    var tvmazeEnabled by remember { mutableStateOf(config.tvmazeEnabled) }
+    var localNfoEnabled by remember { mutableStateOf(config.localNfoEnabled) }
+    var language by remember { mutableStateOf(config.language) }
 
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<Pair<Boolean, String>?>(null) }

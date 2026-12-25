@@ -352,10 +352,10 @@ class OnlineLyricsMatcher(context: Context) {
         val durationSec = targetDurationMs?.takeIf { it > 0L }?.let { (it / 1000L).toInt() }
 
         val rawCandidates = coroutineScope {
-            val lrcDef = async { runCatching { searchLrcLib(cleanQuery, targetTitle, targetArtist, targetAlbum, durationSec) }.getOrDefault(emptyList()) }
-            val neDef = async { runCatching { searchNetease(cleanQuery, targetTitle, targetArtist, targetAlbum, durationSec) }.getOrDefault(emptyList()) }
+            val lrcDef = async { catchingUnlessCancelled { searchLrcLib(cleanQuery, targetTitle, targetArtist, targetAlbum, durationSec) }.getOrDefault(emptyList()) }
+            val neDef = async { catchingUnlessCancelled { searchNetease(cleanQuery, targetTitle, targetArtist, targetAlbum, durationSec) }.getOrDefault(emptyList()) }
             val lsDef = async {
-                runCatching {
+                catchingUnlessCancelled {
                     lrcShareClient.search(
                         query = cleanQuery,
                         targetTitle = targetTitle,
@@ -458,7 +458,7 @@ class OnlineLyricsMatcher(context: Context) {
         val hits = httpClient.newCall(searchReq).execute().use { resp ->
             if (!resp.isSuccessful) return emptyList()
             val body = resp.body?.string().orEmpty()
-            val root = runCatching { JSONObject(body) }.getOrNull() ?: return emptyList()
+            val root = catchingUnlessCancelled { JSONObject(body) }.getOrNull() ?: return emptyList()
             val songs = root.optJSONObject("result")?.optJSONArray("songs") ?: return emptyList()
             val list = mutableListOf<SongHit>()
             for (i in 0 until minOf(songs.length(), 6)) {
@@ -504,7 +504,7 @@ class OnlineLyricsMatcher(context: Context) {
                 async {
                     val neCandidates = mutableListOf<OnlineLyricCandidate>()
                     val neDef = async {
-                        runCatching {
+                        catchingUnlessCancelled {
                             val lyricUrl = "https://music.163.com/api/song/lyric?id=${hit.id}&lv=-1&tv=-1&rv=-1&yv=-1"
                             val lReq = Request.Builder()
                                 .url(lyricUrl)
@@ -514,9 +514,9 @@ class OnlineLyricsMatcher(context: Context) {
                             httpClient.newCall(lReq).execute().use { lResp ->
                                 if (!lResp.isSuccessful) return@use null
                                 val root = JSONObject(lResp.body?.string().orEmpty())
-                                val lrcText = root.optJSONObject("lrc")?.optString("lyric")?.takeIf { it.isNotBlank() }
-                                val tLrcText = root.optJSONObject("tlyric")?.optString("lyric")?.takeIf { it.isNotBlank() }
-                                val romaLrcText = root.optJSONObject("romalrc")?.optString("lyric")?.takeIf { it.isNotBlank() }
+                                val lrcText = root.optJSONObject("lrc")?.optString("lyric")?.takeIf { it.isNotBlank() && it != "null" }
+                                val tLrcText = root.optJSONObject("tlyric")?.optString("lyric")?.takeIf { it.isNotBlank() && it != "null" }
+                                val romaLrcText = root.optJSONObject("romalrc")?.optString("lyric")?.takeIf { it.isNotBlank() && it != "null" }
                                 val yrcText = root.optJSONObject("yrc")?.optString("lyric")?.takeIf { it.isNotBlank() && it.contains(Regex("""\[\d+,\d+]""")) }
                                 if (lrcText == null && yrcText == null) return@use null
                                 arrayOf(lrcText, tLrcText, yrcText, romaLrcText)
@@ -524,7 +524,7 @@ class OnlineLyricsMatcher(context: Context) {
                         }.getOrNull()
                     }
                     val amllDef = async {
-                        runCatching {
+                        catchingUnlessCancelled {
                             val metaScore = LyricsMatchScorer.scoreCandidate(
                                 targetTitle = targetTitle,
                                 targetArtist = targetArtist,
@@ -537,7 +537,7 @@ class OnlineLyricsMatcher(context: Context) {
                                 hasSynced = false,
                                 hasTranslation = false,
                             )
-                            if (metaScore < 30) return@runCatching null
+                            if (metaScore < 30) return@catchingUnlessCancelled null
                             val ttmlUrl = "https://cdn.jsdelivr.net/gh/amll-dev/amll-ttml-db@main/ncm-lyrics/${hit.id}.ttml"
                             val req = Request.Builder()
                                 .url(ttmlUrl)

@@ -272,6 +272,11 @@ class WebDavRepositoryTest {
                         serveWithRange(ex, bytes)
                     }
                     "PUT" -> {
+                        if (ex.requestHeaders.getFirst("If-None-Match") == "*" && storedFiles.containsKey(path)) {
+                            ex.sendResponseHeaders(412, -1)
+                            ex.close()
+                            return@createContext
+                        }
                         val uploaded = ex.requestBody.readBytes()
                         storedFiles[path] = uploaded
                         ex.sendResponseHeaders(201, -1)
@@ -323,6 +328,10 @@ class WebDavRepositoryTest {
             assertEquals(RemoteProtocol.WEBDAV, visible[0].remoteProtocol)
             assertEquals("webdav://test-dav/hello.txt", visible[1].path)
 
+            assertTrue(repo.createTextFile(cfg, "", "hello.txt").isFailure)
+            val partial = repo.readTextInMemory(cfg.id, "hello.txt", 5).getOrThrow()
+            assertTrue(partial.text.startsWith("01234"))
+            assertFalse(partial.editable)
             val content = repo.readFileBytesInMemory(cfg.id, "hello.txt").getOrThrow()
             assertEquals("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ", content.decodeToString())
 
@@ -404,6 +413,7 @@ class WebDavRepositoryTest {
         val realm = "DigestDAV"
         val nonce = "abc123nonce"
         val challengeCount = AtomicInteger(0)
+        val earlyBasic = AtomicInteger(0)
 
         fun md5(s: String): String = MessageDigest.getInstance("MD5")
             .digest(s.toByteArray(Charsets.UTF_8))
@@ -412,6 +422,13 @@ class WebDavRepositoryTest {
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
             createContext("/") { ex ->
                 val auth = ex.requestHeaders.getFirst("Authorization")
+                if (auth?.startsWith("Basic ") == true) earlyBasic.incrementAndGet()
+                if (ex.requestURI.path.endsWith("/redirect")) {
+                    ex.responseHeaders.add("Location", "/dav/secret.txt")
+                    ex.sendResponseHeaders(302, -1)
+                    ex.close()
+                    return@createContext
+                }
                 if (auth == null || !auth.startsWith("Digest ")) {
                     challengeCount.incrementAndGet()
                     ex.responseHeaders.add(
@@ -452,7 +469,8 @@ class WebDavRepositoryTest {
         repo.registerConfigs(listOf(cfg))
 
         try {
-            val first = repo.readFileBytesInMemory(cfg.id, "secret.txt").getOrThrow()
+            val first = repo.readFileBytesInMemory(cfg.id, "redirect").getOrThrow()
+            assertEquals(0, earlyBasic.get())
             assertEquals("digest-ok", first.decodeToString())
             assertEquals(1, challengeCount.get())
 
@@ -491,4 +509,36 @@ class WebDavRepositoryTest {
             ex.responseBody.use { it.write(bytes) }
         }
     }
+
+    @Test fun encodedDelimitersRemainPartOfTheResourceName() {
+        val xml = """<multistatus xmlns="DAV:"><response><href>/dav/C%23/What%3F%20%231.txt</href>
+            <propstat><prop><getcontentlength>10</getcontentlength></prop></propstat>
+            </response></multistatus>"""
+        val items = WebDavRepository.parsePropfindXml(xml.toByteArray(), setOf("/dav/C%23/"))
+        assertEquals("What? #1.txt", items.single().name)
+    }
+
+
+    @Test fun manualDownloadCancellationDoesNotReturnSuccess() = runTest {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { exchange ->
+                exchange.sendResponseHeaders(200, 8)
+                exchange.responseBody.use { it.write("original".toByteArray()) }
+            }
+            start()
+        }
+        val target = java.io.File.createTempFile("download", ".tmp")
+        val repo = WebDavRepository()
+        val config = SmbConnectionConfig(id = "cancel", name = "cancel", host = "127.0.0.1",
+            port = server.address.port, shareName = "", protocol = RemoteProtocol.WEBDAV)
+        try {
+            val failure = runCatching { repo.downloadToLocal(config, "file", target, {}, { true }) }.exceptionOrNull()
+            assertTrue(failure is kotlinx.coroutines.CancellationException)
+        } finally {
+            repo.closeConnection(config.id)
+            server.stop(0)
+            target.delete()
+        }
+    }
+
 }

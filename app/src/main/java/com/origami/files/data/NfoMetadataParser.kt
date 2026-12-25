@@ -83,6 +83,7 @@ object NfoMetadataParser {
                 if (!text.startsWith("http://") && !text.startsWith("https://")) continue
                 val aspect = el.getAttribute("aspect").lowercase()
                 val parentTag = (el.parentNode as? Element)?.tagName?.lowercase().orEmpty()
+                if (el.parentNode != root && parentTag != "fanart") continue
                 when {
                     parentTag == "fanart" || aspect == "fanart" || aspect == "backdrop" -> {
                         if (backdropUrl == null) backdropUrl = text

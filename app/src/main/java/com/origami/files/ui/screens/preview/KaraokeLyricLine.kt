@@ -489,106 +489,116 @@ internal fun KaraokeLyricLineText(
                 }
 
                 // Draw sweeping & held-note glowing words using isolated single-word layouts (ZERO clipRect!).
-                for (run in runs) {
-                    val progress = run.progress(now)
-                    if (progress <= 0f) continue
-                    val emphasis = run.group.emphasisAt(now)
-                    if (progress >= 1f && emphasis == 0f) continue
-
-                    val box = run.bounds
-                    val wordW = run.wordLayout.size.width.toFloat().coerceAtLeast(1f)
-                    val aspect = (box.width / box.height.coerceAtLeast(1f)).coerceAtLeast(1f)
-                    // Visible graceful enlargement on both single CJK chars (~1.15x) and English words (~1.08x)
-                    val extraScale = if (emphasis > 0f) {
-                        (maxScaleCap / sqrt(aspect)).coerceIn(minScaleCap, maxScaleCap) * emphasis
-                    } else {
-                        0f
+                // On the compact single line the ellipsis must stay outside the animated glyphs.
+                val clipped = maxLines == 1 && paragraph.isLineEllipsized(0)
+                withTransform({
+                    if (clipped) {
+                        val left = runs.minOf { it.bounds.left }
+                        val right = runs.maxOf { it.bounds.right }
+                        clipRect(left, -outerRadius, right, size.height + outerRadius)
                     }
-                    val scale = 1f + extraScale
-                    // Monotonic rise 0 -> sungLift (stays up once sung!), plus extra float for held words
-                    // that eases gently back onto sungLift instead of dropping to 0.
-                    val lift = sungLift * sungRiseAt(progress) + heldExtraLift * emphasis
+                }) {
+                    for (run in runs) {
+                        val progress = run.progress(now)
+                        if (progress <= 0f) continue
+                        val emphasis = run.group.emphasisAt(now)
+                        if (progress >= 1f && emphasis == 0f) continue
 
-                    // Only bloom once white light is filling the word — never cast glow behind dim un-sung letters!
-                    val litBloom = emphasis * smoothStep((progress - 0.08f) / 0.36f)
-                    val edge = min(edgeMax, wordW * 0.34f).coerceAtLeast(1f)
-                    val t = if (run.rtl) 1f - progress else progress
-                    val sweepX = -edge + (wordW + 2f * edge) * t
-
-                    withTransform({
-                        translate(top = -lift)
-                        if (scale > 1.0005f) {
-                            scale(scale, scale, run.pivot)
+                        val box = run.bounds
+                        val wordW = run.wordLayout.size.width.toFloat().coerceAtLeast(1f)
+                        val aspect = (box.width / box.height.coerceAtLeast(1f)).coerceAtLeast(1f)
+                        // Visible graceful enlargement on both single CJK chars (~1.15x) and English words (~1.08x)
+                        val extraScale = if (emphasis > 0f) {
+                            (maxScaleCap / sqrt(aspect)).coerceIn(minScaleCap, maxScaleCap) * emphasis
+                        } else {
+                            0f
                         }
-                    }) {
-                        // Layer 1 & 2: Unclipped dual-layer luminous bloom (outer dreamy halo + inner crisp radiance)
-                        if (litBloom > 0.01f) {
-                            val outerShadow = Shadow(
-                                color = outerGlowColor.copy(alpha = (litBloom * 0.64f).coerceIn(0f, 1f)),
-                                offset = Offset.Zero,
-                                blurRadius = outerRadius * (0.55f + 0.45f * litBloom),
-                            )
-                            val innerShadow = Shadow(
-                                color = innerGlowColor.copy(alpha = (litBloom * 0.95f).coerceIn(0f, 1f)),
-                                offset = Offset.Zero,
-                                blurRadius = innerRadius * (0.50f + 0.50f * litBloom),
-                            )
-                            if (progress >= 1f) {
-                                val bloomAlpha = (0.35f + 0.65f * litBloom).coerceIn(0f, 1f)
-                                drawText(
-                                    textLayoutResult = run.wordLayout,
-                                    color = activeColor.copy(alpha = bloomAlpha),
-                                    topLeft = run.drawTopLeft,
-                                    shadow = outerShadow,
+                        val scale = 1f + extraScale
+                        // Monotonic rise 0 -> sungLift (stays up once sung!), plus extra float for held words
+                        // that eases gently back onto sungLift instead of dropping to 0.
+                        val lift = sungLift * sungRiseAt(progress) + heldExtraLift * emphasis
+
+                        // Only bloom once white light is filling the word — never cast glow behind dim un-sung letters!
+                        val litBloom = emphasis * smoothStep((progress - 0.08f) / 0.36f)
+                        val edge = min(edgeMax, wordW * 0.34f).coerceAtLeast(1f)
+                        val t = if (run.rtl) 1f - progress else progress
+                        val sweepX = -edge + (wordW + 2f * edge) * t
+
+                        withTransform({
+                            translate(top = -lift)
+                            if (scale > 1.0005f) {
+                                scale(scale, scale, run.pivot)
+                            }
+                        }) {
+                            // Layer 1 & 2: Unclipped dual-layer luminous bloom (outer dreamy halo + inner crisp radiance)
+                            if (litBloom > 0.01f) {
+                                val outerShadow = Shadow(
+                                    color = outerGlowColor.copy(alpha = (litBloom * 0.64f).coerceIn(0f, 1f)),
+                                    offset = Offset.Zero,
+                                    blurRadius = outerRadius * (0.55f + 0.45f * litBloom),
                                 )
+                                val innerShadow = Shadow(
+                                    color = innerGlowColor.copy(alpha = (litBloom * 0.95f).coerceIn(0f, 1f)),
+                                    offset = Offset.Zero,
+                                    blurRadius = innerRadius * (0.50f + 0.50f * litBloom),
+                                )
+                                if (progress >= 1f) {
+                                    val bloomAlpha = (0.35f + 0.65f * litBloom).coerceIn(0f, 1f)
+                                    drawText(
+                                        textLayoutResult = run.wordLayout,
+                                        color = activeColor.copy(alpha = bloomAlpha),
+                                        topLeft = run.drawTopLeft,
+                                        shadow = outerShadow,
+                                    )
+                                    drawText(
+                                        textLayoutResult = run.wordLayout,
+                                        color = activeColor.copy(alpha = bloomAlpha),
+                                        topLeft = run.drawTopLeft,
+                                        shadow = innerShadow,
+                                    )
+                                } else {
+                                    // While sweeping mid-word, bloom strictly tracks the already-lit prefix so
+                                    // un-sung letters remain crisp translucent grey with zero premature haze.
+                                    val glowFill = activeColor.copy(alpha = (0.45f + 0.55f * litBloom).coerceIn(0f, 1f))
+                                    val glowBrush = Brush.horizontalGradient(
+                                        colors = if (run.rtl) listOf(Color.Transparent, glowFill) else listOf(glowFill, Color.Transparent),
+                                        startX = sweepX - edge,
+                                        endX = sweepX + edge,
+                                    )
+                                    drawText(
+                                        textLayoutResult = run.wordLayout,
+                                        brush = glowBrush,
+                                        topLeft = run.drawTopLeft,
+                                        shadow = outerShadow,
+                                    )
+                                    drawText(
+                                        textLayoutResult = run.wordLayout,
+                                        brush = glowBrush,
+                                        topLeft = run.drawTopLeft,
+                                        shadow = innerShadow,
+                                    )
+                                }
+                            }
+
+                            // Layer 3: Razor-sharp foreground text (solid white or smooth local horizontal sweep)
+                            if (progress >= 1f) {
                                 drawText(
                                     textLayoutResult = run.wordLayout,
-                                    color = activeColor.copy(alpha = bloomAlpha),
+                                    color = activeColor,
                                     topLeft = run.drawTopLeft,
-                                    shadow = innerShadow,
                                 )
                             } else {
-                                // While sweeping mid-word, bloom strictly tracks the already-lit prefix so
-                                // un-sung letters remain crisp translucent grey with zero premature haze.
-                                val glowFill = activeColor.copy(alpha = (0.45f + 0.55f * litBloom).coerceIn(0f, 1f))
-                                val glowBrush = Brush.horizontalGradient(
-                                    colors = if (run.rtl) listOf(Color.Transparent, glowFill) else listOf(glowFill, Color.Transparent),
+                                val sweep = Brush.horizontalGradient(
+                                    colors = if (run.rtl) listOf(inactiveColor, activeColor) else listOf(activeColor, inactiveColor),
                                     startX = sweepX - edge,
                                     endX = sweepX + edge,
                                 )
                                 drawText(
                                     textLayoutResult = run.wordLayout,
-                                    brush = glowBrush,
+                                    brush = sweep,
                                     topLeft = run.drawTopLeft,
-                                    shadow = outerShadow,
-                                )
-                                drawText(
-                                    textLayoutResult = run.wordLayout,
-                                    brush = glowBrush,
-                                    topLeft = run.drawTopLeft,
-                                    shadow = innerShadow,
                                 )
                             }
-                        }
-
-                        // Layer 3: Razor-sharp foreground text (solid white or smooth local horizontal sweep)
-                        if (progress >= 1f) {
-                            drawText(
-                                textLayoutResult = run.wordLayout,
-                                color = activeColor,
-                                topLeft = run.drawTopLeft,
-                            )
-                        } else {
-                            val sweep = Brush.horizontalGradient(
-                                colors = if (run.rtl) listOf(inactiveColor, activeColor) else listOf(activeColor, inactiveColor),
-                                startX = sweepX - edge,
-                                endX = sweepX + edge,
-                            )
-                            drawText(
-                                textLayoutResult = run.wordLayout,
-                                brush = sweep,
-                                topLeft = run.drawTopLeft,
-                            )
                         }
                     }
                 }

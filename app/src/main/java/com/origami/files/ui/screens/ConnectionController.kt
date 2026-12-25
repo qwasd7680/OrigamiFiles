@@ -1,5 +1,6 @@
 package com.origami.files.ui.screens
 
+import kotlinx.coroutines.flow.first
 import com.origami.files.R
 import com.origami.files.i18n.AppStrings
 import com.origami.files.data.BannerTone
@@ -59,7 +60,11 @@ internal class ConnectionController(
             }) return@launch
             showBanner(AppStrings.get(R.string.banner_conn_saved, config.protocol.label, config.displayLabel), BannerTone.SUCCESS)
             if (openAfterSave) {
-                openSaved(config)
+                val saved = preferencesRepository.preferencesFlow.first()
+                if (config in saved.smbConnections) {
+                    withContext(Dispatchers.IO) { remoteFiles.register(saved.smbConnections) }
+                    openSaved(config)
+                }
             }
         }
     }
@@ -77,8 +82,7 @@ internal class ConnectionController(
     }
 
     fun downloadSmbFile(item: FileItem, announce: Boolean = true) {
-        val smbCfg = browser.value.activeSmbConfig
-            ?: item.smbConnectionId?.let { id -> remoteFiles.config(id) }
+        val smbCfg = remoteFiles.configFor(item, browser.value.activeSmbConfig)
             ?: return
         val relPath = item.smbRelativePath ?: return
         if (!validLeaf(item.name)) return

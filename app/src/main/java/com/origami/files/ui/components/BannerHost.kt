@@ -1,5 +1,10 @@
 package com.origami.files.ui.components
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.ui.res.stringResource
 import com.origami.files.R
 
@@ -64,81 +69,89 @@ fun BannerHost(
             verticalArrangement = Arrangement.spacedBy(AppTheme.spacing.bannerGap),
         ) {
             visible.forEach { banner ->
-                LaunchedEffect(banner.id) {
-                    val holdMs = if (banner.actionLabel != null) {
-                        AppDurations.BANNER_ACTION_HOLD_MS
-                    } else {
-                        AppDurations.BANNER_HOLD_MS
+                key(banner.id) {
+                    var showing by remember { mutableStateOf(true) }
+                    LaunchedEffect(showing) {
+                        if (!showing) {
+                            delay(AppDurations.BANNER_EXIT_MS.toLong())
+                            onDismiss(banner.id)
+                            return@LaunchedEffect
+                        }
+                        val holdMs = if (banner.actionLabel != null) {
+                            AppDurations.BANNER_ACTION_HOLD_MS
+                        } else {
+                            AppDurations.BANNER_HOLD_MS
+                        }
+                        delay(holdMs)
+                        showing = false
                     }
-                    delay(holdMs)
-                    onDismiss(banner.id)
-                }
 
-                AnimatedVisibility(
-                    visible = true,
-                    enter = slideInVertically(
-                        animationSpec = AppSprings.bannerDrop(),
-                        initialOffsetY = { -it },
-                    ) + fadeIn(tween(AppDurations.MID_MS)),
-                    exit = slideOutVertically(
-                        animationSpec = tween(AppDurations.BANNER_EXIT_MS, easing = AppEasing.standardAccelerate),
-                        targetOffsetY = { -it },
-                    ) + fadeOut(tween(AppDurations.BANNER_EXIT_MS)),
-                ) {
-                    val (icon, tint) = when (banner.tone) {
-                        BannerTone.SUCCESS -> Icons.Rounded.CheckCircle to AppTheme.status.success
-                        BannerTone.WARNING -> Icons.Rounded.Warning to AppTheme.status.warning
-                        BannerTone.ERROR -> Icons.Rounded.Error to AppTheme.status.destructive
-                        BannerTone.INFO -> Icons.Rounded.Info to AppTheme.colorScheme.primary
-                    }
-                    GlassSurface(
-                        shape = AppShapes.Xl,
-                        preset = GlassPreset.BANNER,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = AppTheme.spacing.bannerMinHeight),
+                    AnimatedVisibility(
+                        visible = showing,
+                        enter = slideInVertically(
+                            animationSpec = AppSprings.bannerDrop(),
+                            initialOffsetY = { -it },
+                        ) + fadeIn(tween(AppDurations.MID_MS)),
+                        exit = slideOutVertically(
+                            animationSpec = tween(AppDurations.BANNER_EXIT_MS, easing = AppEasing.standardAccelerate),
+                            targetOffsetY = { -it },
+                        ) + fadeOut(tween(AppDurations.BANNER_EXIT_MS)),
                     ) {
-                        Row(
+                        val (icon, tint) = when (banner.tone) {
+                            BannerTone.SUCCESS -> Icons.Rounded.CheckCircle to AppTheme.status.success
+                            BannerTone.WARNING -> Icons.Rounded.Warning to AppTheme.status.warning
+                            BannerTone.ERROR -> Icons.Rounded.Error to AppTheme.status.destructive
+                            BannerTone.INFO -> Icons.Rounded.Info to AppTheme.colorScheme.primary
+                        }
+                        GlassSurface(
+                            shape = AppShapes.Xl,
+                            preset = GlassPreset.BANNER,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(start = AppSpace.space16, end = AppSpace.space8, top = AppSpace.space8, bottom = AppSpace.space8),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                                .heightIn(min = AppTheme.spacing.bannerMinHeight),
                         ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = tint,
-                                modifier = Modifier.size(AppSpace.space20),
-                            )
-                            Text(
-                                text = banner.message,
-                                style = AppText.SUBHEADLINE.style(
-                                    emphasized = true,
-                                    fontFamily = AppTheme.fontFamily,
-                                ),
-                                color = AppTheme.colorScheme.onSurface,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (banner.actionLabel != null && banner.onAction != null) {
-                                TextButton(onClick = {
-                                    banner.onAction.invoke()
-                                    onDismiss(banner.id)
-                                }) {
-                                    Text(banner.actionLabel)
-                                }
-                            }
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = stringResource(R.string.common_close),
-                                tint = AppTheme.colorScheme.onSurfaceVariant,
+                            Row(
                                 modifier = Modifier
-                                    .size(AppSpace.space32)
-                                    .clickable { onDismiss(banner.id) }
-                                    .padding(AppSpace.space6),
-                            )
+                                    .fillMaxWidth()
+                                    .padding(start = AppSpace.space16, end = AppSpace.space8, top = AppSpace.space8, bottom = AppSpace.space8),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = null,
+                                    tint = tint,
+                                    modifier = Modifier.size(AppSpace.space20),
+                                )
+                                Text(
+                                    text = banner.message,
+                                    style = AppText.SUBHEADLINE.style(
+                                        emphasized = true,
+                                        fontFamily = AppTheme.fontFamily,
+                                    ),
+                                    color = AppTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (banner.actionLabel != null && banner.onAction != null) {
+                                    TextButton(onClick = {
+                                        banner.onAction.invoke()
+                                        showing = false
+                                    }) {
+                                        Text(banner.actionLabel)
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = stringResource(R.string.common_close),
+                                    tint = AppTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .size(AppSpace.space32)
+                                        .clickable { showing = false }
+                                        .padding(AppSpace.space6),
+                                )
+                            }
                         }
                     }
                 }

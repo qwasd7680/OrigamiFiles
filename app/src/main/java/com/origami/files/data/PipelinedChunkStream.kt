@@ -220,6 +220,8 @@ class PipelinedChunkStream(
         val future = ensureChunkRequested(chunkIndex)
         return try {
             future.get(15L, TimeUnit.SECONDS)
+        } catch (e: java.util.concurrent.CancellationException) {
+            throw IOException(AppStrings.get(R.string.err_remote_stream_closed), e)
         } catch (e: TimeoutException) {
             inFlight.remove(chunkIndex, future)
             future.cancel(true)

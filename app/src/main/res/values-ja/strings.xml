@@ -1280,4 +1280,10 @@
     <string name="apk_ks_picked_file">選択済み: %1$s</string>
     <string name="about_oss_apksig">Google 公式 Android APK v1/v2/v3 署名ライブラリ</string>
     <string name="about_oss_arsclib">Pure-Java Android resources.arsc・バイナリ XML 編集ライブラリ</string>
+    <string name="reset_connections">接続をリセット</string>
+    <string name="connection_retry">再試行</string>
+    <string name="connection_recovery_hint">端末をロック解除して再試行してください。閉じてもデータは変更されません。</string>
+    <string name="reset_connection_warning">保存した接続とパスワードをすべて削除しますか？この操作は取り消せません。</string>
+    <string name="storage_settings_unavailable">ストレージ権限の設定画面を開けません</string>
+    <string name="apk_visibility_unknown">未インストールまたは非表示</string>
 </resources>

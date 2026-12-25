@@ -6,10 +6,7 @@ import com.origami.files.ui.theme.FileCategory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Authenticator
 import okhttp3.Call
@@ -166,8 +163,6 @@ class WebDavRepository : RemoteFileRepository {
 
         internal fun normalizeDecodedPath(path: String): String {
             val cleaned = path.replace('\\', '/')
-                .substringBefore('#')
-                .substringBefore('?')
             return cleaned.split('/')
                 .filter { it.isNotEmpty() && it != "." }
                 .joinToString("/")
@@ -466,51 +461,14 @@ class WebDavRepository : RemoteFileRepository {
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
             .followRedirects(true)
-            .followSslRedirects(true)
+            .followSslRedirects(false)
             .build()
     }
 
     private val configRegistry = ConcurrentHashMap<String, SmbConnectionConfig>()
     private val clients = ConcurrentHashMap<String, ClientEntry>()
 
-    private val highPriorityActive = AtomicInteger(0)
-    private val highPriorityState = MutableStateFlow(0)
-    private val thumbnailSemaphore = Semaphore(3)
-    private val prefetchSemaphore = Semaphore(2)
-
-    private suspend fun awaitNoHighPriority() {
-        if (highPriorityActive.get() > 0) {
-            highPriorityState.first { it == 0 }
-        }
-    }
-
-    private suspend fun <T> withReadPriority(
-        priority: SmbReadPriority,
-        block: suspend () -> T,
-    ): T = when (priority) {
-        SmbReadPriority.HIGH -> {
-            highPriorityState.value = highPriorityActive.incrementAndGet()
-            try {
-                block()
-            } finally {
-                highPriorityState.value = highPriorityActive.decrementAndGet().coerceAtLeast(0)
-            }
-        }
-        SmbReadPriority.PREFETCH -> {
-            awaitNoHighPriority()
-            prefetchSemaphore.withPermit {
-                awaitNoHighPriority()
-                block()
-            }
-        }
-        SmbReadPriority.THUMBNAIL -> {
-            awaitNoHighPriority()
-            thumbnailSemaphore.withPermit {
-                awaitNoHighPriority()
-                block()
-            }
-        }
-    }
+    private val readGate = RemoteReadGate()
 
     fun registerConfigs(configs: List<SmbConnectionConfig>) {
         val davConfigs = configs.filter { it.protocol == RemoteProtocol.WEBDAV }
@@ -527,6 +485,11 @@ class WebDavRepository : RemoteFileRepository {
     }
 
     fun getConfig(connectionId: String): SmbConnectionConfig? = configRegistry[connectionId]
+
+    fun resetSessions() {
+        clients.keys.toList().forEach(::closeConnection)
+        baseClient.connectionPool.evictAll()
+    }
 
     fun closeConnection(connectionId: String) {
         clients.remove(connectionId)
@@ -560,7 +523,7 @@ class WebDavRepository : RemoteFileRepository {
                     ncValue = ds.nc.getAndIncrement(),
                 )
             } else {
-                Credentials.basic(config.username, config.password, Charsets.UTF_8)
+                null
             }
             val nextReq = if (authHeader != null) {
                 req.newBuilder().header("Authorization", authHeader).build()
@@ -624,7 +587,7 @@ class WebDavRepository : RemoteFileRepository {
         var count = 1
         var prior = response.priorResponse
         while (prior != null) {
-            count++
+            if (prior.code == 401) count++
             prior = prior.priorResponse
         }
         return count
@@ -648,6 +611,7 @@ class WebDavRepository : RemoteFileRepository {
             .url(url)
             .tag(config.id)
             .header("User-Agent", "OrigamiFiles/WebDAV")
+            .header("Accept-Encoding", "identity")
 
     private fun executePropfind(
         config: SmbConnectionConfig,
@@ -672,7 +636,7 @@ class WebDavRepository : RemoteFileRepository {
     }
 
     override suspend fun testConnection(config: SmbConnectionConfig): Result<Int> = withContext(Dispatchers.IO) {
-        runCatching {
+        catchingUnlessCancelled {
             executePropfind(config, "", cachedClient = false).size
         }.recoverCatching { throw IllegalStateException(friendlyWebDavError(it), it) }
     }
@@ -685,7 +649,7 @@ class WebDavRepository : RemoteFileRepository {
         sortAscending: Boolean,
         smartNumericSort: Boolean,
     ): Result<List<FileItem>> = withContext(Dispatchers.IO) {
-        runCatching {
+        catchingUnlessCancelled {
             val normalized = SmbPathUtils.normalize(remotePath)
             val entries = executePropfind(config, normalized)
             val items = entries
@@ -717,7 +681,7 @@ class WebDavRepository : RemoteFileRepository {
         onBytes: (Long) -> Unit,
         isCancelled: () -> Boolean,
     ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
+        catchingUnlessCancelled {
             val url = buildUrl(config, remotePath, isDirectory = false)
             destFile.parentFile?.mkdirs()
             val req = requestBuilder(config, url).get().build()
@@ -743,6 +707,7 @@ class WebDavRepository : RemoteFileRepository {
                     }
                 }
             }
+            if (isCancelled()) throw kotlinx.coroutines.CancellationException()
             destFile
         }.recoverCatching { throw IllegalStateException(friendlyWebDavError(it), it) }
     }
@@ -756,8 +721,8 @@ class WebDavRepository : RemoteFileRepository {
         tryDecodeHeader: (ByteArray) -> T?,
         decodeFull: (ByteArray) -> T?,
     ): Result<T> = withContext(Dispatchers.IO) {
-        withReadPriority(SmbReadPriority.THUMBNAIL) {
-            runCatching {
+        readGate.read(SmbReadPriority.THUMBNAIL) {
+            catchingUnlessCancelled {
                 val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_remote_config_missing))
                 val url = buildUrl(config, remotePath, isDirectory = false)
                 val req = requestBuilder(config, url).get().build()
@@ -782,7 +747,7 @@ class WebDavRepository : RemoteFileRepository {
                     val headerThumb = tryDecodeHeader(headerBytes)
                     if (headerThumb != null) {
                         call.cancel()
-                        return@runCatching headerThumb
+                        return@catchingUnlessCancelled headerThumb
                     }
 
                     val expectedLen = body.contentLength()
@@ -797,7 +762,7 @@ class WebDavRepository : RemoteFileRepository {
                     var total = headerBytes.size
                     while (true) {
                         currentCoroutineContext().ensureActive()
-                        awaitNoHighPriority()
+                        readGate.awaitIdle()
                         val read = input.read(buf)
                         if (read <= 0) break
                         total += read
@@ -821,8 +786,8 @@ class WebDavRepository : RemoteFileRepository {
         maxBytes: Int,
         priority: SmbReadPriority,
     ): Result<ByteArray> = withContext(Dispatchers.IO) {
-        withReadPriority(priority) {
-            runCatching {
+        readGate.read(priority) {
+            catchingUnlessCancelled {
                 val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_remote_config_missing))
                 val url = buildUrl(config, remotePath, isDirectory = false)
                 val req = requestBuilder(config, url).get().build()
@@ -844,7 +809,7 @@ class WebDavRepository : RemoteFileRepository {
                     var total = 0
                     while (true) {
                         currentCoroutineContext().ensureActive()
-                        if (priority != SmbReadPriority.HIGH) awaitNoHighPriority()
+                        if (priority != SmbReadPriority.HIGH) readGate.awaitIdle()
                         val read = input.read(buf)
                         if (read <= 0) break
                         total += read
@@ -984,10 +949,11 @@ class WebDavRepository : RemoteFileRepository {
                                 .header("Range", "bytes=0-0")
                                 .build()
                             client.newCall(probeReq).execute().use { resp ->
+                                if (!resp.isSuccessful) return@use
                                 val parsed = parseContentRangeTotal(resp.header("Content-Range"))
                                 if (parsed > 0L) {
                                     resolvedLength = parsed
-                                } else {
+                                } else if (resp.code == 200) {
                                     resp.body?.contentLength()?.takeIf { it > 0L }?.let {
                                         resolvedLength = it
                                     }
@@ -1049,17 +1015,22 @@ class WebDavRepository : RemoteFileRepository {
                     } else {
                         body.contentLength().takeIf { it >= 0L }?.let { resolvedLength = it }
                         rangeEndInclusive = -1L
-                        var toSkip = start
-                        val skipBuf = ByteArray(16 * 1024)
-                        while (toSkip > 0L) {
-                            val skipped = stream.skip(toSkip)
-                            if (skipped > 0L) {
-                                toSkip -= skipped
-                            } else {
-                                val n = stream.read(skipBuf, 0, minOf(skipBuf.size.toLong(), toSkip).toInt())
-                                if (n <= 0) break
-                                toSkip -= n
+                        try {
+                            var toSkip = start
+                            val skipBuf = ByteArray(16 * 1024)
+                            while (toSkip > 0L) {
+                                val skipped = stream.skip(toSkip)
+                                if (skipped > 0L) {
+                                    toSkip -= skipped
+                                } else {
+                                    val n = stream.read(skipBuf, 0, minOf(skipBuf.size.toLong(), toSkip).toInt())
+                                    if (n <= 0) break
+                                    toSkip -= n
+                                }
                             }
+                        } catch (e: Throwable) {
+                            resp.close()
+                            throw e
                         }
                     }
                     activeCall = call
@@ -1088,21 +1059,12 @@ class WebDavRepository : RemoteFileRepository {
         }
     }
 
-    override suspend fun readTextInMemory(
-        connectionId: String,
-        remotePath: String,
-        maxBytes: Int,
-    ): Result<TextPreview> = withContext(Dispatchers.IO) {
-        readFileBytesInMemory(connectionId, remotePath, maxBytes = maxBytes, priority = SmbReadPriority.HIGH)
-            .mapCatching { bytes -> bytes.inputStream().use { it.readTextPreview(maxBytes) } }
-    }
-
     override suspend fun writeTextRemote(
         connectionId: String,
         remotePath: String,
         content: String,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        catchingUnlessCancelled {
             val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_remote_config_missing))
             val url = buildUrl(config, remotePath, isDirectory = false)
             val body = content.toByteArray(Charsets.UTF_8).toRequestBody(TEXT_MEDIA_TYPE)
@@ -1120,7 +1082,7 @@ class WebDavRepository : RemoteFileRepository {
         parentRelativePath: String,
         name: String,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        catchingUnlessCancelled {
             require(name.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val relPath = SmbPathUtils.childPath(parentRelativePath, name.trim())
             val url = buildUrl(config, relPath, isDirectory = true)
@@ -1138,11 +1100,11 @@ class WebDavRepository : RemoteFileRepository {
         parentRelativePath: String,
         name: String,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        catchingUnlessCancelled {
             require(name.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val relPath = SmbPathUtils.childPath(parentRelativePath, name.trim())
             val url = buildUrl(config, relPath, isDirectory = false)
-            val req = requestBuilder(config, url).put(EMPTY_BODY).build()
+            val req = requestBuilder(config, url).header("If-None-Match", "*").put(EMPTY_BODY).build()
             clientFor(config).newCall(req).execute().use { resp ->
                 if (resp.code !in 200..299) {
                     throw WebDavHttpException(resp.code, httpStatusMessage(resp.code))
@@ -1157,7 +1119,7 @@ class WebDavRepository : RemoteFileRepository {
         newName: String,
         isDirectory: Boolean,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        catchingUnlessCancelled {
             val clean = newName.trim()
             require(clean.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val srcUrl = buildUrl(config, relativePath, isDirectory = isDirectory)
@@ -1181,7 +1143,7 @@ class WebDavRepository : RemoteFileRepository {
         relativePath: String,
         isDirectory: Boolean,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        catchingUnlessCancelled {
             val url = buildUrl(config, relativePath, isDirectory = isDirectory)
             val req = requestBuilder(config, url).delete().build()
             clientFor(config).newCall(req).execute().use { resp ->

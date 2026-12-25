@@ -194,6 +194,7 @@ object VideoScrapeJsonParsers {
         isAnimeHint: Boolean = false,
     ): List<VideoScrapeCandidate> {
         val root = SimpleJson.parse(json) as? Map<*, *> ?: error("Unexpected search response")
+        if (intOrNull(root["results"]) == 0 && root["list"] == null) return emptyList()
         val list = root["list"] as? List<*> ?: error("Missing search results")
         return parseBangumiSubjectList(list, targetTitle, targetYear, targetMediaType, isAnimeHint)
     }
@@ -331,7 +332,7 @@ object VideoScrapeJsonParsers {
             val e = entry as? Map<*, *> ?: continue
             val epType = intOrNull(e["type"]) ?: 0
             val season = if (epType == 0) 1 else 0
-            val epNum = intOrNull(e["ep"]) ?: intOrNull(e["sort"]) ?: continue
+            val epNum = intOrNull(e["ep"])?.takeIf { it > 0 } ?: intOrNull(e["sort"]) ?: continue
             if (epNum <= 0) continue
             val title = str(e["name_cn"]) ?: str(e["name"]) ?: ""
             val overview = str(e["desc"]).orEmpty()

@@ -298,10 +298,8 @@ object ApkResourceToolsEngine {
                     require(module.hasTableBlock()) { "APK does not contain resources.arsc" }
 
                     val resFiles = module.listResFiles()
-                    val resFilePaths = resFiles.mapTo(hashSetOf()) { it.filePath }
                     val usedPaths = module.zipEntryMap.listInputSources()
-                        .map { it.alias }
-                        .filterTo(hashSetOf()) { it !in resFilePaths }
+                        .mapTo(hashSetOf()) { it.alias }
 
                     for (rf in resFiles) {
                         val oldPath = rf.filePath
@@ -315,7 +313,7 @@ object ApkResourceToolsEngine {
                             ?: "res_${Integer.toHexString(entry?.resourceId ?: renamedCount)}"
 
                         var target = "res/$typeDir/$rawName$ext"
-                        if (target in usedPaths) {
+                        if (target != oldPath && target in usedPaths) {
                             val idHex = Integer.toHexString(entry?.resourceId ?: renamedCount)
                             target = "res/$typeDir/${rawName}_$idHex$ext"
                             var seq = 2
@@ -381,22 +379,19 @@ object ApkResourceToolsEngine {
 
                     val root = options.rootDir.trim('/').ifBlank { "r" }
                     val resFiles = module.listResFiles()
-                    val resFilePaths = resFiles.mapTo(hashSetOf()) { it.filePath }
                     val usedPaths = module.zipEntryMap.listInputSources()
-                        .map { it.alias }
-                        .filterTo(hashSetOf()) { it !in resFilePaths }
+                        .mapTo(hashSetOf()) { it.alias }
 
                     // Pre-reserve every whitelisted path BEFORE generating short paths so an
                     // already-obfuscated kept entry can never collide with a newly generated path.
                     val toObfuscate = ArrayList<ResFile>(resFiles.size)
                     for (rf in resFiles) {
-                        val entry = rf.pickOne()
-                        val typeName = entry?.typeName?.lowercase(Locale.ROOT).orEmpty()
-                        val entryName = entry?.name.orEmpty()
-                        val keepUnchanged = typeName in options.keepTypes ||
-                            options.keepNamePrefixes.any { prefix ->
-                                prefix.isNotBlank() && entryName.startsWith(prefix, ignoreCase = true)
-                            }
+                        val keepUnchanged = rf.entryList.any { entry ->
+                            entry.typeName?.lowercase(Locale.ROOT) in options.keepTypes ||
+                                options.keepNamePrefixes.any { prefix ->
+                                    prefix.isNotBlank() && entry.name.orEmpty().startsWith(prefix, ignoreCase = true)
+                                }
+                        }
                         if (keepUnchanged) {
                             usedPaths += rf.filePath
                             skippedCount++
@@ -422,7 +417,7 @@ object ApkResourceToolsEngine {
                             val idx = fileCounterByDir[shortDir] ?: 0
                             fileCounterByDir[shortDir] = idx + 1
                             candidate = "$root/$shortDir/${encodeShortAlpha(idx)}$ext"
-                        } while (candidate in usedPaths)
+                        } while (candidate != oldPath && candidate in usedPaths)
 
                         usedPaths += candidate
                         if (candidate != oldPath) {
@@ -483,7 +478,7 @@ object ApkResourceToolsEngine {
                     val duplicateGroups = findDuplicateResGroups(resFiles)
 
                     for (dupGroup in duplicateGroups) {
-                        val group = dupGroup.files
+                        val group = dupGroup.files.sortedBy { it.inputSource.method != java.util.zip.ZipEntry.STORED }
                         val canonical = group.first()
                         val canonicalPath = canonical.filePath
                         var groupHadMerge = false

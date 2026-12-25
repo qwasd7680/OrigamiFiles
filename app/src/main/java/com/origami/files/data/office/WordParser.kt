@@ -639,7 +639,7 @@ internal object RtfParser {
         }
 
         val out = StringBuilder()
-        val stack = ArrayDeque<Boolean>()
+        val stack = ArrayDeque<Pair<Boolean, Int>>()
         var skip = false
         var ucSkip = 1
         var i = 0
@@ -656,11 +656,13 @@ internal object RtfParser {
             val ch = (bytes[i].toInt() and 0xFF).toChar()
             when (ch) {
                 '{' -> {
-                    stack.addLast(skip)
+                    stack.addLast(skip to ucSkip)
                     i++
                 }
                 '}' -> {
-                    skip = if (stack.isNotEmpty()) stack.removeLast() else false
+                    val restored = stack.removeLastOrNull()
+                    skip = restored?.first ?: false
+                    ucSkip = restored?.second ?: 1
                     i++
                 }
                 '\\' -> {
@@ -719,6 +721,7 @@ internal object RtfParser {
                                         }
                                         var toSkip = ucSkip
                                         while (toSkip > 0 && i < len) {
+                                            if (bytes[i].toInt().toChar() in "{}") break
                                             if (bytes[i] == '\\'.code.toByte() && i + 3 < len && bytes[i + 1] == '\''.code.toByte()) {
                                                 i += 4
                                             } else {

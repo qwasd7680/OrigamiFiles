@@ -1,5 +1,6 @@
 package com.origami.files.ui.screens.preview
 
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.res.stringResource
 import com.origami.files.R
 import com.origami.files.i18n.AppStrings
@@ -484,7 +485,10 @@ private fun SpreadsheetContent(
     val isDark = AppTheme.isDark
     var sheetIndex by remember(doc) { mutableIntStateOf(0) }
     val sheet = doc.sheets.getOrElse(sheetIndex) { doc.sheets.first() }
-    val mergeLookup = remember(sheet) { SpreadsheetLayout.buildMergeLookup(sheet.mergedCells) }
+    val mergeLookup by produceState(SpreadsheetLayout.buildMergeLookup(emptyList()), sheet) {
+        value = SpreadsheetLayout.buildMergeLookup(emptyList())
+        value = withContext(Dispatchers.Default) { SpreadsheetLayout.buildMergeLookup(sheet.mergedCells) }
+    }
     var selectedCell by remember(sheetIndex) { mutableStateOf<Pair<Int, Int>?>(null) }
     var zoom by remember(sheetIndex) { mutableFloatStateOf(1.0f) }
     val hScroll = rememberScrollState()
@@ -640,7 +644,9 @@ private fun SpreadsheetContent(
                             Row(modifier = Modifier.horizontalScroll(hScroll)) {
                                 for (c in 0 until sheet.columnCount) {
                                     if ((rIdx to c) in mergeLookup.hiddenCells) continue
-                                    val span = mergeLookup.spanAt[rIdx to c]?.first ?: 1
+                                    val merge = mergeLookup.spanAt[rIdx to c]
+                                    val span = merge?.first ?: 1
+                                    val rowSpan = merge?.second ?: 1
                                     var mergedWidthDp = 0f
                                     for (k in 0 until span) {
                                         val colIdx = c + k
@@ -667,16 +673,23 @@ private fun SpreadsheetContent(
                                             .width(colW)
                                             .height(rowHeight)
                                             .background(bg)
-                                            .border(
-                                                width = if (isSelected) 2.dp else 0.5.dp,
-                                                color = if (isSelected) scheme.primary else gridLine,
-                                            )
+                                            .drawBehind {
+                                                val stroke = (if (isSelected) 2.dp else 0.5.dp).toPx()
+                                                val color = if (isSelected) scheme.primary else gridLine
+                                                val topRight = Offset(size.width, 0f)
+                                                val bottomLeft = Offset(0f, size.height)
+                                                val bottomRight = Offset(size.width, size.height)
+                                                drawLine(color, Offset.Zero, bottomLeft, stroke)
+                                                drawLine(color, topRight, bottomRight, stroke)
+                                                if (rowSpan > 0) drawLine(color, Offset.Zero, topRight, stroke)
+                                                if (kotlin.math.abs(rowSpan) == 1) drawLine(color, bottomLeft, bottomRight, stroke)
+                                            }
                                             .clickable { selectedCell = rIdx to c }
                                             .padding(horizontal = cellPadH),
                                         contentAlignment = if (cell.isNumeric) Alignment.CenterEnd else Alignment.CenterStart,
                                     ) {
                                         Text(
-                                            text = cell.text,
+                                            text = if (rowSpan < 0) "" else cell.text,
                                             fontSize = cellFontSp,
                                             fontWeight = if (cell.bold || rIdx == 0) FontWeight.SemiBold else FontWeight.Normal,
                                             color = fg,

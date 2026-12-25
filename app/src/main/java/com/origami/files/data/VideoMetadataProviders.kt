@@ -288,9 +288,9 @@ internal class VideoMetadataProviders(
         preferredType: VideoMediaType?,
         isAnimeHint: Boolean,
     ): List<VideoScrapeCandidate> {
-        val escaped = query.replace("\\", "\\\\").replace("\"", "\\\"")
+        val escaped = org.json.JSONObject.quote(query)
         // type 2 = Anime, type 6 = Live-action TV/Movie
-        val payload = """{"keyword":"$escaped","filter":{"type":[2,6]}}"""
+        val payload = """{"keyword":$escaped,"filter":{"type":[2,6]}}"""
         val postReq = Request.Builder()
             .url("https://api.bgm.tv/v0/search/subjects?limit=10")
             .header("Accept", "application/json")
@@ -304,14 +304,14 @@ internal class VideoMetadataProviders(
         if (v0Hits.isNotEmpty()) return v0Hits
 
         // Fallback to legacy search endpoint
-        val encoded = URLEncoder.encode(query, "UTF-8")
+        val encoded = URLEncoder.encode(query, "UTF-8").replace("+", "%20")
         val legacyReq = Request.Builder()
             .url("https://api.bgm.tv/search/subject/$encoded?type=2&responseGroup=large&max_results=10")
             .header("Accept", "application/json")
             .header("User-Agent", USER_AGENT)
             .build()
         val legacy = VideoScrapeJsonParsers.parseBangumiSearchLegacy(
-            requestBody(legacyReq), query, year, preferredType, isAnimeHint,
+            requestBody(legacyReq, emptyOnNotFound = true), query, year, preferredType, isAnimeHint,
         )
         if (v0Body == null && legacy.isEmpty()) throw IOException("Bangumi search unavailable")
         return legacy
@@ -424,7 +424,7 @@ internal class VideoMetadataProviders(
         null
     }
 
-    private suspend fun requestBody(request: Request): String = suspendCancellableCoroutine { continuation ->
+    private suspend fun requestBody(request: Request, emptyOnNotFound: Boolean = false): String = suspendCancellableCoroutine { continuation ->
         val call = httpClient.newCall(request)
         continuation.invokeOnCancellation { call.cancel() }
         call.enqueue(object : Callback {
@@ -435,7 +435,8 @@ internal class VideoMetadataProviders(
             override fun onResponse(call: Call, response: Response) {
                 continuation.resumeWith(runCatching {
                     response.use {
-                        if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
+                        if (emptyOnNotFound && it.code == 404) return@runCatching """{"results":0,"list":[]}"""
+                    if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
                         it.body?.string()?.takeIf(String::isNotBlank) ?: throw IOException("Empty response")
                     }
                 })

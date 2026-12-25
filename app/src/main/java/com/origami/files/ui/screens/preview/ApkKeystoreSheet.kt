@@ -224,8 +224,8 @@ internal fun ApkKeystoreSheet(
                                 IconButton(
                                     onClick = {
                                         scope.launch {
-                                            keystoreManager.deleteProfile(profile.id)
-                                            val refreshed = keystoreManager.listProfiles()
+                                            runCatching { keystoreManager.deleteProfile(profile.id) }.getOrElse { formError = it.message; return@launch }
+                                            val refreshed = runCatching { keystoreManager.listProfiles() }.getOrElse { formError = it.message; busy = false; return@launch }
                                             val fallbackId = if (selectedProfileId == profile.id) {
                                                 ApkKeystoreManager.BUILTIN_DEBUG_ID
                                             } else null
@@ -340,7 +340,7 @@ internal fun ApkKeystoreSheet(
                                                 organization = createOrg.trim(),
                                             ),
                                         ).onSuccess { created ->
-                                            val refreshed = keystoreManager.listProfiles()
+                                            val refreshed = runCatching { keystoreManager.listProfiles() }.getOrElse { formError = it.message; busy = false; return@launch }
                                             onProfilesChanged(refreshed, created.id)
                                             createName = ""
                                             createPass = ""
@@ -433,30 +433,35 @@ internal fun ApkKeystoreSheet(
                                     scope.launch {
                                         busy = true
                                         formError = null
-                                        val result = withContext(Dispatchers.IO) {
-                                            val ext = importDisplayName.substringAfterLast('.', "")
-                                                .filter { it.isLetterOrDigit() }
-                                                .ifBlank { "keystore" }
-                                            val tmp = File.createTempFile("imp_ks_", ".$ext", context.cacheDir)
-                                            try {
-                                                context.contentResolver.openInputStream(pickedUri)?.use { input ->
-                                                    tmp.outputStream().use { out -> input.copyTo(out) }
-                                                } ?: error("Unable to read selected file")
-                                                keystoreManager.importKeystore(
-                                                    ImportKeystoreRequest(
-                                                        profileName = importName.trim().ifBlank { importDisplayName.substringBeforeLast('.') },
-                                                        sourceFile = tmp,
-                                                        storePassword = importStorePass,
-                                                        alias = importAlias.trim(),
-                                                        keyPassword = importKeyPass.ifBlank { importStorePass },
-                                                    ),
-                                                )
-                                            } finally {
-                                                tmp.delete()
+                                        val result = runCatching {
+                                            withContext(Dispatchers.IO) {
+                                                val ext = importDisplayName.substringAfterLast('.', "")
+                                                    .filter { it.isLetterOrDigit() }.take(12).ifBlank { "keystore" }
+                                                val tmp = File.createTempFile("imp_ks_", ".$ext", context.cacheDir)
+                                                try {
+                                                    val input = context.contentResolver.openInputStream(pickedUri)
+                                                        ?: error("Unable to read selected file")
+                                                    input.use { stream ->
+                                                        tmp.outputStream().use { out ->
+                                                            ApkKeystoreManager.copyBounded(stream, out)
+                                                        }
+                                                    }
+                                                    keystoreManager.importKeystore(
+                                                        ImportKeystoreRequest(
+                                                            profileName = importName.trim().ifBlank { importDisplayName.substringBeforeLast('.') },
+                                                            sourceFile = tmp,
+                                                            storePassword = importStorePass,
+                                                            alias = importAlias.trim(),
+                                                            keyPassword = importKeyPass.ifBlank { importStorePass },
+                                                        ),
+                                                    ).getOrThrow()
+                                                } finally {
+                                                    tmp.delete()
+                                                }
                                             }
-                                        }
+                                        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
                                         result.onSuccess { imported ->
-                                            val refreshed = keystoreManager.listProfiles()
+                                            val refreshed = runCatching { keystoreManager.listProfiles() }.getOrElse { formError = it.message; busy = false; return@launch }
                                             onProfilesChanged(refreshed, imported.id)
                                             importUri = null
                                             importDisplayName = ""

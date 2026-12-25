@@ -548,12 +548,14 @@ private class RemoteThumbDiskCache(context: Context) {
         runCatching {
             if (!dir.exists()) dir.mkdirs()
             val target = fileFor(key)
-            val tmp = File(dir, "${target.name}.tmp")
-            FileOutputStream(tmp).use { out ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out)
-            }
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
+            val tmp = File.createTempFile("thumb-", ".tmp", dir)
+            try {
+                FileOutputStream(tmp).use { out ->
+                    check(bitmap.compress(Bitmap.CompressFormat.JPEG, 82, out))
+                }
+                java.nio.file.Files.move(tmp.toPath(), target.toPath(),
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } finally {
                 tmp.delete()
             }
             pruneIfNeeded()
@@ -751,7 +753,7 @@ class RemoteMediaThumbFetcher(
             if (bmp == null) {
                 // Only cache "no thumbnail" when the file was actually read without network/transport failure.
                 // Never poison negativeCache when SMB/remote server is disconnected!
-                if (fetchResult.isSuccess && currentCoroutineContext().job.isActive && !repository.isRecentlyUnreachable(data.connectionId)) {
+                if (data.sizeBytes > 0 && fetchResult.isSuccess && currentCoroutineContext().job.isActive && !repository.isRecentlyUnreachable(data.connectionId)) {
                     negativeCache.add(key)
                 }
                 return@withPermit null
@@ -936,7 +938,9 @@ class RemoteHttpImageFetcher(
                     dataSource = DataSource.NETWORK,
                 )
             }
-        } catch (_: Throwable) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
             null
         } finally {
             cancelReg.dispose()

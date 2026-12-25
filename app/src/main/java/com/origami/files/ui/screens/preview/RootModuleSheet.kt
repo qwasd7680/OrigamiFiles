@@ -1,5 +1,7 @@
 package com.origami.files.ui.screens.preview
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
 import com.origami.files.R
 
@@ -118,6 +120,7 @@ fun RootModuleSheet(
                 )
                 Spacer(Modifier.height(AppSpace.space18))
 
+                val choosing = remember { mutableStateOf(false) }
                 val singleManager = managers.singleOrNull()
                 val primaryLabel = when {
                     singleManager != null -> stringResource(R.string.mod_install_in, singleManager.label)
@@ -126,8 +129,11 @@ fun RootModuleSheet(
                 }
                 Button(
                     onClick = {
-                        onInstallWithManager(singleManager?.packageName)
-                        onDismiss()
+                        if (managers.size > 1) choosing.value = !choosing.value
+                        else {
+                            onInstallWithManager(singleManager?.packageName)
+                            onDismiss()
+                        }
                     },
                     shape = AppShapes.Full,
                     modifier = Modifier
@@ -138,6 +144,14 @@ fun RootModuleSheet(
                     Icon(Icons.Rounded.SystemUpdateAlt, null, modifier = Modifier.size(AppSpace.space20))
                     Spacer(Modifier.width(AppSpace.space8))
                     Text(primaryLabel, style = AppText.CALLOUT.style(emphasized = true, fontFamily = font))
+                }
+                if (choosing.value) {
+                    managers.forEach { manager ->
+                        androidx.compose.material3.TextButton(onClick = {
+                            onInstallWithManager(manager.packageName)
+                            onDismiss()
+                        }) { Text(manager.label) }
+                    }
                 }
                 Spacer(Modifier.height(AppSpace.space10))
                 Row(

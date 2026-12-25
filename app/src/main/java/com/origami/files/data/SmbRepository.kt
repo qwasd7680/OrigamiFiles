@@ -21,17 +21,13 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.TimeoutCancellationException
-import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -61,6 +57,10 @@ enum class SmbReadPriority {
 
 class SmbRepository : RemoteFileRepository {
     companion object {
+        // Convert only our own deadline into a transport failure. Parent cancellations propagate.
+        internal suspend fun <T : Any> networkTimeout(millis: Long, block: suspend () -> T): T =
+            withTimeoutOrNull(millis) { block() } ?: throw SocketTimeoutException("SMB operation timed out")
+
         fun friendlySmbError(t: Throwable): String {
             val msg = t.message.orEmpty()
             return when {
@@ -191,7 +191,8 @@ class SmbRepository : RemoteFileRepository {
         Thread(r, "smb-force-close").apply { isDaemon = true }
     }
 
-    private val client: SMBClient by lazy {
+    // Each pooled session owns its transport. Force-closing it cannot break a different lease.
+    private fun newClient(): SMBClient {
         val config = SmbConfig.builder()
             .withSecurityProvider(BCSecurityProvider())
             .withSocketFactory(BoundedTimeoutSocketFactory())
@@ -202,7 +203,7 @@ class SmbRepository : RemoteFileRepository {
             .withTimeout(6, TimeUnit.SECONDS)
             .withSoTimeout(6, TimeUnit.SECONDS)
             .build()
-        SMBClient(config)
+        return SMBClient(config)
     }
 
     // Short-lived fail-fast cooldown for unreachable servers so background thumbnails & tag probes
@@ -255,44 +256,7 @@ class SmbRepository : RemoteFileRepository {
         }
     }
 
-    private val highPriorityActive = AtomicInteger(0)
-    private val highPriorityState = MutableStateFlow(0)
-    private val thumbnailSemaphore = Semaphore(3)
-    private val prefetchSemaphore = Semaphore(2)
-
-    private suspend fun awaitNoHighPriority() {
-        if (highPriorityActive.get() > 0) {
-            highPriorityState.first { it == 0 }
-        }
-    }
-
-    private suspend fun <T> withReadPriority(
-        priority: SmbReadPriority,
-        block: suspend () -> T,
-    ): T = when (priority) {
-        SmbReadPriority.HIGH -> {
-            highPriorityState.value = highPriorityActive.incrementAndGet()
-            try {
-                block()
-            } finally {
-                highPriorityState.value = highPriorityActive.decrementAndGet().coerceAtLeast(0)
-            }
-        }
-        SmbReadPriority.PREFETCH -> {
-            awaitNoHighPriority()
-            prefetchSemaphore.withPermit {
-                awaitNoHighPriority()
-                block()
-            }
-        }
-        SmbReadPriority.THUMBNAIL -> {
-            awaitNoHighPriority()
-            thumbnailSemaphore.withPermit {
-                awaitNoHighPriority()
-                block()
-            }
-        }
-    }
+    private val readGate = RemoteReadGate()
 
     private inner class ActiveSession(
         val config: SmbConnectionConfig,
@@ -390,29 +354,14 @@ class SmbRepository : RemoteFileRepository {
             pool.remove(config.id)
 
             var pendingConn: Connection? = null
-            val cancelHook = currentCoroutineContext().job.invokeOnCompletion { cause ->
-                if (cause != null) {
-                    pendingConn?.let { c -> closeExecutor.execute { runCatching { c.close(true) } } }
-                }
-            }
             val (connection, session, share) = try {
-                withTimeout(8_000L) {
-                    val conn = client.connect(config.host.trim(), config.port)
+                networkTimeout(8_000L) {
+                    val conn = newClient().connect(config.host.trim(), config.port)
                     pendingConn = conn
-                    val sess = try {
-                        conn.authenticate(authContextFor(config))
-                    } catch (e: Throwable) {
-                        closeExecutor.execute { runCatching { conn.close(true) } }
-                        throw e
-                    }
+                    val sess = conn.authenticate(authContextFor(config))
                     val cleanShare = config.shareName.trim('/', '\\')
-                    val ds = try {
-                        sess.connectShare(cleanShare) as? DiskShare
-                            ?: error(AppStrings.get(R.string.err_smb_not_disk_share))
-                    } catch (e: Throwable) {
-                        closeExecutor.execute { runCatching { conn.close(true) } }
-                        throw e
-                    }
+                    val ds = sess.connectShare(cleanShare) as? DiskShare
+                        ?: error(AppStrings.get(R.string.err_smb_not_disk_share))
                     Triple(conn, sess, ds)
                 }
             } catch (t: Throwable) {
@@ -421,8 +370,6 @@ class SmbRepository : RemoteFileRepository {
                     markUnreachable(config.id)
                 }
                 throw t
-            } finally {
-                cancelHook.dispose()
             }
             val active = ActiveSession(config, connection, session, share)
             pool[config.id] = active
@@ -468,11 +415,6 @@ class SmbRepository : RemoteFileRepository {
     ): T {
         val (firstShare, wasReused) = getOrOpenShareFromPool(config, pool, mutex)
         val captured = pool[config.id]
-        val cancelHook = currentCoroutineContext().job.invokeOnCompletion { cause ->
-            if (cause != null && captured != null) {
-                evictIfMatch(config.id, pool, captured)
-            }
-        }
         return try {
             val res = block(firstShare)
             clearUnreachable(config.id)
@@ -497,16 +439,14 @@ class SmbRepository : RemoteFileRepository {
                 }
                 throw retryErr
             }
-        } finally {
-            cancelHook.dispose()
         }
     }
 
     override suspend fun testConnection(config: SmbConnectionConfig): Result<Int> = withContext(Dispatchers.IO) {
         clearUnreachable(config.id)
-        runCatching {
-            withTimeout(10_000L) {
-                val connection = client.connect(config.host.trim(), config.port)
+        catchingUnlessCancelled {
+            networkTimeout(10_000L) {
+                val connection = newClient().connect(config.host.trim(), config.port)
                 try {
                     connection.authenticate(authContextFor(config)).use { session ->
                         val cleanShare = config.shareName.trim('/', '\\')
@@ -534,7 +474,7 @@ class SmbRepository : RemoteFileRepository {
         smartNumericSort: Boolean,
     ): Result<List<FileItem>> = withContext(Dispatchers.IO) {
         clearUnreachable(config.id)
-        runCatching {
+        catchingUnlessCancelled {
             val normalized = SmbPathUtils.normalize(remotePath)
             val smbDir = SmbPathUtils.toSmbPath(normalized)
             // Use the dedicated preview fast-lane pool so interactive directory browsing & folder
@@ -545,7 +485,7 @@ class SmbRepository : RemoteFileRepository {
                 pool = previewSessions,
                 mutex = previewMutexFor(config.id),
             ) { share ->
-                withTimeout(8_000L) {
+                networkTimeout(8_000L) {
                     share.list(smbDir)
                 }
             }
@@ -583,7 +523,7 @@ class SmbRepository : RemoteFileRepository {
         onBytes: (Long) -> Unit,
         isCancelled: () -> Boolean,
     ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
+        catchingUnlessCancelled {
             val smbPath = SmbPathUtils.toSmbPath(remotePath)
             destFile.parentFile?.mkdirs()
             var emitted = 0L
@@ -600,6 +540,7 @@ class SmbRepository : RemoteFileRepository {
                         BufferedOutputStream(FileOutputStream(destFile)).use { output ->
                             val buf = ByteArray(256 * 1024)
                             while (!isCancelled()) {
+                                currentCoroutineContext().ensureActive()
                                 val read = input.read(buf)
                                 if (read <= 0) break
                                 output.write(buf, 0, read)
@@ -610,6 +551,7 @@ class SmbRepository : RemoteFileRepository {
                     }
                 }
             }
+            if (isCancelled()) throw kotlinx.coroutines.CancellationException()
             destFile
         }.recoverCatching { throw IllegalStateException(friendlySmbError(it), it) }
     }
@@ -630,8 +572,8 @@ class SmbRepository : RemoteFileRepository {
         if (isRecentlyUnreachable(connectionId)) {
             return@withContext Result.failure(IOException(AppStrings.get(R.string.err_smb_disconnected)))
         }
-        withReadPriority(SmbReadPriority.THUMBNAIL) {
-            runCatching {
+        readGate.read(SmbReadPriority.THUMBNAIL) {
+            catchingUnlessCancelled {
                 if (isRecentlyUnreachable(connectionId)) {
                     throw IOException(AppStrings.get(R.string.err_smb_disconnected))
                 }
@@ -684,7 +626,7 @@ class SmbRepository : RemoteFileRepository {
                         var total = headerBytes.size
                         while (true) {
                             currentCoroutineContext().ensureActive()
-                            awaitNoHighPriority()
+                            readGate.awaitIdle()
                             val read = input.read(buf)
                             if (read <= 0) break
                             total += read
@@ -725,10 +667,10 @@ class SmbRepository : RemoteFileRepository {
         if (priority != SmbReadPriority.HIGH && isRecentlyUnreachable(connectionId)) {
             return@withContext Result.failure(IOException(AppStrings.get(R.string.err_smb_disconnected)))
         }
-        withReadPriority(priority) {
-            runCatching {
+        readGate.read(priority) {
+            catchingUnlessCancelled {
                 rawBytesCache.get(cacheKey)?.let { cached ->
-                    if (cached.size <= maxBytes) return@runCatching cached
+                    if (cached.size <= maxBytes) return@catchingUnlessCancelled cached
                 }
                 if (priority != SmbReadPriority.HIGH && isRecentlyUnreachable(connectionId)) {
                     throw IOException(AppStrings.get(R.string.err_smb_disconnected))
@@ -766,7 +708,7 @@ class SmbRepository : RemoteFileRepository {
                                     while (true) {
                                         currentCoroutineContext().ensureActive()
                                         if (priority != SmbReadPriority.HIGH) {
-                                            awaitNoHighPriority()
+                                            readGate.awaitIdle()
                                         }
                                         val start = nextOffset.getAndAdd(sliceSize)
                                         if (start >= totalLen) break
@@ -792,7 +734,7 @@ class SmbRepository : RemoteFileRepository {
                             while (true) {
                                 currentCoroutineContext().ensureActive()
                                 if (priority != SmbReadPriority.HIGH) {
-                                    awaitNoHighPriority()
+                                    readGate.awaitIdle()
                                 }
                                 val read = input.read(buf)
                                 if (read <= 0) break
@@ -915,24 +857,9 @@ class SmbRepository : RemoteFileRepository {
         }
         val cacheKey = "$baseKey:$length"
 
-        fun ensureRemoteFile(): com.hierynomus.smbj.share.File {
-            synchronized(handleLock) {
-                if (streamClosed) throw IOException(AppStrings.get(R.string.err_remote_stream_closed))
-                lazyRemoteFile?.let { return it }
-            }
-            val opened = openHandleWithRetry()
-            synchronized(handleLock) {
-                if (streamClosed) {
-                    closeExecutor.execute { runCatching { opened.close() } }
-                    throw IOException(AppStrings.get(R.string.err_remote_stream_closed))
-                }
-                lazyRemoteFile?.let { existing ->
-                    closeExecutor.execute { runCatching { opened.close() } }
-                    return existing
-                }
-                lazyRemoteFile = opened
-                return opened
-            }
+        fun ensureRemoteFile(): com.hierynomus.smbj.share.File = synchronized(handleLock) {
+            if (streamClosed) throw IOException(AppStrings.get(R.string.err_remote_stream_closed))
+            lazyRemoteFile ?: openHandleWithRetry().also { lazyRemoteFile = it }
         }
 
         return PipelinedChunkStream(
@@ -1103,7 +1030,7 @@ class SmbRepository : RemoteFileRepository {
         remotePath: String,
         maxBytes: Int,
     ): Result<TextPreview> = withContext(Dispatchers.IO) {
-        runCatching {
+        catchingUnlessCancelled {
             val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_smb_config_missing))
             val smbPath = SmbPathUtils.toSmbPath(remotePath)
             withFreshShareRetry(config) { share ->
@@ -1128,7 +1055,7 @@ class SmbRepository : RemoteFileRepository {
         remotePath: String,
         content: String,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        catchingUnlessCancelled {
             val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_smb_config_missing))
             val smbPath = SmbPathUtils.toSmbPath(remotePath)
             withFreshShareRetry(config) { share ->
@@ -1154,7 +1081,7 @@ class SmbRepository : RemoteFileRepository {
         parentRelativePath: String,
         name: String,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        catchingUnlessCancelled {
             require(name.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val smbPath = SmbPathUtils.toSmbPath(SmbPathUtils.childPath(parentRelativePath, name.trim()))
             withFreshShareRetry(config) { share -> share.mkdir(smbPath) }
@@ -1166,7 +1093,7 @@ class SmbRepository : RemoteFileRepository {
         parentRelativePath: String,
         name: String,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        catchingUnlessCancelled {
             require(name.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val smbPath = SmbPathUtils.toSmbPath(SmbPathUtils.childPath(parentRelativePath, name.trim()))
             withFreshShareRetry(config) { share ->
@@ -1188,7 +1115,7 @@ class SmbRepository : RemoteFileRepository {
         newName: String,
         isDirectory: Boolean,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        catchingUnlessCancelled {
             require(newName.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val oldSmb = SmbPathUtils.toSmbPath(relativePath)
             val parent = SmbPathUtils.parentPath(relativePath)
@@ -1223,7 +1150,7 @@ class SmbRepository : RemoteFileRepository {
         relativePath: String,
         isDirectory: Boolean,
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        runCatching {
+        catchingUnlessCancelled {
             val smbPath = SmbPathUtils.toSmbPath(relativePath)
             withFreshShareRetry(config) { share ->
                 if (isDirectory) {
@@ -1252,6 +1179,5 @@ class SmbRepository : RemoteFileRepository {
         streamSessions.values.forEach { it.closeQuietly() }
         streamSessions.clear()
         rawBytesCache.evictAll()
-        runCatching { client.close() }
     }
 }

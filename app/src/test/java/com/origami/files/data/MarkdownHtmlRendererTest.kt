@@ -261,4 +261,13 @@ class MarkdownHtmlRendererTest {
             assertEquals(FileCategory.DOCUMENT, FileCategory.fromExtension(ext))
         }
     }
+
+    @Test fun paragraphEndShortcutAndLiteralPlusInImageName() {
+        val root = tempFolder.newFolder()
+        File(root, "a+b.png").writeBytes(byteArrayOf(1, 2, 3))
+        val html = MarkdownHtmlRenderer.render("![a](a+b.png)\n\n[ref]\n\n[ref]: https://example.com", baseDirectory = root)
+        assertTrue(html.contains("href=\"https://example.com"))
+        assertTrue(html.contains("data:image/png;base64,"))
+    }
+
 }

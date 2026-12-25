@@ -133,7 +133,10 @@ class ApkToolkitEnginesTest {
 
     @Test
     fun keystoreManagerGeneratesLoadsAndDeletesProfiles() = runTest {
-        val mgr = ApkKeystoreManager(tempFolder.newFolder("ks_root"))
+        val dir = tempFolder.newFolder("ks_root")
+        val secret = javax.crypto.KeyGenerator.getInstance("AES").generateKey()
+        val mgr = ApkKeystoreManager(dir) { secret }
+        assertTrue(mgr.loadSigningKey("unknown-id").isFailure)
         val initial = mgr.listProfiles()
         assertEquals(1, initial.size)
         assertTrue(initial.first().isBuiltIn)
@@ -148,6 +151,9 @@ class ApkToolkitEnginesTest {
             ),
         ).getOrThrow()
 
+        val disk = File(dir, "apk_keystores/profiles.tsv").readText()
+        assertFalse(disk.contains(java.util.Base64.getEncoder().encodeToString("secretpassword".toByteArray())))
+        assertEquals(2, ApkKeystoreManager(dir) { secret }.listProfiles().size)
         assertEquals(2, mgr.listProfiles().size)
         val loaded = mgr.loadSigningKey(created.id).getOrThrow()
         assertEquals(created.sha256, loaded.sha256)
@@ -290,8 +296,23 @@ class ApkToolkitEnginesTest {
             editsByResourceId = mapOf(greeting.resourceId to "Bonjour le monde"),
         ).getOrThrow()
         assertEquals(1, trOutcome.primaryCount)
+        val multi = tempFolder.newFile("multi.apk")
+        ApkXmlEditorEngine.applyTranslations(input, multi, key, mapOf(
+            "it" to mapOf(greeting.resourceId to "Ciao"),
+            "es" to mapOf(greeting.resourceId to "Hola"),
+        )).getOrThrow()
+        val saved = ApkXmlEditorEngine.loadStringTable(multi).getOrThrow().entries.first { it.name == "greeting" }
+        assertEquals("Ciao", saved.valuesByQualifier["it"])
+        assertEquals("Hola", saved.valuesByQualifier["es"])
+        assertEquals(16384, ApkSignOptions().pageAlignmentBytes)
         verifyWithGoogleApksig(trOut)
 
+        ApkModule.loadApkFile(trOut).use { module ->
+            val pair = module.tableBlock.packages.next().getSpecTypePair("string")
+            val added = pair.getEntry(ResConfig.parse("-fr"), greeting.resourceId and 0xffff)
+            assertEquals("greeting", added.name)
+            assertTrue(added.specReference >= 0)
+        }
         val reloadedSnap = ApkXmlEditorEngine.loadStringTable(trOut).getOrThrow()
         val reloadedGreeting = reloadedSnap.entries.first { it.name == "greeting" }
         assertEquals("Bonjour le monde", reloadedGreeting.valuesByQualifier["fr"])
@@ -344,4 +365,52 @@ class ApkToolkitEnginesTest {
         )
         assertTrue("Invalid qualifier must fail rather than overwrite default strings", failed.isFailure)
     }
+
+    @Test fun deobfuscationPreservesResourcesAcrossOverlappingNames() = runTest {
+        val input = tempFolder.newFile("cross.apk")
+        ApkModule().use { module ->
+            module.setManifest(AndroidManifestBlock.empty().apply {
+                packageName = "com.origami.sample"
+                minSdkVersion = 26
+                refreshFull()
+            })
+            val table = TableBlock()
+            val pkg = table.newPackage(0x7f, "com.origami.sample")
+            for ((name, old) in listOf("b" to "a", "c" to "b")) {
+                val path = "res/raw/$old.txt"
+                pkg.getOrCreate(ResConfig.getDefault(), "raw", name).setValueAsString(path)
+                module.add(ByteInputSource(old.toByteArray(), path))
+            }
+            table.refreshFull()
+            module.tableBlock = table
+            ApkSigningAndOptimizeEngine.writeAlignedModule(module, input, 16384)
+        }
+        val out = tempFolder.newFile("restored.apk")
+        val key = ApkKeystoreManager(tempFolder.newFolder("cross")).loadSigningKey(ApkKeystoreManager.BUILTIN_DEBUG_ID).getOrThrow()
+        ApkResourceToolsEngine.deobfuscateResources(input, out, key).getOrThrow()
+        ApkModule.loadApkFile(out).use { module ->
+            assertEquals(2, module.listResFiles().size)
+            assertEquals(setOf("a", "b"), module.listResFiles().map { it.inputSource.openStream().use { s -> s.readBytes().decodeToString() } }.toSet())
+        }
+    }
+
+
+    @Test fun migratesLegacyProfilesAndRejectsDamagedOrMissingKeys() = runTest {
+        val dir = tempFolder.newFolder("legacy-keystore")
+        val secret = javax.crypto.KeyGenerator.getInstance("AES").generateKey()
+        val manager = ApkKeystoreManager(dir) { secret }
+        val saved = manager.createKeystore(CreateKeystoreRequest("Production", "origami", "password", commonName = "Release")).getOrThrow()
+        val profile = File(dir, "apk_keystores/profiles.tsv")
+        profile.writeText(listOf(saved.id, saved.name, saved.filePath, saved.storeType, saved.alias,
+            saved.storePassword, saved.keyPassword, saved.subject, saved.sha256).joinToString("\t") {
+            java.util.Base64.getEncoder().encodeToString(it.toByteArray())
+        })
+        assertEquals(saved.sha256, manager.loadSigningKey(saved.id).getOrThrow().sha256)
+        assertFalse(profile.readText().contains('\t'))
+        assertTrue(File(saved.filePath).delete())
+        assertTrue(manager.loadSigningKey(saved.id).isFailure)
+        profile.writeText("broken")
+        assertTrue(manager.loadSigningKey(saved.id).isFailure)
+    }
+
 }

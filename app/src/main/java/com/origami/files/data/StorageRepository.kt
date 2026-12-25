@@ -1,5 +1,7 @@
 package com.origami.files.data
 
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.Files
 import com.origami.files.R
 import com.origami.files.i18n.AppStrings
 import android.content.Context
@@ -341,11 +343,12 @@ class StorageRepository(private val context: Context) {
             }
             val folders = mutableMapOf<String, Long>()
             val files = mutableListOf<FileItem>()
+            val seenFiles = hashSetOf<String>()
             ZipFile(zipFile).use { zf ->
                 val entries = zf.entries()
                 while (entries.hasMoreElements()) {
                     val entry = entries.nextElement()
-                    val name = entry.name.trimStart('/')
+                    val name = zipDisplayPath(entry.name)
                     if (!name.startsWith(normalizedPrefix) || name == normalizedPrefix) continue
                     val remainder = name.removePrefix(normalizedPrefix)
                     val slashIdx = remainder.indexOf('/')
@@ -355,7 +358,7 @@ class StorageRepository(private val context: Context) {
                             val existing = folders[folderName] ?: 0L
                             folders[folderName] = maxOf(existing, entry.time)
                         }
-                    } else if (remainder.isNotEmpty() && !entry.isDirectory) {
+                    } else if (remainder.isNotEmpty() && !entry.isDirectory && seenFiles.add(name)) {
                         files.add(
                             FileItem(
                                 path = "$zipPath!/$name",
@@ -367,7 +370,7 @@ class StorageRepository(private val context: Context) {
                                 mimeType = guessMimeType(remainder),
                                 isVirtualZipEntry = true,
                                 zipContainerPath = zipPath,
-                                zipEntryPath = name,
+                                zipEntryPath = entry.name,
                             ),
                         )
                     }
@@ -394,7 +397,7 @@ class StorageRepository(private val context: Context) {
     suspend fun extractZipEntryToTemp(zipPath: String, entryPath: String): Result<File> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val safeName = entryPath.substringAfterLast('/')
+                val safeName = zipDisplayPath(entryPath).substringAfterLast('/')
                 require(validLeaf(safeName)) { AppStrings.get(R.string.err_invalid_zip_entry_name) }
                 val archive = File(zipPath)
                 val cached = previewCache.target("zip", "$zipPath!/$entryPath", safeName, archive.length(), archive.lastModified())
@@ -414,7 +417,7 @@ class StorageRepository(private val context: Context) {
                         }
                     }
                 }
-            }
+            }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         }
 
     suspend fun loadCategorySummaries(): List<CategorySummary> = withContext(Dispatchers.IO) {
@@ -573,12 +576,12 @@ class StorageRepository(private val context: Context) {
         var apkBytes = 0L
         var emptyFolders = 0
 
-        runCatching {
-            val pending = ArrayDeque<File>()
-            pending.add(root)
-            while (pending.isNotEmpty()) {
-                currentCoroutineContext().ensureActive()
-                val file = pending.removeLast()
+        val pending = ArrayDeque<File>()
+        pending.add(root)
+        while (pending.isNotEmpty()) {
+            currentCoroutineContext().ensureActive()
+            val file = pending.removeLast()
+            try {
                 if (java.nio.file.Files.isSymbolicLink(file.toPath())) continue
                 if (file.isDirectory) {
                     val children = file.listFiles() ?: continue
@@ -614,6 +617,11 @@ class StorageRepository(private val context: Context) {
                         }
                     }
                 }
+            } catch (_: SecurityException) {
+                // An unreadable subtree must not abort unrelated roots.
+                continue
+            } catch (_: java.nio.file.InvalidPathException) {
+                continue
             }
         }
         currentCoroutineContext().ensureActive()
@@ -661,7 +669,12 @@ class StorageRepository(private val context: Context) {
             val clean = newName.trim()
             require(clean.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val dest = File(src.parentFile, clean)
-            require(!dest.exists()) { AppStrings.get(R.string.err_target_name_exists) }
+            require(validLeaf(clean))
+            val sameSpellingExceptCase = src.name.equals(clean, ignoreCase = true) &&
+                !Files.isSymbolicLink(dest.toPath()) && !Files.isSymbolicLink(src.toPath()) &&
+                src.parentFile?.list()?.let { clean !in it } == true &&
+                runCatching { Files.isSameFile(src.toPath(), dest.toPath()) }.getOrDefault(false)
+            require(Files.notExists(dest.toPath(), NOFOLLOW_LINKS) || sameSpellingExceptCase) { AppStrings.get(R.string.err_target_name_exists) }
             check(src.renameTo(dest)) { AppStrings.get(R.string.err_rename_failed) }
             dest
         }
@@ -689,10 +702,7 @@ class StorageRepository(private val context: Context) {
         val failed = mutableListOf<String>()
         for (p in paths) {
             val f = File(p)
-            if (!f.exists()) {
-                // Already absent on disk; still treat as deleted so stale MediaStore records get cleaned
-                deleted.add(p)
-            } else if (runCatching { f.deleteRecursively() }.getOrDefault(false) && !f.exists()) {
+            if (runCatching { deleteTreeNoFollow(f) }.isSuccess) {
                 deleted.add(p)
             } else {
                 failed.add(p)
@@ -932,16 +942,14 @@ class StorageRepository(private val context: Context) {
     }.getOrDefault(false)
 
     fun shareFiles(paths: List<String>): Boolean = runCatching {
-        val uris = ArrayList(
-            paths.mapNotNull { p ->
-                val f = File(p)
-                if (f.isFile) FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f) else null
-            },
-        )
+        val files = paths.map(::File).filter { it.isFile }
+        val uris = files.mapTo(ArrayList()) { f ->
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", f)
+        }
         if (uris.isEmpty()) return@runCatching false
         val intent = if (uris.size == 1) {
             Intent(Intent.ACTION_SEND).apply {
-                type = guessMimeType(paths.first())
+                type = guessMimeType(files.first().path)
                 putExtra(Intent.EXTRA_STREAM, uris.first())
             }
         } else {

@@ -1183,10 +1183,9 @@ object MarkdownHtmlRenderer {
         if (closeBracket < 0) return null
         val label = text.substring(openBracketIdx + 1, closeBracket)
         val after = closeBracket + 1
-        if (after >= n) return null
 
         // Inline link: [label](url "title")
-        if (text[after] == '(') {
+        if (text.getOrNull(after) == '(') {
             var p = after + 1
             while (p < n && text[p].isWhitespace()) p++
             var parenDepth = 0
@@ -1253,7 +1252,7 @@ object MarkdownHtmlRenderer {
         }
 
         // Reference link: [label][ref] or [label][]
-        if (text[after] == '[') {
+        if (text.getOrNull(after) == '[') {
             val closeRef = text.indexOf(']', after + 1)
             if (closeRef > after) {
                 val refKey = text.substring(after + 1, closeRef).ifBlank { label }.trim().lowercase(Locale.ROOT)
@@ -1322,7 +1321,7 @@ object MarkdownHtmlRenderer {
         val baseDir = ctx.baseDirectory ?: return null
 
         val cleanPath = src.substringBefore('#').substringBefore('?')
-        val decodedPath = runCatching { URLDecoder.decode(cleanPath, "UTF-8") }.getOrDefault(cleanPath)
+        val decodedPath = runCatching { URLDecoder.decode(cleanPath.replace("+", "%2B"), "UTF-8") }.getOrDefault(cleanPath)
         val candidate = runCatching { File(baseDir, decodedPath).canonicalFile }.getOrNull() ?: return null
 
         // Strictly confine image resolution to baseDirectory subtree to prevent path traversal

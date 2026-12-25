@@ -125,6 +125,7 @@ fun ApkPreviewSheet(
                                 cmp.installedVersionName.orEmpty(),
                                 cmp.installedVersionCode ?: 0L,
                             ) to AppTheme.status.warning
+                            ApkInstallRelation.UNKNOWN -> stringResource(R.string.apk_visibility_unknown) to scheme.onSurfaceVariant
                             ApkInstallRelation.NOT_INSTALLED -> stringResource(R.string.apk_install_not_installed) to scheme.onSurfaceVariant
                         }
                         ApkSheetBadge(text = relText, tint = relTint)

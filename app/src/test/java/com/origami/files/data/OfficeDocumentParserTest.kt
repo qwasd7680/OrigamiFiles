@@ -316,4 +316,45 @@ class OfficeDocumentParserTest {
         corrupt.writeBytes(byteArrayOf(1, 2, 3, 4))
         assertTrue(OfficeDocumentParser.parse(corrupt, "xls").isFailure)
     }
+
+    @Test fun odsKeepsRepeatedEmptyAndCoveredColumns() {
+        val ods = writeZip("columns.ods", mapOf("content.xml" to """
+            <doc><table><table-row><table-cell><p>A</p></table-cell>
+            <table-cell number-columns-repeated="3"/><covered-table-cell/>
+            <table-cell><p>F</p></table-cell></table-row></table></doc>""".toByteArray()))
+        val doc = OfficeDocumentParser.parse(ods, "ods").getOrThrow() as ParsedDocument.Spreadsheet
+        assertEquals(listOf("A", "", "", "", "", "F"), doc.sheets.single().rows.single().map { it.text })
+    }
+
+    @Test fun spreadsheetRangesAreBoundedAndTimeCanRollOver() {
+        val lookup = SpreadsheetLayout.buildMergeLookup(listOf(
+            MergedCellRange(0, 0, 1, 99_999),
+            MergedCellRange(-1, 0, 9, 1),
+        ))
+        assertEquals(OfficeXmlUtils.MAX_SHEET_COLS to 2, lookup.spanAt[0 to 0])
+        assertTrue(1 to 1 in lookup.hiddenCells)
+        assertEquals("12:00", OfficeXmlUtils.formatExcelNumber("0.5", 20))
+        assertEquals("2023-03-16 00:00", OfficeXmlUtils.formatExcelNumber("45000.9999", 22))
+    }
+
+    @Test fun rtfUnicodeFallbackIsScopedAndDoesNotEatGroupEnd() {
+        val file = tempFolder.newFile("nested.rtf")
+        file.writeText("""{\rtf1\ansi\uc1{\uc0\u20013}\u25991?{\u65}B}""")
+        val doc = OfficeDocumentParser.parse(file, "rtf").getOrThrow() as ParsedDocument.Word
+        assertEquals("中文AB", (doc.blocks.first() as DocBlock.Paragraph).runs.single().text)
+    }
+
+
+    @Test fun oleRejectsMoreAllocationSectorsThanTheFileContains() {
+        val file = tempFolder.newFile("incomplete.xls")
+        val header = java.nio.ByteBuffer.allocate(1024).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        header.put(byteArrayOf(-48, -49, 17, -32, -95, -79, 26, -31))
+        header.putShort(30, 9)
+        header.putShort(32, 6)
+        header.putInt(44, 2)
+        file.writeBytes(header.array())
+        val result = OfficeDocumentParser.parse(file, "xls")
+        assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+    }
+
 }

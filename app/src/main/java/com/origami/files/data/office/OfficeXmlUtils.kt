@@ -52,7 +52,7 @@ internal object OfficeXmlUtils {
             ?: return null
         if (entry.isDirectory) return null
         zip.getInputStream(entry).use { input ->
-            val out = ByteArrayOutputStream(minOf(entry.size.coerceAtLeast(1024).toInt(), 64 * 1024))
+            val out = ByteArrayOutputStream(entry.size.coerceIn(1024L, 64L * 1024).toInt())
             val buffer = ByteArray(8192)
             var total = 0
             while (true) {
@@ -234,7 +234,9 @@ internal object OfficeXmlUtils {
         var col = 0
         var i = 0
         while (i < ref.length && ref[i].isLetter()) {
-            col = col * 26 + (ref[i].uppercaseChar() - 'A' + 1)
+            val value = ref[i].uppercaseChar() - 'A' + 1
+            if (value !in 1..26 || col > (Int.MAX_VALUE - value) / 26) return null
+            col = col * 26 + value
             i++
         }
         val row = ref.substring(i).toIntOrNull() ?: return null
@@ -269,20 +271,14 @@ internal object OfficeXmlUtils {
     fun formatExcelNumber(raw: String, numFmtId: Int = 0, formatCode: String? = null): String {
         val value = raw.toDoubleOrNull() ?: return raw
         if (value.isNaN() || value.isInfinite()) return raw
-        if (isDateNumFmt(numFmtId, formatCode) && value in 1.0..100000.0) {
-            return runCatching {
-                val days = value.toLong()
-                val frac = value - days
-                val date = EXCEL_EPOCH.plusDays(days)
-                if (frac > 0.0005 && (numFmtId == 22 || formatCode?.contains("h", ignoreCase = true) == true)) {
-                    val totalMinutes = (frac * 24.0 * 60.0).roundToInt()
-                    val h = (totalMinutes / 60).coerceIn(0, 23)
-                    val m = (totalMinutes % 60).coerceIn(0, 59)
-                    "${date.format(DATE_FMT)} %02d:%02d".format(h, m)
-                } else {
-                    date.format(DATE_FMT)
-                }
-            }.getOrDefault(raw)
+        if (isDateNumFmt(numFmtId, formatCode) && value in 0.0..100000.0) {
+            val days = value.toLong()
+            val minutes = ((value - days) * 1440.0).roundToInt()
+            val hasTime = numFmtId in 18..22 || numFmtId in 45..47 || formatCode?.contains("h", true) == true
+            val time = "%02d:%02d".format(Locale.ROOT, minutes / 60 % 24, minutes % 60)
+            if (hasTime && (days == 0L || numFmtId in 18..21 || numFmtId in 45..47)) return time
+            val date = EXCEL_EPOCH.plusDays(days + if (hasTime) minutes / 1440 else 0).format(DATE_FMT)
+            return if (hasTime && minutes > 0) "$date $time" else date
         }
         if (numFmtId == 9 || formatCode?.contains("%") == true && formatCode.none { it == 'y' || it == 'd' }) {
             val pct = value * 100.0

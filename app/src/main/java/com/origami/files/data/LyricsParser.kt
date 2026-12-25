@@ -59,6 +59,7 @@ data class ParsedLyrics(
     val translationLanguages = lines.flatMap { it.translations.keys }.distinct()
 
     fun withTranslation(preference: String, locale: Locale): ParsedLyrics {
+        if (preference == "off") return copy(lines = lines.map { it.copy(translation = null) })
         if (translationLanguages.isEmpty()) return this
         val script = locale.script.ifEmpty {
             if (locale.language == "zh") when (locale.country) {
@@ -111,7 +112,7 @@ object LyricsParser {
     private val META_TAG_REGEX = Regex("""^\[(ti|ar|al|by|au|re|ve|length|tool|offset):.*]$""", RegexOption.IGNORE_CASE)
     private val ENHANCED_WORD_TAG_REGEX = Regex("""<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>""")
     private val YRC_LINE_REGEX = Regex("""^\[(\d+),(\d+)](.*)$""")
-    private val YRC_WORD_REGEX = Regex("""\((\d+),(\d+),\d+\)([^(]*)""")
+    private val YRC_WORD_REGEX = Regex("""\((\d+),(\d+),\d+\)(.*?)(?=\(\d+,\d+,\d+\)|$)""")
     private val TTML_ROOT = Regex("""<(?:[\w-]+:)?(?:tt|p)\b""", RegexOption.IGNORE_CASE)
     private val TRANSLATION_MERGE_WINDOW_MS = 20L
     private const val DEFAULT_LAST_WORD_DURATION_MS = 600L

@@ -1,5 +1,8 @@
 package com.origami.files.data
 
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -323,8 +326,8 @@ class PreferencesRepository(private val context: Context) {
     private val migrationMutex = Mutex()
     private var migrated = false
 
-    private suspend fun migrateConnections() = migrationMutex.withLock {
-        if (migrated) return@withLock
+    private suspend fun migrateConnectionsLocked() {
+        if (migrated) return
         context.dataStore.edit { prefs ->
             prefs[Keys.SMB_CONNECTIONS]?.let {
                 vault.migrate(it)
@@ -334,18 +337,34 @@ class PreferencesRepository(private val context: Context) {
         migrated = true
     }
 
-    private val connections = vault.connections()
-        .onStart { migrateConnections() }
-        .map { Result.success(it) }
-        .catch { emit(Result.failure(it)) }
+    private val reloadVault = MutableStateFlow(0)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val connections = reloadVault.flatMapLatest {
+        vault.connections()
+            .onStart { migrationMutex.withLock { migrateConnectionsLocked() } }
+            .map { Result.success(it) }
+            .catch { emit(Result.failure(it)) }
+    }
+
+    fun retryConnections() = reloadVault.update { it + 1 }
+
+    suspend fun resetConnections() = migrationMutex.withLock {
+        vault.reset()
+        context.dataStore.edit { it.remove(Keys.SMB_CONNECTIONS) }
+        migrated = true
+        retryConnections()
+    }
 
     val preferencesFlow: Flow<AppPreferences> = settings.combine(connections) { app, result ->
         app.copy(smbConnections = result.getOrNull().orEmpty(), connectionStorageError = result.isFailure)
     }
 
     suspend fun updateConnections(transform: (List<SmbConnectionConfig>) -> List<SmbConnectionConfig>) {
-        migrateConnections()
-        vault.update(transform)
+        migrationMutex.withLock {
+            migrateConnectionsLocked()
+            vault.update(transform)
+        }
     }
 
     private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T {

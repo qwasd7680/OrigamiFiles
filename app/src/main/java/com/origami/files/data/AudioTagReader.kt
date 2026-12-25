@@ -50,7 +50,7 @@ class ByteArrayByteSource(private val data: ByteArray) : RandomAccessByteSource 
     override fun readAt(offset: Long, length: Int): ByteArray {
         if (offset < 0L || offset >= data.size || length <= 0) return ByteArray(0)
         val start = offset.toInt()
-        val end = minOf(data.size, start + length)
+        val end = start + minOf(data.size - start, length)
         return data.copyOfRange(start, end)
     }
 
@@ -87,24 +87,29 @@ class RemoteRandomAccessByteSource(
     knownLength: Long,
 ) : RandomAccessByteSource {
     private var handle: RemoteRandomAccessHandle? = null
-    override var length: Long = knownLength
-        private set
+    private var resolvedLength = knownLength
+    private var probedLength = false
+    override val length: Long
+        get() {
+            if (resolvedLength <= 0L && !probedLength) {
+                resolvedLength = ensureHandle().totalLength
+                probedLength = true
+            }
+            return resolvedLength
+        }
 
     private fun ensureHandle(): RemoteRandomAccessHandle {
         handle?.let { return it }
-        val opened = repository.openRandomAccessProbe(connectionId, remotePath, length)
-        if (this.length < 0L && opened.totalLength >= 0L) {
-            this.length = opened.totalLength
-        }
-        handle = opened
-        return opened
+        return repository.openRandomAccessProbe(connectionId, remotePath, resolvedLength)
+            .also { handle = it }
     }
 
     override fun readAt(offset: Long, length: Int): ByteArray {
         if (offset < 0L || length <= 0) return ByteArray(0)
-        if (this.length >= 0L && offset >= this.length) return ByteArray(0)
-        val clamped = if (this.length >= 0L) {
-            minOf(length.toLong(), this.length - offset).toInt()
+        val total = this.length
+        if (total > 0L && offset >= total) return ByteArray(0)
+        val clamped = if (total > 0L) {
+            minOf(length.toLong(), total - offset).toInt()
         } else {
             length
         }
@@ -134,7 +139,6 @@ class RemoteRandomAccessByteSource(
 object AudioTagReader {
 
     private const val MAX_TAG_BYTES = 8 * 1024 * 1024
-    private const val MAX_OGG_SCAN_BYTES = 256 * 1024
 
     /**
      * Parses common track/disc tag strings such as `"3"`, `"03"`, or `"3/12"` into a positive Int.
@@ -165,7 +169,7 @@ object AudioTagReader {
         source: RandomAccessByteSource,
         includeArtworkAndLyrics: Boolean = true,
     ): AudioTagData {
-        if (source.length < 12L) return AudioTagData()
+        if (source.length in 0L..11L) return AudioTagData()
         val head = source.readAt(0L, 16)
         if (head.size < 12) return AudioTagData()
 
@@ -199,17 +203,20 @@ object AudioTagReader {
         if (tagSize <= 0) return AudioTagData()
 
         // Fast streaming frame scan when we only need title/artist/album and tag contains large APIC artwork
-        if (!includeArtworkAndLyrics && tagSize > 64 * 1024) {
+        val globalUnsync = majorVersion == 3 && flags and 0x80 != 0
+        if (!globalUnsync && !includeArtworkAndLyrics && tagSize > 64 * 1024) {
             return parseId3v2BasicStreaming(source, majorVersion, flags, tagSize)
         }
 
-        val tagBytes = source.readAt(10L, tagSize)
+        val rawTag = source.readAt(10L, tagSize)
+        val tagBytes = if (globalUnsync) removeUnsynchronisation(rawTag, 0, rawTag.size) else rawTag
         var pos = 0
 
         // Skip optional extended header
         if ((flags and 0x40) != 0 && tagBytes.size >= 4) {
             val extSize = if (majorVersion == 4) readSynchsafeInt(tagBytes, 0) else readBeInt(tagBytes, 0) + 4
-            pos += extSize.coerceAtLeast(0)
+            if (extSize !in 4..tagBytes.size) return AudioTagData()
+            pos = extSize
         }
 
         var title: String? = null
@@ -234,7 +241,7 @@ object AudioTagReader {
             }
             val frameFlags2 = tagBytes[pos + 9].toInt() and 0xFF
             pos += 10
-            if (rawSize <= 0 || pos + rawSize > tagBytes.size) break
+            if (rawSize <= 0 || rawSize > tagBytes.size - pos) break
 
             val isWanted = when (frameId) {
                 "TIT2", "TPE1", "TPE2", "TALB", "TRCK", "TPOS", "TDRC", "TYER", "TCOP", "TLEN" -> true
@@ -330,7 +337,7 @@ object AudioTagReader {
             val rawSize = if (majorVersion == 4) readSynchsafeInt(hdr, 4) else readBeInt(hdr, 4)
             val frameFlags2 = hdr[9].toInt() and 0xFF
             pos += 10L
-            if (rawSize <= 0 || pos + rawSize > endPos) break
+            if (rawSize <= 0 || rawSize > endPos - pos) break
 
             if (frameId in setOf("TIT2", "TPE1", "TPE2", "TALB", "TRCK", "TPOS", "TDRC", "TYER", "TCOP", "TLEN") && rawSize <= 16 * 1024) {
                 val raw = source.readAt(pos, rawSize)
@@ -526,7 +533,7 @@ object AudioTagReader {
                 ((hdr[2].toInt() and 0xFF) shl 8) or
                 (hdr[3].toInt() and 0xFF)
             pos += 4L
-            if (len < 0 || pos + len > source.length) break
+            if (len < 0 || len > source.length - pos) break
 
             if (type == 0 && len >= 18 && durationMs == null) {
                 val info = source.readAt(pos, 18)
@@ -587,7 +594,7 @@ object AudioTagReader {
         if (pos + 4 > data.size) return AudioTagData()
         val vendorLen = readLeInt(data, pos)
         pos += 4
-        if (vendorLen < 0 || pos + vendorLen + 4 > data.size) return AudioTagData()
+        if (vendorLen < 0 || vendorLen > data.size - pos - 4) return AudioTagData()
         pos += vendorLen
         val count = readLeInt(data, pos)
         pos += 4
@@ -608,7 +615,11 @@ object AudioTagReader {
             if (pos + 4 > data.size) break
             val entryLen = readLeInt(data, pos)
             pos += 4
-            if (entryLen <= 0 || pos + entryLen > data.size) break
+            if (entryLen <= 0 || entryLen > data.size - pos) break
+            if (!includeArtworkAndLyrics && entryLen > 64 * 1024) {
+                pos += entryLen
+                continue
+            }
             val entry = String(data, pos, entryLen, Charsets.UTF_8)
             pos += entryLen
             val eq = entry.indexOf('=')
@@ -649,14 +660,14 @@ object AudioTagReader {
         if (data.size < 32) return null
         var p = 4 // skip pictureType
         val mimeLen = readBeInt(data, p); p += 4
-        if (mimeLen < 0 || p + mimeLen + 4 > data.size) return null
+        if (mimeLen < 0 || mimeLen > data.size - p - 4) return null
         p += mimeLen
         val descLen = readBeInt(data, p); p += 4
-        if (descLen < 0 || p + descLen + 20 > data.size) return null
+        if (descLen < 0 || descLen > data.size - p - 20) return null
         p += descLen
         p += 16 // width, height, depth, colors
         val imgLen = readBeInt(data, p); p += 4
-        if (imgLen <= 16 || p + imgLen > data.size) return null
+        if (imgLen <= 16 || imgLen > data.size - p) return null
         return data.copyOfRange(p, p + imgLen)
     }
 
@@ -704,12 +715,12 @@ object AudioTagReader {
             var year: Int? = null
             var copyright: String? = null
             var steps = 0
-            while (pos + 8L <= ilst.end && steps < 128) {
+            while (pos <= ilst.end - 8L && steps < 128) {
                 steps++
                 val hdr = source.readAt(pos, 8)
                 if (hdr.size < 8) break
                 val size = readBeInt(hdr, 0).toLong() and 0xFFFFFFFFL
-                if (size < 8L || pos + size > ilst.end) break
+                if (size < 8L || size > ilst.end - pos) break
                 val atomType = String(hdr, 4, 4, Charsets.ISO_8859_1)
                 if (atomType in setOf("\u00A9nam", "\u00A9ART", "aART", "\u00A9alb", "\u00A9day", "cprt", "trkn", "disk") && size <= 16 * 1024L) {
                     val body = source.readAt(pos + 8L, (size - 8L).toInt())
@@ -755,7 +766,7 @@ object AudioTagReader {
         var p = 0
         while (p + 8 <= buf.size) {
             val size = readBeInt(buf, p)
-            if (size < 8 || p + size > buf.size) break
+            if (size < 8 || size > buf.size - p) break
             val atomType = String(buf, p + 4, 4, Charsets.ISO_8859_1)
             val payload = extractMp4DataAtom(buf, p + 8, p + size)
             if (payload != null && payload.isNotEmpty()) {
@@ -793,7 +804,7 @@ object AudioTagReader {
     private fun findBox(source: RandomAccessByteSource, start: Long, end: Long, target: String): Mp4Box? {
         var pos = start
         var steps = 0
-        while (pos + 8L <= end && steps < 256) {
+        while (pos <= end - 8L && steps < 256) {
             steps++
             val hdr = source.readAt(pos, 16)
             if (hdr.size < 8) break
@@ -816,7 +827,7 @@ object AudioTagReader {
                     boxSize = size32
                 }
             }
-            if (boxSize < headerLen || pos + boxSize > end) break
+            if (boxSize < headerLen || boxSize > end - pos) break
             if (type == target) {
                 return Mp4Box(pos + headerLen, pos + boxSize)
             }
@@ -829,7 +840,7 @@ object AudioTagReader {
         var p = start
         while (p + 8 <= end) {
             val size = readBeInt(buf, p)
-            if (size < 8 || p + size > end) break
+            if (size < 8 || size > end - p) break
             val type = String(buf, p + 4, 4, Charsets.ISO_8859_1)
             if (type == "data" && size > 16) {
                 return buf.copyOfRange(p + 16, p + size)
@@ -842,35 +853,31 @@ object AudioTagReader {
     // ---- OGG / Opus ----
 
     private fun parseOgg(source: RandomAccessByteSource, includeArtworkAndLyrics: Boolean): AudioTagData {
-        val maxRead = if (includeArtworkAndLyrics) MAX_OGG_SCAN_BYTES.toLong() else (64 * 1024).toLong()
-        val bytes = source.readAt(0L, minOf(maxRead, source.length).toInt())
-        if (bytes.size < 27) return AudioTagData()
-
-        // Concatenate Ogg page payloads into a flat packet stream (skipping 27+N page headers)
+        // Read complete pages through the identification and comment packets only.
         val packetStream = ByteArrayOutputStream()
-        var p = 0
-        while (p + 27 <= bytes.size) {
-            if (bytes[p] != 'O'.code.toByte() || bytes[p + 1] != 'g'.code.toByte() ||
-                bytes[p + 2] != 'g'.code.toByte() || bytes[p + 3] != 'S'.code.toByte()
-            ) {
-                break
+        var offset = 0L
+        var packets = 0
+        val limit = minOf(MAX_TAG_BYTES.toLong(), source.length.takeIf { it > 0 } ?: Long.MAX_VALUE)
+        while (offset + 27 <= limit && packets < 2) {
+            val header = source.readAt(offset, 27)
+            if (header.size != 27 || String(header, 0, 4, Charsets.US_ASCII) != "OggS") break
+            val count = header[26].toInt() and 255
+            offset += 27
+            val table = source.readAt(offset, count)
+            if (table.size != count) break
+            offset += count
+            var bodyLength = 0
+            for (segment in table) {
+                val size = segment.toInt() and 255
+                bodyLength += size
+                if (size < 255 && ++packets == 2) break
             }
-            val segCount = bytes[p + 26].toInt() and 0xFF
-            val tableStart = p + 27
-            val bodyStart = tableStart + segCount
-            if (bodyStart > bytes.size) break
-            var bodyLen = 0
-            for (i in 0 until segCount) {
-                bodyLen += bytes[tableStart + i].toInt() and 0xFF
-            }
-            if (bodyStart + bodyLen > bytes.size) {
-                packetStream.write(bytes, bodyStart, bytes.size - bodyStart)
-                break
-            }
-            packetStream.write(bytes, bodyStart, bodyLen)
-            p = bodyStart + bodyLen
+            if (bodyLength > limit - offset) break
+            val body = source.readAt(offset, bodyLength)
+            if (body.size != bodyLength) break
+            packetStream.write(body)
+            offset += bodyLength
         }
-
         val payload = packetStream.toByteArray()
         val opusIdx = indexOfBytes(payload, "OpusTags".toByteArray(Charsets.ISO_8859_1))
         if (opusIdx >= 0) {
@@ -1022,7 +1029,7 @@ object AudioMetadataLoader {
         remoteFiles: RemoteFiles,
     ): ResolvedAudioMetadata = withContext(Dispatchers.IO) {
         // 1. Read embedded tags (header/box only, fast even over SMB)
-        var tags = runCatching {
+        var tags = catchingUnlessCancelled {
             if (item.isRemoteSmb) {
                 val connId = item.smbConnectionId
                 val relPath = item.smbRelativePath
@@ -1046,7 +1053,7 @@ object AudioMetadataLoader {
 
         // 2. Local MediaMetadataRetriever fallback for artwork / basic tags
         if (!item.isRemoteSmb && (tags.artworkBytes == null || tags.title == null || tags.artist == null)) {
-            runCatching {
+            catchingUnlessCancelled {
                 val mmr = MediaMetadataRetriever()
                 try {
                     mmr.setDataSource(item.path)
@@ -1057,7 +1064,7 @@ object AudioMetadataLoader {
                         artworkBytes = tags.artworkBytes ?: mmr.embeddedPicture,
                     )
                 } finally {
-                    runCatching { mmr.release() }
+                    catchingUnlessCancelled { mmr.release() }
                 }
             }
         }
@@ -1065,10 +1072,10 @@ object AudioMetadataLoader {
         // 3. Load same-folder sidecar lyrics (if present)
         val sidecarLyricFile = library.lyricsFor(item)
         val sidecarLyricsText = sidecarLyricFile?.let { lf ->
-            runCatching {
+            catchingUnlessCancelled {
                 val bytes = if (lf.isRemoteSmb) {
-                    val connId = lf.smbConnectionId ?: return@runCatching null
-                    val relPath = lf.smbRelativePath ?: return@runCatching null
+                    val connId = lf.smbConnectionId ?: return@catchingUnlessCancelled null
+                    val relPath = lf.smbRelativePath ?: return@catchingUnlessCancelled null
                     val repo = remoteFiles[lf.remoteProtocol ?: RemoteProtocol.SMB]
                     repo.readFileBytesInMemory(
                         connectionId = connId,
@@ -1104,10 +1111,10 @@ object AudioMetadataLoader {
         if (artworkBytes == null) {
             val coverFile = library.coverFor(item)
             if (coverFile != null) {
-                artworkBytes = runCatching {
+                artworkBytes = catchingUnlessCancelled {
                     if (coverFile.isRemoteSmb) {
-                        val connId = coverFile.smbConnectionId ?: return@runCatching null
-                        val relPath = coverFile.smbRelativePath ?: return@runCatching null
+                        val connId = coverFile.smbConnectionId ?: return@catchingUnlessCancelled null
+                        val relPath = coverFile.smbRelativePath ?: return@catchingUnlessCancelled null
                         val repo = remoteFiles[coverFile.remoteProtocol ?: RemoteProtocol.SMB]
                         repo.readFileBytesInMemory(
                             connectionId = connId,

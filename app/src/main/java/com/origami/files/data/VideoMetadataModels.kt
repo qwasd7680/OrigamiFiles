@@ -58,7 +58,6 @@ data class ScrapedVideoMetadata(
 ) {
     fun episodeFor(season: Int, episode: Int): ScrapedEpisodeInfo? =
         episodes[ScrapedEpisodeInfo.episodeMapKey(season, episode)]
-            ?: if (season != 1) episodes[ScrapedEpisodeInfo.episodeMapKey(1, episode)] else null
 }
 
 @Immutable

@@ -74,6 +74,7 @@ import com.origami.files.ui.theme.currentSurfaceColor
 @Composable
 fun AddMediaFolderSheet(
     pickerState: FolderPickerState,
+    rootPath: String,
     savedFolders: List<MediaLibraryFolder>,
     folderCounts: Map<String, Pair<Int, Int>>,
     offlineServerIds: Set<String> = emptySet(),
@@ -130,7 +131,7 @@ fun AddMediaFolderSheet(
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = AppSpace.space14, vertical = AppSpace.space4),
                     )
-                    savedFolders.take(5).forEachIndexed { idx, folder ->
+                    savedFolders.forEachIndexed { idx, folder ->
                         if (idx > 0) {
                             HorizontalDivider(
                                 modifier = Modifier.padding(horizontal = AppSpace.space14),
@@ -319,7 +320,7 @@ fun AddMediaFolderSheet(
                 val canGoUp = if (pickerState.isRemote) {
                     pickerState.currentRemotePath.isNotEmpty()
                 } else {
-                    pickerState.currentLocalPath.count { it == '/' } > 3
+                    pickerState.currentLocalPath.trimEnd('/') != rootPath.trimEnd('/') && java.io.File(pickerState.currentLocalPath).parent != null
                 }
 
                 Row(

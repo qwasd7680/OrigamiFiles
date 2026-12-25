@@ -1,5 +1,8 @@
 package com.origami.files.ui.screens.preview
 
+import com.origami.files.media.PlaybackBridge
+import com.origami.files.media.ActivePlaybackNotification
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.getValue
@@ -95,4 +98,46 @@ class LyricsStageTest {
             assertEquals(anchor, top, 3f)
         }
     }
+
+    @Test fun bilingualLyricsDoNotShowATranslationButtonInEitherLayout() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val label = context.getString(com.origami.files.R.string.audio_translation_language)
+        var compact by mutableStateOf(false)
+        compose.setContent {
+            OrigamiTheme(ThemeSettings()) {
+                LyricsStageContent(
+                    bitmap = null, title = "Test", subtitle = "", lyrics = lyrics, activeLyricIndex = 0,
+                    positionMs = remember { mutableLongStateOf(0L) }, colors = colors,
+                    hasOnlineLyricOverride = false, translationChoice = "auto", onTranslationChange = {},
+                    compactHeader = compact,
+                    onBackToCover = {}, onSeekTo = {}, onSearchOnlineLyrics = {}, onRestoreLocalLyrics = {},
+                )
+            }
+        }
+        for (compactHeader in listOf(false, true)) {
+            compose.runOnIdle { compact = compactHeader }
+            compose.onNodeWithText("Fly high now", useUnmergedTree = true).assertExists()
+            compose.onNodeWithContentDescription(label, useUnmergedTree = true).assertDoesNotExist()
+        }
+    }
+
+    @Test fun pendingPlaybackStartHandlesImmediateStopAndRestart() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val playing = ActivePlaybackNotification("Test", "", isPlaying = true)
+        compose.setContent { androidx.compose.material3.Text("Playback service test") }
+        compose.runOnIdle {
+            PlaybackBridge.syncBackgroundService(context, playing)
+            assertTrue(PlaybackBridge.awaitingStart)
+            PlaybackBridge.syncBackgroundService(context, null)
+        }
+        compose.waitUntil(10_000) { !PlaybackBridge.awaitingStart && PlaybackBridge.foregroundService == null }
+        compose.runOnIdle { PlaybackBridge.syncBackgroundService(context, playing) }
+        compose.waitUntil(10_000) { PlaybackBridge.foregroundService != null }
+        compose.runOnIdle {
+            PlaybackBridge.syncBackgroundService(context, playing.copy(isPlaying = false))
+            assertTrue(!PlaybackBridge.awaitingStart)
+            PlaybackBridge.syncBackgroundService(context, null)
+        }
+    }
+
 }

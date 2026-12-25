@@ -79,14 +79,14 @@ internal object OdfParser {
                 for (tr in tableEl.childElements("table-row")) {
                     val rowRepeat = tr.attr("number-rows-repeated")?.toIntOrNull()?.coerceIn(1, 50) ?: 1
                     val cells = mutableListOf<SheetCell>()
-                    for (tc in tr.childElements("table-cell")) {
+                    for (tc in tr.childElements()) {
+                        if (tc.localNameCompat() !in setOf("table-cell", "covered-table-cell")) continue
                         val repeat = tc.attr("number-columns-repeated")?.toIntOrNull()?.coerceIn(1, 64) ?: 1
                         val valueType = tc.attr("value-type")
                         val rawText = tc.childElements("p").joinToString("\n") { it.textContent.orEmpty() }
                         val cellText = rawText.ifEmpty { tc.attr("value").orEmpty() }
                         val isNum = valueType == "float" || valueType == "currency" || valueType == "percentage"
-                        val repeatBound = if (cellText.isEmpty() && cells.size > 0) minOf(repeat, 1) else repeat
-                        for (k in 0 until repeatBound) {
+                        for (k in 0 until repeat) {
                             if (cells.size >= MAX_SHEET_COLS) {
                                 truncated = true
                                 break

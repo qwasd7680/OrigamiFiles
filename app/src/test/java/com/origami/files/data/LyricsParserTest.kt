@@ -207,4 +207,12 @@ class LyricsParserTest {
         assertTrue(parsed.lines[3].isSingingAt(69_860L))
         assertFalse(parsed.lines[2].isSingingAt(70_250L))
     }
+
+    @Test fun translationOffAlsoHidesSimpleBilingualLrcAndYrcKeepsParentheses() {
+        val lyric = LyricsParser.parse("[00:01.00]Hello\n[00:01.00]Bonjour")
+        assertEquals("Bonjour", lyric.lines.first().translation)
+        assertNull(lyric.withTranslation("off", Locale.US).lines.first().translation)
+        assertEquals("A(Yeah!)", LyricsParser.parse("[1000,1000](1000,1000,0)A(Yeah!)").lines.single().text)
+    }
+
 }

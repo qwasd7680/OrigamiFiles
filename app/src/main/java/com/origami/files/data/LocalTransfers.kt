@@ -1,5 +1,10 @@
 package com.origami.files.data
 
+import java.io.IOException
+import java.nio.file.FileVisitResult
+import java.nio.file.attribute.BasicFileAttributes
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.Path
 import com.origami.files.R
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.FileCategory
@@ -14,7 +19,27 @@ import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 
 internal fun validLeaf(name: String): Boolean =
-    name.isNotBlank() && name != "." && name != ".." && name.none { it == '/' || it == '\\' || it == '\u0000' }
+    name.isNotBlank() && name != "." && name != ".." && name.none { it == '/' || it == '\\' || it == '\u0000' || it == '\r' || it == '\n' }
+
+/** Default walkFileTree options never descend through a directory link. */
+internal fun deleteTreeNoFollow(file: File) {
+    val root = file.toPath()
+    if (Files.notExists(root, NOFOLLOW_LINKS)) return
+    Files.walkFileTree(root, object : SimpleFileVisitor<Path>() {
+        override fun visitFile(path: Path, attrs: BasicFileAttributes): FileVisitResult {
+            Files.delete(path)
+            return FileVisitResult.CONTINUE
+        }
+
+        override fun postVisitDirectory(dir: Path, exc: IOException?): FileVisitResult {
+            if (exc != null) throw exc
+            Files.delete(dir)
+            return FileVisitResult.CONTINUE
+        }
+    })
+}
+
+internal fun zipDisplayPath(raw: String) = raw.replace('\\', '/').trimStart('/')
 
 internal fun requireOutside(source: File, destination: File) {
     require(!destination.canonicalFile.toPath().startsWith(source.canonicalFile.toPath())) {
@@ -39,7 +64,7 @@ internal class StagedOutput(val desired: File) : AutoCloseable {
     }
 
     override fun close() {
-        if (file.exists()) file.deleteRecursively()
+        runCatching { deleteTreeNoFollow(file) }
         staging.delete()
     }
 
@@ -193,6 +218,8 @@ internal class LocalTransfers(
                 checkpoint()
                 val name = entry.name.replace('\\', '/')
                 val path = base.resolve(name).normalize()
+                if (path == base && entry.isDirectory && name.split('/').all { it == "." || it.isEmpty() } &&
+                    !name.startsWith('/')) continue
                 require(!name.startsWith('/') && path != base && path.startsWith(base) &&
                     ".." !in name.split('/') && path.toFile().canonicalFile.toPath().startsWith(base)) {
                     AppStrings.get(R.string.err_zip_invalid_path)

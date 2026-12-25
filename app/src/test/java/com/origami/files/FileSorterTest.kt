@@ -153,4 +153,10 @@ class FileSorterTest {
             assertEquals(name, null, FileSorter.extractEpisodeKey(name))
         }
     }
+
+    @Test fun directorySizeTiesUseNaturalOrder() {
+        val dirs = listOf(file("dir10", true), file("dir2", true))
+        assertEquals(listOf("dir2", "dir10"), FileSorter.sort(dirs, SortField.SIZE, true).items.map { it.name })
+    }
+
 }

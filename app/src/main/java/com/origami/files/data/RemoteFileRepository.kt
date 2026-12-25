@@ -1,10 +1,53 @@
 package com.origami.files.data
 
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
+
+internal inline fun <T> catchingUnlessCancelled(block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Result.failure(e)
+}
+
+/** A single atomic state both counts foreground readers and wakes background waiters. */
+internal class RemoteReadGate {
+    private val foreground = MutableStateFlow(0)
+    private val thumbnails = Semaphore(3)
+    private val prefetch = Semaphore(2)
+
+    suspend fun awaitIdle() {
+        foreground.first { it == 0 }
+    }
+
+    suspend fun <T> read(priority: SmbReadPriority, block: suspend () -> T): T {
+        if (priority == SmbReadPriority.HIGH) {
+            foreground.update { it + 1 }
+            try {
+                return block()
+            } finally {
+                foreground.update { it - 1 }
+            }
+        }
+        awaitIdle()
+        val permits = if (priority == SmbReadPriority.THUMBNAIL) thumbnails else prefetch
+        return permits.withPermit {
+            awaitIdle()
+            block()
+        }
+    }
+}
 
 interface RemoteStream : java.io.Closeable {
     val totalLength: Long
@@ -58,7 +101,7 @@ interface RemoteFileRepository {
 
         override val totalLength: Long
             get() {
-                if (resolvedLength <= 0L) {
+                if (resolvedLength <= 0L && stream == null) {
                     val s = openProbeStreamAt(connectionId, remotePath, 0L)
                     stream = s
                     pos = 0L
@@ -73,6 +116,7 @@ interface RemoteFileRepository {
                 stream!!
             } else {
                 stream?.let { runCatching { it.close() } }
+                stream = null
                 val opened = openProbeStreamAt(connectionId, remotePath, offset)
                 if (resolvedLength <= 0L && opened.totalLength > 0L) {
                     resolvedLength = opened.totalLength
@@ -153,7 +197,21 @@ interface RemoteFileRepository {
         connectionId: String,
         remotePath: String,
         maxBytes: Int = 512 * 1024,
-    ): Result<TextPreview>
+    ): Result<TextPreview> = withContext(Dispatchers.IO) {
+        runCatching {
+            openProbeStreamAt(connectionId, remotePath, 0L).use { stream ->
+                val bytes = ByteArray(maxBytes + 1)
+                var count = 0
+                while (count < bytes.size) {
+                    currentCoroutineContext().ensureActive()
+                    val n = stream.read(bytes, count, bytes.size - count)
+                    if (n <= 0) break
+                    count += n
+                }
+                bytes.inputStream(0, count).use { it.readTextPreview(maxBytes) }
+            }
+        }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+    }
 
     suspend fun writeTextRemote(
         connectionId: String,
@@ -200,6 +258,7 @@ class RemoteFiles(
         RemoteProtocol.WEBDAV -> webdav
     }
 
+    @Synchronized
     fun register(configs: List<SmbConnectionConfig>) {
         smb.registerConfigs(configs.filter { it.protocol == RemoteProtocol.SMB })
         ftp.registerConfigs(configs.filter { it.protocol == RemoteProtocol.FTP || it.protocol == RemoteProtocol.SFTP })
@@ -214,6 +273,13 @@ class RemoteFiles(
 
     fun resetAllForNetworkChange() {
         smb.resetAllSessionsForNetworkChange()
+        ftp.resetSessions()
+        webdav.resetSessions()
+    }
+
+    fun configFor(item: FileItem, active: SmbConnectionConfig?): SmbConnectionConfig? {
+        val id = item.smbConnectionId ?: return active
+        return config(id) ?: active?.takeIf { it.id == id }
     }
 
     fun config(id: String): SmbConnectionConfig? = smb.getConfig(id) ?: ftp.getConfig(id) ?: webdav.getConfig(id)

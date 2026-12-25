@@ -237,11 +237,6 @@ fun PlayerVideoScreen(
         }
     }
 
-    BackHandler(enabled = !isOverlayActive && (selectedGroupKey != null || selectedFolderKey != null)) {
-        selectedGroupKey = null
-        selectedFolderKey = null
-    }
-
     val videoFolders = remember(mediaFolders) { mediaFolders.filter { it.matchesVideo() } }
     val hasLocalVideoFolder = remember(videoFolders) { videoFolders.any { !it.isRemote } }
 
@@ -290,6 +285,11 @@ fun PlayerVideoScreen(
             selectedFolderKey != null -> folderBuckets.firstOrNull { it.key == selectedFolderKey }?.let(VideoDetailTarget::Folder)
             else -> null
         }
+    }
+
+    BackHandler(enabled = !isOverlayActive && activeDetail != null) {
+        selectedGroupKey = null
+        selectedFolderKey = null
     }
 
     val contentPadding = PaddingValues(

@@ -103,6 +103,10 @@ class PlaybackDisplayPolicyTest {
     fun clampsPipAspectRatioToLegalAndroidBounds() {
         assertEquals(16 to 9, PlaybackDisplayPolicy.clampPipAspectPair(0, 0))
         assertEquals(16 to 9, PlaybackDisplayPolicy.clampPipAspectPair(-1, 1080))
+        for ((width, height) in listOf(1920 to 1080, 1080 to 1920, 3840 to 2160, 1280 to 720)) {
+            val (w, h) = PlaybackDisplayPolicy.clampPipAspectPair(width, height)
+            assertEquals(width * h, w * height)
+        }
         assertEquals(4 to 3, PlaybackDisplayPolicy.clampPipAspectPair(4, 3))
         assertEquals(238 to 100, PlaybackDisplayPolicy.clampPipAspectPair(32, 9))
         assertEquals(42 to 100, PlaybackDisplayPolicy.clampPipAspectPair(9, 24))

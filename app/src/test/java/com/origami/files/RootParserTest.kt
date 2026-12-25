@@ -21,7 +21,7 @@ class RootParserTest {
             -rw-r--r--  1 u0_a1 u0_a1  8888 2026-12-20 09:15 cat photo.jpg
         """.trimIndent()
 
-        val visible = RootRepository.parseLsOutput(sample, "/", showHidden = false)
+        val visible = RootRepository.parseLsOutput(sample, "/", showHidden = false, directoryLinks = setOf("sdcard"))
         assertEquals(4, visible.size)
 
         val dir = visible.first { it.name == "app data" }
@@ -36,6 +36,7 @@ class RootParserTest {
 
         val link = visible.first { it.name == "sdcard" }
         assertTrue(link.isDirectory)
+        assertFalse(RootRepository.parseLsOutput(sample, "/", false).first { it.name == "sdcard" }.isDirectory)
         assertEquals("/sdcard", link.path)
 
         val img = visible.first { it.name == "cat photo.jpg" }

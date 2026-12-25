@@ -157,7 +157,7 @@ object ApkAnalyzer {
                     ),
                 )
             }
-        }.sortedWith(
+        }.distinctBy { it.kind to it.name }.sortedWith(
             compareBy<ApkComponentInfo> { it.kind.ordinal }
                 .thenByDescending { it.exported }
                 .thenBy { it.simpleName.lowercase(Locale.ROOT) },
@@ -213,7 +213,9 @@ object ApkAnalyzer {
                 @Suppress("DEPRECATION")
                 pm.getPackageInfo(packageName, sigFlag)
             }
-        }.getOrNull() ?: return ApkInstalledCompare(ApkInstallRelation.NOT_INSTALLED)
+        }.getOrNull() ?: return ApkInstalledCompare(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) ApkInstallRelation.UNKNOWN else ApkInstallRelation.NOT_INSTALLED,
+        )
 
         val installedCode = installed.compatVersionCode()
         val relation = when {
@@ -225,7 +227,12 @@ object ApkAnalyzer {
         val sigMatch = if (apkCerts.isNotEmpty() && installedCerts.isNotEmpty()) {
             val apkSet = apkCerts.mapTo(mutableSetOf()) { it.sha256 }
             val instSet = installedCerts.mapTo(mutableSetOf()) { it.sha256 }
-            apkSet == instSet
+            when {
+                apkSet == instSet -> true
+                // An overlapping rotation history is inconclusive without signer capabilities.
+                apkSet.any(instSet::contains) -> null
+                else -> false
+            }
         } else {
             null
         }

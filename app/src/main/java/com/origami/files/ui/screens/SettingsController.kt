@@ -1,5 +1,7 @@
 package com.origami.files.ui.screens
 
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import com.origami.files.R
 import com.origami.files.i18n.AppStrings
 import com.origami.files.data.AppPreferences
@@ -28,6 +30,14 @@ internal class SettingsController(
     private val onSortChanged: () -> Unit,
     private val showBanner: (String, BannerTone) -> Unit,
 ) {
+    private val preferenceEdits = Mutex()
+
+    private fun changePreferences(block: suspend (AppPreferences) -> Unit) {
+        scope.launch {
+            preferenceEdits.withLock { block(preferencesRepository.currentSettings()) }
+        }
+    }
+
     val playbackHistoryCount: StateFlow<Int> = playbackHistoryStore.entryCount
     private val _showAppearanceScreen = MutableStateFlow(false)
     val showAppearanceScreen: StateFlow<Boolean> = _showAppearanceScreen.asStateFlow()
@@ -49,8 +59,8 @@ internal class SettingsController(
 
     fun closeAboutScreen() { _showAboutScreen.value = false }
     fun moveDashboardCard(id: DashboardCardId, delta: Int) {
-        scope.launch {
-            val current = preferences.value.dashboardOrder.toMutableList()
+        changePreferences { snapshot ->
+            val current = snapshot.dashboardOrder.toMutableList()
             val idx = current.indexOf(id)
             val target = (idx + delta).coerceIn(0, current.lastIndex)
             if (idx >= 0 && idx != target) {
@@ -66,8 +76,8 @@ internal class SettingsController(
     }
 
     fun movePlayerHomeCard(id: PlayerHomeCardId, delta: Int) {
-        scope.launch {
-            val current = preferences.value.playerHomeCardOrder.toMutableList()
+        changePreferences { snapshot ->
+            val current = snapshot.playerHomeCardOrder.toMutableList()
             val idx = current.indexOf(id)
             val target = (idx + delta).coerceIn(0, current.lastIndex)
             if (idx >= 0 && idx != target) {
@@ -104,8 +114,8 @@ internal class SettingsController(
     }
 
     fun toggleGridView() {
-        scope.launch {
-            preferencesRepository.setGridViewEnabled(!preferences.value.gridViewEnabled)
+        changePreferences { snapshot ->
+            preferencesRepository.setGridViewEnabled(!snapshot.gridViewEnabled)
         }
     }
 
@@ -144,9 +154,9 @@ internal class SettingsController(
     }
 
     fun addPinnedFolder(folder: PinnedFolder) {
-        scope.launch {
-            val next = PinnedFolderStore.add(preferences.value.pinnedFolders, folder)
-            if (next != preferences.value.pinnedFolders) {
+        changePreferences { snapshot ->
+            val next = PinnedFolderStore.add(snapshot.pinnedFolders, folder)
+            if (next != snapshot.pinnedFolders) {
                 preferencesRepository.setPinnedFolders(next)
                 showBanner(AppStrings.get(R.string.banner_pinned, folder.label), BannerTone.SUCCESS)
             } else {
@@ -156,9 +166,9 @@ internal class SettingsController(
     }
 
     fun togglePinnedFolder(folder: PinnedFolder) {
-        scope.launch {
-            val wasPinned = PinnedFolderStore.isPinned(preferences.value.pinnedFolders, folder.path)
-            val next = PinnedFolderStore.toggle(preferences.value.pinnedFolders, folder)
+        changePreferences { snapshot ->
+            val wasPinned = PinnedFolderStore.isPinned(snapshot.pinnedFolders, folder.path)
+            val next = PinnedFolderStore.toggle(snapshot.pinnedFolders, folder)
             preferencesRepository.setPinnedFolders(next)
             showBanner(
                 AppStrings.get(if (wasPinned) R.string.banner_unpinned else R.string.banner_pinned, folder.label),
@@ -168,16 +178,16 @@ internal class SettingsController(
     }
 
     fun removePinnedFolder(path: String) {
-        scope.launch {
-            val next = PinnedFolderStore.remove(preferences.value.pinnedFolders, path)
+        changePreferences { snapshot ->
+            val next = PinnedFolderStore.remove(snapshot.pinnedFolders, path)
             preferencesRepository.setPinnedFolders(next)
         }
     }
 
     fun movePinnedFolder(index: Int, delta: Int) {
-        scope.launch {
-            val next = PinnedFolderStore.move(preferences.value.pinnedFolders, index, delta)
-            if (next != preferences.value.pinnedFolders) {
+        changePreferences { snapshot ->
+            val next = PinnedFolderStore.move(snapshot.pinnedFolders, index, delta)
+            if (next != snapshot.pinnedFolders) {
                 preferencesRepository.setPinnedFolders(next)
             }
         }
@@ -224,9 +234,9 @@ internal class SettingsController(
     }
 
     fun addMediaLibraryFolder(folder: com.origami.files.data.MediaLibraryFolder) {
-        scope.launch {
+        changePreferences { snapshot ->
             val next = com.origami.files.data.MediaLibraryFolderStore.addOrUpdate(
-                preferences.value.mediaLibraryFolders,
+                snapshot.mediaLibraryFolders,
                 folder,
             )
             preferencesRepository.setMediaLibraryFolders(next)
@@ -235,9 +245,9 @@ internal class SettingsController(
     }
 
     fun removeMediaLibraryFolder(path: String) {
-        scope.launch {
+        changePreferences { snapshot ->
             val next = com.origami.files.data.MediaLibraryFolderStore.remove(
-                preferences.value.mediaLibraryFolders,
+                snapshot.mediaLibraryFolders,
                 path,
             )
             preferencesRepository.setMediaLibraryFolders(next)
@@ -245,9 +255,9 @@ internal class SettingsController(
     }
 
     fun updateMediaLibraryFolderKind(path: String, kind: com.origami.files.data.MediaFolderKind) {
-        scope.launch {
+        changePreferences { snapshot ->
             val next = com.origami.files.data.MediaLibraryFolderStore.updateKind(
-                preferences.value.mediaLibraryFolders,
+                snapshot.mediaLibraryFolders,
                 path,
                 kind,
             )

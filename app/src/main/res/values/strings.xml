@@ -1282,4 +1282,10 @@
     <string name="apk_ks_picked_file">Selected: %1$s</string>
     <string name="about_oss_apksig">Official Android APK v1/v2/v3 signing library</string>
     <string name="about_oss_arsclib">Pure-Java Android resources.arsc and binary XML editor</string>
+    <string name="reset_connections">Reset connections</string>
+    <string name="connection_retry">Retry</string>
+    <string name="connection_recovery_hint">Unlock your device and retry. You can also dismiss this message without changing your data.</string>
+    <string name="reset_connection_warning">Delete all saved remote connections and passwords? This cannot be undone.</string>
+    <string name="storage_settings_unavailable">Storage permission settings are unavailable</string>
+    <string name="apk_visibility_unknown">Not installed or not visible</string>
 </resources>

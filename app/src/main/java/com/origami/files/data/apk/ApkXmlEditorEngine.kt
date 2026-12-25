@@ -1,5 +1,7 @@
 package com.origami.files.data.apk
 
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import com.reandroid.apk.ApkModule
 import com.reandroid.archive.ByteInputSource
 import com.reandroid.arsc.chunk.xml.ResXmlAttribute
@@ -140,10 +142,20 @@ object ApkXmlEditorEngine {
         targetQualifier: String,
         editsByResourceId: Map<Int, String>,
         signOptions: ApkSignOptions = ApkSignOptions(),
+    ): Result<ApkToolOutcome> = applyTranslations(
+        inputApk, outputApk, signingKey, mapOf(targetQualifier to editsByResourceId), signOptions,
+    )
+
+    suspend fun applyTranslations(
+        inputApk: File,
+        outputApk: File,
+        signingKey: LoadedSigningKey,
+        translations: Map<String, Map<Int, String>>,
+        signOptions: ApkSignOptions = ApkSignOptions(),
     ): Result<ApkToolOutcome> = withContext(Dispatchers.IO) {
         runCatching {
             require(inputApk.isFile) { "Input APK not found" }
-            require(editsByResourceId.isNotEmpty()) { "No modified strings to save" }
+            require(translations.values.any { it.isNotEmpty() }) { "No modified strings to save" }
             val originalBytes = inputApk.length()
             outputApk.parentFile?.mkdirs()
 
@@ -156,7 +168,6 @@ object ApkXmlEditorEngine {
                     module.setLoadDefaultFramework(false)
                     require(module.hasTableBlock()) { "APK does not contain resources.arsc" }
                     val table = module.tableBlock
-                    val targetConfig = parseTargetResConfig(targetQualifier)
 
                     val pkgById = linkedMapOf<Int, com.reandroid.arsc.chunk.PackageBlock>()
                     val pkgIt = table.packages
@@ -165,15 +176,22 @@ object ApkXmlEditorEngine {
                         pkgById[p.id] = p
                     }
 
-                    for ((resId, newValue) in editsByResourceId) {
-                        val pkgId = (resId ushr 24) and 0xFF
-                        val entryId = resId and 0xFFFF
-                        val pkg = pkgById[pkgId] ?: pkgById.values.firstOrNull() ?: continue
-                        val pair = pkg.getSpecTypePair("string") ?: continue
-                        val typeBlock = pair.getOrCreateTypeBlock(targetConfig)
-                        val entry = typeBlock.getOrCreateEntry(entryId)
-                        entry.setValueAsString(newValue)
-                        updatedCount++
+                    for ((qualifier, changes) in translations) {
+                        val targetConfig = parseTargetResConfig(qualifier)
+                        for ((resId, newValue) in changes) {
+                            val pkg = requireNotNull(pkgById[resId ushr 24])
+                            val pair = requireNotNull(pkg.getSpecTypePair("string"))
+                            val entryId = resId and 0xffff
+                            val source = requireNotNull(pair.getAnyEntry(entryId.toShort()))
+                            require(source.resourceId == resId && source.specReference >= 0)
+                            val entry = pair.getOrCreateTypeBlock(targetConfig).getOrCreateEntry(entryId)
+                            require(entry.resValue?.dataAsPoolString?.hasStyle() != true) {
+                                "Styled string cannot be replaced as plain text: ${source.name}"
+                            }
+                            entry.setValueAsString(newValue)
+                            entry.setSpecReference(source.specReference)
+                            updatedCount++
+                        }
                     }
 
                     table.refreshFull()
@@ -229,8 +247,10 @@ object ApkXmlEditorEngine {
                             val srcLabel = if (qual.isEmpty()) "resources.arsc (default)" else "resources.arsc ($qual)"
                             val entryIt = tb.iterator()
                             while (entryIt.hasNext()) {
+                                currentCoroutineContext().ensureActive()
                                 val entry = entryIt.next()
                                 if (entry.isNull || !entry.isScalar || entry.valueType != ValueType.STRING) continue
+                                if (entry.resValue?.dataAsPoolString?.hasStyle() == true) continue
                                 val before = entry.valueAsString ?: continue
                                 if (before in allZipPaths) continue
                                 val after = replacer(before)
@@ -253,6 +273,7 @@ object ApkXmlEditorEngine {
 
                 if (options.includeResXml && module.hasTableBlock()) {
                     for (rf in module.listResFiles()) {
+                        currentCoroutineContext().ensureActive()
                         if (!rf.isBinaryXml) continue
                         val doc = runCatching { rf.readAsXmlDocument() }.getOrNull() ?: continue
                         scanXmlDocument(
@@ -342,6 +363,7 @@ object ApkXmlEditorEngine {
                                 while (entryIt.hasNext()) {
                                     val entry = entryIt.next()
                                     if (entry.isNull || !entry.isScalar || entry.valueType != ValueType.STRING) continue
+                                    if (entry.resValue?.dataAsPoolString?.hasStyle() == true) continue
                                     val before = entry.valueAsString ?: continue
                                     if (before in allZipPaths) continue
                                     val after = replacer(before)

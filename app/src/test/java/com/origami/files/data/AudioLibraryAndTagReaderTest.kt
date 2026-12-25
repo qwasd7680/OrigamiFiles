@@ -185,4 +185,34 @@ class AudioLibraryAndTagReaderTest {
         ((v ushr 7) and 0x7F).toByte(),
         (v and 0x7F).toByte(),
     )
+
+    @Test fun boundedTagReadsAndGlobalId3v23Unsynchronization() {
+        val source = ByteArrayByteSource(byteArrayOf(4, 5, 6))
+        assertArrayEquals(byteArrayOf(5, 6), source.readAt(1, Int.MAX_VALUE))
+        val tag = "ID3".toByteArray() + byteArrayOf(3, 0, -128, 0, 0, 0, 15) +
+            "TIT2".toByteArray() + byteArrayOf(0, 0, 0, 4, 0, 0, 0, 65, -1, 0, -32)
+        assertEquals("Aÿà", AudioTagReader.read(ByteArrayByteSource(tag)).title)
+    }
+
+    @Test fun oggMetadataCanContinueAcrossPagesBeyondInitialWindow() {
+        fun intLe(n: Int) = java.nio.ByteBuffer.allocate(4).order(java.nio.ByteOrder.LITTLE_ENDIAN).putInt(n).array()
+        fun page(bytes: ByteArray, complete: Boolean): ByteArray {
+            val lengths = ByteArray(bytes.size / 255) { -1 } +
+                if (complete) byteArrayOf((bytes.size % 255).toByte()) else byteArrayOf()
+            return "OggS".toByteArray() + ByteArray(22) + byteArrayOf(lengths.size.toByte()) + lengths + bytes
+        }
+        val comment = "COMMENT=".toByteArray() + ByteArray(300_000) { 65 }
+        val title = "TITLE=Test".toByteArray()
+        val packet = "OpusTags".toByteArray() + intLe(0) + intLe(2) + intLe(comment.size) + comment + intLe(title.size) + title
+        val out = java.io.ByteArrayOutputStream()
+        out.write(page("OpusHead".toByteArray(), true))
+        var pos = 0
+        while (pos < packet.size) {
+            val end = (pos + 255 * 200).coerceAtMost(packet.size)
+            out.write(page(packet.copyOfRange(pos, end), end == packet.size))
+            pos = end
+        }
+        for (art in listOf(false, true)) assertEquals("Test", AudioTagReader.read(ByteArrayByteSource(out.toByteArray()), art).title)
+    }
+
 }

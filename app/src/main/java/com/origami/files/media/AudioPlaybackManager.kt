@@ -163,7 +163,8 @@ class AudioPlaybackManager(
     private var progressSaveJob: Job? = null
     private var resumeBannerJob: Job? = null
     private var bufferingIndicatorJob: Job? = null
-    private var trackGeneration = 0L
+    @Volatile private var trackGeneration = 0L
+    private var loadedTrackPath: String? = null
 
     // Neighbor track prebuffering caches (prev, next, next+1): instant cover/palette/lyrics + 4 MB head bytes
     // Plus a single bounded 64 MB chunk cache shared across active track seeks & M4A/ALAC moov tail warming
@@ -234,7 +235,7 @@ class AudioPlaybackManager(
                     if (lib != null && prebufferJob == null) {
                         scheduleNeighborPrebuffer(gen = trackGeneration, currentIndex = cur.trackIndex, library = lib)
                     }
-                } else if (playbackState == Player.STATE_ENDED) {
+                } else if (playbackState == Player.STATE_ENDED && loadedTrackPath != null) {
                     advanceTrack(manual = false)
                 }
             }
@@ -410,11 +411,14 @@ class AudioPlaybackManager(
 
     fun togglePlayPause() {
         val player = exoPlayer ?: return
-        if (player.isPlaying) player.pause() else player.play()
+        if (player.isPlaying) player.pause() else play()
     }
 
     fun play() {
-        exoPlayer?.play()
+        val player = exoPlayer ?: return
+        registerBridgeControls()
+        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
+        player.play()
     }
 
     fun pause() {
@@ -459,6 +463,7 @@ class AudioPlaybackManager(
     fun flushProgressNow() {
         val cur = _state.value
         val track = cur.currentTrack ?: return
+        if (loadedTrackPath != track.path) return
         val prefs = preferences.value
         // In Origami Player mode, audio songs do not track or resume playback history
         if (!prefs.playbackHistoryEnabled || prefs.playerModeEnabled) return
@@ -477,6 +482,7 @@ class AudioPlaybackManager(
 
     fun stopAndClear() {
         flushProgressNow()
+        loadedTrackPath = null
         trackGeneration++
         loadJob?.cancel()
         metaJob?.cancel()
@@ -518,8 +524,18 @@ class AudioPlaybackManager(
         analyticsListener = null
     }
 
+    private fun ResolvedAudioMetadata.withFallbackArtwork(previous: ResolvedAudioMetadata) =
+        if (artworkBitmap != null || previous.artworkBitmap == null) this else copy(
+            artworkBitmap = previous.artworkBitmap,
+            ambientColorArgb = previous.ambientColorArgb,
+            artworkSourceLabel = previous.artworkSourceLabel,
+        )
+
     private fun loadAndStartTrack(item: FileItem, library: AudioLibrary) {
         val gen = ++trackGeneration
+        loadedTrackPath = null
+        exoPlayer?.stop()
+        exoPlayer?.clearMediaItems()
         loadJob?.cancel()
         metaJob?.cancel()
         onlineLyricsJob?.cancel()
@@ -599,6 +615,7 @@ class AudioPlaybackManager(
             } else {
                 player.setMediaSource(source)
             }
+            loadedTrackPath = item.path
             player.prepare()
             player.play()
             syncNotification()
@@ -610,17 +627,18 @@ class AudioPlaybackManager(
                 synchronized(metaCacheLock) { metaCache[item.path] = loaded }
                 val cachedOnline = withContext(Dispatchers.IO) { onlineLyricsMatcher.loadCached(item.path) }
                 if (gen != trackGeneration) return@launch
+                val merged = loaded.withFallbackArtwork(_state.value.resolvedMeta)
                 if (cachedOnline != null) {
                     _state.update {
                         it.copy(
-                            resolvedMeta = loaded.copy(lyrics = cachedOnline),
+                            resolvedMeta = merged.copy(lyrics = cachedOnline),
                             hasOnlineLyricOverride = true,
                         )
                     }
                 } else {
                     _state.update {
                         it.copy(
-                            resolvedMeta = loaded,
+                            resolvedMeta = merged,
                             hasOnlineLyricOverride = false,
                         )
                     }
@@ -684,8 +702,10 @@ class AudioPlaybackManager(
             cur.displayTitle.takeIf { it.isNotBlank() },
             cur.displayArtist?.takeIf { it.isNotBlank() },
         ).joinToString(" ")
-        _lyricsSearchState.value = OnlineLyricsSearchState(
+        _lyricsSearchState.value = _lyricsSearchState.value.copy(
             query = initialQuery ?: fallbackQuery,
+            isLoading = false,
+            searchedOnce = false,
         )
     }
 

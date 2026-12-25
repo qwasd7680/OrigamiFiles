@@ -344,7 +344,7 @@ fun OrigamiApp(
                                     onMoveCard = viewModel.settings::moveDashboardCard,
                                     onToggleCardVisibility = viewModel.settings::toggleCardVisibility,
                                     onSearchClick = { viewModel.openCategory(null) },
-                                    onScanClick = viewModel.dashboard::triggerStorageScan,
+                                    onScanClick = viewModel.dashboard::toggleStorageScan,
                                     onOpenLargeFiles = { viewModel.dashboard.openStorageInsight(StorageInsightKind.LARGE_FILES) },
                                     onOpenCleanableFiles = { viewModel.dashboard.openStorageInsight(StorageInsightKind.CLEANABLE) },
                                     onCategoryClick = { viewModel.openCategory(it) },
@@ -589,7 +589,7 @@ fun OrigamiApp(
 
                 // Fullscreen Multi-Format Preview Overlays
                 // Clear LocalHazeState so fullscreen previews never sample the underlying tab's file list through glass pills
-                val fullscreenPreview = activePreview?.takeUnless { it is PreviewRequest.Apk }
+                val fullscreenPreview = activePreview?.takeUnless { it is PreviewRequest.Apk || it is PreviewRequest.RootModule }
                 CompositionLocalProvider(LocalHazeState provides null) {
                 AnimatedContent(
                     targetState = fullscreenPreview,
@@ -656,8 +656,8 @@ fun OrigamiApp(
                                     onOpenExternal = if (!playerMode) {
                                         { audio ->
                                             viewModel.audioPlayer.stopAndClear()
+                                            viewModel.previews.closePreview()
                                             if (audio.isRemoteSmb) {
-                                                viewModel.previews.closePreview()
                                                 viewModel.previews.openRemoteViaTempCache(audio, forceExternal = true)
                                             } else {
                                                 viewModel.storageRepository.openWithExternalApp(audio.path)
@@ -818,6 +818,7 @@ fun OrigamiApp(
                 // Media Library Folder Picker Sheet (Origami Player mode)
                 if (playerState.folderPicker.isOpen) {
                     AddMediaFolderSheet(
+                        rootPath = rootPath,
                         pickerState = playerState.folderPicker,
                         savedFolders = prefs.mediaLibraryFolders,
                         folderCounts = playerState.folderCounts,
@@ -930,14 +931,44 @@ fun OrigamiApp(
                             .semantics(mergeDescendants = false) { isTraversalGroup = true }
                             .pointerInput(Unit) {},
                     ) {
+                        // Preserve the outgoing form only while it is animating away.
+                        var outgoing by remember { mutableStateOf(editingSmb.second) }
+                        val initial = if (editingSmb.first) editingSmb.second else outgoing
+                        if (editingSmb.first) androidx.compose.runtime.SideEffect { outgoing = initial }
                         SmbConnectionSheet(
-                            initial = editingSmb.second,
+                            initial = initial,
                             onTest = viewModel.connections::testSmbConnection,
                             onSave = { cfg, openNow -> viewModel.connections.saveSmbConnection(cfg, openNow) },
-                            onDelete = editingSmb.second?.let { { id -> viewModel.connections.deleteSmbConnection(id) } },
+                            onDelete = initial?.let { { id -> viewModel.connections.deleteSmbConnection(id) } },
                             onDismiss = viewModel.connections::closeSmbSheet,
                         )
                     }
+                }
+
+                var dismissRecovery by remember(prefs.connectionStorageError) { mutableStateOf(false) }
+                var confirmReset by remember(prefs.connectionStorageError) { mutableStateOf(false) }
+                if (prefs.connectionStorageError && !dismissRecovery) {
+                    AlertDialog(
+                        onDismissRequest = { dismissRecovery = true },
+                        title = { Text(stringResource(R.string.banner_conn_read_fail)) },
+                        text = { Text(stringResource(if (confirmReset) R.string.reset_connection_warning else R.string.connection_recovery_hint)) },
+                        confirmButton = {
+                            if (confirmReset) {
+                                TextButton(onClick = { confirmReset = false; viewModel.resetConnectionStorage() }) {
+                                    Text(stringResource(R.string.reset_connections))
+                                }
+                            } else {
+                                TextButton(onClick = { viewModel.preferencesRepository.retryConnections() }) {
+                                    Text(stringResource(R.string.connection_retry))
+                                }
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { confirmReset = !confirmReset }) {
+                                Text(stringResource(if (confirmReset) R.string.common_cancel else R.string.reset_connections))
+                            }
+                        },
+                    )
                 }
 
                 val hostConfirmation by viewModel.remoteFiles.hostConfirmation.collectAsStateWithLifecycle()

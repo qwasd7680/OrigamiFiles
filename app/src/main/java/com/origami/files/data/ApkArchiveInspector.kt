@@ -25,6 +25,7 @@ enum class ApkComponentKind {
 
 enum class ApkInstallRelation {
     NOT_INSTALLED,
+    UNKNOWN,
     UPGRADE,
     SAME_VERSION,
     DOWNGRADE,

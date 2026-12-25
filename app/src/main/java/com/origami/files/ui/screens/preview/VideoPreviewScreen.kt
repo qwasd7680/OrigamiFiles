@@ -287,6 +287,7 @@ internal fun VideoPreviewScreen(
     val latestItem by rememberUpdatedState(item)
     val latestHistoryEnabled by rememberUpdatedState(historyEnabled)
     val latestRetentionDays by rememberUpdatedState(historyRetentionDays)
+    var loadedPath by remember { mutableStateOf<String?>(null) }
     var lastKnownPosMs by remember { mutableLongStateOf(0L) }
     var autoNext by remember { mutableStateOf(false) }
     var backgroundPlay by remember { mutableStateOf(false) }
@@ -297,7 +298,7 @@ internal fun VideoPreviewScreen(
     val next = library.videos.getOrNull(index + 1)
     val hasPrev = index > 0
     fun flushProgress(targetItem: FileItem, posMs: Long, durMs: Long) {
-        if (!latestHistoryEnabled || durMs <= 0L) return
+        if (targetItem.path != loadedPath || !latestHistoryEnabled || durMs <= 0L) return
         historyStore.recordProgressAsync(
             mediaKey = PlaybackHistoryStore.mediaKeyFor(targetItem),
             title = targetItem.name,
@@ -310,6 +311,9 @@ internal fun VideoPreviewScreen(
     fun switchTo(position: Int) {
         if (position == index || position !in library.videos.indices) return
         flushProgress(item, player.currentPosition, player.duration)
+        loadedPath = null
+        player.stop()
+        player.clearMediaItems()
         state.ended = false
         state.withoutSidecars = false
         state.resumeBannerMs = null
@@ -464,6 +468,7 @@ internal fun VideoPreviewScreen(
             player.setMediaSource(source)
             lastKnownPosMs = 0L
         }
+        loadedPath = item.path
         player.prepare()
         player.play()
         seekSyncNonce++
@@ -475,7 +480,7 @@ internal fun VideoPreviewScreen(
         }
     }
     LaunchedEffect(item.path, state.playing, historyEnabled, historyRetentionDays) {
-        if (!historyEnabled) return@LaunchedEffect
+        if (loadedPath != item.path || !historyEnabled) return@LaunchedEffect
         if (!state.playing) {
             val pos = player.currentPosition.coerceAtLeast(0L)
             lastKnownPosMs = pos
@@ -492,7 +497,7 @@ internal fun VideoPreviewScreen(
         }
     }
     LaunchedEffect(state.ended, autoNext) {
-        if (state.ended) {
+        if (state.ended && loadedPath == item.path) {
             historyStore.markCompletedAsync(PlaybackHistoryStore.mediaKeyFor(item))
             if (autoNext && next != null) switchTo(index + 1)
         }
@@ -502,6 +507,11 @@ internal fun VideoPreviewScreen(
             delay(if (state.locked) 2_200L else AppDurations.VIDEO_CONTROLS_MS)
             state.controls = false
         }
+    }
+    LaunchedEffect(inPip, fullscreen) {
+        state.gestureHud = null
+        state.scrubbing = false
+        state.stopLongPressBoost()
     }
     LaunchedEffect(state.gestureHudNonce) {
         if (state.gestureHud is GestureHud.Flash) {
@@ -723,7 +733,7 @@ private fun VideoSurface(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .pointerInput(state) {
+                    .pointerInput(state, error) {
                         detectTapGestures(
                             onTap = {
                                 state.controls = !state.controls
@@ -769,11 +779,11 @@ private fun VideoSurface(
                             },
                         )
                     }
-                    .pointerInput(state, activity, maxVolume) {
+                    .pointerInput(state, error, activity, maxVolume) {
                         val touchSlop = viewConfiguration.touchSlop
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
-                            if (state.locked) return@awaitEachGesture
+                            if (state.locked || error != null) return@awaitEachGesture
                             val startPos = down.position
                             val nearEdge = startPos.y < edgeGuardPx || startPos.y > size.height - edgeGuardPx
                             var mode = VideoDragMode.NONE
@@ -788,99 +798,102 @@ private fun VideoSurface(
                             }
                             var volumeFrac = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVolume.toFloat()
 
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val pressed = event.changes.filter { it.pressed }
-                                if (pressed.isEmpty()) break
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val pressed = event.changes.filter { it.pressed }
+                                    if (pressed.isEmpty()) break
 
-                                if (pressed.size >= 2) {
-                                    mode = VideoDragMode.ZOOM_PAN
-                                    state.stopLongPressBoost()
-                                    val zoomChange = event.calculateZoom()
-                                    val panChange = event.calculatePan()
-                                    val nextScale = (state.zoomScale * zoomChange).coerceIn(1f, 4f)
-                                    val maxX = (size.width * (nextScale - 1f)) / 2f
-                                    val maxY = (size.height * (nextScale - 1f)) / 2f
-                                    val nextOffset = if (nextScale <= 1.01f) {
-                                        Offset.Zero
-                                    } else {
-                                        Offset(
-                                            x = (state.zoomOffset.x + panChange.x).coerceIn(-maxX, maxX),
-                                            y = (state.zoomOffset.y + panChange.y).coerceIn(-maxY, maxY),
-                                        )
-                                    }
-                                    state.zoomScale = nextScale
-                                    state.zoomOffset = nextOffset
-                                    event.changes.forEach { it.consume() }
-                                    continue
-                                }
-
-                                val change = pressed.first()
-                                val delta = change.position - change.previousPosition
-                                if (mode == VideoDragMode.ZOOM_PAN) {
-                                    if (state.zoomScale > 1.02f) {
-                                        val maxX = (size.width * (state.zoomScale - 1f)) / 2f
-                                        val maxY = (size.height * (state.zoomScale - 1f)) / 2f
-                                        state.zoomOffset = Offset(
-                                            x = (state.zoomOffset.x + delta.x).coerceIn(-maxX, maxX),
-                                            y = (state.zoomOffset.y + delta.y).coerceIn(-maxY, maxY),
-                                        )
-                                        change.consume()
-                                    }
-                                    continue
-                                }
-
-                                if (mode == VideoDragMode.NONE) {
-                                    accumDx += delta.x
-                                    accumDy += delta.y
-                                    val absX = abs(accumDx)
-                                    val absY = abs(accumDy)
-                                    if (state.zoomScale > 1.04f && (absX > touchSlop || absY > touchSlop)) {
+                                    if (pressed.size >= 2) {
                                         mode = VideoDragMode.ZOOM_PAN
                                         state.stopLongPressBoost()
-                                        change.consume()
-                                    } else if (!nearEdge && absY > touchSlop && absY > absX * 1.25f) {
-                                        state.stopLongPressBoost()
-                                        mode = if (startPos.x < size.width / 2f) {
-                                            VideoDragMode.BRIGHTNESS
+                                        val zoomChange = event.calculateZoom()
+                                        val panChange = event.calculatePan()
+                                        val nextScale = (state.zoomScale * zoomChange).coerceIn(1f, 4f)
+                                        val maxX = (size.width * (nextScale - 1f)) / 2f
+                                        val maxY = (size.height * (nextScale - 1f)) / 2f
+                                        val nextOffset = if (nextScale <= 1.01f) {
+                                            Offset.Zero
                                         } else {
-                                            VideoDragMode.VOLUME
+                                            Offset(
+                                                x = (state.zoomOffset.x + panChange.x).coerceIn(-maxX, maxX),
+                                                y = (state.zoomOffset.y + panChange.y).coerceIn(-maxY, maxY),
+                                            )
                                         }
-                                        change.consume()
+                                        state.zoomScale = nextScale
+                                        state.zoomOffset = nextOffset
+                                        event.changes.forEach { it.consume() }
+                                        continue
                                     }
-                                    continue
-                                }
 
-                                val step = -delta.y / (size.height.coerceAtLeast(1) * 0.72f)
-                                when (mode) {
-                                    VideoDragMode.BRIGHTNESS -> {
-                                        brightness = (brightness + step).coerceIn(0.02f, 1f)
-                                        activity?.window?.let { win ->
-                                            val lp = win.attributes
-                                            lp.screenBrightness = brightness
-                                            win.attributes = lp
+                                    val change = pressed.first()
+                                    val delta = change.position - change.previousPosition
+                                    if (mode == VideoDragMode.ZOOM_PAN) {
+                                        if (state.zoomScale > 1.02f) {
+                                            val maxX = (size.width * (state.zoomScale - 1f)) / 2f
+                                            val maxY = (size.height * (state.zoomScale - 1f)) / 2f
+                                            state.zoomOffset = Offset(
+                                                x = (state.zoomOffset.x + delta.x).coerceIn(-maxX, maxX),
+                                                y = (state.zoomOffset.y + delta.y).coerceIn(-maxY, maxY),
+                                            )
+                                            change.consume()
                                         }
-                                        state.gestureHud = GestureHud.Brightness(brightness)
-                                        change.consume()
+                                        continue
                                     }
-                                    VideoDragMode.VOLUME -> {
-                                        volumeFrac = (volumeFrac + step).coerceIn(0f, 1f)
-                                        audioManager.setStreamVolume(
-                                            AudioManager.STREAM_MUSIC,
-                                            (volumeFrac * maxVolume).roundToInt(),
-                                            0,
-                                        )
-                                        state.gestureHud = GestureHud.Volume(volumeFrac)
-                                        change.consume()
+
+                                    if (mode == VideoDragMode.NONE) {
+                                        accumDx += delta.x
+                                        accumDy += delta.y
+                                        val absX = abs(accumDx)
+                                        val absY = abs(accumDy)
+                                        if (state.zoomScale > 1.04f && (absX > touchSlop || absY > touchSlop)) {
+                                            mode = VideoDragMode.ZOOM_PAN
+                                            state.stopLongPressBoost()
+                                            change.consume()
+                                        } else if (!nearEdge && absY > touchSlop && absY > absX * 1.25f) {
+                                            state.stopLongPressBoost()
+                                            mode = if (startPos.x < size.width / 2f) {
+                                                VideoDragMode.BRIGHTNESS
+                                            } else {
+                                                VideoDragMode.VOLUME
+                                            }
+                                            change.consume()
+                                        }
+                                        continue
                                     }
-                                    else -> Unit
+
+                                    val step = -delta.y / (size.height.coerceAtLeast(1) * 0.72f)
+                                    when (mode) {
+                                        VideoDragMode.BRIGHTNESS -> {
+                                            brightness = (brightness + step).coerceIn(0.02f, 1f)
+                                            activity?.window?.let { win ->
+                                                val lp = win.attributes
+                                                lp.screenBrightness = brightness
+                                                win.attributes = lp
+                                            }
+                                            state.gestureHud = GestureHud.Brightness(brightness)
+                                            change.consume()
+                                        }
+                                        VideoDragMode.VOLUME -> {
+                                            volumeFrac = (volumeFrac + step).coerceIn(0f, 1f)
+                                            audioManager.setStreamVolume(
+                                                AudioManager.STREAM_MUSIC,
+                                                (volumeFrac * maxVolume).roundToInt(),
+                                                0,
+                                            )
+                                            state.gestureHud = GestureHud.Volume(volumeFrac)
+                                            change.consume()
+                                        }
+                                        else -> Unit
+                                    }
                                 }
-                            }
-                            if (mode == VideoDragMode.BRIGHTNESS || mode == VideoDragMode.VOLUME) {
-                                state.gestureHud = null
-                            }
-                            if (state.zoomScale in 1f..1.04f) {
-                                state.resetZoom()
+                            } finally {
+                                if (mode == VideoDragMode.BRIGHTNESS || mode == VideoDragMode.VOLUME) {
+                                    state.gestureHud = null
+                                }
+                                if (state.zoomScale in 1f..1.04f) {
+                                    state.resetZoom()
+                                }
                             }
                         }
                     },
@@ -1427,6 +1440,9 @@ private fun VideoSeekbar(
     onScrubCancel: () -> Unit,
     modifier: Modifier,
 ) {
+    DisposableEffect(enabled) {
+        onDispose { onScrubCancel() }
+    }
     val thumbScale by animateFloatAsState(
         targetValue = if (scrubbing) 1.28f else 1f,
         animationSpec = tween(120),

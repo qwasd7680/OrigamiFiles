@@ -1,0 +1,4 @@
+<full-backup-content>
+    <exclude domain="file" path="apk_keystores/" />
+    <exclude domain="file" path="datastore/origami_prefs.preferences_pb" />
+</full-backup-content>

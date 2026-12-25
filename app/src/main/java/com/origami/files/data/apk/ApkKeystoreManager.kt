@@ -1,5 +1,6 @@
 package com.origami.files.data.apk
 
+import com.origami.files.data.ConnectionVault
 import com.origami.files.data.ApkArchiveInspector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -72,13 +73,30 @@ data class ImportKeystoreRequest(
  * Manages APK signing profiles (built-in debug key, on-device generated PKCS12 keys,
  * and imported JKS / PKCS12 / BKS keystores) inside app-private storage.
  */
-class ApkKeystoreManager(private val baseDir: File) {
+class ApkKeystoreManager(
+    private val baseDir: File,
+    private val profileKey: () -> javax.crypto.SecretKey = { ConnectionVault.androidKey("origami.apk.profiles.v1") },
+) {
 
     companion object {
         const val BUILTIN_DEBUG_ID = "builtin_debug"
         private const val BUILTIN_DEBUG_FILE = "origami_debug.p12"
         private const val BUILTIN_DEBUG_ALIAS = "origamidebug"
         private const val BUILTIN_DEBUG_PASS = "origami_debug_store"
+        const val MAX_KEYSTORE_BYTES = 8 * 1024 * 1024
+        internal fun copyBounded(input: java.io.InputStream, output: java.io.OutputStream) {
+            val buffer = ByteArray(8192)
+            var count = 0
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) return
+                count += n
+                require(count <= MAX_KEYSTORE_BYTES) { "Keystore exceeds 8 MiB" }
+                output.write(buffer, 0, n)
+            }
+        }
+
+        private const val ENCRYPTED_PREFIX = "origami-keystore-v1:"
         private const val PROFILES_TSV = "profiles.tsv"
 
         private val bcProvider: BouncyCastleProvider by lazy { BouncyCastleProvider() }
@@ -140,7 +158,10 @@ class ApkKeystoreManager(private val baseDir: File) {
             keyPassword: String = storePassword,
         ): Triple<String, String, Pair<PrivateKey, List<X509Certificate>>> {
             require(file.isFile) { "Keystore file does not exist: ${file.absolutePath}" }
-            val rawBytes = file.readBytes()
+            require(file.length() in 1..MAX_KEYSTORE_BYTES.toLong()) { "Invalid keystore size (max 8 MiB)" }
+            val rawBytes = file.inputStream().use { input ->
+                java.io.ByteArrayOutputStream().also { copyBounded(input, it) }.toByteArray()
+            }
             val errors = mutableListOf<String>()
 
             // Detect JKS magic (0xFEEDFEED) first so .jks works identically on Android & JVM
@@ -158,7 +179,7 @@ class ApkKeystoreManager(private val baseDir: File) {
 
             // Try PKCS12, BKS (BouncyCastle), and platform JKS (JVM fallback)
             val candidates = listOf(
-                "PKCS12" to null,
+                "PKCS12" to null, "PKCS12" to bcProvider,
                 "BKS" to bcProvider,
                 "UBER" to bcProvider,
                 "JKS" to null,
@@ -181,7 +202,7 @@ class ApkKeystoreManager(private val baseDir: File) {
                         else -> keyAliases.firstOrNull { it.equals(preferredAlias, ignoreCase = true) }
                             ?: error("Alias '$preferredAlias' not found (available: ${keyAliases.joinToString()})")
                     }
-                    val key = (ks.getKey(resolvedAlias, keyPassword.toCharArray())
+                    val key = (try { ks.getKey(resolvedAlias, keyPassword.toCharArray()) } catch (_: java.security.UnrecoverableKeyException) { null }
                         ?: ks.getKey(resolvedAlias, storePassword.toCharArray())) as? PrivateKey
                         ?: error("Failed to recover private key for alias '$resolvedAlias'")
                     val certs = ks.getCertificateChain(resolvedAlias)
@@ -200,12 +221,15 @@ class ApkKeystoreManager(private val baseDir: File) {
          * Inspects private-key aliases inside a keystore file without importing it.
          */
         fun listAliases(file: File, storePassword: String): Result<List<String>> = runCatching {
-            val rawBytes = file.readBytes()
+            require(file.length() in 1..MAX_KEYSTORE_BYTES.toLong()) { "Invalid keystore size (max 8 MiB)" }
+            val rawBytes = file.inputStream().use { input ->
+                java.io.ByteArrayOutputStream().also { copyBounded(input, it) }.toByteArray()
+            }
             if (JksKeyStoreReader.isJksHeader(rawBytes)) {
                 val aliases = JksKeyStoreReader.listKeyAliases(rawBytes, storePassword)
                 if (aliases.isNotEmpty()) return@runCatching aliases
             }
-            val candidates = listOf("PKCS12" to null, "BKS" to bcProvider, "JKS" to null)
+            val candidates = listOf("PKCS12" to null, "PKCS12" to bcProvider, "BKS" to bcProvider, "JKS" to null)
             var lastErr: Throwable? = null
             for ((type, provider) in candidates) {
                 try {
@@ -239,13 +263,14 @@ class ApkKeystoreManager(private val baseDir: File) {
     suspend fun loadSigningKey(profileId: String): Result<LoadedSigningKey> = withContext(Dispatchers.IO) {
         runCatching {
             val all = listProfiles()
-            val profile = all.firstOrNull { it.id == profileId } ?: all.first()
+            val profile = requireNotNull(all.firstOrNull { it.id == profileId }) { "Selected signing key is unavailable" }
             val (_, _, keyPair) = loadKeyFromFile(
                 file = File(profile.filePath),
                 storePassword = profile.storePassword,
                 preferredAlias = profile.alias,
                 keyPassword = profile.keyPassword,
             )
+            check(certSha256(keyPair.second.first()) == profile.sha256) { "Signing certificate changed" }
             LoadedSigningKey(
                 profileId = profile.id,
                 profileName = profile.name,
@@ -288,8 +313,7 @@ class ApkKeystoreManager(private val baseDir: File) {
                 sha256 = certSha256(cert),
                 isBuiltIn = false,
             )
-            val updated = readSavedProfiles() + profile
-            writeSavedProfiles(updated)
+            synchronized(this@ApkKeystoreManager) { writeSavedProfiles(readSavedProfiles() + profile) }
             profile
         }
     }
@@ -322,19 +346,20 @@ class ApkKeystoreManager(private val baseDir: File) {
                 sha256 = certSha256(cert),
                 isBuiltIn = false,
             )
-            val updated = readSavedProfiles() + profile
-            writeSavedProfiles(updated)
+            synchronized(this@ApkKeystoreManager) { writeSavedProfiles(readSavedProfiles() + profile) }
             profile
         }
     }
 
     suspend fun deleteProfile(profileId: String): Boolean = withContext(Dispatchers.IO) {
         if (profileId == BUILTIN_DEBUG_ID) return@withContext false
-        val current = readSavedProfiles()
-        val target = current.firstOrNull { it.id == profileId } ?: return@withContext false
-        runCatching { File(target.filePath).delete() }
-        writeSavedProfiles(current.filterNot { it.id == profileId })
-        true
+        synchronized(this@ApkKeystoreManager) {
+            val current = readSavedProfiles()
+            val target = current.firstOrNull { it.id == profileId } ?: return@synchronized false
+            writeSavedProfiles(current.filterNot { it.id == profileId })
+            runCatching { File(target.filePath).delete() }
+            true
+        }
     }
 
     @Synchronized
@@ -367,16 +392,20 @@ class ApkKeystoreManager(private val baseDir: File) {
         )
     }
 
+    @Synchronized
     private fun readSavedProfiles(): List<ApkSigningProfile> {
         if (!profilesFile.isFile) return emptyList()
-        return runCatching {
+        val raw = profilesFile.readText()
+        val encrypted = raw.startsWith(ENCRYPTED_PREFIX)
+        val text = if (encrypted) ConnectionVault.decrypt(raw.removePrefix(ENCRYPTED_PREFIX), profileKey()) else raw
+        val profiles = run {
             val decoder = Base64.getDecoder()
             fun dec(s: String): String = String(decoder.decode(s), Charsets.UTF_8)
-            profilesFile.readLines(Charsets.UTF_8)
+            text.lines()
                 .filter { it.isNotBlank() }
                 .mapNotNull { line ->
                     val cols = line.split('\t')
-                    if (cols.size < 9) return@mapNotNull null
+                    require(cols.size >= 9) { "Invalid signing profile" }
                     ApkSigningProfile(
                         id = dec(cols[0]),
                         name = dec(cols[1]),
@@ -390,7 +419,9 @@ class ApkKeystoreManager(private val baseDir: File) {
                         isBuiltIn = false,
                     )
                 }
-        }.getOrDefault(emptyList())
+        }
+        if (!encrypted) writeSavedProfiles(profiles)
+        return profiles
     }
 
     private fun writeSavedProfiles(profiles: List<ApkSigningProfile>) {
@@ -409,10 +440,16 @@ class ApkKeystoreManager(private val baseDir: File) {
                 enc(p.sha256),
             ).joinToString("\t")
         }
-        val tmp = File(storeDir, "$PROFILES_TSV.tmp")
-        tmp.writeText(text, Charsets.UTF_8)
-        if (!tmp.renameTo(profilesFile)) {
-            profilesFile.writeText(text, Charsets.UTF_8)
+        val sealed = ENCRYPTED_PREFIX + ConnectionVault.encrypt(text, profileKey())
+        val tmp = File.createTempFile("profiles", ".tmp", storeDir)
+        try {
+            FileOutputStream(tmp).use { out ->
+                out.write(sealed.toByteArray())
+                out.fd.sync()
+            }
+            java.nio.file.Files.move(tmp.toPath(), profilesFile.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        } finally {
             tmp.delete()
         }
     }

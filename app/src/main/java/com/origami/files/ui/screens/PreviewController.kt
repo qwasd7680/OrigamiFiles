@@ -172,9 +172,7 @@ internal class PreviewController(
     ) {
         invalidatePending()
         val request = generation
-        val cfg = cfgOverride
-            ?: browser.value.activeSmbConfig
-            ?: item.smbConnectionId?.let { id -> remoteFiles.config(id) }
+        val cfg = remoteFiles.configFor(item, cfgOverride ?: browser.value.activeSmbConfig)
         val relPath = item.smbRelativePath
         if (cfg == null || relPath == null) {
             showBanner(AppStrings.get(R.string.banner_remote_expired), BannerTone.ERROR)
@@ -233,9 +231,7 @@ internal class PreviewController(
         item: FileItem,
         cfgOverride: SmbConnectionConfig? = null,
     ) {
-        val cfg = cfgOverride
-            ?: browser.value.activeSmbConfig
-            ?: item.smbConnectionId?.let { id -> remoteFiles.config(id) }
+        val cfg = remoteFiles.configFor(item, cfgOverride ?: browser.value.activeSmbConfig)
         val relPath = item.smbRelativePath
         if (cfg == null || relPath == null) {
             showBanner(AppStrings.get(R.string.banner_remote_expired), BannerTone.ERROR)
@@ -268,8 +264,7 @@ internal class PreviewController(
     fun openFileItem(item: FileItem, siblings: List<FileItem> = browser.value.items) {
         invalidatePending()
         if (item.isRemoteSmb) {
-            val smbCfg = browser.value.activeSmbConfig
-                ?: item.smbConnectionId?.let { id -> remoteFiles.config(id) }
+            val smbCfg = remoteFiles.configFor(item, browser.value.activeSmbConfig)
             if (item.isDirectory) {
                 if (smbCfg != null && item.smbRelativePath != null) {
                     openSmbConnection(smbCfg, item.smbRelativePath)
@@ -553,7 +548,7 @@ internal class PreviewController(
     private fun resolveToolkitOutputDir(originalItem: FileItem): File {
         if (!originalItem.isRemoteSmb && !originalItem.isRootProtected && !originalItem.isVirtualZipEntry) {
             val parent = File(originalItem.path).parentFile
-            if (parent != null && parent.isDirectory && parent.canWrite()) {
+            if (parent != null && !storageRepository.previewCache.contains(parent) && parent.isDirectory && parent.canWrite()) {
                 return parent
             }
         }
@@ -570,7 +565,7 @@ internal class PreviewController(
     fun openApkAnalysis(item: FileItem) {
         invalidatePending()
         val cfg = if (item.isRemoteSmb) {
-            browser.value.activeSmbConfig ?: item.smbConnectionId?.let { id -> remoteFiles.config(id) }
+            remoteFiles.configFor(item, browser.value.activeSmbConfig)
         } else null
         val loader: suspend () -> Result<Pair<FileItem, com.origami.files.data.ApkAnalysisReport>> = {
             withContext(Dispatchers.IO) {
@@ -592,14 +587,13 @@ internal class PreviewController(
     fun openApkToolkit(item: FileItem) {
         invalidatePending()
         val cfg = if (item.isRemoteSmb) {
-            browser.value.activeSmbConfig ?: item.smbConnectionId?.let { id -> remoteFiles.config(id) }
+            remoteFiles.configFor(item, browser.value.activeSmbConfig)
         } else null
-        val targetOutputDir = resolveToolkitOutputDir(item)
         val loader: suspend () -> Result<Pair<FileItem, File>> = {
             withContext(Dispatchers.IO) {
                 runCatching {
                     val prepared = stageApkLocally(item, cfg)
-                    prepared to targetOutputDir
+                    prepared to resolveToolkitOutputDir(item)
                 }
             }
         }

@@ -310,4 +310,28 @@ class VideoMetadataScraperTest {
         assertEquals(555_000L, req.lastModifiedMs)
         assertEquals(480, req.maxDimensionPx)
     }
+
+    @Test fun handlesEmptyBangumiSearchAndOnlyUsesTopLevelPoster() {
+        assertTrue(VideoScrapeJsonParsers.parseBangumiSearchLegacy(
+            """{"results":0,"list":null}""", "Title", null, null,
+        ).isEmpty())
+        val nfo = """<movie><title>A</title><actor><thumb>https://example.org/actor</thumb></actor>
+            <thumb aspect="poster">https://example.org/poster</thumb></movie>"""
+        assertEquals("https://example.org/poster", NfoMetadataParser.parse(nfo)?.posterUrl)
+        val episodes = VideoScrapeJsonParsers.parseBangumiEpisodes(
+            """{"data":[{"type":1,"ep":0,"sort":3,"name":"Special"}]}""")
+        assertEquals(3, episodes.single().episode)
+    }
+
+    @Test fun missKeysRoundTripLineBreaks() {
+        val dir = Files.createTempDirectory("miss-log").toFile()
+        try {
+            VideoMetadataCacheStore(dir).recordMiss("a\nb\tc")
+            assertTrue(VideoMetadataCacheStore(dir).isRecentlyMissed("a\nb\tc"))
+        } finally {
+            java.io.File(dir, "_misses.tsv").delete()
+            dir.delete()
+        }
+    }
+
 }

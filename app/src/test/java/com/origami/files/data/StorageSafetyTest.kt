@@ -1,5 +1,10 @@
 package com.origami.files.data
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.yield
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import com.jcraft.jsch.HostKeyRepository
 import org.junit.Assert.*
 import org.junit.Rule
@@ -170,4 +175,82 @@ class StorageSafetyTest {
             assertTrue(com.origami.files.ui.theme.FileCategory.isApkPackageFileName(copy.name))
         }
     }
+
+    @Test fun deleteDoesNotFollowLinksOrIgnoreDanglingLinks() {
+        val parent = tmp.newFolder()
+        val other = tmp.newFolder()
+        val keep = File(other, "keep").apply { writeText("safe") }
+        val link = File(parent, "link").toPath()
+        try {
+            java.nio.file.Files.createSymbolicLink(link, other.toPath())
+        } catch (_: java.nio.file.FileSystemException) {
+            org.junit.Assume.assumeTrue("Symlink privilege required", false)
+            return
+        }
+        deleteTreeNoFollow(parent)
+        assertTrue(keep.exists())
+        val dangling = File(tmp.root,"dangling")
+        java.nio.file.Files.createSymbolicLink(dangling.toPath(), File(other, "missing").toPath())
+        deleteTreeNoFollow(dangling)
+        assertFalse(java.nio.file.Files.isSymbolicLink(dangling.toPath()))
+    }
+
+    @Test fun acceptsZipRootMarkerAndNormalizesBrowsingOnly() {
+        val source = tmp.newFile("root.zip")
+        ZipOutputStream(source.outputStream()).use {
+            it.putNextEntry(ZipEntry("./"))
+            it.putNextEntry(ZipEntry("./child"))
+            it.write(42)
+        }
+        assertEquals(42, File(io.extract(source, File(tmp.root, "out")), "child").readBytes().single().toInt())
+        assertEquals("folder/file", zipDisplayPath("/folder\\file"))
+        assertFalse(validLeaf("a\rb"))
+        assertFalse(validLeaf("a\nb"))
+    }
+
+    @Test fun legacyTextPreviewCannotOverwriteSourceEncoding() {
+        for (encoding in listOf(Charsets.UTF_16, charset("GBK"))) {
+            val preview = "测试".toByteArray(encoding).inputStream().readTextPreview()
+            assertEquals("测试", preview.text)
+            assertFalse(preview.editable)
+        }
+    }
+
+
+    @Test fun backgroundReadWaitsForEveryHighPriorityReaderIncludingCancelledJobs() = runTest {
+        val gate = RemoteReadGate()
+        val release = CompletableDeferred<Unit>()
+        val first = launch { gate.read(SmbReadPriority.HIGH) { release.await() } }
+        val second = launch { gate.read(SmbReadPriority.HIGH) { release.await() } }
+        val queued = async { gate.read(SmbReadPriority.THUMBNAIL) { "ready" } }
+        yield()
+        assertFalse(queued.isCompleted)
+        first.cancel()
+        first.join()
+        assertFalse(queued.isCompleted)
+        release.complete(Unit)
+        second.join()
+        assertEquals("ready", queued.await())
+    }
+
+    @Test fun metadataFallbackDoesNotHideCancellation() {
+        assertThrows(CancellationException::class.java) {
+            catchingUnlessCancelled { throw CancellationException("stopped") }
+        }
+    }
+
+
+    @Test fun smbOwnTimeoutIsAnIoFailureButParentCancellationIsPreserved() = runTest {
+        val timeout = catchingUnlessCancelled {
+            SmbRepository.networkTimeout(5) { kotlinx.coroutines.delay(100); true }
+        }
+        assertTrue(timeout.exceptionOrNull() is java.net.SocketTimeoutException)
+        val cancelled = kotlinx.coroutines.withTimeoutOrNull(5) {
+            catchingUnlessCancelled {
+                SmbRepository.networkTimeout(100) { kotlinx.coroutines.delay(50); true }
+            }
+        }
+        assertNull(cancelled)
+    }
+
 }

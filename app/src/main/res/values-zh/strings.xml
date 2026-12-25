@@ -1280,4 +1280,10 @@
     <string name="apk_ks_picked_file">已选：%1$s</string>
     <string name="about_oss_apksig">Google 官方 Android APK v1/v2/v3 签名库</string>
     <string name="about_oss_arsclib">纯 Java Android resources.arsc 与二进制 XML 编辑库</string>
+    <string name="reset_connections">重置连接</string>
+    <string name="connection_retry">重试</string>
+    <string name="connection_recovery_hint">请解锁设备后重试。也可以关闭此提示，保留原始数据。</string>
+    <string name="reset_connection_warning">确定删除所有已保存的远程连接及密码吗？此操作无法撤销。</string>
+    <string name="storage_settings_unavailable">此设备没有可用的存储权限设置页</string>
+    <string name="apk_visibility_unknown">未安装或不可见</string>
 </resources>

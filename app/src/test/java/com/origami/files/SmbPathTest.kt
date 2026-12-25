@@ -197,4 +197,14 @@ class SmbPathTest {
         val cancelled = kotlinx.coroutines.CancellationException("cancelled")
         org.junit.Assert.assertFalse(com.origami.files.data.SmbRepository.isStaleTransportError(cancelled))
     }
+
+    @Test fun literalSftpPathsAndEndpointComponents() {
+        assertEquals("/a\\*/b\\?.txt", FtpSftpRepository.literalSftpPath("/a*/b?.txt"))
+        assertEquals("a\\\\b", FtpSftpRepository.literalSftpPath("a\\b"))
+        val parsed = requireNotNull(SmbPathUtils.parseEndpoint("ftp://u:p@host:22/a%20b"))
+        assertEquals("host", parsed.host)
+        assertEquals("a b", parsed.shareName)
+        assertTrue(runCatching { SmbPathUtils.normalize("../other") }.isFailure)
+    }
+
 }

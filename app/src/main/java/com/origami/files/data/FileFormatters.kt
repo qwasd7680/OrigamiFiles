@@ -67,15 +67,17 @@ object FileFormatters {
         if (epochMs <= 0L) return AppStrings.get(R.string.fmt_unknown_time)
         val calNow = Calendar.getInstance().apply { timeInMillis = nowMs }
         val calTarget = Calendar.getInstance().apply { timeInMillis = epochMs }
-        val diffMs = abs(nowMs - epochMs)
+        if (epochMs > nowMs) return fullDateFormat().format(Date(epochMs))
+        val diffMs = nowMs - epochMs
+        val yesterday = (calNow.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -1) }
         return when {
             diffMs < 60_000L -> AppStrings.get(R.string.fmt_just_now)
             diffMs < 3_600_000L -> AppStrings.get(R.string.fmt_minutes_ago, diffMs / 60_000L)
             calNow.get(Calendar.YEAR) == calTarget.get(Calendar.YEAR) &&
                 calNow.get(Calendar.DAY_OF_YEAR) == calTarget.get(Calendar.DAY_OF_YEAR) ->
                 AppStrings.get(R.string.fmt_today_time, timeFormat().format(Date(epochMs)))
-            calNow.get(Calendar.YEAR) == calTarget.get(Calendar.YEAR) &&
-                calNow.get(Calendar.DAY_OF_YEAR) - calTarget.get(Calendar.DAY_OF_YEAR) == 1 ->
+            yesterday.get(Calendar.YEAR) == calTarget.get(Calendar.YEAR) &&
+                yesterday.get(Calendar.DAY_OF_YEAR) == calTarget.get(Calendar.DAY_OF_YEAR) ->
                 AppStrings.get(R.string.fmt_yesterday_time, timeFormat().format(Date(epochMs)))
             calNow.get(Calendar.YEAR) == calTarget.get(Calendar.YEAR) ->
                 monthDayFormat().format(Date(epochMs))

@@ -23,16 +23,12 @@ internal class ConnectionVault(directory: File) {
     private val record = stringPreferencesKey("connections.v1")
     private val store by lazy { PreferenceDataStoreFactory.create { File(directory, "remote.preferences_pb") } }
 
-    private val key: SecretKey by lazy {
+    private val key: SecretKey get() = androidKey(ALIAS)
+
+    suspend fun reset() {
+        store.edit { it.remove(record) }
         val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        keys.getKey(ALIAS, null) as? SecretKey ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").run {
-            init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setKeySize(256)
-                .build())
-            generateKey()
-        }
+        keys.deleteEntry(ALIAS)
     }
 
     fun connections(): Flow<List<SmbConnectionConfig>> {
@@ -45,8 +41,15 @@ internal class ConnectionVault(directory: File) {
 
     suspend fun migrate(raw: String) {
         store.edit { prefs ->
-            if (prefs[record] == null) prefs[record] = encrypt(raw, key)
-            check(decrypt(requireNotNull(prefs[record]), key) == raw) { AppStrings.get(R.string.err_conn_migration_failed) }
+            val secret = key
+            val existing = prefs[record]?.let { decrypt(it, secret) }
+            if (existing == raw) return@edit
+            // Preserve the newer vault records on repeated migrations from an older backup.
+            val merged = (SmbConnectionConfig.decodeList(existing) + SmbConnectionConfig.decodeList(raw))
+                .distinctBy { it.id }
+            val encoded = SmbConnectionConfig.encodeList(merged)
+            prefs[record] = encrypt(encoded, secret)
+            check(decrypt(requireNotNull(prefs[record]), secret) == encoded) { AppStrings.get(R.string.err_conn_migration_failed) }
         }
     }
 
@@ -61,6 +64,19 @@ internal class ConnectionVault(directory: File) {
 
     companion object {
         private const val ALIAS = "origami.remote.connections.v1"
+
+        @Synchronized
+        internal fun androidKey(alias: String): SecretKey {
+            val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            return keys.getKey(alias, null) as? SecretKey ?: KeyGenerator.getInstance("AES", "AndroidKeyStore").run {
+                init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .setKeySize(256)
+                    .build())
+                generateKey()
+            }
+        }
 
         internal fun encrypt(raw: String, secret: SecretKey): String {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")

@@ -18,11 +18,22 @@ fun InputStream.readTextPreview(limit: Int = 512 * 1024): TextPreview {
         if (n < 0) break
         count += n
     }
+    val utf16 = count >= 2 && ((bytes[0] == (-1).toByte() && bytes[1] == (-2).toByte()) ||
+        (bytes[0] == (-2).toByte() && bytes[1] == (-1).toByte()))
+    if (utf16) {
+        val suffix = if (count > limit) AppStrings.get(R.string.text_preview_truncated) else ""
+        return TextPreview(String(bytes, 0, minOf(count, limit), Charsets.UTF_16) + suffix, false)
+    }
     require((0 until count).none { bytes[it] == 0.toByte() }) { AppStrings.get(R.string.err_text_binary_edit) }
     if (count > limit) {
         return TextPreview(String(bytes, 0, limit, Charsets.UTF_8) + AppStrings.get(R.string.text_preview_truncated), false)
     }
-    return TextPreview(bytes.decodeToString(0, count, throwOnInvalidSequence = true), true)
+    return try {
+        TextPreview(bytes.decodeToString(0, count, throwOnInvalidSequence = true), true)
+    } catch (invalid: java.nio.charset.CharacterCodingException) {
+        val decoder = java.nio.charset.Charset.forName("GBK").newDecoder()
+        TextPreview(decoder.decode(java.nio.ByteBuffer.wrap(bytes, 0, count)).toString(), false)
+    }
 }
 
 /**
@@ -59,7 +70,12 @@ internal fun saveLocalText(file: File, original: String, text: String) {
         temp.writeText(text)
         val current = file.inputStream().use { it.readTextPreview(maxOf(512 * 1024, original.toByteArray().size)) }
         check(current.editable && current.text == original) { AppStrings.get(R.string.err_text_modified_externally) }
-        Files.move(temp.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        try {
+            Files.move(temp.toPath(), file.toPath(), ATOMIC_MOVE, REPLACE_EXISTING)
+        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+            // Sibling rename never pre-deletes the original if replacement fails.
+            check(temp.renameTo(file)) { AppStrings.get(R.string.err_write_failed) }
+        }
     } finally {
         temp.delete()
     }

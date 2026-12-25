@@ -81,7 +81,7 @@ object PlaybackDisplayPolicy {
         return when {
             ratio < MIN_PIP_RATIO -> 42 to 100
             ratio > MAX_PIP_RATIO -> 238 to 100
-            else -> width.coerceAtMost(1000) to height.coerceAtMost(1000)
+            else -> width to height
         }
     }
 
@@ -286,20 +286,33 @@ object PlaybackBridge {
     fun dispatchSeekTo(positionMs: Long) { runOnMain { seekToAction?.invoke(positionMs) } }
     fun dispatchStop() { runOnMain { stopAction?.invoke() } }
 
+    @Volatile internal var awaitingStart = false
+    @Volatile internal var foregroundService: PlaybackKeepAliveService? = null
+
     fun syncBackgroundService(context: Context, state: ActivePlaybackNotification?) {
-        activeNotification = state
         val appCtx = context.applicationContext
-        if (state == null) {
-            runCatching {
-                appCtx.stopService(Intent(appCtx, PlaybackKeepAliveService::class.java))
+        runOnMain {
+            activeNotification = state
+            // The pending command will observe the latest state, including a stop.
+            if (awaitingStart) return@runOnMain
+            if (state == null) {
+                foregroundService = null
+                runCatching { appCtx.stopService(Intent(appCtx, PlaybackKeepAliveService::class.java)) }
+                return@runOnMain
             }
-            return
-        }
-        val intent = Intent(appCtx, PlaybackKeepAliveService::class.java).apply {
-            action = PlaybackKeepAliveService.ACTION_START_OR_UPDATE
-        }
-        runCatching {
-            appCtx.startForegroundService(intent)
+            foregroundService?.let {
+                it.refreshPlayback(state)
+                return@runOnMain
+            }
+            val intent = Intent(appCtx, PlaybackKeepAliveService::class.java).apply {
+                action = PlaybackKeepAliveService.ACTION_START_OR_UPDATE
+            }
+            awaitingStart = true
+            try {
+                if (appCtx.startForegroundService(intent) == null) awaitingStart = false
+            } catch (_: RuntimeException) {
+                awaitingStart = false
+            }
         }
     }
 }
@@ -410,6 +423,25 @@ class PlaybackKeepAliveService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (PlaybackBridge.awaitingStart || intent?.action == ACTION_START_OR_UPDATE) {
+            PlaybackBridge.awaitingStart = false
+            val placeholder = Notification.Builder(this, CHANNEL_ID)
+                .setSmallIcon(android.R.drawable.ic_media_play)
+                .setContentTitle(AppStrings.get(R.string.media_channel_name))
+                .setOnlyAlertOnce(true)
+                .build()
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(NOTIF_ID, placeholder, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                } else {
+                    startForeground(NOTIF_ID, placeholder)
+                }
+                PlaybackBridge.foregroundService = this
+            } catch (_: RuntimeException) {
+                stopSelfResult(startId)
+                return START_NOT_STICKY
+            }
+        }
         when (intent?.action) {
             ACTION_TOGGLE -> PlaybackBridge.dispatchToggle()
             ACTION_PREV -> PlaybackBridge.dispatchPrev()
@@ -429,24 +461,13 @@ class PlaybackKeepAliveService : Service() {
             return START_NOT_STICKY
         }
 
-        updateMediaSession(info)
-        val notification = buildNotification(info)
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                startForeground(
-                    NOTIF_ID,
-                    notification,
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK,
-                )
-            } else {
-                startForeground(NOTIF_ID, notification)
-            }
-        } catch (_: Throwable) {
-            // Gracefully avoid crashing if OS blocks FGS start while backgrounded
-            val nm = getSystemService(NotificationManager::class.java)
-            runCatching { nm?.notify(NOTIF_ID, notification) }
-        }
+        refreshPlayback(info)
         return START_NOT_STICKY
+    }
+
+    internal fun refreshPlayback(info: ActivePlaybackNotification) {
+        updateMediaSession(info)
+        runCatching { getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID, buildNotification(info)) }
     }
 
     override fun onDestroy() {
@@ -460,6 +481,7 @@ class PlaybackKeepAliveService : Service() {
     }
 
     private fun stopForegroundCompat() {
+        if (PlaybackBridge.foregroundService === this) PlaybackBridge.foregroundService = null
         runCatching {
             stopForeground(STOP_FOREGROUND_REMOVE)
         }

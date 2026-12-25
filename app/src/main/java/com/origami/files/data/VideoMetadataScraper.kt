@@ -83,7 +83,7 @@ internal class VideoMetadataScraper(
         }
 
         // An unavailable provider is not evidence that the title is missing.
-        if (!result.complete) throw IOException("Incomplete metadata search")
+
 
         // 3. Fallback to local sidecar artwork if available
         if (sidecarPoster != null || sidecarBackdrop != null) {
@@ -100,6 +100,7 @@ internal class VideoMetadataScraper(
             )
         }
 
+        if (!result.complete) throw IOException("Incomplete metadata search")
         null
     }
 
@@ -114,6 +115,7 @@ internal class VideoMetadataScraper(
         val mainNfoFile = VideoArtworkRef.findGroupNfoFile(group, sidecars) ?: return null
         val xml = readSmallTextFile(mainNfoFile) ?: return null
         val parsed = NfoMetadataParser.parse(xml) ?: return null
+        if (group.isSeries && parsed.rootTag == "episodedetails") return null
 
         val episodes = linkedMapOf<String, ScrapedEpisodeInfo>()
         if (group.isSeries) {

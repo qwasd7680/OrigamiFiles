@@ -341,9 +341,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         message = AppStrings.get(R.string.banner_update_available, result.release.tagName),
                         tone = BannerTone.SUCCESS,
                         actionLabel = AppStrings.get(R.string.common_view),
-                        onAction = { settings.openAboutScreen() },
+                        onAction = { navigateTo(AppDestination.SETTINGS); settings.openAboutScreen() },
                     )
-                    if (openAboutIfAvailable) settings.openAboutScreen()
+                    if (openAboutIfAvailable) {
+                        navigateTo(AppDestination.SETTINGS)
+                        settings.openAboutScreen()
+                    }
                 }
                 is AppUpdateState.UpToDate -> {
                     showBanner(AppStrings.get(R.string.banner_update_uptodate, result.currentVersion), BannerTone.INFO)
@@ -745,7 +748,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun copyToClipboard(paths: List<String>, mode: ClipboardMode) {
         if (paths.isEmpty() || paths.any(SmbPathUtils::isRemoteUri) || _browser.value.inZipMode) return
-        _clipboard.value = ClipboardState(mode = mode, paths = paths)
+        _clipboard.value = ClipboardState(mode = mode, paths = paths, fromRoot = _browser.value.isRootBrowsing)
         directory.clearSelection()
         showBanner(
             AppStrings.get(if (mode == ClipboardMode.COPY) R.string.banner_clip_copy else R.string.banner_clip_move, paths.size),
@@ -761,17 +764,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val dest = state.currentPath
-        _clipboard.value = null
-        if (state.isRootBrowsing) {
+        if (state.isRootBrowsing || cb.fromRoot) {
+            if (!preferences.value.rootModeEnabled) {
+                showBanner(AppStrings.get(R.string.banner_paste_unsupported), BannerTone.WARNING)
+                return
+            }
             viewModelScope.launch {
                 rootRepository.copyOrMove(cb.paths, dest, isMove = cb.mode == ClipboardMode.MOVE)
                     .onSuccess {
-                        showBanner(AppStrings.get(R.string.banner_root_op_done), BannerTone.SUCCESS)
+                        _clipboard.compareAndSet(cb, null)
+                    showBanner(AppStrings.get(R.string.banner_root_op_done), BannerTone.SUCCESS)
                         refreshBrowser()
                     }
                     .onFailure { showBanner(AppStrings.get(R.string.banner_root_op_fail, it.message ?: ""), BannerTone.ERROR) }
             }
         } else {
+            _clipboard.compareAndSet(cb, null)
             transferManager.copyOrMove(cb.paths, dest, isMove = cb.mode == ClipboardMode.MOVE)
         }
     }
@@ -835,14 +843,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             showBanner(AppStrings.get(R.string.banner_invalid_name), BannerTone.WARNING)
             return
         }
-        val smbCfg = _browser.value.activeSmbConfig
-            ?: item.smbConnectionId?.let { id -> remoteFiles.config(id) }
+        val smbCfg = remoteFiles.configFor(item, _browser.value.activeSmbConfig)
         val rootEnabled = preferences.value.rootModeEnabled
         viewModelScope.launch {
             val res = when {
                 item.isRemoteSmb && smbCfg != null && item.smbRelativePath != null -> {
                     remoteFiles[smbCfg.protocol].rename(smbCfg, item.smbRelativePath, newName, item.isDirectory)
                 }
+                item.isRemoteSmb -> Result.failure(IllegalStateException(AppStrings.get(R.string.banner_remote_expired)))
                 item.isRootProtected -> rootRepository.rename(item.path, newName)
                 else -> {
                     val local = storageRepository.rename(item.path, newName).map { }
@@ -907,23 +915,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         showBanner(AppStrings.get(R.string.banner_remote_expired), BannerTone.ERROR)
                         return@launch
                     }
-                    runCatching {
-                        val deletedRemote = mutableListOf<String>()
+                    val deletedRemote = mutableListOf<String>()
+                    try {
                         val byPath = withContext(Dispatchers.Default) { state.items.associateBy { it.path } }
                         for (p in paths) {
                             val item = byPath[p] ?: continue
+                            check(item.smbConnectionId == smbCfg.id) { AppStrings.get(R.string.banner_remote_expired) }
                             val rel = item.smbRelativePath ?: continue
-                            val delRes = remoteFiles[smbCfg.protocol].delete(smbCfg, rel, item.isDirectory)
-                            delRes.getOrThrow()
+                            remoteFiles[smbCfg.protocol].delete(smbCfg, rel, item.isDirectory).getOrThrow()
                             deletedRemote.add(p)
                         }
-                        deletedRemote
-                    }.onSuccess { deletedRemote ->
                         directory.clearSelection()
-                        pruneDeletedFromState(deletedRemote)
                         showBanner(AppStrings.get(R.string.banner_deleted_count, deletedRemote.size), BannerTone.SUCCESS)
-                        refreshBrowser()
-                    }.onFailure { showBanner(it.message ?: AppStrings.get(R.string.banner_delete_fail), BannerTone.ERROR) }
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        showBanner(e.message ?: AppStrings.get(R.string.banner_delete_fail), BannerTone.ERROR)
+                    } finally {
+                        if (deletedRemote.isNotEmpty()) pruneDeletedFromState(deletedRemote)
+                        if (browser.value.activeSmbConfig?.id == smbCfg.id) refreshBrowser()
+                    }
                     return@launch
                 }
 
@@ -984,12 +995,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun extractActiveZipHere() {
         val zipPath = _browser.value.activeZipPath ?: return
         val zipFile = File(zipPath)
+        if (storageRepository.previewCache.contains(zipFile)) {
+            showBanner(AppStrings.get(R.string.banner_download_zip_first), BannerTone.WARNING)
+            return
+        }
         val destDir = File(zipFile.parentFile, zipFile.nameWithoutExtension)
         transferManager.extract(zipPath, destDir.absolutePath)
     }
 
     fun extractZipItem(item: FileItem) {
-        if (item.isRemoteSmb || item.isVirtualZipEntry) {
+        if (item.isRemoteSmb || item.isVirtualZipEntry || item.isRootProtected || storageRepository.previewCache.contains(File(item.path))) {
             showBanner(AppStrings.get(R.string.banner_download_zip_first), BannerTone.WARNING)
             return
         }
@@ -1016,6 +1031,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun sharePaths(paths: List<String>) {
         if (!storageRepository.shareFiles(paths)) {
             showBanner(AppStrings.get(R.string.banner_no_local_share), BannerTone.WARNING)
+        }
+    }
+
+    fun resetConnectionStorage() {
+        viewModelScope.launch {
+            runCatching { preferencesRepository.resetConnections() }
+                .onFailure { showBanner(AppStrings.get(R.string.banner_conn_save_fail), BannerTone.ERROR) }
         }
     }
 

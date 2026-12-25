@@ -253,38 +253,42 @@ fun ImagePreviewScreen(
                         awaitEachGesture {
                             awaitFirstDown(requireUnconsumed = false)
                             var verticalDismissActive = false
-                            do {
-                                val event = awaitPointerEvent()
-                                val pressedCount = event.changes.count { it.pressed }
-                                val zoom = event.calculateZoom()
-                                val pan = event.calculatePan()
+                            var accumulated = Offset.Zero
+                            var pinched = false
+                            try {
+                                do {
+                                    val event = awaitPointerEvent()
+                                    val pressedCount = event.changes.count { it.pressed }
+                                    val zoom = event.calculateZoom()
+                                    val pan = event.calculatePan()
 
-                                if (pressedCount >= 2) {
-                                    val nextScale = (scale * zoom).coerceIn(1f, 5f)
-                                    scale = nextScale
-                                    offset = clampOffset(offset + pan, nextScale)
-                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
-                                } else if (scale > 1.02f) {
-                                    val nextOffset = clampOffset(offset + pan, scale)
-                                    offset = nextOffset
-                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
-                                } else if (pressedCount == 1) {
-                                    if (!verticalDismissActive && abs(pan.y) > 10f && abs(pan.y) > abs(pan.x) * 1.4f) {
-                                        verticalDismissActive = true
-                                    }
-                                    if (verticalDismissActive) {
-                                        dragOffsetY += pan.y
+                                    if (pressedCount >= 2) {
+                                        pinched = true
+                                        verticalDismissActive = false
+                                        dragOffsetY = 0f
+                                        val nextScale = (scale * zoom).coerceIn(1f, 5f)
+                                        scale = nextScale
+                                        offset = clampOffset(offset + pan, nextScale)
                                         event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                    } else if (scale > 1.02f) {
+                                        val nextOffset = clampOffset(offset + pan, scale)
+                                        offset = nextOffset
+                                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                    } else if (pressedCount == 1 && !pinched) {
+                                        accumulated += pan
+                                        if (!verticalDismissActive && abs(accumulated.y) > viewConfiguration.touchSlop && abs(accumulated.y) > abs(accumulated.x) * 1.4f) {
+                                            verticalDismissActive = true
+                                        }
+                                        if (verticalDismissActive) {
+                                            dragOffsetY = accumulated.y
+                                            event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                        }
                                     }
-                                }
-                            } while (event.changes.any { it.pressed })
+                                } while (event.changes.any { it.pressed })
 
-                            if (verticalDismissActive) {
-                                if (abs(dragOffsetY) > 180f) {
-                                    onClose()
-                                } else {
-                                    dragOffsetY = 0f
-                                }
+                                if (verticalDismissActive && abs(dragOffsetY) > 180f) onClose()
+                            } finally {
+                                dragOffsetY = 0f
                             }
                         }
                     },

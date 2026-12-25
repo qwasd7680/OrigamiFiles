@@ -449,6 +449,7 @@ private fun ApkOverviewTab(
                                 cmp.installedVersionName.orEmpty(),
                                 cmp.installedVersionCode ?: 0L,
                             ) to AppTheme.status.warning
+                            ApkInstallRelation.UNKNOWN -> stringResource(R.string.apk_visibility_unknown) to scheme.onSurfaceVariant
                             ApkInstallRelation.NOT_INSTALLED -> stringResource(R.string.apk_install_not_installed) to scheme.onSurfaceVariant
                         }
                         SmallTagPill(text = relLabel, tint = relColor)
@@ -1264,7 +1265,7 @@ private fun ApkLibsTab(
                 }
             }
         } else {
-            items(filteredLibs, key = { it.path }) { lib ->
+            items(filteredLibs.distinctBy { it.path }, key = { it.path }) { lib ->
                 NativeLibCard(
                     lib = lib,
                     showAbiPill = showPerCardAbi,
@@ -1282,7 +1283,7 @@ private fun ApkLibsTab(
                     modifier = Modifier.padding(top = AppSpace.space8, start = AppSpace.space4),
                 )
             }
-            items(filteredVersions, key = { "${it.artifact}_${it.version}" }) { ver ->
+            items(filteredVersions.distinctBy { it.artifact to it.version }, key = { "${it.artifact.length}:${it.artifact}${it.version}" }) { ver ->
                 DashboardCard(
                     padding = PaddingValues(horizontal = AppSpace.space14, vertical = AppSpace.space10),
                     onClick = { onCopyText("Library", "${ver.artifact}:${ver.version}") },

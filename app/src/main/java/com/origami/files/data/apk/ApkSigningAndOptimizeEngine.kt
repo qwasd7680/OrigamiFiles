@@ -1,9 +1,10 @@
 package com.origami.files.data.apk
 
+import com.reandroid.archive.writer.ApkFileWriter
+import com.reandroid.archive.ArchiveFile
 import com.android.apksig.ApkSigner
 import com.reandroid.apk.ApkModule
 import com.reandroid.archive.InputSource
-import com.reandroid.archive.ZipAlign
 import com.reandroid.archive.writer.ZipAligner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -17,14 +18,14 @@ data class ApkSignOptions(
     val enableV1: Boolean = true,
     val enableV2: Boolean = true,
     val enableV3: Boolean = true,
-    val pageAlignmentBytes: Int = 4096,
+    val pageAlignmentBytes: Int = 16384,
 )
 
 data class ApkOptimizeOptions(
     val keepAbis: Set<String> = emptySet(),
     val recompressEntries: Boolean = true,
     val stripDebugMetadata: Boolean = true,
-    val pageAlignmentBytes: Int = 4096,
+    val pageAlignmentBytes: Int = 16384,
     val signOptions: ApkSignOptions = ApkSignOptions(),
 )
 
@@ -258,8 +259,11 @@ object ApkSigningAndOptimizeEngine {
         map.getInputSource("resources.arsc")?.let { arsc ->
             arsc.setMethod(ZipEntry.STORED)
         }
+        val expected = map.listInputSources().map { it.alias }
         map.autoSortApkFiles()
-
+        check(map.size() == expected.size && expected.all { map.getInputSource(it) != null }) {
+            "ZIP entries changed during sorting"
+        }
         module.createApkFileWriter(targetApk).use { writer ->
             writer.setZipAligner(buildZipAligner(pageAlignmentBytes))
             writer.setApkSignatureBlock(null)
@@ -313,15 +317,22 @@ object ApkSigningAndOptimizeEngine {
 
     private fun prepareCleanAlignedApk(inputApk: File, alignedOut: File, pageAlignmentBytes: Int) {
         // Use ApkModule so stale META-INF signature entries are removed and resources.arsc / .so are aligned
-        val ok = runCatching {
-            ApkModule.loadApkFile(inputApk).use { module ->
-                module.setLoadDefaultFramework(false)
-                writeAlignedModule(module, alignedOut, pageAlignmentBytes)
+        val module = try {
+            ApkModule.loadApkFile(inputApk)
+        } catch (_: java.io.IOException) {
+            ArchiveFile(inputApk).use { archive ->
+                val sources = archive.inputSources.filterNot { isOldSignatureEntry(it.alias) }
+                ApkFileWriter(alignedOut, sources.toTypedArray()).use { writer ->
+                    writer.setZipAligner(buildZipAligner(pageAlignmentBytes))
+                    writer.setApkSignatureBlock(null)
+                    writer.write()
+                }
             }
-        }.isSuccess
-        if (!ok) {
-            // Fallback to raw ZipAlign if input is a minimal ZIP without manifest/ARSC
-            ZipAlign.align(inputApk, alignedOut, buildZipAligner(pageAlignmentBytes))
+            return
+        }
+        module.use {
+            it.setLoadDefaultFramework(false)
+            writeAlignedModule(it, alignedOut, pageAlignmentBytes)
         }
     }
 

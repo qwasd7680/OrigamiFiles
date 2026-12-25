@@ -111,7 +111,7 @@ class AppUpdateRepositoryTest {
     }
 
     @Test
-    fun selectBestApkAssetFallsBackToUniversalOrFirstApkAndIgnoresNonApk() {
+    fun selectBestApkAssetRejectsWrongAbiAndIgnoresNonApk() {
         val nonApkOnly = listOf(
             AppReleaseAsset("source.zip", "https://example.com/s.zip", 100L),
             AppReleaseAsset("notes.txt", "https://example.com/n.txt", 10L),
@@ -139,10 +139,10 @@ class AppUpdateRepositoryTest {
         val abiMismatchFallback = listOf(
             AppReleaseAsset("app-armeabi-v7a.apk", "https://example.com/armv7.apk", 150L),
         )
-        assertEquals(
-            "app-armeabi-v7a.apk",
-            AppUpdateRepository.selectBestApkAsset(abiMismatchFallback, listOf("arm64-v8a"))?.name,
-        )
+        assertNull(AppUpdateRepository.selectBestApkAsset(abiMismatchFallback, listOf("arm64-v8a")))
+        assertNull(AppUpdateRepository.selectBestApkAsset(
+            listOf(AppReleaseAsset("install-x86.apk", "https://example.com/x86.apk", 150L)), listOf("arm64-v8a"),
+        ))
 
         val x86VsX8664 = listOf(
             AppReleaseAsset("OrigamiFiles-v1.1.0-x86_64.apk", "https://example.com/x86_64.apk", 200L),

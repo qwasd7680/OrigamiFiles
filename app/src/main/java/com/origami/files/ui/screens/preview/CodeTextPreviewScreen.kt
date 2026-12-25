@@ -1,5 +1,6 @@
 package com.origami.files.ui.screens.preview
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.res.stringResource
 import com.origami.files.R
 import com.origami.files.i18n.AppStrings
@@ -317,7 +318,7 @@ fun CodeTextPreviewScreen(
                 placeholder = { Text(stringResource(R.string.text_find_placeholder)) },
                 trailingIcon = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (query.isNotEmpty() && isMarkdown && renderMarkdown) {
+                        if (query.isNotEmpty()) {
                             IconButton(onClick = { searchNextTick++ }) {
                                 Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null)
                             }
@@ -384,7 +385,20 @@ fun CodeTextPreviewScreen(
             }
             else -> {
                 val hScroll = rememberScrollState()
+                val listState = rememberLazyListState()
+                val matches = remember(query, rows) {
+                    if (query.isBlank()) emptyList() else rows.indices.filter { rows[it].second.contains(query, true) }
+                }
+                var selected by remember(query, rows) { mutableIntStateOf(-1) }
+                LaunchedEffect(matches, searchNextTick) {
+                    if (matches.isNotEmpty()) {
+                        selected = (selected + 1) % matches.size
+                        listState.scrollToItem(matches[selected])
+                        hScroll.scrollTo(0)
+                    }
+                }
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxSize()
                         .background(currentSurfaceColor(SurfaceLevel.CARD))

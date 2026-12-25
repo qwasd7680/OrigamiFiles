@@ -126,7 +126,12 @@ object LocaleHelper {
         }
         val language = overrideLanguage ?: readStoredLanguageLegacy(base)
         if (language == AppLanguage.SYSTEM) {
-            return base
+            val systemLocales = android.content.res.Resources.getSystem().configuration.locales
+            if (systemLocales.isEmpty) return base
+            Locale.setDefault(systemLocales[0])
+            val config = Configuration(base.resources.configuration)
+            config.setLocales(systemLocales)
+            return base.createConfigurationContext(config)
         }
         val locale = Locale.forLanguageTag(language.tag)
         Locale.setDefault(locale)

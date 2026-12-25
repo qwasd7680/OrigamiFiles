@@ -48,7 +48,8 @@ internal object LegacyOleParser {
             require(isOle2(data) && data.size >= 512) { AppStrings.get(R.string.err_ole_invalid) }
             val sectorShift = buf.getShort(30).toInt() and 0xFFFF
             val miniShift = buf.getShort(32).toInt() and 0xFFFF
-            sectorSize = 1 shl sectorShift.coerceIn(7, 16)
+            require(sectorShift == 9 || sectorShift == 12) { AppStrings.get(R.string.err_ole_invalid) }
+            sectorSize = 1 shl sectorShift
             miniSectorSize = 1 shl miniShift.coerceIn(4, 12)
             val fatSectorCount = buf.getInt(44)
             val firstDirSector = buf.getInt(48)
@@ -57,34 +58,39 @@ internal object LegacyOleParser {
             val firstDifatSector = buf.getInt(68)
             val difatSectorCount = buf.getInt(72)
 
-            val fatSectors = mutableListOf<Int>()
+            val physicalSectors = data.size / sectorSize - 1
+            require(fatSectorCount in 0..physicalSectors && difatSectorCount in 0..physicalSectors) {
+                AppStrings.get(R.string.err_ole_invalid)
+            }
+            val fatSectors = linkedSetOf<Int>()
+            val seenDifat = hashSetOf<Int>()
             for (i in 0 until 109) {
                 val s = buf.getInt(76 + i * 4)
-                if (s >= 0 && fatSectors.size < fatSectorCount) fatSectors.add(s)
+                if (s in 0 until physicalSectors && fatSectors.size < fatSectorCount) fatSectors.add(s)
             }
             var curDifat = firstDifatSector
             var difatVisited = 0
             while (curDifat >= 0 && difatVisited < difatSectorCount && fatSectors.size < fatSectorCount) {
+                require(curDifat < physicalSectors && seenDifat.add(curDifat)) { AppStrings.get(R.string.err_ole_invalid) }
                 val off = sectorOffset(curDifat)
                 if (off < 0 || off + sectorSize > data.size) break
                 val entriesPerSector = (sectorSize / 4) - 1
                 for (i in 0 until entriesPerSector) {
                     val s = buf.getInt(off + i * 4)
-                    if (s >= 0 && fatSectors.size < fatSectorCount) fatSectors.add(s)
+                    if (s in 0 until physicalSectors && fatSectors.size < fatSectorCount) fatSectors.add(s)
                 }
                 curDifat = buf.getInt(off + entriesPerSector * 4)
                 difatVisited++
             }
 
-            val fatList = mutableListOf<Int>()
+            fat = IntArray(physicalSectors) { END_OF_CHAIN }
+            var next = 0
             for (fs in fatSectors) {
                 val off = sectorOffset(fs)
-                if (off < 0 || off + sectorSize > data.size) continue
-                for (i in 0 until sectorSize / 4) {
-                    fatList.add(buf.getInt(off + i * 4))
-                }
+                val count = minOf(physicalSectors - next, sectorSize / 4)
+                for (i in 0 until count) fat[next++] = buf.getInt(off + i * 4)
+                if (next == physicalSectors) break
             }
-            fat = fatList.toIntArray()
 
             val dirBytes = readChain(firstDirSector, MAX_STREAM_BYTES)
             val dirList = mutableListOf<DirEntry>()
@@ -100,7 +106,7 @@ internal object LegacyOleParser {
                 val size = if (sectorSize == 512) {
                     dirBuf.getInt(dOff + 120).toLong() and 0xFFFFFFFFL
                 } else {
-                    dirBuf.getLong(dOff + 120)
+                    dirBuf.getLong(dOff + 120).coerceAtLeast(0L)
                 }
                 dirList.add(DirEntry(name, type, startSector, size))
                 dOff += 128
@@ -284,10 +290,20 @@ internal object LegacyOleParser {
             if (c + 1 > maxCol) maxCol = c + 1
         }
 
+        var nestedStreams = 0
         for ((id, off, len) in rawRecords) {
+            if (nestedStreams > 0) {
+                if (id == 0x0809) nestedStreams++
+                if (id == 0x000A) nestedStreams--
+                continue
+            }
             when (id) {
                 0x0809 -> { // BOF
                     val type = if (len >= 4) buf.getShort(off + 2).toInt() and 0xFFFF else 0
+                    if (currentRows != null && type != 0x0010) {
+                        nestedStreams++
+                        continue
+                    }
                     if (type == 0x0005) {
                         inWorkbookGlobals = true
                     } else if (type == 0x0010) {
@@ -530,7 +546,7 @@ internal object LegacyOleParser {
             val recLen = buf.getInt(pos + 4)
             val ver = verInst and 0x0F
             val dataOff = pos + 8
-            if (recLen < 0 || dataOff + recLen > pptStream.size) break
+            if (recLen < 0 || recLen > pptStream.size - dataOff) break
             when (recType) {
                 0x03EE -> { // Slide container boundary
                     flushSlide()
