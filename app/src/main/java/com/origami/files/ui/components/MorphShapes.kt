@@ -193,6 +193,7 @@ fun MorphToggleTile(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    subtitleMaxLines: Int = 1,
 ) {
     val scheme = AppTheme.colorScheme
     val spacing = AppTheme.spacing
@@ -265,7 +266,7 @@ fun MorphToggleTile(
                 text = subtitle,
                 style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                 color = scheme.onSurfaceVariant,
-                maxLines = 1,
+                maxLines = subtitleMaxLines,
                 overflow = TextOverflow.Ellipsis,
             )
         }

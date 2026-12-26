@@ -268,51 +268,40 @@ fun LyricTimingScreen(
                                     modifier = Modifier.size(30.dp),
                                 )
                             }
-                            Column(
+                            Row(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(AppSpace.space4),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.timing_hero_title),
-                                        style = AppText.TITLE2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                        color = scheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false),
-                                    )
-                                    when {
-                                        !storageInfo.supported -> StatusPill(
-                                            label = stringResource(R.string.timing_unsupported),
-                                            isWarning = true,
-                                        )
-                                        isBusy -> StatusPill(
-                                            label = stringResource(R.string.timing_installing),
-                                            isPulsing = true,
-                                        )
-                                        enabled && storageInfo.modelsInstalled -> StatusPill(
-                                            label = stringResource(R.string.timing_pill_ready),
-                                        )
-                                        enabled -> StatusPill(
-                                            label = stringResource(R.string.timing_pill_on_demand),
-                                            isNeutral = true,
-                                        )
-                                        else -> StatusPill(
-                                            label = stringResource(R.string.timing_state_off),
-                                            isNeutral = true,
-                                        )
-                                    }
-                                }
                                 Text(
-                                    text = stringResource(R.string.timing_hero_subtitle),
-                                    style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 2,
+                                    text = stringResource(R.string.timing_hero_title),
+                                    style = AppText.TITLE2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                    color = scheme.onSurface,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f, fill = false),
                                 )
+                                when {
+                                    !storageInfo.supported -> StatusPill(
+                                        label = stringResource(R.string.timing_unsupported),
+                                        isWarning = true,
+                                    )
+                                    isBusy -> StatusPill(
+                                        label = stringResource(R.string.timing_installing),
+                                        isPulsing = true,
+                                    )
+                                    enabled && storageInfo.modelsInstalled -> StatusPill(
+                                        label = stringResource(R.string.timing_pill_ready),
+                                    )
+                                    enabled -> StatusPill(
+                                        label = stringResource(R.string.timing_pill_on_demand),
+                                        isNeutral = true,
+                                    )
+                                    else -> StatusPill(
+                                        label = stringResource(R.string.timing_state_off),
+                                        isNeutral = true,
+                                    )
+                                }
                             }
                         }
 
@@ -340,6 +329,7 @@ fun LyricTimingScreen(
                                     icon = Icons.Rounded.AutoAwesome,
                                     checked = enabled,
                                     onCheckedChange = onToggleEnabled,
+                                    subtitleMaxLines = 2,
                                 )
                             } else {
                                 Row(
@@ -387,11 +377,8 @@ fun LyricTimingScreen(
                             horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                             verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
                         ) {
-                            TimingMetaPill(text = stringResource(R.string.timing_chip_sources), emphasized = true)
-                            TimingMetaPill(text = stringResource(R.string.timing_chip_languages))
+                            TimingMetaPill(text = stringResource(R.string.timing_chip_languages), emphasized = true)
                             TimingMetaPill(text = stringResource(R.string.timing_chip_duration))
-                            TimingMetaPill(text = stringResource(R.string.timing_chip_nas_limit))
-                            TimingMetaPill(text = stringResource(R.string.timing_chip_non_destructive))
                         }
                     }
                 }
