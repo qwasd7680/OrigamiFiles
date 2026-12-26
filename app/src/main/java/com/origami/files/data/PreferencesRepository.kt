@@ -20,6 +20,7 @@ import com.origami.files.ui.theme.DashboardCardId
 import com.origami.files.ui.theme.DefaultDashboardCardOrder
 import com.origami.files.ui.theme.DefaultPlayerHomeCardOrder
 import com.origami.files.ui.theme.LiquidGlassMode
+import com.origami.files.ui.theme.ListIconStyle
 import com.origami.files.ui.theme.NavBarStyle
 import com.origami.files.ui.theme.PlayerHomeCardId
 import com.origami.files.ui.theme.TabAnimation
@@ -75,6 +76,7 @@ class PreferencesRepository(private val context: Context) {
         val NAV_BAR_STYLE = stringPreferencesKey("nav_bar_style")
         val TAB_ANIMATION = stringPreferencesKey("tab_animation")
         val LIQUID_GLASS = stringPreferencesKey("liquid_glass")
+        val LIST_ICON_STYLE = stringPreferencesKey("list_icon_style")
         val FILLED_PREFIX_ICONS = booleanPreferencesKey("filled_prefix_icons")
         val FONT_FAMILY = stringPreferencesKey("font_family")
         val TEXT_SCALE = floatPreferencesKey("text_scale")
@@ -123,7 +125,7 @@ class PreferencesRepository(private val context: Context) {
             navBarStyle = prefs[Keys.NAV_BAR_STYLE].toEnumOrDefault(NavBarStyle.FLOATING),
             tabAnimation = prefs[Keys.TAB_ANIMATION].toEnumOrDefault(TabAnimation.SLIDE),
             liquidGlass = prefs[Keys.LIQUID_GLASS].toEnumOrDefault(LiquidGlassMode.STANDARD),
-            filledPrefixIcons = prefs[Keys.FILLED_PREFIX_ICONS] ?: true,
+            listIconStyle = prefs.resolveListIconStyle(),
             fontFamily = prefs[Keys.FONT_FAMILY].toEnumOrDefault(AppFontFamily.SYSTEM),
             textScale = (prefs[Keys.TEXT_SCALE] ?: 1.0f).coerceIn(0.8f, 1.4f),
         )
@@ -199,7 +201,7 @@ class PreferencesRepository(private val context: Context) {
                 navBarStyle = prefs[Keys.NAV_BAR_STYLE].toEnumOrDefault(NavBarStyle.FLOATING),
                 tabAnimation = prefs[Keys.TAB_ANIMATION].toEnumOrDefault(TabAnimation.SLIDE),
                 liquidGlass = prefs[Keys.LIQUID_GLASS].toEnumOrDefault(LiquidGlassMode.STANDARD),
-                filledPrefixIcons = prefs[Keys.FILLED_PREFIX_ICONS] ?: true,
+                listIconStyle = prefs.resolveListIconStyle(),
                 fontFamily = prefs[Keys.FONT_FAMILY].toEnumOrDefault(AppFontFamily.SYSTEM),
                 textScale = prefs[Keys.TEXT_SCALE] ?: 1.0f,
             )
@@ -216,7 +218,8 @@ class PreferencesRepository(private val context: Context) {
             prefs[Keys.NAV_BAR_STYLE] = next.navBarStyle.name
             prefs[Keys.TAB_ANIMATION] = next.tabAnimation.name
             prefs[Keys.LIQUID_GLASS] = next.liquidGlass.name
-            prefs[Keys.FILLED_PREFIX_ICONS] = next.filledPrefixIcons
+            prefs[Keys.LIST_ICON_STYLE] = next.listIconStyle.name
+            prefs[Keys.FILLED_PREFIX_ICONS] = next.listIconStyle != ListIconStyle.LINEAR
             prefs[Keys.FONT_FAMILY] = next.fontFamily.name
             prefs[Keys.TEXT_SCALE] = next.textScale.coerceIn(0.8f, 1.4f)
         }
@@ -375,6 +378,14 @@ class PreferencesRepository(private val context: Context) {
             migrateConnectionsLocked()
             vault.update(transform)
         }
+    }
+
+    private fun Preferences.resolveListIconStyle(): ListIconStyle {
+        val raw = this[Keys.LIST_ICON_STYLE]
+        if (raw != null) {
+            return ListIconStyle.entries.firstOrNull { it.name == raw } ?: ListIconStyle.SOLID
+        }
+        return if (this[Keys.FILLED_PREFIX_ICONS] == false) ListIconStyle.LINEAR else ListIconStyle.SOLID
     }
 
     private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T {

@@ -7,6 +7,8 @@ import com.origami.files.ui.screens.LyricTimingScreen
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -20,6 +22,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -28,6 +31,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import com.origami.files.data.LyricsParser
+import com.origami.files.data.LyricLine
+import com.origami.files.data.LyricWord
+import com.origami.files.data.ParsedLyrics
 import com.origami.files.data.FileItem
 import com.origami.files.R
 import androidx.test.platform.app.InstrumentationRegistry
@@ -86,6 +92,64 @@ class LyricsStageTest {
         Color.Black, Color.Black, Color.Black, Color.Cyan, Color.Cyan, Color.Cyan,
         Color.Black, Color.DarkGray, Color.DarkGray, Color.Gray, Color.White, Color.LightGray,
     )
+
+    @Test fun heldNoteGlowExtendsIntoTheStageMargin() {
+        val line = LyricLine(0, "Bloom", words = listOf(LyricWord("Bloom", 0, 2000)))
+        val song = ParsedLyrics(listOf(line), isSynced = true)
+        compose.setContent {
+            OrigamiTheme(ThemeSettings()) {
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
+                    LyricsStageContent(
+                        bitmap = null, title = "Test", subtitle = "", lyrics = song,
+                        activeLyricIndex = 0, positionMs = remember { mutableLongStateOf(1700L) },
+                        colors = colors, hasOnlineLyricOverride = false, translationChoice = "auto",
+                        onTranslationChange = {}, onBackToCover = {}, onSeekTo = {},
+                        onSearchOnlineLyrics = {}, onRestoreLocalLyrics = {},
+                    )
+                }
+            }
+        }
+        val bounds = compose.onNodeWithText(line.text, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val pixels = compose.onRoot().captureToImage().toPixelMap()
+        // The text starts at 30dp. The old fade mask discarded all glow outside the 20dp inset.
+        fun peakAt(fraction: Float): Float {
+            val x = (bounds.left * fraction).toInt()
+            return (bounds.top.toInt() until bounds.bottom.toInt()).maxOf { y -> pixels[x, y].green }
+        }
+        val outside = peakAt(0.60f)
+        val inside = peakAt(0.74f)
+        assertTrue("Glow cut off at $bounds: outside=$outside inside=$inside", outside > 0.01f && outside < inside)
+    }
+
+    @Test fun hyphenBrightensWithoutMovingBetweenHeldSyllables() {
+        val position = mutableLongStateOf(0L)
+        val line = LyricLine(0, "la-la", words = listOf(
+            LyricWord("la", 0, 900), LyricWord("-", 900, 1600), LyricWord("la", 1600, 3000),
+        ))
+        compose.setContent {
+            KaraokeLyricLineText(
+                line, position, Color.White, Color.Gray, Color.Cyan,
+                TextStyle(fontSize = 32.sp, lineHeight = 46.sp), TextAlign.Center,
+                Modifier.fillMaxWidth().background(Color.Black),
+            )
+        }
+        val node = compose.onNodeWithText(line.text)
+        val layouts = mutableListOf<TextLayoutResult>()
+        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val x = layouts.single().getBoundingBox(2).center.x.toInt()
+        fun sample(time: Long): Pair<IntRange, Float> {
+            compose.runOnIdle { position.longValue = time }
+            val pixels = node.captureToImage().toPixelMap()
+            val peak = (0 until pixels.height).maxOf { pixels[x, it].red }
+            val ink = (0 until pixels.height).filter { pixels[x, it].red > peak * 0.7f }
+            return (ink.first()..ink.last()) to ink.maxOf { pixels[x, it].red }
+        }
+        val before = sample(0)
+        for (time in listOf(750L, 1250L, 1550L, 2100L, 3400L)) {
+            assertEquals("Hyphen moved at $time", before.first, sample(time).first)
+        }
+        assertTrue(sample(3400).second > before.second + 0.3f)
+    }
 
     @Test fun enablingAndDisablingTimingRestoresSource() {
         val args = InstrumentationRegistry.getArguments()

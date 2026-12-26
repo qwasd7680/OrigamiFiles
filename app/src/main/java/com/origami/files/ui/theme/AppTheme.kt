@@ -1,6 +1,12 @@
 package com.origami.files.ui.theme
 
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -10,14 +16,20 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Density
 import androidx.core.view.WindowCompat
@@ -40,6 +52,9 @@ val LocalAppColors = staticCompositionLocalOf {
 
 val LocalThemeSettings = staticCompositionLocalOf { ThemeSettings() }
 val LocalAppFontFamily = staticCompositionLocalOf<FontFamily> { FontFamily.Default }
+val LocalIsCjk = staticCompositionLocalOf { false }
+val LocalPowerSaveMode = staticCompositionLocalOf { false }
+val LocalReducedMotion = staticCompositionLocalOf { false }
 
 object AppTheme {
     val colorScheme: ColorScheme
@@ -77,6 +92,21 @@ object AppTheme {
         @ReadOnlyComposable
         get() = LocalAppColors.current.isDark
 
+    val isCjk: Boolean
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalIsCjk.current
+
+    val powerSaveMode: Boolean
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalPowerSaveMode.current
+
+    val reducedMotion: Boolean
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalReducedMotion.current
+
     val surfaceLevel: SurfaceLevel
         @Composable
         @ReadOnlyComposable
@@ -95,9 +125,60 @@ fun OrigamiTheme(
         ThemeMode.DARK -> true
     }
 
+    val context = LocalContext.current
+    val view = LocalView.current
+    val isInEditMode = view.isInEditMode
+
+    var powerSaveMode by remember(context, isInEditMode) {
+        val initial = if (isInEditMode) {
+            false
+        } else {
+            runCatching {
+                context.getSystemService(PowerManager::class.java)?.isPowerSaveMode == true
+            }.getOrDefault(false)
+        }
+        mutableStateOf(initial)
+    }
+
+    if (!isInEditMode) {
+        DisposableEffect(context) {
+            val powerManager = runCatching {
+                context.getSystemService(PowerManager::class.java)
+            }.getOrNull()
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(ctx: Context?, intent: Intent?) {
+                    powerSaveMode = runCatching { powerManager?.isPowerSaveMode == true }.getOrDefault(false)
+                }
+            }
+            val filter = IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            runCatching { context.registerReceiver(receiver, filter) }
+            onDispose {
+                runCatching { context.unregisterReceiver(receiver) }
+            }
+        }
+    }
+
+    val animatorDisabled = remember(context, isInEditMode, powerSaveMode) {
+        if (isInEditMode) {
+            false
+        } else {
+            runCatching {
+                Settings.Global.getFloat(
+                    context.contentResolver,
+                    Settings.Global.ANIMATOR_DURATION_SCALE,
+                    1f,
+                ) == 0f
+            }.getOrDefault(false)
+        }
+    }
+    val reducedMotion = powerSaveMode || animatorDisabled
+
+    val locale = LocalConfiguration.current.locales[0]
+    val isCjk = remember(locale) { AppText.isCjkLocale(locale) }
+
     val rawScheme = rememberAppColorScheme(settings, isDark)
     val themeAnim = tween<androidx.compose.ui.graphics.Color>(
-        durationMillis = AppDurations.MID_MS,
+        durationMillis = if (reducedMotion) 0 else AppDurations.MID_MS,
         easing = AppEasing.standard,
     )
 
@@ -106,6 +187,8 @@ fun OrigamiTheme(
         onPrimary = animateColorAsState(rawScheme.onPrimary, themeAnim, label = "onPrimary").value,
         primaryContainer = animateColorAsState(rawScheme.primaryContainer, themeAnim, label = "primaryContainer").value,
         onPrimaryContainer = animateColorAsState(rawScheme.onPrimaryContainer, themeAnim, label = "onPrimaryContainer").value,
+        secondaryContainer = animateColorAsState(rawScheme.secondaryContainer, themeAnim, label = "secondaryContainer").value,
+        onSecondaryContainer = animateColorAsState(rawScheme.onSecondaryContainer, themeAnim, label = "onSecondaryContainer").value,
         surface = animateColorAsState(rawScheme.surface, themeAnim, label = "surface").value,
         surfaceBright = animateColorAsState(rawScheme.surfaceBright, themeAnim, label = "surfaceBright").value,
         surfaceContainerLowest = animateColorAsState(rawScheme.surfaceContainerLowest, themeAnim, label = "scl0").value,
@@ -124,8 +207,8 @@ fun OrigamiTheme(
     val fontFamily = remember(settings.fontFamily) {
         AppText.resolveFontFamily(settings.fontFamily)
     }
-    val typography = remember(settings.fontFamily) {
-        AppText.toTypography(settings.fontFamily)
+    val typography = remember(settings.fontFamily, isCjk) {
+        AppText.toTypography(settings.fontFamily, isCjk = isCjk)
     }
     val windowWidth = LocalWindowInfo.current.containerDpSize.width
     val baseDensity = LocalDensity.current
@@ -140,8 +223,7 @@ fun OrigamiTheme(
         )
     }
 
-    val view = LocalView.current
-    if (!view.isInEditMode) {
+    if (!isInEditMode) {
         SideEffect {
             val window = (view.context as? Activity)?.window ?: return@SideEffect
             val controller = WindowCompat.getInsetsController(window, view)
@@ -156,6 +238,9 @@ fun OrigamiTheme(
         LocalAppSpacing provides spacing,
         LocalThemeSettings provides settings,
         LocalAppFontFamily provides fontFamily,
+        LocalIsCjk provides isCjk,
+        LocalPowerSaveMode provides powerSaveMode,
+        LocalReducedMotion provides reducedMotion,
         LocalSurfaceLevel provides SurfaceLevel.PAGE,
     ) {
         MaterialExpressiveTheme(

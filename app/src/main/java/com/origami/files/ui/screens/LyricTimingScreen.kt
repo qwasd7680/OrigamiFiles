@@ -53,7 +53,7 @@ import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -416,9 +416,8 @@ fun LyricTimingScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             if (isBusy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    strokeWidth = 2.4.dp,
+                                LoadingIndicator(
+                                    modifier = Modifier.size(22.dp),
                                     color = modelTint,
                                 )
                             } else {
@@ -735,7 +734,7 @@ fun LyricTimingScreen(
     if (showClearCacheDialog) {
         AlertDialog(
             onDismissRequest = { showClearCacheDialog = false },
-            shape = AppShapes.Alert,
+            shape = AppShapes.Card,
             title = { Text(stringResource(R.string.timing_cache_title)) },
             text = { Text(stringResource(R.string.timing_cache_clear_dialog, storageInfo.cachedTracks)) },
             confirmButton = {
@@ -763,7 +762,7 @@ fun LyricTimingScreen(
     if (showDeleteModelDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteModelDialog = false },
-            shape = AppShapes.Alert,
+            shape = AppShapes.Card,
             title = { Text(stringResource(R.string.timing_remove_models)) },
             text = { Text(stringResource(R.string.timing_remove_models_dialog)) },
             confirmButton = {

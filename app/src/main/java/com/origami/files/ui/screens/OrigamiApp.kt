@@ -167,7 +167,7 @@ fun OrigamiApp(
         val hazeState = rememberHazeState()
         val pageBg = currentSurfaceColor(SurfaceLevel.PAGE)
         val showMiniPlayer = playerMode && !inPip && activePreview == null && !editingSmb.first && audioState.hasActiveTrack
-        val miniPlayerExtra = if (showMiniPlayer) 76.dp else 0.dp
+        val miniPlayerExtra = if (showMiniPlayer) spacing.miniPlayerHeight + spacing.miniPlayerGap else AppSpace.space0
         val bottomInset = (if (isWide) AppSpace.space16 else spacing.navBarHeight + spacing.navBarBottomPadding + AppSpace.space20) + miniPlayerExtra
         val contentBottomPadding = PaddingValues(bottom = bottomInset)
         val rootPath = viewModel.storageRepository.primaryRootPath()
@@ -579,8 +579,9 @@ fun OrigamiApp(
                                 .fillMaxWidth()
                                 .then(if (isWide) Modifier.navigationBarsPadding() else Modifier)
                                 .padding(
-                                    horizontal = spacing.navBarEdgeMargin,
-                                    vertical = if (isWide) AppSpace.space12 else AppSpace.space4,
+                                    start = spacing.navBarEdgeMargin,
+                                    end = spacing.navBarEdgeMargin,
+                                    bottom = if (isWide) spacing.navBarBottomPadding else spacing.miniPlayerGap,
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -595,6 +596,7 @@ fun OrigamiApp(
                                 },
                                 onTogglePlay = viewModel.audioPlayer::togglePlayPause,
                                 onNext = { viewModel.audioPlayer.advanceTrack(manual = true) },
+                                onPrevious = viewModel.audioPlayer::previousTrack,
                                 onStop = viewModel.audioPlayer::stopAndClear,
                             )
                         }
@@ -988,6 +990,7 @@ fun OrigamiApp(
                 if (prefs.connectionStorageError && !dismissRecovery) {
                     AlertDialog(
                         onDismissRequest = { dismissRecovery = true },
+                        shape = AppShapes.Card,
                         title = { Text(stringResource(R.string.banner_conn_read_fail)) },
                         text = { Text(stringResource(if (confirmReset) R.string.reset_connection_warning else R.string.connection_recovery_hint)) },
                         confirmButton = {
@@ -1013,7 +1016,7 @@ fun OrigamiApp(
                 hostConfirmation?.let { request ->
                     AlertDialog(
                         onDismissRequest = { request.answer(false) },
-                        shape = AppShapes.Alert,
+                        shape = AppShapes.Card,
                         title = { Text(stringResource(if (request.previous == null) R.string.sftp_confirm_title_new else R.string.sftp_confirm_title_changed)) },
                         text = {
                             val prevText = request.previous?.let { stringResource(R.string.sftp_prev_fp, it) }

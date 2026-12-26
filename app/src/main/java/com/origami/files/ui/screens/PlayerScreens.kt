@@ -11,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -51,23 +52,27 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -98,6 +103,7 @@ import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.PlayerHomeCardId
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
+import com.origami.files.ui.theme.toTabular
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  0. Floating Mini Player Bar (persistent background music in Origami Player)
@@ -109,44 +115,85 @@ fun PlayerMiniPlayerBar(
     onExpand: () -> Unit,
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
+    onPrevious: () -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val track = audioState.currentTrack ?: return
     val scheme = AppTheme.colorScheme
+    val spacing = AppTheme.spacing
     val isDark = AppTheme.isDark
+    val density = LocalDensity.current
     val progress = if (audioState.durationMs > 0L) {
         (audioState.positionMs.toFloat() / audioState.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
     val albumPal = audioState.resolvedMeta.albumPalette
-    val accentTint = albumPal?.let {
-        Color(it.glowPrimaryArgb).copy(alpha = if (isDark) 0.24f else 0.12f)
-    } ?: audioState.resolvedMeta.ambientColorArgb?.let {
-        Color(it).copy(alpha = if (isDark) 0.20f else 0.10f)
-    } ?: Color.Transparent
+    val accentTint = scheme.secondaryContainer.copy(alpha = if (isDark) 0.28f else 0.34f)
     val progressColor = if (isDark && albumPal != null) Color(albumPal.accentArgb) else scheme.primary
+    val swipeUpPx = with(density) { 40.dp.toPx() }
+    val swipeDownPx = with(density) { 48.dp.toPx() }
+    val swipeHorizPx = with(density) { 56.dp.toPx() }
+    var dragX by remember { mutableFloatStateOf(0f) }
+    var dragY by remember { mutableFloatStateOf(0f) }
 
     GlassSurface(
-        shape = AppShapes.Xl,
-        preset = GlassPreset.REGULAR,
+        shape = AppShapes.Full,
+        preset = GlassPreset.PILL,
         modifier = modifier
-            .widthIn(max = AppSizes.navMaxWidth + 40.dp)
+            .widthIn(max = AppSizes.navMaxWidth)
             .fillMaxWidth()
+            .height(spacing.miniPlayerHeight)
+            .pointerInput(audioState.tracks.size) {
+                detectDragGestures(
+                    onDragStart = {
+                        dragX = 0f
+                        dragY = 0f
+                    },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        dragX += amount.x
+                        dragY += amount.y
+                    },
+                    onDragEnd = {
+                        val absX = kotlin.math.abs(dragX)
+                        val absY = kotlin.math.abs(dragY)
+                        if (absY > absX) {
+                            when {
+                                dragY < -swipeUpPx -> onExpand()
+                                dragY > swipeDownPx -> onStop()
+                            }
+                        } else if (audioState.tracks.size > 1) {
+                            when {
+                                dragX < -swipeHorizPx -> onNext()
+                                dragX > swipeHorizPx -> onPrevious()
+                            }
+                        }
+                        dragX = 0f
+                        dragY = 0f
+                    },
+                    onDragCancel = {
+                        dragX = 0f
+                        dragY = 0f
+                    },
+                )
+            }
             .clickable(onClick = onExpand),
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .background(accentTint),
         ) {
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = AppSpace.space10, end = AppSpace.space6, top = AppSpace.space8, bottom = AppSpace.space6),
+                    .fillMaxSize()
+                    .padding(start = AppSpace.space8, end = AppSpace.space6),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
             ) {
                 val bmp = audioState.resolvedMeta.artworkBitmap
+                val coverSize = spacing.miniPlayerCoverSize
+                val coverShape = AppShapes.badge(coverSize)
                 if (bmp != null) {
                     val img = remember(bmp) { bmp.asImageBitmap() }
                     Image(
@@ -154,20 +201,20 @@ fun PlayerMiniPlayerBar(
                         contentDescription = audioState.displayTitle,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
-                            .size(42.dp)
-                            .clip(AppShapes.Sm),
+                            .size(coverSize)
+                            .clip(coverShape),
                     )
                 } else {
                     FileThumbnail(
                         item = track,
-                        size = 42.dp,
-                        shape = AppShapes.Sm,
+                        size = coverSize,
+                        shape = coverShape,
                     )
                 }
 
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(AppSpace.space2),
                 ) {
                     Text(
                         text = audioState.displayTitle,
@@ -178,52 +225,60 @@ fun PlayerMiniPlayerBar(
                     )
                     Text(
                         text = audioState.displaySubtitle,
-                        style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
+                        style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
 
-                IconButton(onClick = onTogglePlay, modifier = Modifier.size(36.dp)) {
+                IconButton(onClick = onTogglePlay, modifier = Modifier.size(AppSpace.space36)) {
                     Icon(
                         imageVector = if (audioState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = stringResource(if (audioState.isPlaying) R.string.media_pause else R.string.media_play),
                         tint = scheme.primary,
-                        modifier = Modifier.size(24.dp),
+                        modifier = Modifier.size(AppSpace.space24),
                     )
                 }
 
                 if (audioState.tracks.size > 1) {
-                    IconButton(onClick = onNext, modifier = Modifier.size(34.dp)) {
+                    IconButton(onClick = onNext, modifier = Modifier.size(AppSpace.space34)) {
                         Icon(
                             imageVector = Icons.Rounded.SkipNext,
                             contentDescription = stringResource(R.string.media_next),
                             tint = scheme.onSurface,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(AppSpace.space22),
                         )
                     }
                 }
 
-                IconButton(onClick = onStop, modifier = Modifier.size(32.dp)) {
+                IconButton(onClick = onStop, modifier = Modifier.size(AppSpace.space32)) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = stringResource(R.string.common_close),
                         tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(AppSpace.space18),
                     )
                 }
             }
 
             if (audioState.durationMs > 0L) {
-                LinearProgressIndicator(
-                    progress = { progress },
+                Box(
                     modifier = Modifier
+                        .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .height(2.5.dp),
-                    color = progressColor,
-                    trackColor = scheme.onSurface.copy(alpha = 0.08f),
-                )
+                        .padding(horizontal = AppSpace.space16)
+                        .height(AppSpace.space2)
+                        .clip(AppShapes.Full)
+                        .background(scheme.onSurface.copy(alpha = 0.10f)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress)
+                            .height(AppSpace.space2)
+                            .background(progressColor),
+                    )
+                }
             }
         }
     }
@@ -325,7 +380,7 @@ fun PlayerHomeScreen(
                         } else {
                             stringResource(R.string.player_whitelist_subtitle_empty)
                         },
-                        style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                        style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily).toTabular(),
                         color = if (editMode) scheme.primary else scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -425,7 +480,7 @@ fun PlayerHomeScreen(
                 ) {
                     when (cardId) {
                         PlayerHomeCardId.RECENT_VIDEOS -> DashboardCard(
-                            padding = PaddingValues(vertical = AppSpace.space16),
+                            padding = PaddingValues(vertical = AppSpace.space18),
                             editMode = editMode,
                             isDimmed = editMode && isHidden,
                             wigglePhase = idx.toFloat(),
@@ -460,6 +515,12 @@ fun PlayerHomeScreen(
                                     val hasAnyPoster = remember(homeVideoGroups, scrapedVideoMetadata) {
                                         homeVideoGroups.any { scrapedVideoMetadata[it.key]?.posterRef != null }
                                     }
+                                    val hasMixedVideoSources = remember(homeVideoGroups) {
+                                        homeVideoGroups.map { g ->
+                                            val item = g.coverItem
+                                            if (item.isRemoteSmb) "r:${item.remoteProtocol?.name}:${item.smbConnectionId}" else "local"
+                                        }.toSet().size > 1
+                                    }
                                     LazyRow(
                                         contentPadding = PaddingValues(horizontal = AppSpace.space18),
                                         horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
@@ -470,6 +531,7 @@ fun PlayerHomeScreen(
                                                 group = group,
                                                 metadata = meta,
                                                 posterAspect = hasAnyPoster,
+                                                showSourceBadge = hasMixedVideoSources,
                                                 onClick = {
                                                     if (!editMode) {
                                                         if (group.isSeries || meta != null) {
@@ -488,7 +550,7 @@ fun PlayerHomeScreen(
                         }
 
                         PlayerHomeCardId.MUSIC_PICKS -> DashboardCard(
-                            padding = PaddingValues(vertical = AppSpace.space16),
+                            padding = PaddingValues(vertical = AppSpace.space18),
                             editMode = editMode,
                             isDimmed = editMode && isHidden,
                             wigglePhase = idx.toFloat(),
@@ -508,7 +570,7 @@ fun PlayerHomeScreen(
                                                 Row(
                                                     modifier = Modifier
                                                         .clip(AppShapes.Full)
-                                                        .background(scheme.primaryContainer.copy(alpha = 0.7f))
+                                                        .background(scheme.secondaryContainer)
                                                         .clickable(onClick = onShuffleMusic)
                                                         .padding(horizontal = AppSpace.space10, vertical = AppSpace.space4),
                                                     verticalAlignment = Alignment.CenterVertically,
@@ -517,13 +579,13 @@ fun PlayerHomeScreen(
                                                     Icon(
                                                         imageVector = Icons.Rounded.Shuffle,
                                                         contentDescription = null,
-                                                        tint = scheme.onPrimaryContainer,
+                                                        tint = scheme.onSecondaryContainer,
                                                         modifier = Modifier.size(14.dp),
                                                     )
                                                     Text(
                                                         text = stringResource(R.string.player_shuffle),
                                                         style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                                                        color = scheme.onPrimaryContainer,
+                                                        color = scheme.onSecondaryContainer,
                                                     )
                                                 }
                                                 Text(
@@ -547,6 +609,11 @@ fun PlayerHomeScreen(
                                     )
                                 } else {
                                     val picks = state.allMusic.take(15)
+                                    val hasMixedMusicSources = remember(state.allMusic) {
+                                        state.allMusic.map { t ->
+                                            if (t.isRemoteSmb) "r:${t.remoteProtocol?.name}:${t.smbConnectionId}" else "local"
+                                        }.toSet().size > 1
+                                    }
                                     LazyRow(
                                         contentPadding = PaddingValues(horizontal = AppSpace.space18),
                                         horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
@@ -554,6 +621,7 @@ fun PlayerHomeScreen(
                                         items(picks, key = { "hm_${it.path}" }) { track ->
                                             MusicAlbumRailCard(
                                                 item = track,
+                                                showSourceBadge = hasMixedMusicSources,
                                                 onClick = { if (!editMode) onPlayMusic(track, state.allMusic) },
                                                 onLongClick = enterEditMode,
                                             )
@@ -564,7 +632,7 @@ fun PlayerHomeScreen(
                         }
 
                         PlayerHomeCardId.MEDIA_FOLDERS -> DashboardCard(
-                            padding = PaddingValues(vertical = AppSpace.space14),
+                            padding = PaddingValues(vertical = AppSpace.space18),
                             editMode = editMode,
                             isDimmed = editMode && isHidden,
                             wigglePhase = idx.toFloat(),
@@ -614,7 +682,7 @@ fun PlayerHomeScreen(
                                     ) {
                                         Text(
                                             text = stringResource(R.string.player_folders_empty_desc),
-                                            style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                                            style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily).toTabular(),
                                             color = scheme.onSurfaceVariant,
                                         )
                                         FilledTonalButton(
@@ -712,6 +780,7 @@ private fun VideoPosterRailCard(
     group: VideoLibraryGroup,
     metadata: ScrapedVideoMetadata?,
     posterAspect: Boolean,
+    showSourceBadge: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
 ) {
@@ -754,19 +823,21 @@ private fun VideoPosterRailCard(
                 fallbackItem = item,
                 modifier = Modifier.fillMaxSize(),
             )
-            item.remoteProtocol?.let { proto ->
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(AppSpace.space6)
-                        .background(Color.Black.copy(alpha = 0.58f), AppShapes.Full)
-                        .padding(horizontal = AppSpace.space6, vertical = 2.dp),
-                ) {
-                    Text(
-                        text = proto.label,
-                        style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                        color = Color.White,
-                    )
+            if (showSourceBadge) {
+                item.remoteProtocol?.let { proto ->
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(AppSpace.space6)
+                            .background(Color.Black.copy(alpha = 0.58f), AppShapes.Full)
+                            .padding(horizontal = AppSpace.space6, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = proto.label,
+                            style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = Color.White,
+                        )
+                    }
                 }
             }
             metadata?.rating?.let { rating ->
@@ -787,7 +858,7 @@ private fun VideoPosterRailCard(
         )
         Text(
             text = subtitle,
-            style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
+            style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
             color = scheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -799,6 +870,7 @@ private fun VideoPosterRailCard(
 @Composable
 private fun MusicAlbumRailCard(
     item: FileItem,
+    showSourceBadge: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
 ) {
@@ -820,19 +892,21 @@ private fun MusicAlbumRailCard(
                 size = 126.dp,
                 shape = AppShapes.Md,
             )
-            item.remoteProtocol?.let { proto ->
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(AppSpace.space6)
-                        .background(Color.Black.copy(alpha = 0.58f), AppShapes.Full)
-                        .padding(horizontal = AppSpace.space6, vertical = 2.dp),
-                ) {
-                    Text(
-                        text = proto.label,
-                        style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                        color = Color.White,
-                    )
+            if (showSourceBadge) {
+                item.remoteProtocol?.let { proto ->
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(AppSpace.space6)
+                            .background(Color.Black.copy(alpha = 0.58f), AppShapes.Full)
+                            .padding(horizontal = AppSpace.space6, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = proto.label,
+                            style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = Color.White,
+                        )
+                    }
                 }
             }
         }
@@ -847,7 +921,7 @@ private fun MusicAlbumRailCard(
             text = item.mediaArtist?.takeIf { it.isNotBlank() }
                 ?: item.mediaAlbum?.takeIf { it.isNotBlank() }
                 ?: buildMediaItemMeta(item),
-            style = AppText.CAPTION2.style(fontFamily = AppTheme.fontFamily),
+            style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
             color = scheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -911,7 +985,7 @@ private fun MediaFolderRow(
         Box(
             modifier = Modifier
                 .size(38.dp)
-                .clip(AppShapes.Sm)
+                .clip(AppShapes.badge(38.dp))
                 .background(iconColor.copy(alpha = 0.14f)),
             contentAlignment = Alignment.Center,
         ) {
@@ -954,7 +1028,7 @@ private fun MediaFolderRow(
         MediaSourceTag(label = stringResource(folder.kind.labelRes()))
         IconButton(onClick = onScan, enabled = !isScanning, modifier = Modifier.size(32.dp)) {
             if (isScanning) {
-                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                LoadingIndicator(modifier = Modifier.size(18.dp))
             } else {
                 Icon(
                     imageVector = Icons.Rounded.Refresh,

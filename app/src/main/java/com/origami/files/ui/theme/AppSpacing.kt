@@ -75,12 +75,7 @@ data class AppSpacing(
             else -> 4
         }
 
-    val largeCardPadding: PaddingValues
-        get() = if (viewMode == ViewMode.MOBILE) {
-            PaddingValues(horizontal = 20.dp, vertical = 18.dp)
-        } else {
-            PaddingValues(horizontal = 22.dp, vertical = 20.dp)
-        }
+    val largeCardPadding: PaddingValues = PaddingValues(AppSpace.space18)
 
     val smallCardPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 12.dp)
 
@@ -103,6 +98,8 @@ data class AppSpacing(
     val listBadgeTitleGap: Dp = 12.dp
     val listLeadingTitleGap: Dp = 16.dp
     val fileRowThumbSize: Dp = 40.dp
+    val listRowIconDividerInset: Dp get() = listInsets.leading + listBadgeSize + listBadgeTitleGap
+    val fileRowDividerInset: Dp get() = listInsets.leading + fileRowThumbSize + listLeadingTitleGap
     val categoryBadgeSize: Dp = 48.dp
     val detailBadgeSize: Dp = 72.dp
 
@@ -115,6 +112,9 @@ data class AppSpacing(
     val navBarEdgeMargin: Dp = 21.dp
     val navBarIconSize: Dp = 26.dp
     val navBarBottomPadding: Dp = 12.dp
+    val miniPlayerHeight: Dp = 64.dp
+    val miniPlayerGap: Dp = 8.dp
+    val miniPlayerCoverSize: Dp = 48.dp
     val listBottomClearance: Dp = 32.dp
 
     val buttonGroupInset: Dp = 8.dp

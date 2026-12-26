@@ -4,8 +4,8 @@ import androidx.compose.ui.graphics.Color
 import com.origami.files.ui.theme.ColorStyle
 import com.origami.files.ui.theme.FileCategory
 import com.origami.files.ui.theme.FileTypeStyle
+import com.origami.files.ui.theme.ListIconStyle
 import com.origami.files.ui.theme.buildAppColorScheme
-import com.origami.files.ui.theme.hueDistance
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -35,13 +35,51 @@ class FileTypeStyleTest {
     }
 
     @Test
-    fun errorHueAvoidanceKeepsMinimum35DegreeDistance() {
-        val errorHue = 25.0
-        val adjusted = FileTypeStyle.avoidErrorHue(hue = 30.0, errorHue = errorHue)
-        assertTrue(
-            "Expected >= 35° from error hue, got ${hueDistance(adjusted, errorHue)}",
-            hueDistance(adjusted, errorHue) >= 35.0,
+    fun categoryColorsStayFixedRegardlessOfSeedColor() {
+        val redSeedLight = buildAppColorScheme(Color(0xFFF44847), isDark = false, style = ColorStyle.VIVID)
+        val blueSeedLight = buildAppColorScheme(Color(0xFF007AFF), isDark = false, style = ColorStyle.VIVID)
+        val redSeedDark = buildAppColorScheme(Color(0xFFF44847), isDark = true, style = ColorStyle.VIVID)
+
+        val pdfRed = FileTypeStyle.badgeColorsFor(FileCategory.PDF, redSeedLight, isDark = false, style = ColorStyle.VIVID)
+        val pdfBlue = FileTypeStyle.badgeColorsFor(FileCategory.PDF, blueSeedLight, isDark = false, style = ColorStyle.VIVID)
+        val pdfDark = FileTypeStyle.badgeColorsFor(FileCategory.PDF, redSeedDark, isDark = true, style = ColorStyle.VIVID)
+
+        assertEquals(Color(0xFFFF3B30), pdfRed.plate)
+        assertEquals(pdfRed.plate, pdfBlue.plate)
+        assertEquals(Color(0xFFFF453A), pdfDark.plate)
+    }
+
+    @Test
+    fun allThreeListIconStylesReturnExpectedPlateAndInk() {
+        val scheme = buildAppColorScheme(Color(0xFF007AFF), isDark = false, style = ColorStyle.VIVID)
+        val solid = FileTypeStyle.badgeColorsFor(
+            FileCategory.PDF,
+            scheme,
+            isDark = false,
+            style = ColorStyle.VIVID,
+            iconStyle = ListIconStyle.SOLID,
         )
+        val soft = FileTypeStyle.badgeColorsFor(
+            FileCategory.PDF,
+            scheme,
+            isDark = false,
+            style = ColorStyle.VIVID,
+            iconStyle = ListIconStyle.SOFT,
+            surfaceColor = Color.White,
+        )
+        val linear = FileTypeStyle.badgeColorsFor(
+            FileCategory.PDF,
+            scheme,
+            isDark = false,
+            style = ColorStyle.VIVID,
+            iconStyle = ListIconStyle.LINEAR,
+        )
+
+        assertEquals(Color(0xFFFF3B30), solid.plate)
+        assertEquals(Color(0xFFFF3B30), soft.ink)
+        assertTrue(soft.plate != solid.plate && soft.plate != Color.Transparent)
+        assertEquals(Color.Transparent, linear.plate)
+        assertEquals(scheme.onSurfaceVariant, linear.ink)
     }
 
     @Test

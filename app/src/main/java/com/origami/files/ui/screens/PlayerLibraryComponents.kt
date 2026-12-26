@@ -20,9 +20,9 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -66,9 +66,8 @@ internal fun ScanProgressBanner(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
         ) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(20.dp),
-                strokeWidth = 2.2.dp,
+            LoadingIndicator(
+                modifier = Modifier.size(22.dp),
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -154,16 +153,12 @@ internal fun SelectablePillChip(
     onClick: () -> Unit,
 ) {
     val scheme = AppTheme.colorScheme
-    val bg = if (selected) scheme.primary else currentSurfaceColor(SurfaceLevel.CARD)
-    val fg = if (selected) scheme.onPrimary else scheme.onSurface
+    val bg = if (selected) scheme.secondaryContainer else currentSurfaceColor(SurfaceLevel.INSET)
+    val fg = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant
     Box(
         modifier = Modifier
             .clip(AppShapes.Full)
             .background(bg)
-            .then(
-                if (!selected) Modifier.border(AppSizes.hairline, scheme.outlineVariant.copy(alpha = 0.7f), AppShapes.Full)
-                else Modifier,
-            )
             .clickable(onClick = onClick)
             .padding(horizontal = AppSpace.space14, vertical = AppSpace.space7),
     ) {
@@ -224,7 +219,7 @@ internal fun SubfolderItemRow(
         Box(
             modifier = Modifier
                 .size(36.dp)
-                .clip(AppShapes.Sm)
+                .clip(AppShapes.badge(36.dp))
                 .background(scheme.primaryContainer.copy(alpha = 0.65f)),
             contentAlignment = Alignment.Center,
         ) {

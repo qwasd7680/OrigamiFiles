@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -36,9 +37,12 @@ import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppTheme
+import com.origami.files.ui.theme.FileTypeStyle
+import com.origami.files.ui.theme.ListIconStyle
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.SurfaceLevelScope
 import com.origami.files.ui.theme.currentSurfaceColor
+import com.origami.files.ui.theme.toTabular
 
 @Composable
 fun ListSectionHeader(
@@ -63,7 +67,7 @@ fun ListSectionHeader(
     ) {
         Text(
             text = title,
-            style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+            style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily).toTabular(),
             color = scheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -181,7 +185,8 @@ fun LazyGroupedRowContainer(
 
 @Composable
 fun ListRowDivider(
-    startInset: Dp = AppTheme.spacing.listInsets.leading,
+    hasLeadingIcon: Boolean = false,
+    startInset: Dp = if (hasLeadingIcon) AppTheme.spacing.listRowIconDividerInset else AppTheme.spacing.listInsets.leading,
 ) {
     HorizontalDivider(
         modifier = Modifier.padding(start = startInset),
@@ -205,7 +210,8 @@ fun PrismListRow(
 ) {
     val spacing = AppTheme.spacing
     val scheme = AppTheme.colorScheme
-    val filled = AppTheme.settings.filledPrefixIcons && leadingPlateColor != null
+    val isDark = AppTheme.isDark
+    val iconStyle = AppTheme.settings.listIconStyle
     val verticalPadding = if (subtitle == null) {
         spacing.listRowSingleVerticalPadding
     } else {
@@ -215,36 +221,61 @@ fun PrismListRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = spacing.listRowMinHeight)
+            .heightIn(min = spacing.minTouchTarget)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(horizontal = spacing.listInsets.leading, vertical = verticalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leadingIcon != null) {
-            if (filled && leadingPlateColor != null) {
-                Box(
-                    modifier = Modifier
-                        .size(spacing.listBadgeSize)
-                        .background(leadingPlateColor, AppShapes.badge(spacing.listBadgeSize)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = leadingIcon,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(spacing.listBadgeGlyphSize),
-                    )
+            when {
+                leadingPlateColor != null && iconStyle == ListIconStyle.SOLID -> {
+                    Box(
+                        modifier = Modifier
+                            .size(spacing.listBadgeSize)
+                            .background(leadingPlateColor, AppShapes.badge(spacing.listBadgeSize)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = leadingIcon,
+                            contentDescription = null,
+                            tint = FileTypeStyle.contrastInkFor(leadingPlateColor),
+                            modifier = Modifier.size(spacing.listBadgeGlyphSize),
+                        )
+                    }
                 }
-                Spacer(Modifier.width(spacing.listBadgeTitleGap))
-            } else {
-                Icon(
-                    imageVector = leadingIcon,
-                    contentDescription = null,
-                    tint = leadingPlateColor ?: scheme.onSurfaceVariant,
-                    modifier = Modifier.size(AppSpace.space22),
-                )
-                Spacer(Modifier.width(spacing.listLeadingTitleGap))
+                leadingPlateColor != null && iconStyle == ListIconStyle.SOFT -> {
+                    val softBg = leadingPlateColor
+                        .copy(alpha = if (isDark) 0.24f else 0.16f)
+                        .compositeOver(currentSurfaceColor(SurfaceLevel.CARD))
+                    Box(
+                        modifier = Modifier
+                            .size(spacing.listBadgeSize)
+                            .background(softBg, AppShapes.badge(spacing.listBadgeSize)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = leadingIcon,
+                            contentDescription = null,
+                            tint = leadingPlateColor,
+                            modifier = Modifier.size(spacing.listBadgeGlyphSize),
+                        )
+                    }
+                }
+                else -> {
+                    Box(
+                        modifier = Modifier.size(spacing.listBadgeSize),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = leadingIcon,
+                            contentDescription = null,
+                            tint = scheme.onSurfaceVariant,
+                            modifier = Modifier.size(AppSpace.space22),
+                        )
+                    }
+                }
             }
+            Spacer(Modifier.width(spacing.listBadgeTitleGap))
         }
         Column(
             modifier = Modifier.weight(1f),

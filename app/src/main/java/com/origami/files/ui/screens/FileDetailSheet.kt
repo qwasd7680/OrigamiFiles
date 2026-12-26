@@ -105,7 +105,7 @@ fun FileDetailSheet(
     if (prompt == DetailPrompt.DELETE) {
         AlertDialog(
             onDismissRequest = { prompt = null },
-            shape = AppShapes.Alert,
+            shape = AppShapes.Card,
             title = { Text(stringResource(R.string.browser_delete_single_title, item.name)) },
             text = { Text(stringResource(R.string.detail_delete_msg)) },
             confirmButton = {
@@ -128,7 +128,7 @@ fun FileDetailSheet(
         return
     }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -148,7 +148,7 @@ fun FileDetailSheet(
                 FileThumbnail(
                     item = item,
                     size = spacing.detailBadgeSize,
-                    shape = AppShapes.Xl,
+                    shape = AppShapes.badge(spacing.detailBadgeSize),
                 )
                 Spacer(Modifier.height(AppSpace.space14))
                 Text(
@@ -156,8 +156,7 @@ fun FileDetailSheet(
                     style = AppText.TITLE3.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurface,
                     textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = 3,
                     modifier = Modifier.padding(horizontal = AppSpace.space24),
                 )
                 Spacer(Modifier.height(AppSpace.space4))
@@ -317,7 +316,7 @@ fun FileDetailSheet(
                                     onAnalyzeApk()
                                 },
                             )
-                            ListRowDivider()
+                            ListRowDivider(hasLeadingIcon = true)
                         }
                         if (item.isApkPackage && onOpenApkToolkit != null) {
                             PrismListRow(
@@ -330,7 +329,7 @@ fun FileDetailSheet(
                                     onOpenApkToolkit()
                                 },
                             )
-                            ListRowDivider()
+                            ListRowDivider(hasLeadingIcon = true)
                         }
                         if (item.isArchive) {
                             PrismListRow(
@@ -342,7 +341,7 @@ fun FileDetailSheet(
                                     onDismiss()
                                 },
                             )
-                            ListRowDivider()
+                            ListRowDivider(hasLeadingIcon = true)
                         }
                         PrismListRow(
                             title = stringResource(R.string.common_delete),

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -51,6 +52,7 @@ import coil3.BitmapImage
 import coil3.compose.SubcomposeAsyncImage
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
 import com.origami.files.data.MultiFormatThumbRequest
@@ -68,25 +70,29 @@ import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.FileCategory
 import com.origami.files.ui.theme.FileTypeStyle
+import com.origami.files.ui.theme.ListIconStyle
+import com.origami.files.ui.theme.currentSurfaceColor
 
 @Composable
 fun FileTypeBadge(
     category: FileCategory,
     size: Dp = AppSpace.space40,
     modifier: Modifier = Modifier,
-    forceFilled: Boolean? = null,
+    styleOverride: ListIconStyle? = null,
 ) {
-    val filled = forceFilled ?: AppTheme.settings.filledPrefixIcons
+    val iconStyle = styleOverride ?: AppTheme.settings.listIconStyle
     val colors = FileTypeStyle.badgeColorsFor(
         category = category,
         colorScheme = AppTheme.colorScheme,
         isDark = AppTheme.isDark,
         style = AppTheme.colors.colorStyle,
+        iconStyle = iconStyle,
+        surfaceColor = currentSurfaceColor(),
     )
     val icon = FileTypeStyle.iconFor(category)
     val shape = AppShapes.badge(size)
 
-    if (filled) {
+    if (iconStyle != ListIconStyle.LINEAR) {
         Box(
             modifier = modifier
                 .size(size)
@@ -108,7 +114,7 @@ fun FileTypeBadge(
             Icon(
                 imageVector = icon,
                 contentDescription = category.displayName,
-                tint = AppTheme.colorScheme.onSurfaceVariant,
+                tint = colors.ink,
                 modifier = Modifier.size(size * 0.62f),
             )
         }
@@ -119,7 +125,7 @@ fun FileTypeBadge(
 fun FileThumbnail(
     item: FileItem,
     size: Dp? = AppSpace.space40,
-    shape: androidx.compose.ui.graphics.Shape = AppShapes.Sm,
+    shape: androidx.compose.ui.graphics.Shape = size?.let { AppShapes.badge(it) } ?: AppShapes.Md,
     modifier: Modifier = Modifier,
     onBitmapReady: ((android.graphics.Bitmap) -> Unit)? = null,
 ) {
@@ -169,6 +175,7 @@ fun FileThumbnail(
                     .memoryCacheKey(req.cacheKey())
                     .diskCachePolicy(CachePolicy.DISABLED)
                     .memoryCachePolicy(CachePolicy.ENABLED)
+                    .crossfade(AppDurations.PRESS_MS)
                     .build()
             }
             isRemoteMedia -> {
@@ -186,6 +193,7 @@ fun FileThumbnail(
                     .memoryCacheKey(req.cacheKey())
                     .diskCachePolicy(CachePolicy.DISABLED)
                     .memoryCachePolicy(CachePolicy.ENABLED)
+                    .crossfade(AppDurations.PRESS_MS)
                     .build()
             }
             isRootImage -> {
@@ -200,10 +208,17 @@ fun FileThumbnail(
                     .memoryCacheKey(req.cacheKey())
                     .diskCachePolicy(CachePolicy.DISABLED)
                     .memoryCachePolicy(CachePolicy.ENABLED)
+                    .crossfade(AppDurations.PRESS_MS)
                     .build()
             }
-            item.category == FileCategory.IMAGE -> item.path
-            else -> MultiFormatThumbRequest(item.path, item.category, item.lastModifiedMs)
+            item.category == FileCategory.IMAGE -> ImageRequest.Builder(context)
+                .data(item.path)
+                .crossfade(AppDurations.PRESS_MS)
+                .build()
+            else -> ImageRequest.Builder(context)
+                .data(MultiFormatThumbRequest(item.path, item.category, item.lastModifiedMs))
+                .crossfade(AppDurations.PRESS_MS)
+                .build()
         }
     }
 
@@ -226,13 +241,11 @@ fun FileThumbnail(
                 { state -> (state.result.image as? BitmapImage)?.bitmap?.let(onBitmapReady) }
             } else null,
             loading = {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    FileTypeBadge(category = item.category, size = badgeSize * 0.85f)
-                }
+                SkeletonBox(modifier = Modifier.fillMaxSize(), shape = shape)
             },
             error = {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    FileTypeBadge(category = item.category, size = badgeSize * 0.85f)
+                    FileTypeBadge(category = item.category, size = badgeSize)
                 }
             },
         )
@@ -280,6 +293,7 @@ fun FileRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = spacing.minTouchTarget)
             .background(bgColor)
             .combinedClickable(
                 onClick = onClick,
@@ -314,9 +328,9 @@ fun FileRow(
         FileThumbnail(
             item = item,
             size = spacing.fileRowThumbSize,
-            shape = AppShapes.Sm,
+            shape = AppShapes.badge(spacing.fileRowThumbSize),
         )
-        Spacer(Modifier.width(spacing.listBadgeTitleGap))
+        Spacer(Modifier.width(spacing.listLeadingTitleGap))
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(AppSpace.space2),

@@ -59,6 +59,7 @@ import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
@@ -70,6 +71,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -77,8 +79,11 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -104,6 +109,7 @@ import com.origami.files.data.SortField
 import com.origami.files.data.StorageScanPruner
 import com.origami.files.data.matchingNames
 import com.origami.files.ui.components.EmptyStateView
+import com.origami.files.ui.components.ErrorStateView
 import com.origami.files.ui.components.FileGridCell
 import com.origami.files.ui.components.FileRow
 import com.origami.files.ui.components.GlassCircleButton
@@ -113,12 +119,14 @@ import com.origami.files.ui.components.LazyGroupedRowContainer
 import com.origami.files.ui.components.ListSectionHeader
 import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppShapes
+import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
+import com.origami.files.ui.theme.toTabular
 import java.io.File
 
 @Composable
@@ -214,7 +222,16 @@ fun BrowserScreen(
         }
     }
 
-    var showSortMenu by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
+    val isScrolled by remember(gridView, listState, gridState) {
+        derivedStateOf {
+            if (gridView) {
+                gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 20
+            } else {
+                listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 20
+            }
+        }
+    }
     var uploadLocation by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
     val uploadPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { documents ->
         if (documents.isNotEmpty() && state.inSmbMode && uploadLocation == state.locationKey) {
@@ -328,14 +345,15 @@ fun BrowserScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = state.displayTitle,
-                                    style = AppText.PAGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                    style = (if (isScrolled) AppText.PAGE_TITLE else AppText.LARGE_TITLE)
+                                        .style(emphasized = true, fontFamily = AppTheme.fontFamily),
                                     color = scheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
                                     text = subtitleText,
-                                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                                    style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily).toTabular(),
                                     color = scheme.onSurfaceVariant,
                                     maxLines = 1,
                                 )
@@ -348,22 +366,89 @@ fun BrowserScreen(
                                 active = state.searchActive,
                                 onClick = { onSearchActiveChange(!state.searchActive) },
                             )
-                            GlassCircleButton(
-                                icon = if (gridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                                contentDescription = stringResource(R.string.common_switch_view),
-                                onClick = onToggleGridView,
-                            )
                             Box {
                                 GlassCircleButton(
-                                    icon = Icons.AutoMirrored.Rounded.Sort,
-                                    contentDescription = stringResource(R.string.common_sort),
-                                    onClick = { showSortMenu = true },
+                                    icon = Icons.Rounded.MoreHoriz,
+                                    contentDescription = stringResource(R.string.browser_more_options_cd),
+                                    onClick = { showMoreMenu = true },
                                 )
                                 DropdownMenu(
-                                    expanded = showSortMenu,
-                                    onDismissRequest = { showSortMenu = false },
+                                    expanded = showMoreMenu,
+                                    onDismissRequest = { showMoreMenu = false },
                                     shape = AppShapes.Xl,
                                 ) {
+                                    Text(
+                                        text = stringResource(R.string.browser_menu_view),
+                                        style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                        color = scheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = AppSpace.space16, vertical = AppSpace.space6),
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .padding(horizontal = AppSpace.space12, vertical = AppSpace.space4)
+                                            .background(currentSurfaceColor(SurfaceLevel.INSET), AppShapes.Md)
+                                            .padding(AppSpace.space4),
+                                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
+                                    ) {
+                                        val listSelected = !gridView
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(AppShapes.of(AppSpace.space12))
+                                                .background(if (listSelected) scheme.secondaryContainer else Color.Transparent)
+                                                .clickable {
+                                                    if (gridView) onToggleGridView()
+                                                }
+                                                .padding(horizontal = AppSpace.space12, vertical = AppSpace.space8),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
+                                        ) {
+                                            Icon(
+                                                Icons.AutoMirrored.Rounded.ViewList,
+                                                contentDescription = null,
+                                                tint = if (listSelected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                                                modifier = Modifier.size(AppSpace.space18),
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.browser_view_list),
+                                                style = AppText.FOOTNOTE.style(emphasized = listSelected, fontFamily = AppTheme.fontFamily),
+                                                color = if (listSelected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(AppShapes.of(AppSpace.space12))
+                                                .background(if (gridView) scheme.secondaryContainer else Color.Transparent)
+                                                .clickable {
+                                                    if (!gridView) onToggleGridView()
+                                                }
+                                                .padding(horizontal = AppSpace.space12, vertical = AppSpace.space8),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.GridView,
+                                                contentDescription = null,
+                                                tint = if (gridView) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                                                modifier = Modifier.size(AppSpace.space18),
+                                            )
+                                            Text(
+                                                text = stringResource(R.string.browser_view_grid),
+                                                style = AppText.FOOTNOTE.style(emphasized = gridView, fontFamily = AppTheme.fontFamily),
+                                                color = if (gridView) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    HorizontalDivider(
+                                        modifier = Modifier.padding(vertical = AppSpace.space6),
+                                        thickness = AppSizes.hairline,
+                                        color = scheme.outlineVariant,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.browser_menu_sort),
+                                        style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                        color = scheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(horizontal = AppSpace.space16, vertical = AppSpace.space4),
+                                    )
                                     SortField.entries.forEach { field ->
                                         val selected = sortField == field
                                         DropdownMenuItem(
@@ -384,7 +469,7 @@ fun BrowserScreen(
                                             onClick = {
                                                 val nextAsc = if (selected) !sortAscending else true
                                                 onSetSort(field, nextAsc)
-                                                showSortMenu = false
+                                                showMoreMenu = false
                                             },
                                         )
                                     }
@@ -423,38 +508,29 @@ fun BrowserScreen(
                 )
             }
 
-            // Source Switcher Bar (Local / Root / Custom Pinned Folders / Remote shares)
-            if (!state.inSelectionMode) {
-                SourceSwitcherBar(
-                    state = state,
-                    rootPath = rootPath,
-                    rootModeEnabled = rootModeEnabled,
-                    smbConnections = smbConnections,
-                    pinnedFolders = pinnedFolders,
-                    onOpenLocal = { onSwitchSourceDirectory(rootPath) },
-                    onOpenRoot = { onSwitchSourceDirectory("/") },
-                    onOpenPinned = { pinned ->
-                        if (pinned.isRemote) {
-                            val cfg = smbConnections.firstOrNull { it.id == pinned.connectionId }
-                            if (cfg != null) onOpenSmb(cfg, pinned.remotePath.orEmpty())
-                        } else {
-                            onSwitchSourceDirectory(pinned.path)
-                        }
-                    },
-                    onManagePinned = { showManagePinnedSheet = true },
-                    onOpenSmb = { cfg -> onOpenSmb(cfg, "") },
-                    onEditSmb = onEditSmb,
-                    onAddSmb = onAddSmb,
-                )
-            }
-
-            // Auto-scrolling Breadcrumb Pills
+            // Single-row Breadcrumb Bar with merged Source Switcher dropdown on first crumb (DESIGN.md v3 §9.2)
             BreadcrumbBar(
                 state = state,
                 rootPath = rootPath,
+                rootModeEnabled = rootModeEnabled,
+                smbConnections = smbConnections,
+                pinnedFolders = pinnedFolders,
+                onOpenLocal = { onSwitchSourceDirectory(rootPath) },
+                onOpenRoot = { onSwitchSourceDirectory("/") },
+                onOpenPinned = { pinned ->
+                    if (pinned.isRemote) {
+                        val cfg = smbConnections.firstOrNull { it.id == pinned.connectionId }
+                        if (cfg != null) onOpenSmb(cfg, pinned.remotePath.orEmpty())
+                    } else {
+                        onSwitchSourceDirectory(pinned.path)
+                    }
+                },
+                onManagePinned = { showManagePinnedSheet = true },
                 onOpenDirectory = onOpenDirectory,
                 onOpenZipEntry = onOpenZipEntry,
                 onOpenSmb = onOpenSmb,
+                onEditSmb = onEditSmb,
+                onAddSmb = onAddSmb,
                 modifier = Modifier.padding(vertical = AppSpace.space4),
             )
 
@@ -531,20 +607,30 @@ fun BrowserScreen(
                 }
             }
 
-            // Main Content Area with Pull-to-Refresh
+            // Main Content Area with M3E Pull-to-Refresh LoadingIndicator
+            val pullState = rememberPullToRefreshState()
             PullToRefreshBox(
                 isRefreshing = state.isLoading,
                 onRefresh = onRefresh,
+                state = pullState,
+                indicator = {
+                    PullToRefreshDefaults.LoadingIndicator(
+                        state = pullState,
+                        isRefreshing = state.isLoading,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                    )
+                },
                 modifier = Modifier.weight(1f),
             ) {
                 when {
                     state.error != null -> {
-                        EmptyStateView(
+                        ErrorStateView(
                             icon = if (state.inSmbMode) Icons.Rounded.Dns else Icons.Rounded.FolderOpen,
                             title = if (state.inSmbMode) stringResource(R.string.browser_err_remote, state.activeSmbConfig?.protocol?.label ?: "") else stringResource(R.string.browser_err_dir),
                             description = state.error,
-                            actionLabel = stringResource(if (state.inSmbMode && state.activeSmbConfig != null) R.string.browser_retry_conn else R.string.common_retry),
-                            onAction = onRefresh,
+                            details = state.error,
+                            retryLabel = stringResource(if (state.inSmbMode && state.activeSmbConfig != null) R.string.browser_retry_conn else R.string.common_retry),
+                            onRetry = onRefresh,
                         )
                     }
                     filteredItems.isEmpty() && !state.isLoading -> {
@@ -597,7 +683,7 @@ fun BrowserScreen(
                                     }
                                 }
                             } else {
-                                val dividerInset = spacing.listInsets.leading + spacing.fileRowThumbSize + spacing.listBadgeTitleGap
+                                val dividerInset = spacing.fileRowDividerInset
                                 LazyColumn(
                                     state = listState,
                                     contentPadding = PaddingValues(
@@ -869,7 +955,7 @@ fun BrowserScreen(
     deleteSingleTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { deleteSingleTarget = null },
-            shape = AppShapes.Alert,
+            shape = AppShapes.Card,
             title = { Text(stringResource(R.string.browser_delete_single_title, target.name)) },
             text = { Text(stringResource(R.string.browser_delete_single_msg)) },
             confirmButton = {
@@ -936,7 +1022,7 @@ fun BrowserScreen(
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            shape = AppShapes.Alert,
+            shape = AppShapes.Card,
             title = { Text(stringResource(R.string.browser_delete_multi_title, state.selectedPaths.size)) },
             text = { Text(stringResource(R.string.browser_delete_multi_msg)) },
             confirmButton = {
@@ -1032,7 +1118,7 @@ fun TextInputDialog(
     var text by remember { mutableStateOf(initialValue) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = AppShapes.Alert,
+        shape = AppShapes.Card,
         title = { Text(title) },
         text = {
             OutlinedTextField(

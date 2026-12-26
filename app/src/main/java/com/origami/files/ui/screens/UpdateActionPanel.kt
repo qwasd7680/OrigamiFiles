@@ -33,7 +33,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
@@ -494,7 +494,7 @@ internal fun StartupUpdateDialog(
         onDismissRequest = {
             if (downloading != null) onRunInBackground() else onDismiss()
         },
-        shape = AppShapes.Alert,
+        shape = AppShapes.Card,
         title = {
             UpdatePanelHeader(
                 icon = Icons.Rounded.NewReleases,
@@ -632,9 +632,8 @@ internal fun UpdateActionPanel(
                                 .background(scheme.primaryContainer),
                             contentAlignment = Alignment.Center,
                         ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.5.dp,
+                            LoadingIndicator(
+                                modifier = Modifier.size(22.dp),
                                 color = scheme.primary,
                             )
                         }

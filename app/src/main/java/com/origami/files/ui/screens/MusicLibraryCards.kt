@@ -477,7 +477,7 @@ internal fun MusicGroupListCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
             ) {
-                val coverShape = if (circularCover) CircleShape else AppShapes.Sm
+                val coverShape = if (circularCover) CircleShape else AppShapes.badge(50.dp)
                 Box(
                     modifier = Modifier
                         .size(50.dp)
@@ -573,7 +573,7 @@ internal fun MusicTrackRow(
         FileThumbnail(
             item = item,
             size = 48.dp,
-            shape = AppShapes.Sm,
+            shape = AppShapes.badge(48.dp),
         )
         Column(
             modifier = Modifier.weight(1f),

@@ -538,7 +538,7 @@ private fun DockedBottomNav(
                                 contentDescription = destLabel,
                                 tint = tint,
                                 modifier = Modifier
-                                    .size(AppSpace.space24)
+                                    .size(AppTheme.spacing.navBarIconSize)
                                     .graphicsLayer {
                                         scaleX = iconScale
                                         scaleY = iconScale

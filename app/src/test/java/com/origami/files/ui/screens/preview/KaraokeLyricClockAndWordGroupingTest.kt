@@ -96,6 +96,35 @@ class KaraokeLyricClockAndWordGroupingTest {
     }
 
     @Test
+    fun isolatesHyphensWhetherAttachedOrTimedSeparately() {
+        val cases = listOf(
+            listOf(LyricWord("la-", 0, 600), LyricWord("la", 600, 1000)),
+            listOf(LyricWord("la", 0, 400), LyricWord("-la", 400, 1000)),
+            listOf(LyricWord("la", 0, 400), LyricWord("-", 400, 600), LyricWord("la", 600, 1000)),
+            listOf(LyricWord("la-la", 0, 1000)),
+        )
+        for (words in cases) {
+            val groups = groupVisualWords("la-la", words)
+            assertEquals(listOf("la", "-", "la"), groups.map { "la-la".substring(it.charStart, it.charEnd) })
+            assertEquals(listOf(0L, 400L, 600L), groups.map { it.startMs })
+            assertEquals(listOf(400L, 600L, 1000L), groups.map { it.endMs })
+            assertEquals(listOf(false, true, false), groups.map { it.isHyphen })
+            assertTrue(groups.first().touchesHyphen && groups.last().touchesHyphen)
+        }
+    }
+
+    @Test
+    fun repeatedHyphensNeverBloomOrChangeOriginalOffsets() {
+        val text = "  lo-lo‑lo  "
+        val groups = groupVisualWords(text, listOf(LyricWord(text, 0, 8000)))
+        assertEquals(listOf(2, 4, 5, 7, 8), groups.map { it.charStart })
+        assertEquals(listOf(4, 5, 7, 8, 10), groups.map { it.charEnd })
+        assertEquals(0f, groups[1].emphasisAt(2700L), 0f)
+        assertEquals(0f, groups[3].emphasisAt(5700L), 0f)
+        assertTrue(groups[2].emphasisAt(3900L) > 0.9f)
+    }
+
+    @Test
     fun piecewiseProgressSweepsContinuouslyAcrossSyllableBoundary() {
         val slices = listOf(
             VisualTimingSlice(startMs = 64_775L, endMs = 64_995L, startFraction = 0f, endFraction = 0.36f),

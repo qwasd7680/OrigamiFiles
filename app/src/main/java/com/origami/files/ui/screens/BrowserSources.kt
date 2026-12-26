@@ -25,16 +25,21 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
@@ -43,6 +48,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,6 +70,7 @@ import com.origami.files.ui.components.ListSectionHeader
 import com.origami.files.ui.components.PrismListRow
 import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppShapes
+import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
@@ -255,7 +262,7 @@ internal fun ManagePinnedFoldersSheet(
                     item {
                         GroupedListSection {
                             pinnedFolders.forEachIndexed { idx, folder ->
-                                if (idx > 0) ListRowDivider()
+                                if (idx > 0) ListRowDivider(hasLeadingIcon = true)
                                 PrismListRow(
                                     title = folder.label,
                                     subtitle = folder.path,
@@ -311,7 +318,7 @@ internal fun ManagePinnedFoldersSheet(
                         ListSectionHeader(title = stringResource(R.string.browser_pin_common_title), topPadding = AppSpace.space18)
                         GroupedListSection {
                             presets.forEachIndexed { idx, preset ->
-                                if (idx > 0) ListRowDivider()
+                                if (idx > 0) ListRowDivider(hasLeadingIcon = true)
                                 val pinned = PinnedFolderStore.isPinned(pinnedFolders, preset.path)
                                 PrismListRow(
                                     title = preset.label,
@@ -419,15 +426,31 @@ private fun SourceChip(
 internal fun BreadcrumbBar(
     state: BrowserState,
     rootPath: String,
+    rootModeEnabled: Boolean,
+    smbConnections: List<SmbConnectionConfig>,
+    pinnedFolders: List<PinnedFolder>,
+    onOpenLocal: () -> Unit,
+    onOpenRoot: () -> Unit,
+    onOpenPinned: (PinnedFolder) -> Unit,
+    onManagePinned: () -> Unit,
     onOpenDirectory: (String) -> Unit,
     onOpenZipEntry: (String, String) -> Unit,
     onOpenSmb: (SmbConnectionConfig, String) -> Unit,
+    onEditSmb: (SmbConnectionConfig) -> Unit,
+    onAddSmb: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val scheme = AppTheme.colorScheme
     val spacing = AppTheme.spacing
     val rowState = rememberLazyListState()
+    var showSourceMenu by remember { mutableStateOf(false) }
     data class Crumb(val label: String, val onClick: () -> Unit)
+
+    val sourceIcon: ImageVector = when {
+        state.activeSmbConfig != null -> Icons.Rounded.Dns
+        state.isRootBrowsing && !state.currentPath.startsWith(rootPath) -> Icons.Rounded.AdminPanelSettings
+        else -> Icons.Rounded.Storage
+    }
 
     val crumbs = buildList {
         if (state.activeSmbConfig != null) {
@@ -489,25 +512,147 @@ internal fun BreadcrumbBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         itemsIndexed(crumbs) { idx, crumb ->
+            val isFirst = idx == 0
             val isLast = idx == crumbs.lastIndex
-            Box(
-                modifier = Modifier
-                    .clip(AppShapes.Full)
-                    .background(
-                        if (isLast) scheme.primaryContainer else currentSurfaceColor(SurfaceLevel.INSET),
+            val bg = if (isLast) scheme.secondaryContainer else currentSurfaceColor(SurfaceLevel.INSET)
+            val fg = if (isLast) scheme.onSecondaryContainer else scheme.onSurfaceVariant
+
+            if (isFirst) {
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .clip(AppShapes.Full)
+                            .background(bg)
+                            .clickable { showSourceMenu = true }
+                            .padding(start = AppSpace.space10, end = AppSpace.space6, top = AppSpace.space6, bottom = AppSpace.space6),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
+                    ) {
+                        Icon(
+                            imageVector = sourceIcon,
+                            contentDescription = stringResource(R.string.browser_switch_source_cd),
+                            tint = fg,
+                            modifier = Modifier.size(AppSpace.space14),
+                        )
+                        Text(
+                            text = crumb.label,
+                            style = AppText.CAPTION1.style(
+                                emphasized = isLast,
+                                fontFamily = AppTheme.fontFamily,
+                            ),
+                            color = fg,
+                            maxLines = 1,
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowDropDown,
+                            contentDescription = null,
+                            tint = fg,
+                            modifier = Modifier.size(AppSpace.space16),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showSourceMenu,
+                        onDismissRequest = { showSourceMenu = false },
+                        shape = AppShapes.Xl,
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.common_internal_storage)) },
+                            leadingIcon = { Icon(Icons.Rounded.Storage, null) },
+                            onClick = {
+                                showSourceMenu = false
+                                onOpenLocal()
+                            },
+                        )
+                        if (rootModeEnabled) {
+                            DropdownMenuItem(
+                                text = { Text("ROOT /") },
+                                leadingIcon = { Icon(Icons.Rounded.AdminPanelSettings, null) },
+                                onClick = {
+                                    showSourceMenu = false
+                                    onOpenRoot()
+                                },
+                            )
+                        }
+                        if (pinnedFolders.isNotEmpty()) {
+                            HorizontalDivider(thickness = AppSizes.hairline, color = scheme.outlineVariant)
+                            pinnedFolders.forEach { pinned ->
+                                DropdownMenuItem(
+                                    text = { Text(pinned.label, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                                    leadingIcon = {
+                                        Icon(if (pinned.isRemote) Icons.Rounded.Dns else Icons.Rounded.Folder, null)
+                                    },
+                                    onClick = {
+                                        showSourceMenu = false
+                                        onOpenPinned(pinned)
+                                    },
+                                )
+                            }
+                        }
+                        if (smbConnections.isNotEmpty()) {
+                            HorizontalDivider(thickness = AppSizes.hairline, color = scheme.outlineVariant)
+                            smbConnections.forEach { cfg ->
+                                DropdownMenuItem(
+                                    text = { Text(cfg.displayLabel, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                                    leadingIcon = { Icon(Icons.Rounded.Dns, null) },
+                                    trailingIcon = {
+                                        IconButton(
+                                            onClick = {
+                                                showSourceMenu = false
+                                                onEditSmb(cfg)
+                                            },
+                                            modifier = Modifier.size(AppSpace.space32),
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Edit,
+                                                contentDescription = stringResource(R.string.common_edit),
+                                                modifier = Modifier.size(AppSpace.space16),
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        showSourceMenu = false
+                                        onOpenSmb(cfg, "")
+                                    },
+                                )
+                            }
+                        }
+                        HorizontalDivider(thickness = AppSizes.hairline, color = scheme.outlineVariant)
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.browser_quick_bar)) },
+                            leadingIcon = { Icon(Icons.Rounded.Tune, null) },
+                            onClick = {
+                                showSourceMenu = false
+                                onManagePinned()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.browser_add_remote_server)) },
+                            leadingIcon = { Icon(Icons.Rounded.Add, null) },
+                            onClick = {
+                                showSourceMenu = false
+                                onAddSmb()
+                            },
+                        )
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .clip(AppShapes.Full)
+                        .background(bg)
+                        .clickable(enabled = !isLast, onClick = crumb.onClick)
+                        .padding(horizontal = AppSpace.space12, vertical = AppSpace.space6),
+                ) {
+                    Text(
+                        text = crumb.label,
+                        style = AppText.CAPTION1.style(
+                            emphasized = isLast,
+                            fontFamily = AppTheme.fontFamily,
+                        ),
+                        color = fg,
+                        maxLines = 1,
                     )
-                    .clickable(enabled = !isLast, onClick = crumb.onClick)
-                    .padding(horizontal = AppSpace.space12, vertical = AppSpace.space6),
-            ) {
-                Text(
-                    text = crumb.label,
-                    style = AppText.CAPTION1.style(
-                        emphasized = isLast,
-                        fontFamily = AppTheme.fontFamily,
-                    ),
-                    color = if (isLast) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
-                    maxLines = 1,
-                )
+                }
             }
         }
     }

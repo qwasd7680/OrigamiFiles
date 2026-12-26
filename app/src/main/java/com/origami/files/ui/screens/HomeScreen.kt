@@ -108,6 +108,7 @@ import com.origami.files.ui.theme.FileCategory
 import com.origami.files.ui.theme.FileTypeStyle
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
+import com.origami.files.ui.theme.toTabular
 
 @Composable
 fun HomeScreen(
@@ -188,18 +189,22 @@ fun HomeScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val headerSubtitle = when {
+                        editMode -> stringResource(R.string.home_edit_subtitle)
+                        volumes.size > 1 && smbConnections.isNotEmpty() ->
+                            stringResource(R.string.home_subtitle_devices_and_remotes, volumes.size, smbConnections.size)
+                        volumes.size > 1 -> stringResource(R.string.home_subtitle_devices, volumes.size)
+                        smbConnections.isNotEmpty() -> stringResource(R.string.home_subtitle_remotes, smbConnections.size)
+                        else -> null
+                    }
                     AnimatedVisibility(
-                        visible = editMode || primaryVolume != null,
+                        visible = headerSubtitle != null,
                         enter = expandVertically(AppSprings.sortableMove()) + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
                         exit = shrinkVertically(tween(AppDurations.SHORT_MS)) + fadeOut(tween(AppDurations.FAST_FADE_MS)),
                     ) {
                         Text(
-                            text = if (editMode) {
-                                stringResource(R.string.home_edit_subtitle)
-                            } else {
-                                stringResource(R.string.home_free_space, FileFormatters.formatBytes(primaryVolume?.freeBytes ?: 0L))
-                            },
-                            style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                            text = headerSubtitle.orEmpty(),
+                            style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily).toTabular(),
                             color = if (editMode) scheme.primary else scheme.onSurfaceVariant,
                         )
                     }
@@ -224,7 +229,6 @@ fun HomeScreen(
         if (!hasAllFilesAccess) {
             item(key = "perm_banner") {
                 DashboardCard(
-                    padding = PaddingValues(horizontal = AppSpace.space18, vertical = AppSpace.space14),
                     onClick = onRequestPermission,
                 ) {
                     Row(
@@ -598,28 +602,39 @@ private fun StorageHeroCard(
                     )
                 }
 
-                // Multi-segment storage proportion bar + compact legend
-                val categoryEntries = listOf(
-                    FileCategory.IMAGE,
-                    FileCategory.VIDEO,
-                    FileCategory.AUDIO,
-                    FileCategory.DOCUMENT,
-                    FileCategory.APK,
-                    FileCategory.ARCHIVE,
-                ).map { cat ->
-                    val bytes = categorySummaries.firstOrNull { it.category == cat }?.totalBytes ?: 0L
-                    val color = FileTypeStyle.badgeColorsFor(cat, scheme, AppTheme.isDark, AppTheme.colors.colorStyle).plate
-                    cat to ProportionSegment(value = bytes, color = color)
+                // Multi-segment storage proportion bar + compact legend (top <= 4 categories >= 1%, rest merged into Other)
+                val nonZeroSorted = categorySummaries
+                    .filter { it.totalBytes > 0L && it.category != FileCategory.FOLDER && it.category != FileCategory.OTHER }
+                    .sortedByDescending { it.totalBytes }
+                val otherExistingBytes = categorySummaries
+                    .firstOrNull { it.category == FileCategory.OTHER }?.totalBytes ?: 0L
+                val totalCategoryBytes = nonZeroSorted.sumOf { it.totalBytes } + otherExistingBytes
+                val majorCategories = if (totalCategoryBytes > 0L) {
+                    nonZeroSorted.filter { it.totalBytes * 100L >= totalCategoryBytes }.take(4)
+                } else {
+                    emptyList()
                 }
-                ProportionBar(segments = categoryEntries.map { it.second })
-                val topLegend = categoryEntries.filter { it.second.value > 0L }.sortedByDescending { it.second.value }.take(4)
-                if (topLegend.isNotEmpty()) {
+                val majorSet = majorCategories.map { it.category }.toSet()
+                val mergedOtherBytes = otherExistingBytes +
+                    nonZeroSorted.filterNot { it.category in majorSet }.sumOf { it.totalBytes }
+                val barEntries = buildList {
+                    majorCategories.forEach { summary ->
+                        val color = FileTypeStyle.badgeColorsFor(summary.category, scheme, AppTheme.isDark, AppTheme.colors.colorStyle).plate
+                        add(summary.category to ProportionSegment(value = summary.totalBytes, color = color))
+                    }
+                    if (mergedOtherBytes > 0L) {
+                        val otherColor = FileTypeStyle.badgeColorsFor(FileCategory.OTHER, scheme, AppTheme.isDark, AppTheme.colors.colorStyle).plate
+                        add(FileCategory.OTHER to ProportionSegment(value = mergedOtherBytes, color = otherColor))
+                    }
+                }
+                ProportionBar(segments = barEntries.map { it.second })
+                if (barEntries.isNotEmpty()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        topLegend.forEach { (cat, seg) ->
+                        barEntries.forEach { (cat, seg) ->
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
@@ -657,7 +672,7 @@ private fun StorageInsightsCard(
 ) {
     val spacing = AppTheme.spacing
     val scheme = AppTheme.colorScheme
-    val blockShape = AppShapes.block(spacing.viewMode)
+    val blockShape = AppShapes.Md
     val blockColor = currentSurfaceColor(SurfaceLevel.BLOCK)
 
     DashboardCard(
@@ -673,14 +688,14 @@ private fun StorageInsightsCard(
                     Box(
                         modifier = Modifier
                             .clip(AppShapes.Full)
-                            .background(scheme.primaryContainer.copy(alpha = 0.7f))
+                            .background(scheme.secondaryContainer)
                             .clickable(enabled = !isScanning, onClick = onScanClick)
                             .padding(horizontal = AppSpace.space10, vertical = AppSpace.space4),
                     ) {
                         Text(
                             text = stringResource(if (isScanning) R.string.home_scan_btn_scanning else if (scanResult == null) R.string.home_scan_btn_scan else R.string.home_scan_btn_rescan),
                             style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                            color = scheme.onPrimaryContainer,
+                            color = scheme.onSecondaryContainer,
                         )
                     }
                 },
@@ -692,10 +707,10 @@ private fun StorageInsightsCard(
                 val largeSplit = FileFormatters.splitBytes(scanResult?.largeFilesBytes ?: 0L)
                 val cleanSplit = FileFormatters.splitBytes(scanResult?.reclaimableBytes ?: 0L)
                 InsightSubBlock(
-                    title = stringResource(R.string.insight_large_files),
+                    title = stringResource(R.string.home_insight_large_title),
                     number = if (scanResult == null) "—" else largeSplit.number,
                     unit = if (scanResult == null) "" else largeSplit.unit,
-                    footer = if (scanResult == null) stringResource(R.string.home_tap_to_scan) else stringResource(R.string.home_files_count, scanResult.largeFilesCount),
+                    footer = if (scanResult == null) stringResource(R.string.home_not_scanned_large) else stringResource(R.string.home_files_count_large, scanResult.largeFilesCount),
                     shape = blockShape,
                     bgColor = blockColor,
                     onClick = onOpenLargeFiles,
@@ -705,7 +720,7 @@ private fun StorageInsightsCard(
                     title = stringResource(R.string.home_cleanable_apk),
                     number = if (scanResult == null) "—" else cleanSplit.number,
                     unit = if (scanResult == null) "" else cleanSplit.unit,
-                    footer = if (scanResult == null) stringResource(R.string.home_tap_to_scan) else stringResource(R.string.common_items_count, scanResult.tempFilesCount + scanResult.apkCount),
+                    footer = if (scanResult == null) stringResource(R.string.home_not_scanned) else stringResource(R.string.common_items_count, scanResult.tempFilesCount + scanResult.apkCount),
                     shape = blockShape,
                     bgColor = blockColor,
                     onClick = onOpenCleanableFiles,
@@ -1040,17 +1055,17 @@ private fun NetworkSmbCard(
                     Row(
                         modifier = Modifier
                             .clip(AppShapes.Full)
-                            .background(scheme.primaryContainer)
+                            .background(scheme.secondaryContainer)
                             .clickable(onClick = onAddConnection)
                             .padding(horizontal = AppSpace.space10, vertical = AppSpace.space4),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
                     ) {
-                        Icon(Icons.Rounded.Add, null, tint = scheme.onPrimaryContainer, modifier = Modifier.size(AppSpace.space14))
+                        Icon(Icons.Rounded.Add, null, tint = scheme.onSecondaryContainer, modifier = Modifier.size(AppSpace.space14))
                         Text(
                             text = stringResource(R.string.common_add),
                             style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                            color = scheme.onPrimaryContainer,
+                            color = scheme.onSecondaryContainer,
                         )
                     }
                 },
@@ -1268,7 +1283,7 @@ private fun RecentFilesCard(
                         FileThumbnail(
                             item = file,
                             size = AppSpace.space36,
-                            shape = AppShapes.Sm,
+                            shape = AppShapes.badge(AppSpace.space36),
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             Text(

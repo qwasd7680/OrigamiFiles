@@ -43,7 +43,7 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -290,9 +290,8 @@ internal fun VideoScrapeProgressBanner(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
         ) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(20.dp),
-                strokeWidth = 2.2.dp,
+            LoadingIndicator(
+                modifier = Modifier.size(22.dp),
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -894,7 +893,7 @@ internal fun VideoScrapeSettingsSheet(
                         shape = AppShapes.Full,
                     ) {
                         if (testing) {
-                            CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                            LoadingIndicator(modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(AppSpace.space6))
                             Text(stringResource(R.string.video_scrape_testing))
                         } else {

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -227,15 +228,12 @@ data class FileBadgeColors(
 )
 
 object FileTypeStyle {
-    /**
-     * Avoids rotating arbitrary accent hues into the error red range (< 35° from error hue).
-     */
-    fun avoidErrorHue(hue: Double, errorHue: Double, preferredSign: Double = 1.0): Double {
-        val distance = hueDistance(hue, errorHue)
-        return if (distance < 35.0) {
-            ((errorHue + preferredSign * 45.0) % 360.0 + 360.0) % 360.0
+    fun contrastInkFor(plate: Color): Color {
+        val lum = plate.luminance()
+        return if ((lum + 0.05f) * (lum + 0.05f) > 0.15f) {
+            Color(0xFF141414)
         } else {
-            ((hue % 360.0) + 360.0) % 360.0
+            Color.White
         }
     }
 
@@ -244,8 +242,10 @@ object FileTypeStyle {
         colorScheme: ColorScheme,
         isDark: Boolean,
         style: ColorStyle,
+        iconStyle: ListIconStyle = ListIconStyle.SOLID,
+        surfaceColor: Color = SurfaceLevel.CARD.colorOf(colorScheme, isDark),
     ): FileBadgeColors {
-        val plate = when {
+        val basePlate = when {
             style == ColorStyle.MONOCHROME -> {
                 val seedHue = hueOf(colorScheme.primary)
                 lchToColor(
@@ -269,13 +269,20 @@ object FileTypeStyle {
             }
             else -> if (isDark) category.darkPlate else category.lightPlate
         }
-        val lum = plate.luminance()
-        val ink = if ((lum + 0.05f) * (lum + 0.05f) > 0.15f) {
-            Color(0xFF141414)
-        } else {
-            Color.White
+        return when (iconStyle) {
+            ListIconStyle.SOLID -> FileBadgeColors(
+                plate = basePlate,
+                ink = contrastInkFor(basePlate),
+            )
+            ListIconStyle.SOFT -> FileBadgeColors(
+                plate = basePlate.copy(alpha = if (isDark) 0.24f else 0.16f).compositeOver(surfaceColor),
+                ink = basePlate,
+            )
+            ListIconStyle.LINEAR -> FileBadgeColors(
+                plate = Color.Transparent,
+                ink = colorScheme.onSurfaceVariant,
+            )
         }
-        return FileBadgeColors(plate = plate, ink = ink)
     }
 
     fun iconFor(category: FileCategory): ImageVector = category.icon

@@ -39,6 +39,14 @@ enum class NavBarStyle(@StringRes val labelRes: Int) {
     val label: String get() = AppStrings.get(labelRes)
 }
 
+enum class ListIconStyle(@StringRes val labelRes: Int) {
+    SOLID(R.string.list_icon_solid),
+    SOFT(R.string.list_icon_soft),
+    LINEAR(R.string.list_icon_linear);
+
+    val label: String get() = AppStrings.get(labelRes)
+}
+
 enum class TabAnimation(@StringRes val labelRes: Int) {
     SLIDE(R.string.tab_anim_slide),
     FADE(R.string.tab_anim_fade);
@@ -113,7 +121,7 @@ data class ThemeSettings(
     val navBarStyle: NavBarStyle = NavBarStyle.FLOATING,
     val tabAnimation: TabAnimation = TabAnimation.SLIDE,
     val liquidGlass: LiquidGlassMode = LiquidGlassMode.STANDARD,
-    val filledPrefixIcons: Boolean = true,
+    val listIconStyle: ListIconStyle = ListIconStyle.SOLID,
     val fontFamily: AppFontFamily = AppFontFamily.SYSTEM,
     val textScale: Float = 1.0f,
 ) {

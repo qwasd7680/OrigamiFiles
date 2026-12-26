@@ -278,7 +278,7 @@ fun AboutScreen(
                     },
                     onClick = { onOpenUrl(AppUpdateRepository.REPO_URL) },
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismListRow(
                     title = AppStrings.get(R.string.about_releases_title),
                     subtitle = AppStrings.get(R.string.about_releases_sub),
@@ -287,7 +287,7 @@ fun AboutScreen(
                     showChevron = true,
                     onClick = { onOpenUrl(AppUpdateRepository.RELEASES_URL) },
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismListRow(
                     title = AppStrings.get(R.string.about_issues_title),
                     subtitle = AppStrings.get(R.string.about_issues_sub),
@@ -296,7 +296,7 @@ fun AboutScreen(
                     showChevron = true,
                     onClick = { onOpenUrl(AppUpdateRepository.ISSUES_URL) },
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismListRow(
                     title = AppStrings.get(R.string.about_copy_repo),
                     subtitle = AppUpdateRepository.REPO_URL,
@@ -317,21 +317,21 @@ fun AboutScreen(
                     leadingIcon = Icons.Rounded.Storage,
                     leadingPlateColor = Color(0xFF34C759),
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismListRow(
                     title = AppStrings.get(R.string.about_feat_remote_title),
                     subtitle = AppStrings.get(R.string.about_feat_remote_sub),
                     leadingIcon = Icons.Rounded.CloudQueue,
                     leadingPlateColor = Color(0xFF007AFF),
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismListRow(
                     title = AppStrings.get(R.string.about_feat_media_title),
                     subtitle = AppStrings.get(R.string.about_feat_media_sub),
                     leadingIcon = Icons.Rounded.AutoAwesome,
                     leadingPlateColor = Color(0xFF00C7BE),
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismListRow(
                     title = AppStrings.get(R.string.about_feat_m3_title),
                     subtitle = AppStrings.get(R.string.about_feat_m3_sub),
@@ -367,14 +367,14 @@ fun AboutScreen(
                     leadingIcon = Icons.Rounded.Smartphone,
                     leadingPlateColor = Color(0xFF8E8E93),
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismListRow(
                     title = AppStrings.get(R.string.about_version_info),
                     value = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
                     leadingIcon = Icons.Rounded.SystemUpdate,
                     leadingPlateColor = Color(0xFF8E8E93),
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismListRow(
                     title = AppStrings.get(R.string.about_abi_os),
                     subtitle = "${Build.MANUFACTURER} ${Build.MODEL}",
@@ -382,7 +382,7 @@ fun AboutScreen(
                     leadingIcon = Icons.Rounded.Code,
                     leadingPlateColor = Color(0xFF8E8E93),
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismListRow(
                     title = AppStrings.get(R.string.about_copy_diag),
                     subtitle = AppStrings.get(R.string.about_copy_diag_sub),

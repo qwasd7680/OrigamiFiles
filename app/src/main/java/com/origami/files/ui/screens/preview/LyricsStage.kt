@@ -39,6 +39,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -51,6 +52,9 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.LayerOutsets
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -71,6 +75,10 @@ import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
 import kotlinx.coroutines.delay
+
+// Reserve draw space for the shadow without changing text width, wrapping or hit targets.
+private val fadeOutsets = LayerOutsets(horizontal = 20.dp, vertical = 0.dp)
+private val lineOutsets = LayerOutsets(32.dp)
 
 @Composable
 internal fun InlineLyricsPreviewCard(
@@ -99,9 +107,9 @@ internal fun InlineLyricsPreviewCard(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 54.dp)
-            .clip(AppShapes.Lg)
+            .clip(AppShapes.ListGroup)
             .background(colors.surfacePill)
-            .border(0.75.dp, colors.surfaceRim, AppShapes.Lg)
+            .border(0.75.dp, colors.surfaceRim, AppShapes.ListGroup)
             .clickable(onClick = onToggleLyrics)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalAlignment = if (alignStart) Alignment.Start else Alignment.CenterHorizontally,
@@ -184,6 +192,7 @@ internal fun LyricsStageContent(
     compactMode: Boolean = false,
 ) {
     val listState = rememberLazyListState()
+    val finishedPosition = remember { mutableLongStateOf(Long.MAX_VALUE) }
     var viewportHeight by remember { mutableIntStateOf(0) }
     val dragging by listState.interactionSource.collectIsDraggedAsState()
     var browsing by remember(lyrics) { mutableStateOf(false) }
@@ -391,8 +400,12 @@ internal fun LyricsStageContent(
                 modifier = Modifier
                     .weight(1f)
                     .onSizeChanged { viewportHeight = it.height }
-                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .graphicsLayer {
+                        compositingStrategy = CompositingStrategy.Offscreen
+                        outsets = fadeOutsets
+                    }
                     .drawWithCache {
+                        val gutter = fadeOutsets.left.toPx()
                         val edge = (24.dp.toPx() / size.height.coerceAtLeast(1f)).coerceAtMost(0.12f)
                         val mask = Brush.verticalGradient(
                             0f to Color.Transparent, edge to Color.Black,
@@ -400,7 +413,11 @@ internal fun LyricsStageContent(
                         )
                         onDrawWithContent {
                             drawContent()
-                            drawRect(mask, blendMode = BlendMode.DstIn)
+                            drawRect(
+                                mask, topLeft = Offset(-gutter, 0f),
+                                size = Size(size.width + 2f * gutter, size.height),
+                                blendMode = BlendMode.DstIn,
+                            )
                         }
                     }
                     .fillMaxWidth(),
@@ -420,6 +437,12 @@ internal fun LyricsStageContent(
                         }
                     }
                     val isActive = lyrics.isSynced && (idx == activeLyricIndex || isCurrentlySinging)
+                    // Keep the final per-glyph positions on past lines with fixed punctuation.
+                    // Translating the whole paragraph here would lift the hyphen on the next beat.
+                    val hasHyphens = remember(line.text) { line.text.any(::isLyricHyphen) }
+                    val keepFinalRuns = hasHyphens && lyrics.isSynced && line.hasWordTiming &&
+                        !isActive && idx < activeLyricIndex
+                    val drawPosition = if (keepFinalRuns) finishedPosition else positionMs
                     val isEndAligned = lyrics.isDuet && line.alignment == LyricAlignment.END
                     val lineAlign = if (isEndAligned) TextAlign.End else TextAlign.Start
                     val lineAlpha by animateFloatAsState(
@@ -448,7 +471,10 @@ internal fun LyricsStageContent(
                                     line.timeMs?.let(onSeekTo)
                                 }
                                 .padding(horizontal = if (compactMode) 6.dp else 10.dp, vertical = 8.dp)
-                                .graphicsLayer { alpha = lineAlpha },
+                                .graphicsLayer {
+                                    alpha = lineAlpha
+                                    outsets = lineOutsets
+                                },
                             horizontalAlignment = if (isEndAligned) Alignment.End else Alignment.Start,
                             verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
@@ -479,11 +505,11 @@ internal fun LyricsStageContent(
                                 RubyLyricLineText(
                                     line = line,
                                     segments = rubySegments,
-                                    isActive = isActive,
-                                    positionMs = positionMs,
-                                    activeColor = colors.onPrimary,
+                                    isActive = isActive || keepFinalRuns,
+                                    positionMs = drawPosition,
+                                    activeColor = if (isActive) colors.onPrimary else colors.onSecondary,
                                     inactiveColor = if (isActive) colors.onPrimary.copy(alpha = 0.34f) else colors.onSecondary,
-                                    rubyActiveColor = colors.onPrimary.copy(alpha = 0.90f),
+                                    rubyActiveColor = if (isActive) colors.onPrimary.copy(alpha = 0.90f) else colors.onSecondary.copy(alpha = 0.72f),
                                     rubyInactiveColor = if (isActive) colors.onSecondary.copy(alpha = 0.44f) else colors.onSecondary.copy(alpha = 0.72f),
                                     glowColor = colors.accent,
                                     mainStyle = mainStyle,
@@ -503,12 +529,12 @@ internal fun LyricsStageContent(
                                         modifier = Modifier.fillMaxWidth(),
                                     )
                                 }
-                                if (isActive && line.hasWordTiming) {
+                                if ((isActive || keepFinalRuns) && line.hasWordTiming) {
                                     KaraokeLyricLineText(
                                         line = line,
-                                        positionMs = positionMs,
-                                        activeColor = colors.onPrimary,
-                                        inactiveColor = colors.onPrimary.copy(alpha = 0.34f),
+                                        positionMs = drawPosition,
+                                        activeColor = if (isActive) colors.onPrimary else colors.onSecondary,
+                                        inactiveColor = if (isActive) colors.onPrimary.copy(alpha = 0.34f) else colors.onSecondary,
                                         glowColor = colors.accent,
                                         style = mainStyle,
                                         compactScale = compactMode,

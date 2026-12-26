@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.BlurOn
 import androidx.compose.material.icons.rounded.Brightness4
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.Contrast
 import androidx.compose.material.icons.rounded.FontDownload
@@ -38,7 +39,6 @@ import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.origami.files.ui.components.DashboardCard
+import com.origami.files.ui.components.FileTypeBadge
 import com.origami.files.ui.components.GlassCircleButton
 import com.origami.files.ui.components.GroupedListSection
 import com.origami.files.ui.components.InfoSectionHeader
@@ -64,7 +65,9 @@ import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.ColorStyle
+import com.origami.files.ui.theme.FileCategory
 import com.origami.files.ui.theme.LiquidGlassMode
+import com.origami.files.ui.theme.ListIconStyle
 import com.origami.files.ui.theme.NavBarStyle
 import com.origami.files.ui.theme.PresetSeedColors
 import com.origami.files.ui.theme.SurfaceLevel
@@ -140,13 +143,12 @@ fun AppearanceScreen(
         item {
             DashboardCard(
                 modifier = Modifier.padding(horizontal = spacing.listInsets.margin),
-                padding = PaddingValues(AppSpace.space14),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(AppSizes.appearancePreview)
-                        .clip(AppShapes.Lg),
+                        .clip(AppShapes.Md),
                 ) {
                     MiniScreen(
                         colorScheme = scheme,
@@ -349,24 +351,72 @@ fun AppearanceScreen(
             }
         }
 
-        // 8. List Icons
+        // 8. List Icons (Solid / Soft / Linear with live sample file row per option)
         item {
             Column {
                 InfoSectionHeader(title = stringResource(R.string.appearance_list_icons), icon = Icons.Rounded.GridView)
-                GroupedListSection {
-                    PrismListRow(
-                        title = stringResource(R.string.appearance_filled_icons_title),
-                        subtitle = stringResource(R.string.appearance_filled_icons_sub),
-                        leadingIcon = Icons.Rounded.ColorLens,
-                        leadingPlateColor = scheme.primary,
-                        trailing = {
-                            Switch(
-                                checked = settings.filledPrefixIcons,
-                                onCheckedChange = { checked -> onUpdateTheme { it.copy(filledPrefixIcons = checked) } },
-                            )
-                        },
-                        onClick = { onUpdateTheme { it.copy(filledPrefixIcons = !it.filledPrefixIcons) } },
-                    )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = spacing.listInsets.margin),
+                    verticalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                ) {
+                    val cardColor = currentSurfaceColor(SurfaceLevel.CARD)
+                    ListIconStyle.entries.forEach { style ->
+                        val isSelected = settings.listIconStyle == style
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(AppShapes.Lg)
+                                .background(cardColor)
+                                .border(
+                                    width = if (isSelected) AppSpace.space2 else AppSizes.hairline,
+                                    color = if (isSelected) scheme.primary else scheme.outlineVariant,
+                                    shape = AppShapes.Lg,
+                                )
+                                .clickable { onUpdateTheme { it.copy(listIconStyle = style) } }
+                                .padding(horizontal = AppSpace.space16, vertical = AppSpace.space12),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
+                            ) {
+                                FileTypeBadge(
+                                    category = FileCategory.PDF,
+                                    size = AppSpace.space36,
+                                    styleOverride = style,
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(AppSpace.space2),
+                                ) {
+                                    Text(
+                                        text = stringResource(style.labelRes),
+                                        style = AppText.SUBHEADLINE.style(
+                                            emphasized = true,
+                                            fontFamily = AppTheme.fontFamily,
+                                        ),
+                                        color = if (isSelected) scheme.primary else scheme.onSurface,
+                                    )
+                                    Text(
+                                        text = "${stringResource(R.string.appearance_icon_sample_name)} · ${stringResource(R.string.appearance_icon_sample_meta)}",
+                                        style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = stringResource(R.string.common_selected_short),
+                                        tint = scheme.primary,
+                                        modifier = Modifier.size(AppSpace.space20),
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

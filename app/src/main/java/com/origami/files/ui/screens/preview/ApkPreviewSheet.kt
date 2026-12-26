@@ -87,7 +87,7 @@ fun ApkPreviewSheet(
                 FileThumbnail(
                     item = item,
                     size = AppSpace.space76,
-                    shape = AppShapes.Xl,
+                    shape = AppShapes.badge(AppSpace.space76),
                 )
                 Spacer(Modifier.height(AppSpace.space14))
                 Text(

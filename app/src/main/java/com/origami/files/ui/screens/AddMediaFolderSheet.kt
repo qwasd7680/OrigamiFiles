@@ -30,7 +30,7 @@ import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -369,11 +369,8 @@ fun AddMediaFolderSheet(
                 ) {
                     when {
                         pickerState.isLoading -> {
-                            CircularProgressIndicator(
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .size(28.dp),
-                                strokeWidth = 2.5.dp,
+                            ContainedLoadingIndicator(
+                                modifier = Modifier.align(Alignment.Center),
                             )
                         }
                         pickerState.error != null -> {

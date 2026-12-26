@@ -47,7 +47,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -805,7 +804,7 @@ private fun SurfaceInspectorBar(
     ) {
         Box(
             modifier = Modifier
-                .background(scheme.primaryContainer, RoundedCornerShape(6.dp))
+                .background(scheme.primaryContainer, AppShapes.Xs)
                 .padding(horizontal = 8.dp, vertical = 3.dp),
         ) {
             Text(
@@ -916,7 +915,7 @@ private fun PresentationContent(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = AppSpace.space16, vertical = 6.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(AppShapes.Md)
                         .background(currentSurfaceColor(SurfaceLevel.CARD))
                         .padding(12.dp),
                 ) {
@@ -996,9 +995,9 @@ private fun SlideCanvasCard(
     BoxWithConstraints(
         modifier = modifier
             .aspectRatio(aspectRatio)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(AppShapes.Md)
             .background(bgColor)
-            .border(0.75.dp, Color.Black.copy(alpha = 0.14f), RoundedCornerShape(10.dp)),
+            .border(0.75.dp, Color.Black.copy(alpha = 0.14f), AppShapes.Md),
     ) {
         val slideW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val slideH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
@@ -1023,7 +1022,7 @@ private fun SlideCanvasCard(
 
             when (el) {
                 is SlideElement.Shape -> {
-                    val shape = if (el.isEllipse) CircleShape else RoundedCornerShape((minOf(wDp.value, hDp.value) * el.cornerRadiusFraction).dp)
+                    val shape = if (el.isEllipse) CircleShape else AppShapes.of((minOf(wDp.value, hDp.value) * el.cornerRadiusFraction).dp)
                     Box(
                         modifier = positioned
                             .clip(shape)
@@ -1037,7 +1036,7 @@ private fun SlideCanvasCard(
                     }
                 }
                 is SlideElement.TextBox -> {
-                    val shape = RoundedCornerShape((minOf(wDp.value, hDp.value) * el.cornerRadiusFraction).dp)
+                    val shape = AppShapes.of((minOf(wDp.value, hDp.value) * el.cornerRadiusFraction).dp)
                     Box(
                         modifier = positioned
                             .clip(shape)

@@ -44,7 +44,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -62,6 +61,7 @@ import com.origami.files.ui.components.FileGridCell
 import com.origami.files.ui.components.FileRow
 import com.origami.files.ui.components.GlassCircleButton
 import com.origami.files.ui.components.LazyGroupedRowContainer
+import com.origami.files.ui.components.PageLoadingView
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
@@ -227,9 +227,7 @@ fun CategoriesScreen(
 
         when {
             isLoading -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    LoadingIndicator()
-                }
+                PageLoadingView(modifier = Modifier.fillMaxSize())
             }
             files.isEmpty() -> {
                 EmptyStateView(
@@ -276,7 +274,7 @@ fun CategoriesScreen(
                             }
                         }
                     } else {
-                        val dividerInset = spacing.listInsets.leading + spacing.fileRowThumbSize + spacing.listBadgeTitleGap
+                        val dividerInset = spacing.fileRowDividerInset
                         LazyColumn(
                             state = listState,
                             contentPadding = PaddingValues(

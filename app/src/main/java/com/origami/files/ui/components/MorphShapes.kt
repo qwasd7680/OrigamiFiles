@@ -62,8 +62,8 @@ fun MorphActionButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = AppSizes.scanButton,
-    containerColor: Color = AppTheme.colorScheme.primary,
-    contentColor: Color = AppTheme.colorScheme.onPrimary,
+    containerColor: Color = AppTheme.colorScheme.primaryContainer,
+    contentColor: Color = AppTheme.colorScheme.onPrimaryContainer,
 ) {
     val morph = remember {
         Morph(MaterialShapes.Circle, MaterialShapes.Cookie9Sided)
@@ -76,7 +76,7 @@ fun MorphActionButton(
         ),
         label = "morph9Progress",
     )
-    val spinRotation = if (isActive) {
+    val spinRotation = if (isActive && !AppTheme.reducedMotion) {
         val infinite = rememberInfiniteTransition(label = "morphSpin")
         infinite.animateFloat(
             initialValue = 0f,
@@ -137,7 +137,7 @@ fun MorphActionButton(
 fun HeroBackdropLobedShape(
     isActive: Boolean,
     modifier: Modifier = Modifier,
-    color: Color = AppTheme.colorScheme.primary.copy(alpha = 0.10f),
+    color: Color = AppTheme.colorScheme.primary.copy(alpha = if (AppTheme.isDark) 0.06f else 0.08f),
 ) {
     val polygon = remember { MaterialShapes.Cookie12Sided }
     val scaleFactor by animateFloatAsState(
@@ -145,7 +145,7 @@ fun HeroBackdropLobedShape(
         animationSpec = tween(durationMillis = AppDurations.GLOW_SPAN_MS, easing = AppEasing.glowCurve),
         label = "backdropScale",
     )
-    val rotation = if (isActive) {
+    val rotation = if (isActive && !AppTheme.reducedMotion) {
         val infinite = rememberInfiniteTransition(label = "backdropRot")
         infinite.animateFloat(
             initialValue = 0f,

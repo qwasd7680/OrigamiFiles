@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -42,11 +43,10 @@ import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -119,6 +120,8 @@ fun SmbConnectionSheet(
 
     var testing by remember { mutableStateOf(false) }
     var testStatus by remember { mutableStateOf<Result<Int>?>(null) }
+    var showErrors by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
 
     fun defaultPortFor(proto: RemoteProtocol, https: Boolean): Int =
         if (proto == RemoteProtocol.WEBDAV && https) 443 else proto.defaultPort
@@ -154,8 +157,24 @@ fun SmbConnectionSheet(
         useHttps = protocol == RemoteProtocol.WEBDAV && useHttps,
     )
 
-    val isValid = host.isNotBlank() && (protocol != RemoteProtocol.SMB || shareName.isNotBlank()) &&
-        (protocol != RemoteProtocol.SFTP || username.isNotBlank())
+    val hostError = if (showErrors && host.isBlank()) stringResource(R.string.remote_err_host_required) else null
+    val shareError = if (showErrors && protocol == RemoteProtocol.SMB && shareName.isBlank()) {
+        stringResource(R.string.remote_err_share_required)
+    } else null
+    val userError = if (showErrors && protocol == RemoteProtocol.SFTP && username.isBlank()) {
+        stringResource(R.string.remote_err_user_required)
+    } else null
+
+    fun validateAndScroll(): Boolean {
+        val hasServerErr = host.isBlank() || (protocol == RemoteProtocol.SMB && shareName.isBlank())
+        val hasAuthErr = protocol == RemoteProtocol.SFTP && username.isBlank()
+        if (!hasServerErr && !hasAuthErr) return true
+        showErrors = true
+        scope.launch {
+            listState.animateScrollToItem(if (hasServerErr) 1 else 2)
+        }
+        return false
+    }
 
     val protocolHint = stringResource(
         when (protocol) {
@@ -213,6 +232,7 @@ fun SmbConnectionSheet(
 
         // Smooth scrollable grouped form
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -233,7 +253,7 @@ fun SmbConnectionSheet(
                     )
                     Text(
                         text = protocolHint,
-                        style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                        style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurfaceVariant,
                         modifier = Modifier.padding(horizontal = AppSpace.space6),
                     )
@@ -242,158 +262,218 @@ fun SmbConnectionSheet(
 
             // Server info section
             item(key = "server_info") {
+                val aliasLabel = stringResource(R.string.remote_label_alias)
+                val hostLabel = stringResource(R.string.remote_label_host)
+                val portLabel = stringResource(R.string.remote_label_port)
+                val shareLabel = stringResource(
+                    when (protocol) {
+                        RemoteProtocol.SMB -> R.string.remote_label_share
+                        RemoteProtocol.WEBDAV -> R.string.remote_label_webdav_path
+                        else -> R.string.remote_label_init_path
+                    },
+                )
+                val labelStyle = AppText.BODY.style(emphasized = true, fontFamily = AppTheme.fontFamily)
+                val textMeasurer = rememberTextMeasurer()
+                val density = LocalDensity.current
+                val maxLabelWidthDp = remember(aliasLabel, hostLabel, portLabel, shareLabel, labelStyle, density) {
+                    val maxPx = listOf(aliasLabel, hostLabel, portLabel, shareLabel)
+                        .maxOf { textMeasurer.measure(it, style = labelStyle).size.width }
+                    with(density) { maxPx.toDp() }
+                }
+
                 ListSectionHeader(title = stringResource(R.string.remote_section_server), topPadding = AppSpace.space18)
-                GroupedListSection {
-                    GroupedFormInputRow(
-                        label = stringResource(R.string.remote_label_alias),
-                        value = name,
-                        onValueChange = { name = it },
-                        placeholder = stringResource(R.string.remote_ph_alias),
-                    )
-                    ListRowDivider()
-                    GroupedFormInputRow(
-                        label = stringResource(R.string.remote_label_host),
-                        value = host,
-                        onValueChange = { input ->
-                            val parsed = SmbPathUtils.parseEndpoint(input)
-                            if (parsed != null) {
-                                val nextProto = parsed.protocol ?: protocol
-                                val nextHttps = parsed.useHttps ?: useHttps
-                                parsed.protocol?.let { switchProtocol(it) }
-                                if (parsed.useHttps != null) {
-                                    useHttps = parsed.useHttps
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val rowInnerWidth = (maxWidth - spacing.listInsets.margin * 2 - spacing.listInsets.leading * 2)
+                        .coerceAtLeast(AppSpace.space72)
+                    val stackVertically = maxLabelWidthDp > rowInnerWidth * 0.40f
+                    val labelWidth = maxLabelWidthDp + AppSpace.space12
+
+                    GroupedListSection {
+                        GroupedFormInputRow(
+                            label = aliasLabel,
+                            value = name,
+                            onValueChange = { name = it },
+                            placeholder = stringResource(R.string.remote_ph_alias),
+                            labelWidth = labelWidth,
+                            stackVertically = stackVertically,
+                        )
+                        ListRowDivider()
+                        GroupedFormInputRow(
+                            label = hostLabel,
+                            value = host,
+                            onValueChange = { input ->
+                                val parsed = SmbPathUtils.parseEndpoint(input)
+                                if (parsed != null) {
+                                    val nextProto = parsed.protocol ?: protocol
+                                    val nextHttps = parsed.useHttps ?: useHttps
+                                    parsed.protocol?.let { switchProtocol(it) }
+                                    if (parsed.useHttps != null) {
+                                        useHttps = parsed.useHttps
+                                    }
+                                    host = parsed.host
+                                    port = (parsed.port ?: defaultPortFor(nextProto, nextHttps)).toString()
+                                    parsed.shareName?.let { shareName = it }
+                                } else {
+                                    host = input
                                 }
-                                host = parsed.host
-                                port = (parsed.port ?: defaultPortFor(nextProto, nextHttps)).toString()
-                                parsed.shareName?.let { shareName = it }
-                            } else {
-                                host = input
-                            }
-                        },
-                        placeholder = stringResource(
-                            when (protocol) {
-                                RemoteProtocol.SMB -> R.string.remote_ph_host_smb
-                                RemoteProtocol.FTP -> R.string.remote_ph_host_ftp
-                                RemoteProtocol.SFTP -> R.string.remote_ph_host_sftp
-                                RemoteProtocol.WEBDAV -> R.string.remote_ph_host_webdav
                             },
-                        ),
-                    )
-                    ListRowDivider()
-                    GroupedFormInputRow(
-                        label = stringResource(R.string.remote_label_port),
-                        value = port,
-                        onValueChange = { port = it.filter(Char::isDigit).take(5) },
-                        placeholder = defaultPortFor(protocol, useHttps).toString(),
-                        keyboardType = KeyboardType.Number,
-                    )
-                    ListRowDivider()
-                    GroupedFormInputRow(
-                        label = stringResource(
-                            when (protocol) {
-                                RemoteProtocol.SMB -> R.string.remote_label_share
-                                RemoteProtocol.WEBDAV -> R.string.remote_label_webdav_path
-                                else -> R.string.remote_label_init_path
-                            },
-                        ),
-                        value = shareName,
-                        onValueChange = { shareName = it },
-                        placeholder = stringResource(
-                            when (protocol) {
-                                RemoteProtocol.SMB -> R.string.remote_ph_share_smb
-                                RemoteProtocol.FTP -> R.string.remote_ph_path_ftp
-                                RemoteProtocol.SFTP -> R.string.remote_ph_path_sftp
-                                RemoteProtocol.WEBDAV -> R.string.remote_ph_path_webdav
-                            },
-                        ),
-                    )
+                            placeholder = stringResource(
+                                when (protocol) {
+                                    RemoteProtocol.SMB -> R.string.remote_ph_host_smb
+                                    RemoteProtocol.FTP -> R.string.remote_ph_host_ftp
+                                    RemoteProtocol.SFTP -> R.string.remote_ph_host_sftp
+                                    RemoteProtocol.WEBDAV -> R.string.remote_ph_host_webdav
+                                },
+                            ),
+                            labelWidth = labelWidth,
+                            stackVertically = stackVertically,
+                            errorText = hostError,
+                        )
+                        ListRowDivider()
+                        GroupedFormInputRow(
+                            label = portLabel,
+                            value = port,
+                            onValueChange = { port = it.filter(Char::isDigit).take(5) },
+                            placeholder = defaultPortFor(protocol, useHttps).toString(),
+                            keyboardType = KeyboardType.Number,
+                            labelWidth = labelWidth,
+                            stackVertically = stackVertically,
+                        )
+                        ListRowDivider()
+                        GroupedFormInputRow(
+                            label = shareLabel,
+                            value = shareName,
+                            onValueChange = { shareName = it },
+                            placeholder = stringResource(
+                                when (protocol) {
+                                    RemoteProtocol.SMB -> R.string.remote_ph_share_smb
+                                    RemoteProtocol.FTP -> R.string.remote_ph_path_ftp
+                                    RemoteProtocol.SFTP -> R.string.remote_ph_path_sftp
+                                    RemoteProtocol.WEBDAV -> R.string.remote_ph_path_webdav
+                                },
+                            ),
+                            labelWidth = labelWidth,
+                            stackVertically = stackVertically,
+                            errorText = shareError,
+                        )
+                    }
                 }
             }
 
             // Connection & auth section
             item(key = "auth_info") {
+                val domainLabel = stringResource(R.string.remote_label_domain)
+                val userLabel = stringResource(R.string.remote_label_user)
+                val passLabel = stringResource(R.string.remote_label_pass)
+                val labelStyle = AppText.BODY.style(emphasized = true, fontFamily = AppTheme.fontFamily)
+                val textMeasurer = rememberTextMeasurer()
+                val density = LocalDensity.current
+                val maxLabelWidthDp = remember(domainLabel, userLabel, passLabel, protocol, labelStyle, density) {
+                    val visibleLabels = buildList {
+                        if (protocol == RemoteProtocol.SMB) add(domainLabel)
+                        add(userLabel)
+                        add(passLabel)
+                    }
+                    val maxPx = visibleLabels.maxOf { textMeasurer.measure(it, style = labelStyle).size.width }
+                    with(density) { maxPx.toDp() }
+                }
+
                 ListSectionHeader(title = stringResource(R.string.remote_section_auth), topPadding = AppSpace.space22)
-                GroupedListSection {
-                    var needsDivider = false
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    val rowInnerWidth = (maxWidth - spacing.listInsets.margin * 2 - spacing.listInsets.leading * 2)
+                        .coerceAtLeast(AppSpace.space72)
+                    val stackVertically = maxLabelWidthDp > rowInnerWidth * 0.40f
+                    val labelWidth = maxLabelWidthDp + AppSpace.space12
 
-                    if (protocol == RemoteProtocol.WEBDAV) {
-                        GroupedFormSwitchRow(
-                            title = stringResource(R.string.remote_https_title),
-                            subtitle = stringResource(R.string.remote_https_sub),
-                            checked = useHttps,
-                            onCheckedChange = { enabled ->
-                                val currentPortInt = port.toIntOrNull()
-                                if (currentPortInt == null || currentPortInt == 80 || currentPortInt == 443) {
-                                    port = if (enabled) "443" else "80"
-                                }
-                                useHttps = enabled
-                                testStatus = null
-                            },
-                        )
-                        needsDivider = true
-                    }
+                    GroupedListSection {
+                        var needsDivider = false
 
-                    if (protocol != RemoteProtocol.SFTP) {
-                        if (needsDivider) ListRowDivider()
-                        GroupedFormSwitchRow(
-                            title = stringResource(R.string.remote_anon_title),
-                            subtitle = stringResource(R.string.remote_anon_sub),
-                            checked = anonymous,
-                            onCheckedChange = { anonymous = it },
-                        )
-                        needsDivider = true
-                    }
-
-                    if (protocol == RemoteProtocol.FTP) {
-                        if (needsDivider) ListRowDivider()
-                        GroupedFormSwitchRow(
-                            title = stringResource(R.string.remote_pasv_title),
-                            subtitle = stringResource(R.string.remote_pasv_sub),
-                            checked = passiveMode,
-                            onCheckedChange = { passiveMode = it },
-                        )
-                        needsDivider = true
-                    }
-
-                    if (!anonymous || protocol == RemoteProtocol.SFTP) {
-                        if (protocol == RemoteProtocol.SMB) {
-                            if (needsDivider) ListRowDivider()
-                            GroupedFormInputRow(
-                                label = stringResource(R.string.remote_label_domain),
-                                value = domain,
-                                onValueChange = { domain = it },
-                                placeholder = stringResource(R.string.remote_ph_domain),
+                        if (protocol == RemoteProtocol.WEBDAV) {
+                            GroupedFormSwitchRow(
+                                title = stringResource(R.string.remote_https_title),
+                                subtitle = stringResource(R.string.remote_https_sub),
+                                checked = useHttps,
+                                onCheckedChange = { enabled ->
+                                    val currentPortInt = port.toIntOrNull()
+                                    if (currentPortInt == null || currentPortInt == 80 || currentPortInt == 443) {
+                                        port = if (enabled) "443" else "80"
+                                    }
+                                    useHttps = enabled
+                                    testStatus = null
+                                },
                             )
                             needsDivider = true
                         }
-                        if (needsDivider) ListRowDivider()
-                        GroupedFormInputRow(
-                            label = stringResource(R.string.remote_label_user),
-                            value = username,
-                            onValueChange = { username = it },
-                            placeholder = stringResource(if (protocol == RemoteProtocol.SFTP) R.string.remote_ph_user_sftp else R.string.remote_ph_user),
-                        )
-                        ListRowDivider()
-                        GroupedFormInputRow(
-                            label = stringResource(R.string.remote_label_pass),
-                            value = password,
-                            onValueChange = { password = it },
-                            placeholder = stringResource(R.string.remote_ph_pass),
-                            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                            trailing = {
-                                IconButton(
-                                    onClick = { passwordVisible = !passwordVisible },
-                                    modifier = Modifier.size(AppSpace.space32),
-                                ) {
-                                    Icon(
-                                        imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                        contentDescription = stringResource(R.string.remote_toggle_pass_cd),
-                                        tint = scheme.onSurfaceVariant,
-                                        modifier = Modifier.size(AppSpace.space18),
-                                    )
-                                }
-                            },
-                        )
+
+                        if (protocol != RemoteProtocol.SFTP) {
+                            if (needsDivider) ListRowDivider()
+                            GroupedFormSwitchRow(
+                                title = stringResource(R.string.remote_anon_title),
+                                subtitle = stringResource(R.string.remote_anon_sub),
+                                checked = anonymous,
+                                onCheckedChange = { anonymous = it },
+                            )
+                            needsDivider = true
+                        }
+
+                        if (protocol == RemoteProtocol.FTP) {
+                            if (needsDivider) ListRowDivider()
+                            GroupedFormSwitchRow(
+                                title = stringResource(R.string.remote_pasv_title),
+                                subtitle = stringResource(R.string.remote_pasv_sub),
+                                checked = passiveMode,
+                                onCheckedChange = { passiveMode = it },
+                            )
+                            needsDivider = true
+                        }
+
+                        if (!anonymous || protocol == RemoteProtocol.SFTP) {
+                            if (protocol == RemoteProtocol.SMB) {
+                                if (needsDivider) ListRowDivider()
+                                GroupedFormInputRow(
+                                    label = domainLabel,
+                                    value = domain,
+                                    onValueChange = { domain = it },
+                                    placeholder = stringResource(R.string.remote_ph_domain),
+                                    labelWidth = labelWidth,
+                                    stackVertically = stackVertically,
+                                )
+                                needsDivider = true
+                            }
+                            if (needsDivider) ListRowDivider()
+                            GroupedFormInputRow(
+                                label = userLabel,
+                                value = username,
+                                onValueChange = { username = it },
+                                placeholder = stringResource(if (protocol == RemoteProtocol.SFTP) R.string.remote_ph_user_sftp else R.string.remote_ph_user),
+                                labelWidth = labelWidth,
+                                stackVertically = stackVertically,
+                                errorText = userError,
+                            )
+                            ListRowDivider()
+                            GroupedFormInputRow(
+                                label = passLabel,
+                                value = password,
+                                onValueChange = { password = it },
+                                placeholder = stringResource(R.string.remote_ph_pass),
+                                visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                labelWidth = labelWidth,
+                                stackVertically = stackVertically,
+                                trailing = {
+                                    IconButton(
+                                        onClick = { passwordVisible = !passwordVisible },
+                                        modifier = Modifier.size(AppSpace.space32),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = stringResource(R.string.remote_toggle_pass_cd),
+                                            tint = scheme.onSurfaceVariant,
+                                            modifier = Modifier.size(AppSpace.space18),
+                                        )
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -412,9 +492,10 @@ fun SmbConnectionSheet(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
                     ) {
-                        OutlinedButton(
-                            enabled = isValid && !testing,
+                        FilledTonalButton(
+                            enabled = !testing,
                             onClick = {
+                                if (!validateAndScroll()) return@FilledTonalButton
                                 scope.launch {
                                     testing = true
                                     testStatus = null
@@ -437,8 +518,8 @@ fun SmbConnectionSheet(
                         }
 
                         Button(
-                            enabled = isValid,
                             onClick = {
+                                if (!validateAndScroll()) return@Button
                                 onSave(buildConfig(), true)
                                 onDismiss()
                             },
@@ -452,8 +533,8 @@ fun SmbConnectionSheet(
                     }
 
                     TextButton(
-                        enabled = isValid,
                         onClick = {
+                            if (!validateAndScroll()) return@TextButton
                             onSave(buildConfig(), false)
                             onDismiss()
                         },
@@ -462,23 +543,24 @@ fun SmbConnectionSheet(
                     }
 
                     if (initial != null && onDelete != null) {
-                        Button(
+                        TextButton(
                             onClick = {
                                 onDelete(initial.id)
                                 onDismiss()
                             },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = AppTheme.status.destructive,
-                                contentColor = Color.White,
-                            ),
-                            shape = AppShapes.Full,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(AppSizes.connectionButton),
+                            modifier = Modifier.heightIn(min = AppSizes.connectionButton),
                         ) {
-                            Icon(Icons.Rounded.Delete, null, modifier = Modifier.size(AppSpace.space18))
+                            Icon(
+                                Icons.Rounded.Delete,
+                                null,
+                                tint = AppTheme.status.destructive,
+                                modifier = Modifier.size(AppSpace.space18),
+                            )
                             Spacer(Modifier.width(AppSpace.space6))
-                            Text(stringResource(R.string.remote_btn_delete))
+                            Text(
+                                stringResource(R.string.remote_btn_delete),
+                                color = AppTheme.status.destructive,
+                            )
                         }
                     }
                 }
@@ -505,10 +587,10 @@ private fun ProtocolSegmentedControl(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(AppSpace.space44)
-            .clip(AppShapes.Full)
+            .height(AppSpace.space52)
+            .clip(AppShapes.ListGroup)
             .background(currentSurfaceColor(SurfaceLevel.INSET))
-            .padding(AppSpace.space4),
+            .padding(AppSpace.space8),
     ) {
         val segWidth = maxWidth / items.size
         val segWidthPx = with(density) { segWidth.toPx() }
@@ -562,6 +644,9 @@ private fun GroupedFormInputRow(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
+    labelWidth: androidx.compose.ui.unit.Dp = AppSizes.connectionLabel,
+    stackVertically: Boolean = false,
+    errorText: String? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     trailing: (@Composable () -> Unit)? = null,
@@ -570,47 +655,99 @@ private fun GroupedFormInputRow(
     val spacing = AppTheme.spacing
     val textStyle = AppText.BODY.style(fontFamily = AppTheme.fontFamily).copy(color = scheme.onSurface)
 
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = AppSpace.space52)
             .padding(horizontal = spacing.listInsets.leading, vertical = AppSpace.space10),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(AppSpace.space4),
     ) {
-        Text(
-            text = label,
-            style = AppText.BODY.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-            color = scheme.onSurface,
-            modifier = Modifier.width(AppSizes.connectionLabel),
-            maxLines = 1,
-        )
-        Box(
-            modifier = Modifier.weight(1f),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (value.isEmpty()) {
-                Text(
-                    text = placeholder,
-                    style = AppText.BODY.style(fontFamily = AppTheme.fontFamily),
-                    color = scheme.onSurfaceVariant.copy(alpha = 0.65f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = textStyle,
-                cursorBrush = SolidColor(scheme.primary),
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                visualTransformation = visualTransformation,
-                modifier = Modifier.fillMaxWidth(),
+        if (stackVertically) {
+            Text(
+                text = label,
+                style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                color = if (errorText != null) scheme.error else scheme.onSurfaceVariant,
             )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (value.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            style = AppText.BODY.style(fontFamily = AppTheme.fontFamily),
+                            color = scheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = value,
+                        onValueChange = onValueChange,
+                        singleLine = true,
+                        textStyle = textStyle,
+                        cursorBrush = SolidColor(scheme.primary),
+                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                        visualTransformation = visualTransformation,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (trailing != null) {
+                    Spacer(Modifier.width(AppSpace.space4))
+                    trailing()
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = label,
+                    style = AppText.BODY.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    color = if (errorText != null) scheme.error else scheme.onSurface,
+                    modifier = Modifier.width(labelWidth),
+                )
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (value.isEmpty()) {
+                        Text(
+                            text = placeholder,
+                            style = AppText.BODY.style(fontFamily = AppTheme.fontFamily),
+                            color = scheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = value,
+                        onValueChange = onValueChange,
+                        singleLine = true,
+                        textStyle = textStyle,
+                        cursorBrush = SolidColor(scheme.primary),
+                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                        visualTransformation = visualTransformation,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (trailing != null) {
+                    Spacer(Modifier.width(AppSpace.space4))
+                    trailing()
+                }
+            }
         }
-        if (trailing != null) {
-            Spacer(Modifier.width(AppSpace.space4))
-            trailing()
+        if (errorText != null) {
+            Text(
+                text = errorText,
+                style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                color = scheme.error,
+            )
         }
     }
 }

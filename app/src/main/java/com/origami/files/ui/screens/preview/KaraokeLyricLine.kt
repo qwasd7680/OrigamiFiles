@@ -149,7 +149,7 @@ internal val KaraokeCompactSungLiftDp = 1.2.dp
 internal fun sungRiseAt(progress: Float): Float =
     smoothStep((progress * 1.15f).coerceIn(0f, 1f))
 
-/** Short syllables only sweep & stay lifted. A held note blooms higher and eases back onto the lifted baseline. */
+/** The transient bloom envelope is independent of the permanent sung lift. */
 internal fun wordEmphasisAt(startMs: Long, endMs: Long, positionMs: Long): Float {
     val durationMs = (endMs - startMs).coerceAtLeast(1L)
     if (durationMs <= 400L || positionMs <= startMs || positionMs >= endMs + 260L) return 0f
@@ -180,8 +180,11 @@ internal data class VisualWordGroup(
     val startMs: Long,
     val endMs: Long,
     val parts: List<WordCharSpan>,
+    val isHyphen: Boolean,
+    val touchesHyphen: Boolean,
 ) {
-    fun emphasisAt(positionMs: Long): Float = wordEmphasisAt(startMs, endMs, positionMs)
+    fun emphasisAt(positionMs: Long): Float =
+        if (isHyphen) 0f else wordEmphasisAt(startMs, endMs, positionMs)
 }
 
 internal data class VisualTimingSlice(
@@ -217,6 +220,8 @@ internal fun evaluatePiecewiseProgress(
 
 private const val MAX_SYLLABLE_JOIN_GAP_MS = 120L
 
+internal fun isLyricHyphen(c: Char): Boolean = c in "-‐‑﹣－"
+
 private fun isJoinableSyllableChar(ch: Char): Boolean {
     if (!ch.isLetterOrDigit()) return false
     return when (Character.UnicodeScript.of(ch.code)) {
@@ -242,8 +247,8 @@ private fun canJoinSyllables(
     // Do not merge unspaced CamelCase word collisions (e.g. broken YRC "Cry"+"Cry")
     if (prevLast.isLowerCase() && nextFirst.isUpperCase()) return false
     if (isJoinableSyllableChar(prevLast) && isJoinableSyllableChar(nextFirst)) return true
-    if (prevLast in "'’-" && prevText.any(::isJoinableSyllableChar) && isJoinableSyllableChar(nextFirst)) return true
-    if (isJoinableSyllableChar(prevLast) && nextFirst in "'’-" && nextText.any(::isJoinableSyllableChar)) return true
+    if (prevLast in "'’" && prevText.any(::isJoinableSyllableChar) && isJoinableSyllableChar(nextFirst)) return true
+    if (isJoinableSyllableChar(prevLast) && nextFirst in "'’" && nextText.any(::isJoinableSyllableChar)) return true
     return false
 }
 
@@ -259,8 +264,23 @@ internal fun groupVisualWords(lineText: String, words: List<LyricWord>): List<Vi
             if (firstIdx < 0 || lastIdx < firstIdx) continue
             val first = start + firstIdx
             val end = start + lastIdx + 1
-            if (end <= lineText.length) {
+            if (end > lineText.length) continue
+            // A hyphen can be timed alone or attached to either syllable. Keep the original
+            // time interval, splitting only the visual runs so it never inherits a transform.
+            if (word.text.none(::isLyricHyphen)) {
                 add(WordCharSpan(word, first, end))
+                continue
+            }
+            fun boundary(offset: Int) = word.startMs + word.durationMs * (offset - first) / (end - first)
+            var a = first
+            while (a < end) {
+                var b = a + 1
+                if (!isLyricHyphen(lineText[a])) {
+                    while (b < end && !isLyricHyphen(lineText[b])) b++
+                }
+                val part = LyricWord(lineText.substring(a, b), boundary(a), boundary(b))
+                if (part.text.isNotBlank()) add(WordCharSpan(part, a, b))
+                a = b
             }
         }
     }
@@ -281,21 +301,24 @@ internal fun groupVisualWords(lineText: String, words: List<LyricWord>): List<Vi
         if (join) {
             currentParts.add(next)
         } else {
-            groups.add(buildVisualWordGroup(currentParts))
+            groups.add(buildVisualWordGroup(lineText, currentParts))
             currentParts = mutableListOf(next)
         }
     }
-    groups.add(buildVisualWordGroup(currentParts))
+    groups.add(buildVisualWordGroup(lineText, currentParts))
     return groups
 }
 
-private fun buildVisualWordGroup(parts: List<WordCharSpan>): VisualWordGroup =
+private fun buildVisualWordGroup(text: String, parts: List<WordCharSpan>): VisualWordGroup =
     VisualWordGroup(
         charStart = parts.first().charStart,
         charEnd = parts.last().charEnd,
         startMs = parts.minOf { it.word.startMs },
         endMs = parts.maxOf { it.word.endMs },
         parts = parts.toList(),
+        isHyphen = isLyricHyphen(text[parts.first().charStart]),
+        touchesHyphen = text.getOrNull(parts.first().charStart - 1)?.let(::isLyricHyphen) == true ||
+            text.getOrNull(parts.last().charEnd)?.let(::isLyricHyphen) == true,
     )
 
 internal fun buildTimingSlicesForRange(
@@ -447,10 +470,7 @@ internal fun KaraokeLyricLineText(
             // Pure radiant white inner core + gently tinted wide outer halo (Apple Music / AMLL style)
             val innerGlowColor = Color.White
             val outerGlowColor = lerp(Color.White, glowColor, 0.20f)
-            // Already-sung words stay lifted at sungLift; held notes float heldExtraLift higher and
-            // settle cleanly back onto sungLift (never dropping down to the unsung resting baseline).
             val sungLift = (if (compactScale) KaraokeCompactSungLiftDp else KaraokeSungLiftDp).toPx()
-            val heldExtraLift = if (compactScale) 0.35.dp.toPx() else 0.75.dp.toPx()
             val innerRadius = if (compactScale) 5.dp.toPx() else 8.dp.toPx()
             val outerRadius = if (compactScale) 11.dp.toPx() else 20.dp.toPx()
             val maxScaleCap = if (compactScale) 0.065f else 0.15f
@@ -469,7 +489,7 @@ internal fun KaraokeLyricLineText(
                     val progress = run.progress(now)
                     if (progress <= 0f) continue
                     started.addRect(run.bounds)
-                    if (progress >= 1f && run.group.emphasisAt(now) == 0f) {
+                    if (!run.group.isHyphen && progress >= 1f && run.group.emphasisAt(now) == 0f) {
                         completed.addRect(run.bounds)
                     }
                 }
@@ -493,14 +513,19 @@ internal fun KaraokeLyricLineText(
                 val clipped = maxLines == 1 && paragraph.isLineEllipsized(0)
                 withTransform({
                     if (clipped) {
-                        val left = runs.minOf { it.bounds.left }
-                        val right = runs.maxOf { it.bounds.right }
+                        val rtl = paragraph.getParagraphDirection(0) == ResolvedTextDirection.Rtl
+                        val left = if (rtl) runs.minOf { it.bounds.left } else -outerRadius * 2
+                        val right = if (rtl) size.width + outerRadius * 2 else runs.maxOf { it.bounds.right }
                         clipRect(left, -outerRadius, right, size.height + outerRadius)
                     }
                 }) {
                     for (run in runs) {
                         val progress = run.progress(now)
                         if (progress <= 0f) continue
+                        if (run.group.isHyphen) {
+                            drawText(run.wordLayout, color = lerp(inactiveColor, activeColor, progress), topLeft = run.drawTopLeft)
+                            continue
+                        }
                         val emphasis = run.group.emphasisAt(now)
                         if (progress >= 1f && emphasis == 0f) continue
 
@@ -508,15 +533,13 @@ internal fun KaraokeLyricLineText(
                         val wordW = run.wordLayout.size.width.toFloat().coerceAtLeast(1f)
                         val aspect = (box.width / box.height.coerceAtLeast(1f)).coerceAtLeast(1f)
                         // Visible graceful enlargement on both single CJK chars (~1.15x) and English words (~1.08x)
-                        val extraScale = if (emphasis > 0f) {
+                        val extraScale = if (emphasis > 0f && !run.group.touchesHyphen) {
                             (maxScaleCap / sqrt(aspect)).coerceIn(minScaleCap, maxScaleCap) * emphasis
                         } else {
                             0f
                         }
                         val scale = 1f + extraScale
-                        // Monotonic rise 0 -> sungLift (stays up once sung!), plus extra float for held words
-                        // that eases gently back onto sungLift instead of dropping to 0.
-                        val lift = sungLift * sungRiseAt(progress) + heldExtraLift * emphasis
+                        val lift = sungLift * sungRiseAt(progress)
 
                         // Only bloom once white light is filling the word — never cast glow behind dim un-sung letters!
                         val litBloom = emphasis * smoothStep((progress - 0.08f) / 0.36f)

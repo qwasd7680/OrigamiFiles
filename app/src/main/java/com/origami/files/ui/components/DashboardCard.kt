@@ -17,6 +17,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.Icon
@@ -47,6 +49,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import com.origami.files.ui.theme.AppOpacity
 import com.origami.files.ui.theme.AppShapes
+import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppDurations
@@ -74,8 +77,10 @@ fun DashboardCard(
 ) {
     val spacing = AppTheme.spacing
     val isDark = AppTheme.isDark
+    val reducedMotion = AppTheme.reducedMotion
+    val pureBlackCard = isDark && AppTheme.settings.pureBlack
     val haptic = LocalHapticFeedback.current
-    val shape = AppShapes.card(spacing.viewMode)
+    val shape = AppShapes.Card
     val cardColor = currentSurfaceColor(SurfaceLevel.CARD)
 
     val interactionSource = remember { MutableInteractionSource() }
@@ -94,7 +99,7 @@ fun DashboardCard(
         label = "cardAlpha",
     )
 
-    val wiggleAngle = if (editMode && !isLifted) {
+    val wiggleAngle = if (editMode && !isLifted && !reducedMotion) {
         val infinite = rememberInfiniteTransition(label = "wiggle")
         infinite.animateFloat(
             initialValue = -1f,
@@ -119,8 +124,21 @@ fun DashboardCard(
                     rotationZ = (wiggleAngle?.value ?: 0f) * 0.85f
                     alpha = cardAlpha
                 }
-                .origamiShadow(shape, shadowLevel, isDark)
+                .then(
+                    if (pureBlackCard) {
+                        Modifier
+                    } else {
+                        Modifier.origamiShadow(shape, shadowLevel, isDark)
+                    },
+                )
                 .background(cardColor, shape)
+                .then(
+                    if (pureBlackCard) {
+                        Modifier.border(AppSizes.hairline, AppTheme.colorScheme.outlineVariant, shape)
+                    } else {
+                        Modifier
+                    },
+                )
                 .then(if (clipContent) Modifier.clip(shape) else Modifier)
                 .then(
                     if ((onClick != null || onLongClick != null) && !editMode) {
@@ -248,7 +266,7 @@ fun StatusPill(
         animationSpec = tween(AppDurations.FADE_TAB_MS),
         label = "statusDot",
     )
-    val dotAlpha = if (isPulsing) {
+    val dotAlpha = if (isPulsing && !AppTheme.reducedMotion) {
         val pulseTransition = rememberInfiniteTransition(label = "statusPulse")
         pulseTransition.animateFloat(
             initialValue = 0.35f,
@@ -349,6 +367,10 @@ fun FigureText(
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = valueToken.size * AppTheme.spacing.minFigureScale,
+                    maxFontSize = valueToken.size,
+                ),
             )
         }
         if (!unit.isNullOrBlank()) {
@@ -375,7 +397,7 @@ fun LetterAvatar(
     Box(
         modifier = modifier
             .size(size)
-            .background(bg, AppShapes.Badge),
+            .background(bg, AppShapes.badge(size)),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -396,19 +418,23 @@ fun SkeletonBox(
     shape: androidx.compose.ui.graphics.Shape = AppShapes.Md,
 ) {
     val base = currentSurfaceColor(SurfaceLevel.INSET)
-    val infinite = rememberInfiniteTransition(label = "skeleton")
-    val pulse by infinite.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = com.origami.files.ui.theme.AppDurations.SKELETON_PERIOD_MS / 2, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "skeletonAlpha",
-    )
+    val pulse = if (AppTheme.reducedMotion) {
+        null
+    } else {
+        val infinite = rememberInfiniteTransition(label = "skeleton")
+        infinite.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = com.origami.files.ui.theme.AppDurations.SKELETON_PERIOD_MS / 2, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "skeletonAlpha",
+        )
+    }
     Box(
         modifier = modifier
-            .graphicsLayer { alpha = pulse }
+            .graphicsLayer { alpha = pulse?.value ?: 0.72f }
             .background(base, shape),
     )
 }

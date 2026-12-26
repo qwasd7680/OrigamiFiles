@@ -44,7 +44,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ManageSearch
@@ -54,6 +53,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -61,6 +61,8 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -405,7 +407,8 @@ fun PlayerVideoScreen(
                                         color = scheme.onSurfaceVariant,
                                     )
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space6)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
+                                    var showMoreMenu by remember { mutableStateOf(false) }
                                     GlassCircleButton(
                                         icon = if (searchOpen) Icons.Rounded.Close else Icons.Rounded.Search,
                                         contentDescription = stringResource(R.string.common_search),
@@ -415,25 +418,68 @@ fun PlayerVideoScreen(
                                             if (!searchOpen) onSearchQueryChange("")
                                         },
                                     )
-                                    GlassCircleButton(
-                                        icon = if (metadataState.isScraping) Icons.Rounded.Stop else Icons.Rounded.AutoAwesome,
-                                        contentDescription = stringResource(R.string.video_scrape_btn),
-                                        active = metadataState.isScraping,
-                                        onClick = {
-                                            if (metadataState.isScraping) onCancelScrape() else onScrapeAll()
-                                        },
-                                    )
-                                    GlassCircleButton(
-                                        icon = Icons.Rounded.Tune,
-                                        contentDescription = stringResource(R.string.video_scrape_settings_title),
-                                        onClick = onOpenScrapeSettings,
-                                    )
-                                    GlassCircleButton(
-                                        icon = if (scanProgress.isScanning) Icons.Rounded.Stop else Icons.Rounded.Refresh,
-                                        contentDescription = stringResource(if (scanProgress.isScanning) R.string.player_stop_scan else R.string.player_scan_now),
-                                        active = scanProgress.isScanning,
-                                        onClick = { if (scanProgress.isScanning) onCancelScan() else onScanAll() },
-                                    )
+                                    Box {
+                                        GlassCircleButton(
+                                            icon = Icons.Rounded.MoreHoriz,
+                                            contentDescription = stringResource(R.string.common_more),
+                                            active = metadataState.isScraping || scanProgress.isScanning,
+                                            onClick = { showMoreMenu = true },
+                                        )
+                                        DropdownMenu(
+                                            expanded = showMoreMenu,
+                                            onDismissRequest = { showMoreMenu = false },
+                                            shape = AppShapes.Xl,
+                                        ) {
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        stringResource(
+                                                            if (metadataState.isScraping) R.string.player_stop_scan
+                                                            else R.string.video_scrape_btn,
+                                                        ),
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        if (metadataState.isScraping) Icons.Rounded.Stop else Icons.Rounded.AutoAwesome,
+                                                        null,
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showMoreMenu = false
+                                                    if (metadataState.isScraping) onCancelScrape() else onScrapeAll()
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = { Text(stringResource(R.string.video_scrape_settings_title)) },
+                                                leadingIcon = { Icon(Icons.Rounded.Tune, null) },
+                                                onClick = {
+                                                    showMoreMenu = false
+                                                    onOpenScrapeSettings()
+                                                },
+                                            )
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        stringResource(
+                                                            if (scanProgress.isScanning) R.string.player_stop_scan
+                                                            else R.string.player_scan_now,
+                                                        ),
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        if (scanProgress.isScanning) Icons.Rounded.Stop else Icons.Rounded.Refresh,
+                                                        null,
+                                                    )
+                                                },
+                                                onClick = {
+                                                    showMoreMenu = false
+                                                    if (scanProgress.isScanning) onCancelScan() else onScanAll()
+                                                },
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -580,6 +626,10 @@ fun PlayerVideoScreen(
                                 )
                             }
                         } else if (viewMode == VideoViewMode.LIBRARY) {
+                            val hasMixedSources = libraryGroups.map { g ->
+                                val item = g.coverItem
+                                if (item.isRemoteSmb) "r:${item.remoteProtocol?.name}:${item.smbConnectionId}" else "local"
+                            }.toSet().size > 1
                             items(
                                 items = posterRows,
                                 key = { row -> "prow_${row.first().key}" },
@@ -592,6 +642,7 @@ fun PlayerVideoScreen(
                                         VideoPosterWallCard(
                                             group = group,
                                             metadata = metadataState.metadataByKey[group.key],
+                                            showSourceBadge = hasMixedSources,
                                             sharedTransitionScope = this@SharedTransitionLayout,
                                             animatedVisibilityScope = expandVisibilityScope,
                                             onClick = { selectedGroupKey = group.key },
@@ -643,6 +694,7 @@ fun PlayerVideoScreen(
 private fun VideoPosterWallCard(
     group: VideoLibraryGroup,
     metadata: ScrapedVideoMetadata?,
+    showSourceBadge: Boolean,
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope,
     onClick: () -> Unit,
@@ -663,7 +715,7 @@ private fun VideoPosterWallCard(
     with(sharedTransitionScope) {
         Column(
             modifier = modifier
-                .clip(RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomStart = 4.dp, bottomEnd = 4.dp))
+                .clip(AppShapes.Md)
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = onLongClick,
@@ -704,20 +756,22 @@ private fun VideoPosterWallCard(
                         ),
                 )
 
-                // Top-left protocol pill (for remote NAS sources)
-                group.coverItem.remoteProtocol?.let { proto ->
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(AppSpace.space5)
-                            .background(Color.Black.copy(alpha = 0.58f), AppShapes.Full)
-                            .padding(horizontal = 5.dp, vertical = 1.dp),
-                    ) {
-                        Text(
-                            text = proto.label,
-                            style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                            color = Color.White,
-                        )
+                // Top-left protocol pill (shown only when media library mixes multiple sources)
+                if (showSourceBadge) {
+                    group.coverItem.remoteProtocol?.let { proto ->
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(AppSpace.space5)
+                                .background(Color.Black.copy(alpha = 0.58f), AppShapes.Full)
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                        ) {
+                            Text(
+                                text = proto.label,
+                                style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                color = Color.White,
+                            )
+                        }
                     }
                 }
 

@@ -50,8 +50,12 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -97,10 +101,15 @@ import com.origami.files.ui.components.FileTypeBadge
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppSprings
+import com.origami.files.ui.theme.AppStatusColors
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
+import com.origami.files.ui.theme.ColorStyle
 import com.origami.files.ui.theme.FileCategory
+import com.origami.files.ui.theme.LocalAppColors
+import com.origami.files.ui.theme.OrigamiColors
 import com.origami.files.ui.theme.ShadowLevel
+import com.origami.files.ui.theme.buildAppColorScheme
 import com.origami.files.ui.theme.origamiShadow
 
 @Immutable
@@ -121,7 +130,7 @@ internal data class ImmersivePlayerColors(
 
 @Composable
 private fun rememberImmersivePlayerColors(palette: AlbumPalette): ImmersivePlayerColors {
-    val spec = tween<Color>(durationMillis = 650)
+    val spec = MaterialTheme.motionScheme.slowEffectsSpec<Color>()
     val bgTop by animateColorAsState(Color(palette.bgTopArgb), spec, label = "pBgTop")
     val bgMid by animateColorAsState(Color(palette.bgMidArgb), spec, label = "pBgMid")
     val bgBottom by animateColorAsState(Color(palette.bgBottomArgb), spec, label = "pBgBottom")
@@ -226,10 +235,39 @@ fun MediaPreviewScreen(
 
     // Derive full immersive palette from album artwork (or app primary fallback)
     val fallbackSeed = AppTheme.colorScheme.primary.toArgb()
+    val pureBlack = AppTheme.settings.pureBlack
     val targetPalette = remember(state.resolvedMeta.albumPalette, fallbackSeed) {
         state.resolvedMeta.albumPalette ?: AlbumPaletteExtractor.fromSeedArgb(fallbackSeed)
     }
+    val localBaseScheme = remember(targetPalette.accentArgb, pureBlack) {
+        buildAppColorScheme(
+            seedColor = Color(targetPalette.accentArgb),
+            isDark = true,
+            style = ColorStyle.VIVID,
+            pureBlack = pureBlack,
+        )
+    }
+    val colorAnimSpec = MaterialTheme.motionScheme.slowEffectsSpec<Color>()
+    val localScheme = localBaseScheme.copy(
+        primary = animateColorAsState(localBaseScheme.primary, colorAnimSpec, label = "lpPrimary").value,
+        onPrimary = animateColorAsState(localBaseScheme.onPrimary, colorAnimSpec, label = "lpOnPrimary").value,
+        primaryContainer = animateColorAsState(localBaseScheme.primaryContainer, colorAnimSpec, label = "lpPrimaryC").value,
+        onPrimaryContainer = animateColorAsState(localBaseScheme.onPrimaryContainer, colorAnimSpec, label = "lpOnPrimaryC").value,
+        secondaryContainer = animateColorAsState(localBaseScheme.secondaryContainer, colorAnimSpec, label = "lpSecondaryC").value,
+        onSecondaryContainer = animateColorAsState(localBaseScheme.onSecondaryContainer, colorAnimSpec, label = "lpOnSecondaryC").value,
+        surface = animateColorAsState(localBaseScheme.surface, colorAnimSpec, label = "lpSurface").value,
+        onSurface = animateColorAsState(localBaseScheme.onSurface, colorAnimSpec, label = "lpOnSurface").value,
+        onSurfaceVariant = animateColorAsState(localBaseScheme.onSurfaceVariant, colorAnimSpec, label = "lpOnSurfaceV").value,
+    )
+    val localAppColors = remember(localScheme) {
+        OrigamiColors(
+            status = AppStatusColors.from(localScheme, isDark = true, style = ColorStyle.VIVID),
+            isDark = true,
+            colorStyle = ColorStyle.VIVID,
+        )
+    }
     val colors = rememberImmersivePlayerColors(targetPalette)
+    val reducedMotion = AppTheme.reducedMotion
 
     // Keep system status/nav bar icons crisp white over the rich dark album canvas, restore on exit
     // Re-assert via SideEffect so orientation changes (e.g. MIUI/HyperOS) never flip icons back to black.
@@ -259,18 +297,27 @@ fun MediaPreviewScreen(
         }
     }
 
-    // Gentle living ambient glow drift while playing (pure GPU drawBehind, zero layout cost)
-    val ambientTransition = rememberInfiniteTransition(label = "albumOrbDrift")
-    val orbPhase by ambientTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 10_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "orbPhase",
-    )
+    // Gentle living ambient glow drift while playing (static when paused or reduced motion)
+    val orbPhase = if (state.isPlaying && !reducedMotion) {
+        val ambientTransition = rememberInfiniteTransition(label = "albumOrbDrift")
+        ambientTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 10_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "orbPhase",
+        )
+    } else null
 
+    CompositionLocalProvider(LocalAppColors provides localAppColors) {
+    MaterialExpressiveTheme(
+        colorScheme = localScheme,
+        typography = MaterialTheme.typography,
+        shapes = AppShapes.material,
+        motionScheme = MotionScheme.expressive(),
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -278,7 +325,11 @@ fun MediaPreviewScreen(
             .pointerInput(Unit) {}
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(colors.bgTop, colors.bgMid, colors.bgBottom),
+                    colors = if (pureBlack) {
+                        listOf(Color.Black, colors.bgBottom, Color.Black)
+                    } else {
+                        listOf(colors.bgTop, colors.bgMid, colors.bgBottom)
+                    },
                 ),
             ),
     ) {
@@ -301,7 +352,7 @@ fun MediaPreviewScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .drawBehind {
-                    val drift = if (state.isPlaying) orbPhase else 0.35f
+                    val drift = orbPhase?.value ?: 0.35f
                     val primaryCenter = Offset(
                         x = size.width * (0.20f + 0.14f * drift),
                         y = size.height * (0.22f + 0.06f * drift),
@@ -335,11 +386,19 @@ fun MediaPreviewScreen(
                     // Gentle bottom scrim to ground controls and ensure crisp readability
                     drawRect(
                         brush = Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0.0f to colors.bgTop.copy(alpha = 0.32f),
-                                0.45f to Color.Transparent,
-                                1.0f to colors.bgBottom.copy(alpha = 0.82f),
-                            ),
+                            colorStops = if (pureBlack) {
+                                arrayOf(
+                                    0.0f to Color.Black.copy(alpha = 0.62f),
+                                    0.45f to Color.Black.copy(alpha = 0.35f),
+                                    1.0f to Color.Black.copy(alpha = 0.94f),
+                                )
+                            } else {
+                                arrayOf(
+                                    0.0f to colors.bgTop.copy(alpha = 0.32f),
+                                    0.45f to Color.Transparent,
+                                    1.0f to colors.bgBottom.copy(alpha = 0.82f),
+                                )
+                            },
                         ),
                     )
                 },
@@ -499,10 +558,10 @@ fun MediaPreviewScreen(
                                                     ),
                                                 )
                                             }
-                                            .origamiShadow(AppShapes.CardMobile, ShadowLevel.E2, isDark = true)
-                                            .clip(AppShapes.CardMobile)
+                                            .origamiShadow(AppShapes.Xl, ShadowLevel.E1, isDark = true)
+                                            .clip(AppShapes.Xl)
                                             .background(colors.surfaceDock)
-                                            .border(1.dp, colors.surfaceRim, AppShapes.CardMobile)
+                                            .border(1.dp, colors.surfaceRim, AppShapes.Xl)
                                             .clickable { showLyricsFull = !showLyricsFull },
                                         contentAlignment = Alignment.Center,
                                     ) {
@@ -862,5 +921,7 @@ fun MediaPreviewScreen(
             },
             onDismiss = { showLyricsSearchSheet = false },
         )
+    }
+    }
     }
 }

@@ -272,7 +272,7 @@ fun StorageInsightSheet(
                                             )
                                         }
                                         Spacer(Modifier.width(AppSpace.space6))
-                                        FileThumbnail(item = item, size = AppSpace.space40, shape = AppShapes.Sm)
+                                        FileThumbnail(item = item, size = AppSpace.space40, shape = AppShapes.badge(AppSpace.space40))
                                         Spacer(Modifier.width(AppSpace.space10))
                                         Column(
                                             modifier = Modifier.weight(1f),
@@ -349,7 +349,7 @@ fun StorageInsightSheet(
     pendingDeletion?.let { toDelete ->
         AlertDialog(
             onDismissRequest = { pendingDeletion = null },
-            shape = AppShapes.Alert,
+            shape = AppShapes.Card,
             title = { Text(stringResource(R.string.insight_confirm_title, toDelete.size)) },
             text = { Text(stringResource(R.string.insight_confirm_msg, FileFormatters.formatBytes(toDelete.sumOf { it.sizeBytes }))) },
             confirmButton = {

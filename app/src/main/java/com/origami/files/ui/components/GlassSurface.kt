@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -62,7 +63,12 @@ fun GlassSurface(
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    val mode = AppTheme.settings.liquidGlass
+    val rawMode = AppTheme.settings.liquidGlass
+    val mode = if (AppTheme.powerSaveMode && rawMode == LiquidGlassMode.ULTRA) {
+        LiquidGlassMode.STANDARD
+    } else {
+        rawMode
+    }
     val isDark = AppTheme.isDark
     val scheme = AppTheme.colorScheme
     val cardColor = currentSurfaceColor(SurfaceLevel.CARD)
@@ -175,6 +181,7 @@ fun GlassCircleButton(
         shape = AppShapes.Full,
         useLiveBlur = useLiveBlur,
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .size(size)
             .graphicsLayer {
                 scaleX = scale

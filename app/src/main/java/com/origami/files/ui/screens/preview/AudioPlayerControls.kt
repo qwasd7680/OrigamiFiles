@@ -7,6 +7,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -37,6 +40,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.coerceAtLeast
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -58,6 +63,7 @@ import com.origami.files.data.FileFormatters
 import com.origami.files.data.ParsedLyrics
 import com.origami.files.media.AudioLoopMode
 import com.origami.files.ui.components.FileTypeBadge
+import com.origami.files.ui.theme.AppCorner
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppSprings
@@ -205,19 +211,32 @@ internal fun PlayerSeekAndDock(
                 )
             }
 
+            val playSize = if (compact) 52.dp else 72.dp
+            val playInteraction = remember { MutableInteractionSource() }
+            val playPressed by playInteraction.collectIsPressedAsState()
+            val playCorner by animateDpAsState(
+                targetValue = if (playPressed) AppCorner.LG else playSize / 2f,
+                animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                label = "playMorphCorner",
+            )
+            val playShape = AppShapes.of(playCorner)
             Box(
                 modifier = Modifier
-                    .size(if (compact) 48.dp else 58.dp)
-                    .clip(CircleShape)
+                    .size(playSize)
+                    .clip(playShape)
                     .background(colors.accent)
-                    .clickable(onClick = onTogglePlay),
+                    .clickable(
+                        interactionSource = playInteraction,
+                        indication = null,
+                        onClick = onTogglePlay,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = stringResource(if (isPlaying) R.string.media_pause else R.string.media_play),
                     tint = colors.onAccent,
-                    modifier = Modifier.size(if (compact) 28.dp else 32.dp),
+                    modifier = Modifier.size(if (compact) 28.dp else 36.dp),
                 )
             }
 
@@ -259,8 +278,8 @@ internal fun CoverStageContent(
     onToggleLyrics: () -> Unit,
 ) {
     val coverScale by animateFloatAsState(
-        targetValue = if (isPlaying) 1f else 0.92f,
-        animationSpec = AppSprings.cardPress(),
+        targetValue = if (isPlaying) 1f else 0.88f,
+        animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
         label = "albumCoverScale",
     )
 
@@ -273,7 +292,9 @@ internal fun CoverStageContent(
         val tight = maxHeight < 480.dp
         val gapAfterCover = if (tight) 14.dp else AppSpace.space22
         val gapBeforeLyrics = if (tight) 12.dp else AppSpace.space18
-        val coverSize = (maxHeight - if (specBadge.isNotBlank()) 238.dp else 208.dp).coerceIn(144.dp, 264.dp)
+        val widthCap = minOf(maxWidth * 0.78f, 320.dp)
+        val heightCap = (maxHeight - if (specBadge.isNotBlank()) 248.dp else 218.dp).coerceAtLeast(144.dp)
+        val coverSize = minOf(widthCap, heightCap).coerceIn(144.dp, 320.dp)
         val haloSize = coverSize + 10.dp
 
         Column(
@@ -305,10 +326,10 @@ internal fun CoverStageContent(
                 Box(
                     modifier = Modifier
                         .size(coverSize)
-                        .origamiShadow(AppShapes.CardMobile, ShadowLevel.E2, isDark = true)
-                        .clip(AppShapes.CardMobile)
+                        .origamiShadow(AppShapes.Xl, ShadowLevel.E1, isDark = true)
+                        .clip(AppShapes.Xl)
                         .background(colors.surfaceDock)
-                        .border(1.dp, colors.surfaceRim, AppShapes.CardMobile)
+                        .border(1.dp, colors.surfaceRim, AppShapes.Xl)
                         .clickable(onClick = onToggleLyrics),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -328,20 +349,14 @@ internal fun CoverStageContent(
 
             Spacer(Modifier.height(gapAfterCover))
 
-            // Single-line marquee title prevents wrapping from pushing and clipping the lyrics card below
             Text(
                 text = title,
                 style = AppText.TITLE2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                 color = colors.onPrimary,
                 textAlign = TextAlign.Center,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .basicMarquee(
-                        iterations = Int.MAX_VALUE,
-                        velocity = 28.dp,
-                    ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(AppSpace.space6))
             Text(
@@ -364,7 +379,7 @@ internal fun CoverStageContent(
                 ) {
                     Text(
                         text = specBadge,
-                        style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        style = DashboardText.label(AppTheme.fontFamily),
                         color = colors.accent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

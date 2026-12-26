@@ -82,7 +82,7 @@ internal fun QuickFileActionSheet(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
                 ) {
-                    FileThumbnail(item = item, size = AppSpace.space44, shape = AppShapes.Md)
+                    FileThumbnail(item = item, size = AppSpace.space44, shape = AppShapes.badge(AppSpace.space44))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = item.name,
@@ -106,14 +106,14 @@ internal fun QuickFileActionSheet(
                         leadingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
                         onClick = onOpen,
                     )
-                    ListRowDivider()
+                    ListRowDivider(hasLeadingIcon = true)
                     PrismListRow(
                         title = stringResource(R.string.browser_action_multiselect),
                         leadingIcon = Icons.Rounded.SelectAll,
                         onClick = onSelect,
                     )
                     if (onTogglePin != null) {
-                        ListRowDivider()
+                        ListRowDivider(hasLeadingIcon = true)
                         PrismListRow(
                             title = stringResource(if (isPinnedToTopBar) R.string.browser_action_unpin else R.string.browser_action_pin),
                             leadingIcon = Icons.Rounded.PushPin,
@@ -122,33 +122,33 @@ internal fun QuickFileActionSheet(
                     }
                     if (!item.isVirtualZipEntry) {
                         if (item.isRemoteSmb) {
-                            ListRowDivider()
+                            ListRowDivider(hasLeadingIcon = true)
                             PrismListRow(
                                 title = stringResource(if (item.isDirectory) R.string.browser_action_download_folder else R.string.browser_action_download_file),
                                 leadingIcon = Icons.Rounded.Download,
                                 onClick = onDownloadSmb,
                             )
                         }
-                        ListRowDivider()
+                        ListRowDivider(hasLeadingIcon = true)
                         PrismListRow(
                             title = stringResource(R.string.common_copy),
                             leadingIcon = Icons.Rounded.ContentCopy,
                             onClick = onCopy,
                         )
-                        ListRowDivider()
+                        ListRowDivider(hasLeadingIcon = true)
                         PrismListRow(
                             title = stringResource(R.string.common_cut),
                             leadingIcon = Icons.Rounded.ContentCut,
                             onClick = onMove,
                         )
-                        ListRowDivider()
+                        ListRowDivider(hasLeadingIcon = true)
                         PrismListRow(
                             title = stringResource(R.string.common_rename),
                             leadingIcon = Icons.Rounded.DriveFileRenameOutline,
                             onClick = onRename,
                         )
                         if (!item.isDirectory && !item.isRemoteSmb && !item.isRootProtected) {
-                            ListRowDivider()
+                            ListRowDivider(hasLeadingIcon = true)
                             PrismListRow(
                                 title = stringResource(R.string.common_share),
                                 leadingIcon = Icons.Rounded.Share,
@@ -156,7 +156,7 @@ internal fun QuickFileActionSheet(
                             )
                         }
                     }
-                    ListRowDivider()
+                    ListRowDivider(hasLeadingIcon = true)
                     PrismListRow(
                         title = stringResource(R.string.common_details),
                         leadingIcon = Icons.Rounded.Info,

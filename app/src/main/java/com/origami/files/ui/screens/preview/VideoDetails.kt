@@ -145,9 +145,9 @@ internal fun VideoDetails(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(AppSpace.space12)) {
                     FileThumbnail(
-                        item, size = null, shape = AppShapes.Badge,
+                        item, size = null, shape = AppShapes.Md,
                         modifier = Modifier.width(AppSizes.videoPreviewWidth).height(AppSizes.videoPreviewHeight)
-                            .background(currentSurfaceColor(SurfaceLevel.INSET), AppShapes.Badge),
+                            .background(currentSurfaceColor(SurfaceLevel.INSET), AppShapes.Md),
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
                         Text(item.name, style = AppText.SUBHEADLINE.style(true, font), color = scheme.onSurface,

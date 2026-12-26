@@ -153,7 +153,7 @@ fun SettingsScreen(
                     onClick = { onTogglePlayerMode(!preferences.playerModeEnabled) },
                 )
                 if (preferences.playerModeEnabled) {
-                    ListRowDivider()
+                    ListRowDivider(hasLeadingIcon = true)
                     PrismListRow(
                         title = stringResource(R.string.settings_media_folders_title),
                         subtitle = stringResource(R.string.settings_media_folders_sub, preferences.mediaLibraryFolders.size),
@@ -163,7 +163,7 @@ fun SettingsScreen(
                         showChevron = true,
                         onClick = onManageMediaFolders,
                     )
-                    ListRowDivider()
+                    ListRowDivider(hasLeadingIcon = true)
                     PrismListRow(
                         title = stringResource(R.string.settings_filter_short_audio_title),
                         subtitle = stringResource(R.string.settings_filter_short_audio_sub),
@@ -227,7 +227,7 @@ fun SettingsScreen(
                         },
                         onClick = { onToggleShowHidden(!preferences.showHiddenFiles) },
                     )
-                    ListRowDivider()
+                    ListRowDivider(hasLeadingIcon = true)
                     PrismListRow(
                         title = stringResource(R.string.settings_grid_view_title),
                         subtitle = stringResource(R.string.settings_grid_view_sub),
@@ -241,7 +241,7 @@ fun SettingsScreen(
                         },
                         onClick = onToggleGridView,
                     )
-                    ListRowDivider()
+                    ListRowDivider(hasLeadingIcon = true)
                 }
                 PrismListRow(
                     title = stringResource(R.string.settings_smart_sort_title),
@@ -257,7 +257,7 @@ fun SettingsScreen(
                     onClick = { onToggleSmartNumericSort(!preferences.smartNumericSort) },
                 )
                 if (!preferences.playerModeEnabled) {
-                    ListRowDivider()
+                    ListRowDivider(hasLeadingIcon = true)
                     PrismListRow(
                         title = stringResource(R.string.settings_transfers_title),
                         subtitle = stringResource(R.string.settings_transfers_sub),
@@ -400,7 +400,7 @@ fun SettingsScreen(
                     onClick = onRequestStoragePermission,
                 )
                 if (!preferences.playerModeEnabled) {
-                    ListRowDivider()
+                    ListRowDivider(hasLeadingIcon = true)
                     PrismListRow(
                         title = stringResource(R.string.settings_root_title),
                         subtitle = stringResource(if (preferences.rootModeEnabled) R.string.settings_root_sub_on else R.string.settings_root_sub_off),
@@ -520,7 +520,7 @@ fun SettingsScreen(
                 )
                 GroupedListSection {
                     AppLanguage.entries.forEachIndexed { idx, lang ->
-                        if (idx > 0) ListRowDivider()
+                        if (idx > 0) ListRowDivider(hasLeadingIcon = false)
                         val selected = lang == currentLanguage
                         val title = lang.nativeName ?: stringResource(R.string.language_follow_system)
                         val subtitle = if (lang == AppLanguage.SYSTEM) {
@@ -567,7 +567,7 @@ fun SettingsScreen(
                 )
                 GroupedListSection {
                     PlaybackHistoryRetention.entries.forEachIndexed { idx, option ->
-                        if (idx > 0) ListRowDivider()
+                        if (idx > 0) ListRowDivider(hasLeadingIcon = false)
                         val selected = option == currentRetention
                         PrismListRow(
                             title = stringResource(option.labelRes),
@@ -600,7 +600,7 @@ fun SettingsScreen(
     if (showClearHistoryDialog) {
         AlertDialog(
             onDismissRequest = { showClearHistoryDialog = false },
-            shape = AppShapes.Alert,
+            shape = AppShapes.Card,
             title = { Text(stringResource(R.string.settings_clear_history_title)) },
             text = { Text(stringResource(R.string.settings_clear_history_dialog, playbackHistoryCount)) },
             confirmButton = {

@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -62,6 +63,8 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -401,22 +404,42 @@ fun PlayerMusicScreen(
                                 detailBucket.playlistId?.let { plId ->
                                     val plObj = playlists.firstOrNull { it.id == plId }
                                     if (plObj != null) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space6)) {
+                                        var showPlaylistMenu by remember { mutableStateOf(false) }
+                                        Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
                                             GlassCircleButton(
                                                 icon = Icons.Rounded.Add,
                                                 contentDescription = stringResource(R.string.player_playlist_add_songs),
                                                 onClick = { pickingTracksForPlaylist = plObj },
                                             )
-                                            GlassCircleButton(
-                                                icon = Icons.Rounded.Edit,
-                                                contentDescription = stringResource(R.string.player_playlist_rename),
-                                                onClick = { renamingPlaylist = plObj },
-                                            )
-                                            GlassCircleButton(
-                                                icon = Icons.Rounded.DeleteOutline,
-                                                contentDescription = stringResource(R.string.player_playlist_delete),
-                                                onClick = { deletingPlaylist = plObj },
-                                            )
+                                            Box {
+                                                GlassCircleButton(
+                                                    icon = Icons.Rounded.MoreHoriz,
+                                                    contentDescription = stringResource(R.string.common_more),
+                                                    onClick = { showPlaylistMenu = true },
+                                                )
+                                                DropdownMenu(
+                                                    expanded = showPlaylistMenu,
+                                                    onDismissRequest = { showPlaylistMenu = false },
+                                                    shape = AppShapes.Xl,
+                                                ) {
+                                                    DropdownMenuItem(
+                                                        text = { Text(stringResource(R.string.player_playlist_rename)) },
+                                                        leadingIcon = { Icon(Icons.Rounded.Edit, null) },
+                                                        onClick = {
+                                                            showPlaylistMenu = false
+                                                            renamingPlaylist = plObj
+                                                        },
+                                                    )
+                                                    DropdownMenuItem(
+                                                        text = { Text(stringResource(R.string.player_playlist_delete), color = AppTheme.status.destructive) },
+                                                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, null, tint = AppTheme.status.destructive) },
+                                                        onClick = {
+                                                            showPlaylistMenu = false
+                                                            deletingPlaylist = plObj
+                                                        },
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -1192,6 +1215,7 @@ fun PlayerMusicScreen(
     deletingPlaylist?.let { target ->
         AlertDialog(
             onDismissRequest = { deletingPlaylist = null },
+            shape = AppShapes.Card,
             title = { Text(stringResource(R.string.player_playlist_delete)) },
             text = { Text(stringResource(R.string.player_playlist_delete_confirm, target.name)) },
             confirmButton = {

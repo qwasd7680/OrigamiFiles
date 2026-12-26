@@ -334,7 +334,6 @@ internal fun RubyLyricLineText(
 
     val planHolder = remember { arrayOfNulls<RubyLayoutPlan>(1) }
     val sungLift = with(density) { (if (compactScale) KaraokeCompactSungLiftDp else KaraokeSungLiftDp).toPx() }
-    val heldExtraLift = with(density) { if (compactScale) 0.35.dp.toPx() else 0.75.dp.toPx() }
     val innerRadius = with(density) { if (compactScale) 5.dp.toPx() else 8.dp.toPx() }
     val outerRadius = with(density) { if (compactScale) 11.dp.toPx() else 20.dp.toPx() }
     val edgeMax = with(density) { 14.dp.toPx() }
@@ -376,8 +375,7 @@ internal fun RubyLyricLineText(
 
                     // Active word-timed karaoke rendering: ruby smoothly brightens & floats alongside its word
                     val rProgress = item.rubyProgress(now)
-                    val segEmphasis = item.timedRuns.maxOfOrNull { it.group.emphasisAt(now) } ?: 0f
-                    val rLift = sungLift * sungRiseAt(rProgress) + heldExtraLift * segEmphasis * 1.5f
+                    val rLift = sungLift * sungRiseAt(rProgress)
                     item.rubyLayout?.let { rLayout ->
                         val rTopLeft = Offset(p.slotX + item.rubyOffsetX, p.rubyTopY - rLift)
                         when {
@@ -436,7 +434,6 @@ internal fun RubyLyricLineText(
                                 inactiveColor = inactiveColor,
                                 outerGlowColor = outerGlowColor,
                                 sungLift = sungLift,
-                                heldExtraLift = heldExtraLift,
                                 innerRadius = innerRadius,
                                 outerRadius = outerRadius,
                                 edgeMax = edgeMax,
@@ -471,7 +468,6 @@ private fun DrawScope.drawRubyTimedRun(
     inactiveColor: Color,
     outerGlowColor: Color,
     sungLift: Float,
-    heldExtraLift: Float,
     innerRadius: Float,
     outerRadius: Float,
     edgeMax: Float,
@@ -479,6 +475,10 @@ private fun DrawScope.drawRubyTimedRun(
     minScaleCap: Float,
 ) {
     val progress = run.progress(now)
+    if (run.group.isHyphen) {
+        drawText(run.layout, color = lerp(inactiveColor, activeColor, progress), topLeft = drawTopLeft)
+        return
+    }
     if (progress <= 0f) {
         drawText(
             textLayoutResult = run.layout,
@@ -498,13 +498,13 @@ private fun DrawScope.drawRubyTimedRun(
     }
 
     val aspect = (run.width / run.height.coerceAtLeast(1f)).coerceAtLeast(1f)
-    val extraScale = if (emphasis > 0f) {
+    val extraScale = if (emphasis > 0f && !run.group.touchesHyphen) {
         (maxScaleCap / sqrt(aspect)).coerceIn(minScaleCap, maxScaleCap) * emphasis
     } else {
         0f
     }
     val scale = 1f + extraScale
-    val lift = sungLift * sungRiseAt(progress) + heldExtraLift * emphasis
+    val lift = sungLift * sungRiseAt(progress)
     val litBloom = emphasis * rubySmoothStep((progress - 0.08f) / 0.36f)
     val edge = min(edgeMax, run.width * 0.34f).coerceAtLeast(1f)
     val sweepX = -edge + (run.width + 2f * edge) * progress
