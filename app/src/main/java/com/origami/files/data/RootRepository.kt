@@ -240,19 +240,32 @@ class RootRepository {
         }
     }
 
+    private fun isUnsafeRootPath(path: String): Boolean {
+        if (path.isBlank() || !path.startsWith("/")) return true
+        val norm = runCatching { java.nio.file.Paths.get(path).normalize().toString().replace('\\', '/') }
+            .getOrNull() ?: return true
+        return norm.isEmpty() || norm == "/"
+    }
+
     suspend fun createFolder(parentPath: String, name: String): Result<Unit> = withContext(Dispatchers.IO) {
-        val target = if (parentPath == "/") "/$name" else "${parentPath.trimEnd('/')}/$name"
+        val clean = name.trim()
+        if (!validLeaf(clean)) return@withContext Result.failure(IllegalArgumentException("Invalid folder name"))
+        val target = if (parentPath == "/") "/$clean" else "${parentPath.trimEnd('/')}/$clean"
         execSuText("mkdir ${shellQuote(target)}").map { }
     }
 
     suspend fun createTextFile(parentPath: String, name: String): Result<Unit> = withContext(Dispatchers.IO) {
-        val target = if (parentPath == "/") "/$name" else "${parentPath.trimEnd('/')}/$name"
+        val clean = name.trim()
+        if (!validLeaf(clean)) return@withContext Result.failure(IllegalArgumentException("Invalid file name"))
+        val target = if (parentPath == "/") "/$clean" else "${parentPath.trimEnd('/')}/$clean"
         execSuText("[ ! -e ${shellQuote(target)} ] && [ ! -L ${shellQuote(target)} ] && (set -C; : > ${shellQuote(target)})").map { }
     }
 
     suspend fun rename(path: String, newName: String): Result<Unit> = withContext(Dispatchers.IO) {
+        val clean = newName.trim()
+        if (!validLeaf(clean) || isUnsafeRootPath(path)) return@withContext Result.failure(IllegalArgumentException("Invalid rename path"))
         val parent = path.substringBeforeLast('/').ifEmpty { "/" }
-        val dest = if (parent == "/") "/$newName" else "$parent/$newName"
+        val dest = if (parent == "/") "/$clean" else "$parent/$clean"
         execSuText("[ ! -e ${shellQuote(dest)} ] && [ ! -L ${shellQuote(dest)} ] && mv ${shellQuote(path)} ${shellQuote(dest)}").map { }
     }
 
@@ -265,7 +278,7 @@ class RootRepository {
         runCatching {
             var count = 0
             for (p in paths) {
-                if (p == "/" || p.isBlank()) continue
+                if (isUnsafeRootPath(p)) continue
                 val q = shellQuote(p)
                 execSuText("rm -rf $q && [ ! -e $q ] && [ ! -L $q ]").getOrThrow()
                 count++
@@ -279,7 +292,7 @@ class RootRepository {
             if (paths.isEmpty()) return@withContext emptyList<String>() to emptyList()
             val script = buildString {
                 paths.forEachIndexed { idx, p ->
-                    if (p == "/" || p.isBlank()) {
+                    if (isUnsafeRootPath(p)) {
                         append("echo FAIL:$idx\n")
                     } else {
                         val q = shellQuote(p)

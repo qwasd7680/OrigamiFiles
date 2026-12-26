@@ -146,8 +146,12 @@ object SmbPathUtils {
 
     fun childPath(parentRelative: String, name: String): String {
         val p = normalize(parentRelative)
-        val n = name.trim('/', '\\')
-        return if (p.isEmpty()) n else "$p/$n"
+        val n = normalize(name)
+        return when {
+            p.isEmpty() -> n
+            n.isEmpty() -> p
+            else -> "$p/$n"
+        }
     }
 
     fun parentPath(relativePath: String): String {

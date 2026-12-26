@@ -57,6 +57,7 @@ internal class SmoothLyricClock(initialPositionMs: Long = 0L) {
     }
 
     fun step(targetMs: Long, deltaMs: Double): Long {
+        if (!deltaMs.isFinite()) return positionMs.toLong()
         val clampedDt = deltaMs.coerceIn(0.0, 50.0)
         val target = targetMs.coerceAtLeast(0L).toDouble()
         val error = target - positionMs

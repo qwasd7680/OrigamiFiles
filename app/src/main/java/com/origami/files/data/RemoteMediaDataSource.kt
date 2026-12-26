@@ -61,6 +61,7 @@ class RemoteMediaDataSource(
     private var activePrefix: ByteArray? = null
 
     override fun open(dataSpec: DataSpec): Long {
+        if (dataSpec.position < 0L) throw IOException("Negative position: ${dataSpec.position}")
         val source = sidecars[dataSpec.uri] ?: item
         val connId = source.smbConnectionId ?: throw IOException(AppStrings.get(R.string.err_remote_conn_id_missing))
         val relPath = source.smbRelativePath ?: throw IOException(AppStrings.get(R.string.err_remote_path_missing))
@@ -75,10 +76,11 @@ class RemoteMediaDataSource(
         if (cachedPrefix != null) {
             activePrefix = cachedPrefix
             streamHandle = null
+            val avail = (source.sizeBytes - dataSpec.position).coerceAtLeast(0L)
             bytesRemaining = if (dataSpec.length != C.LENGTH_UNSET.toLong()) {
-                dataSpec.length
+                minOf(dataSpec.length, avail)
             } else {
-                (source.sizeBytes - dataSpec.position).coerceAtLeast(0L)
+                avail
             }
             opened = true
             transferStarted(dataSpec)
@@ -90,9 +92,11 @@ class RemoteMediaDataSource(
             val handle = repository.openBlockingStreamAt(connId, relPath, dataSpec.position, chunkCache)
             streamHandle = handle
             val totalLength = handle.totalLength
+            val avail = if (totalLength >= 0L) (totalLength - dataSpec.position).coerceAtLeast(0L) else -1L
             bytesRemaining = when {
+                dataSpec.length != C.LENGTH_UNSET.toLong() && avail >= 0L -> minOf(dataSpec.length, avail)
                 dataSpec.length != C.LENGTH_UNSET.toLong() -> dataSpec.length
-                totalLength >= 0L -> (totalLength - dataSpec.position).coerceAtLeast(0L)
+                avail >= 0L -> avail
                 else -> C.LENGTH_UNSET.toLong()
             }
 

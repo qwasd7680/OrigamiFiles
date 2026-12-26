@@ -74,6 +74,22 @@ class PreviewCache(
         return file
     }
 
+    private val activeLock = Any()
+    private val activePaths = HashMap<String, Int>()
+
+    private fun acquireActive(file: File) {
+        synchronized(activeLock) { activePaths[file.path] = (activePaths[file.path] ?: 0) + 1 }
+    }
+
+    private fun releaseActive(file: File) {
+        synchronized(activeLock) {
+            val left = (activePaths[file.path] ?: 1) - 1
+            if (left <= 0) activePaths.remove(file.path) else activePaths[file.path] = left
+        }
+    }
+
+    private fun isActive(file: File): Boolean = synchronized(activeLock) { file.path in activePaths }
+
     suspend fun load(
         destination: File,
         size: Long,
@@ -81,19 +97,24 @@ class PreviewCache(
         write: suspend (File) -> Unit,
     ): File = withContext(Dispatchers.IO) {
         val result = lock(destination).withLock {
-            lookup(destination, size)?.let { return@withLock it }
+            lookup(destination, size)?.let {
+                acquireActive(it)
+                return@withLock it
+            }
             StagedOutput(destination).use { stage ->
                 write(stage.file)
                 currentCoroutineContext().ensureActive()
                 check(stage.file.isFile && (size <= 0 || stage.file.length() == size)) { AppStrings.get(R.string.err_preview_incomplete_write) }
                 if (destination.exists()) check(destination.delete()) { AppStrings.get(R.string.err_preview_cache_update) }
-                stage.publish()
+                stage.publish().also(::acquireActive)
             }
         }
         try {
             trim(setOfNotNull(result, protect))
         } catch (_: SecurityException) {
             // Cleanup must not prevent a successfully cached file from opening.
+        } finally {
+            releaseActive(result)
         }
         result
     }
@@ -105,7 +126,7 @@ class PreviewCache(
             if (total <= maxBytes) return@withLock
             for (file in files.sortedBy { it.lastModified() }) {
                 currentCoroutineContext().ensureActive()
-                if (file in protected) continue
+                if (file in protected || isActive(file)) continue
                 val guard = lock(file)
                 if (!guard.tryLock()) continue
                 try {

@@ -25,7 +25,10 @@ class ChunkBlockCache(private val maxChunks: Int = 8) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Pair<String, Long>, ByteArray>?): Boolean =
             size > maxChunks
     }
-    private val lengths = HashMap<String, Long>()
+    private val lengths = object : LinkedHashMap<String, Long>(66, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean =
+            size > 64
+    }
 
     fun get(key: String, chunkIndex: Long): ByteArray? = synchronized(lock) {
         map[key to chunkIndex]
@@ -127,7 +130,6 @@ class PipelinedChunkStream(
 
         val chunkIndex = position / chunkSize
         val offsetInChunk = (position % chunkSize).toInt()
-        schedulePrefetch(chunkIndex)
 
         val data = awaitChunk(chunkIndex)
         if (offsetInChunk >= data.size) {
@@ -147,10 +149,10 @@ class PipelinedChunkStream(
 
     private fun schedulePrefetch(fromChunk: Long) {
         if (closed.get()) return
-        val maxChunkExclusive = if (totalLength >= 0L) {
-            (totalLength + chunkSize - 1L) / chunkSize
-        } else {
-            fromChunk + prefetchChunks + 1L
+        val maxChunkExclusive = when {
+            totalLength == 0L -> 0L
+            totalLength > 0L -> (totalLength - 1L) / chunkSize + 1L
+            else -> fromChunk + prefetchChunks + 1L
         }
         val endChunk = minOf(fromChunk + prefetchChunks, maxChunkExclusive - 1L)
         if (endChunk < fromChunk) return
@@ -183,7 +185,13 @@ class PipelinedChunkStream(
                 }
                 try {
                     val bytes = fetchChunkBlocking(chunkIndex)
-                    if (!closed.get() && cacheKey != null && chunkCache != null && bytes.isNotEmpty()) {
+                    val chunkStart = chunkIndex * chunkSize.toLong()
+                    val expectedLen = if (totalLength >= 0L) {
+                        minOf(chunkSize.toLong(), (totalLength - chunkStart).coerceAtLeast(0L)).toInt()
+                    } else {
+                        chunkSize
+                    }
+                    if (!closed.get() && cacheKey != null && chunkCache != null && bytes.isNotEmpty() && bytes.size == expectedLen) {
                         chunkCache.put(cacheKey, chunkIndex, bytes)
                     }
                     future.complete(bytes)

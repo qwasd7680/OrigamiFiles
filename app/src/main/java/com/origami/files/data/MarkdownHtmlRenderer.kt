@@ -304,7 +304,11 @@ object MarkdownHtmlRenderer {
     private val taskPrefixRegex = Regex("^\\[([ xX])]\\s+(.*)$")
     private val calloutRegex = Regex("^\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)]\\s*$", RegexOption.IGNORE_CASE)
 
-    private fun renderBlocks(lines: List<String>, ctx: RenderContext, out: StringBuilder) {
+    private fun renderBlocks(lines: List<String>, ctx: RenderContext, out: StringBuilder, depth: Int = 0) {
+        if (depth > MAX_RECURSION_DEPTH) {
+            for (l in lines) out.append("<p>").append(escapeHtml(l)).append("</p>")
+            return
+        }
         var i = 0
         val n = lines.size
         while (i < n) {
@@ -392,11 +396,11 @@ object MarkdownHtmlRenderer {
                     }
                     out.append("<div class=\"callout callout-").append(cssKind).append("\">")
                     out.append("<div class=\"callout-title\">").append(title).append("</div>")
-                    renderBlocks(quoteLines.drop(1), ctx, out)
+                    renderBlocks(quoteLines.drop(1), ctx, out, depth + 1)
                     out.append("</div>")
                 } else {
                     out.append("<blockquote>")
-                    renderBlocks(quoteLines, ctx, out)
+                    renderBlocks(quoteLines, ctx, out, depth + 1)
                     out.append("</blockquote>")
                 }
                 continue
@@ -836,81 +840,116 @@ object MarkdownHtmlRenderer {
     private fun highlightCodeLine(line: String, lang: String): String {
         if (line.length > 1024 || lang.isEmpty()) return escapeHtml(line)
         val trimmed = line.trimStart()
-        if (lang in setOf("kt", "kotlin", "kts", "java", "js", "javascript", "ts", "typescript", "jsx", "tsx", "c", "cpp", "cc", "h", "rs", "rust", "go", "dart", "swift", "css", "scss") &&
-            trimmed.startsWith("//")
-        ) {
+        if (lang in SLASH_COMMENT_LANGS && trimmed.startsWith("//")) {
             return "<span class=\"tok-com\">${escapeHtml(line)}</span>"
         }
-        if (lang in setOf("py", "python", "sh", "bash", "zsh", "shell", "yaml", "yml", "toml", "properties", "rb", "ruby") &&
-            trimmed.startsWith("#")
-        ) {
+        if (lang in HASH_COMMENT_LANGS && trimmed.startsWith("#")) {
             return "<span class=\"tok-com\">${escapeHtml(line)}</span>"
         }
         if (lang == "sql" && trimmed.startsWith("--")) {
             return "<span class=\"tok-com\">${escapeHtml(line)}</span>"
         }
 
-        // Tokenize non-overlapping matches: strings take priority, then keywords, then numbers.
-        data class Token(val start: Int, val end: Int, val cls: String)
-        val occupied = BooleanArray(line.length)
-        val tokens = mutableListOf<Token>()
-
-        fun collect(regex: Regex, cls: String) {
-            regex.findAll(line).forEach { m ->
-                val s = m.range.first
-                val e = m.range.last + 1
-                var free = true
-                for (k in s until e) {
-                    if (occupied[k]) {
-                        free = false
+        // Single-pass zero-regex tokenizer (strings -> keywords -> numbers)
+        val n = line.length
+        val sb = StringBuilder(n + 32)
+        var i = 0
+        while (i < n) {
+            val ch = line[i]
+            if (ch == '"' || ch == '\'') {
+                var j = i + 1
+                while (j < n) {
+                    if (line[j] == '\\' && j + 1 < n) {
+                        j += 2
+                        continue
+                    }
+                    if (line[j] == ch) {
+                        j++
                         break
                     }
+                    j++
                 }
-                if (free) {
-                    for (k in s until e) occupied[k] = true
-                    tokens.add(Token(s, e, cls))
+                sb.append("<span class=\"tok-str\">")
+                appendEscaped(sb, line, i, j)
+                sb.append("</span>")
+                i = j
+            } else if (ch.isLetter() || ch == '_') {
+                var j = i + 1
+                while (j < n && (line[j].isLetterOrDigit() || line[j] == '_')) j++
+                val word = line.substring(i, j)
+                if (word in CODE_KEYWORDS) {
+                    sb.append("<span class=\"tok-kw\">").append(word).append("</span>")
+                } else {
+                    sb.append(word)
                 }
+                i = j
+            } else if (ch.isDigit()) {
+                var j = i + 1
+                while (j < n && line[j].isDigit()) j++
+                if (j + 1 < n && line[j] == '.' && line[j + 1].isDigit()) {
+                    j++
+                    while (j < n && line[j].isDigit()) j++
+                }
+                sb.append("<span class=\"tok-num\">").append(line, i, j).append("</span>")
+                i = j
+            } else {
+                sb.append(escapeHtmlChar(ch))
+                i++
             }
-        }
-
-        collect(codeStringRegex, "tok-str")
-        collect(codeKeywordRegex, "tok-kw")
-        collect(codeNumberRegex, "tok-num")
-        if (tokens.isEmpty()) return escapeHtml(line)
-
-        tokens.sortBy { it.start }
-        val sb = StringBuilder(line.length + tokens.size * 28)
-        var cursor = 0
-        for (tok in tokens) {
-            if (tok.start > cursor) {
-                sb.append(escapeHtml(line.substring(cursor, tok.start)))
-            }
-            sb.append("<span class=\"").append(tok.cls).append("\">")
-            sb.append(escapeHtml(line.substring(tok.start, tok.end)))
-            sb.append("</span>")
-            cursor = tok.end
-        }
-        if (cursor < line.length) {
-            sb.append(escapeHtml(line.substring(cursor)))
         }
         return sb.toString()
     }
 
+    private fun appendEscaped(sb: StringBuilder, s: String, start: Int, end: Int) {
+        for (k in start until end) sb.append(escapeHtmlChar(s[k]))
+    }
+
+    private val CODE_KEYWORDS = setOf(
+        "fun", "val", "var", "class", "object", "interface", "enum", "data", "sealed", "when", "if", "else",
+        "for", "while", "do", "return", "break", "continue", "import", "package", "private", "public",
+        "internal", "protected", "override", "suspend", "inline", "null", "true", "false", "this", "super",
+        "try", "catch", "finally", "throw", "in", "is", "as", "by", "def", "from", "lambda", "async", "await",
+        "function", "const", "let", "export", "default", "new", "void", "int", "long", "float", "double",
+        "bool", "boolean", "string", "String", "Int", "Long", "Boolean", "Unit", "struct", "impl", "fn",
+        "mut", "pub", "use", "match", "static", "final", "SELECT", "FROM", "WHERE", "INSERT", "UPDATE",
+        "DELETE", "JOIN", "CREATE", "TABLE", "AND", "OR", "NOT", "NULL", "None", "True", "False", "self",
+    )
+
     // ------------------------- Inline Parser -------------------------
 
+    private const val MAX_RECURSION_DEPTH = 64
+    private val HEADING_STRIP_REGEX = Regex("[^\\p{L}\\p{N}\\s-]")
+    private val WHITESPACE_REGEX = Regex("\\s+")
+    private val TABLE_DELIM_REGEX = Regex("^:?-{1,}:?$")
+    private val EMAIL_AUTOLINK_REGEX = Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
+    private val SLASH_COMMENT_LANGS = setOf("kt", "kotlin", "kts", "java", "js", "javascript", "ts", "typescript", "jsx", "tsx", "c", "cpp", "cc", "h", "rs", "rust", "go", "dart", "swift", "css", "scss")
+    private val HASH_COMMENT_LANGS = setOf("py", "python", "sh", "bash", "zsh", "shell", "yaml", "yml", "toml", "properties", "rb", "ruby")
+    private val URL_STOP_CHARS = charArrayOf('<', '>', '"', '\'')
+    private val URL_TRAIL_CHARS = charArrayOf('.', ',', ';', ':', '!', '?', ')', ']')
     private val escapableChars = setOf('\\', '`', '*', '_', '{', '}', '[', ']', '(', ')', '#', '+', '-', '.', '!', '~', '|', '<', '>')
 
-    private fun renderInline(text: String, ctx: RenderContext): String {
+    private fun renderInline(text: String, ctx: RenderContext, depth: Int = 0): String {
+        if (depth > MAX_RECURSION_DEPTH) return escapeHtml(text)
         val sb = StringBuilder(text.length + 32)
         var i = 0
         val n = text.length
+        // Failed-scan high-water marks prevent O(N^2) rescanning on unmatched delimiters.
+        var noTickAtOrAfter = n + 1
+        var noStarAtOrAfter = n + 1
+        var noStar2AtOrAfter = n + 1
+        var noStar3AtOrAfter = n + 1
+        var noUnderAtOrAfter = n + 1
+        var noUnder2AtOrAfter = n + 1
+        var noUnder3AtOrAfter = n + 1
+        var noTilde2AtOrAfter = n + 1
+        var noBracketAtOrAfter = n + 1
 
         while (i < n) {
             val ch = text[i]
 
             // 1. Backslash escape
             if (ch == '\\' && i + 1 < n && text[i + 1] in escapableChars) {
-                sb.append(escapeHtml(text[i + 1].toString()))
+                sb.append(escapeHtmlChar(text[i + 1]))
                 i += 2
                 continue
             }
@@ -919,7 +958,8 @@ object MarkdownHtmlRenderer {
             if (ch == '`') {
                 var tickCount = 0
                 while (i + tickCount < n && text[i + tickCount] == '`') tickCount++
-                val closing = findClosingTicks(text, i + tickCount, tickCount)
+                val closing = if (i + tickCount >= noTickAtOrAfter && tickCount == 1) -1
+                else findClosingTicks(text, i + tickCount, tickCount)
                 if (closing >= 0) {
                     var code = text.substring(i + tickCount, closing)
                     if (code.length >= 2 && code.startsWith(" ") && code.endsWith(" ") && code.any { it != ' ' }) {
@@ -929,7 +969,8 @@ object MarkdownHtmlRenderer {
                     i = closing + tickCount
                     continue
                 } else {
-                    sb.append("`".repeat(tickCount))
+                    if (tickCount == 1 && i < noTickAtOrAfter) noTickAtOrAfter = i
+                    repeat(tickCount) { sb.append('`') }
                     i += tickCount
                     continue
                 }
@@ -951,7 +992,7 @@ object MarkdownHtmlRenderer {
                         i = close + 1
                         continue
                     }
-                    if (Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$").matches(inside)) {
+                    if (EMAIL_AUTOLINK_REGEX.matches(inside)) {
                         val safe = escapeHtmlAttr("mailto:$inside")
                         sb.append("<a href=\"").append(safe).append("\">").append(escapeHtml(inside)).append("</a>")
                         i = close + 1
@@ -961,7 +1002,7 @@ object MarkdownHtmlRenderer {
             }
 
             // 4. Image ![alt](url "title") or ![alt][ref]
-            if (ch == '!' && i + 1 < n && text[i + 1] == '[') {
+            if (ch == '!' && i + 1 < n && text[i + 1] == '[' && i + 1 < noBracketAtOrAfter) {
                 val parsed = parseLinkOrImage(text, i + 1, ctx)
                 if (parsed != null) {
                     sb.append(renderImageHtml(parsed.label, parsed.url, parsed.title, ctx))
@@ -971,7 +1012,7 @@ object MarkdownHtmlRenderer {
             }
 
             // 5. Link [text](url "title") or [text][ref]
-            if (ch == '[') {
+            if (ch == '[' && i < noBracketAtOrAfter) {
                 val parsed = parseLinkOrImage(text, i, ctx)
                 if (parsed != null) {
                     val safeHref = sanitizeHref(parsed.url)
@@ -980,59 +1021,72 @@ object MarkdownHtmlRenderer {
                         if (!parsed.title.isNullOrEmpty()) {
                             sb.append(" title=\"").append(escapeHtmlAttr(parsed.title)).append("\"")
                         }
-                        sb.append(">").append(renderInline(parsed.label, ctx)).append("</a>")
+                        sb.append(">").append(renderInline(parsed.label, ctx, depth + 1)).append("</a>")
                     } else {
-                        sb.append(renderInline(parsed.label, ctx))
+                        sb.append(renderInline(parsed.label, ctx, depth + 1))
                     }
                     i = parsed.nextIndex
                     continue
+                } else if (text.indexOf(']', i + 1) < 0 && i < noBracketAtOrAfter) {
+                    noBracketAtOrAfter = i
                 }
             }
 
             // 6. Bold + Italic (*** or ___)
             if ((ch == '*' || ch == '_') && i + 2 < n && text[i + 1] == ch && text[i + 2] == ch) {
-                if (ch == '*' || isWordBoundaryLeft(text, i)) {
-                    val delim = "$ch$ch$ch"
+                val limit = if (ch == '*') noStar3AtOrAfter else noUnder3AtOrAfter
+                if (i < limit && (ch == '*' || isWordBoundaryLeft(text, i))) {
+                    val delim = if (ch == '*') "***" else "___"
                     val close = findClosingDelimiter(text, i + 3, delim, requireWordBoundary = ch == '_')
                     if (close > i + 3) {
-                        sb.append("<strong><em>").append(renderInline(text.substring(i + 3, close), ctx)).append("</em></strong>")
+                        sb.append("<strong><em>").append(renderInline(text.substring(i + 3, close), ctx, depth + 1)).append("</em></strong>")
                         i = close + 3
                         continue
+                    } else if (close < 0) {
+                        if (ch == '*') noStar3AtOrAfter = i else noUnder3AtOrAfter = i
                     }
                 }
             }
 
             // 7. Bold (** or __)
             if ((ch == '*' || ch == '_') && i + 1 < n && text[i + 1] == ch) {
-                if (ch == '*' || isWordBoundaryLeft(text, i)) {
-                    val delim = "$ch$ch"
+                val limit = if (ch == '*') noStar2AtOrAfter else noUnder2AtOrAfter
+                if (i < limit && (ch == '*' || isWordBoundaryLeft(text, i))) {
+                    val delim = if (ch == '*') "**" else "__"
                     val close = findClosingDelimiter(text, i + 2, delim, requireWordBoundary = ch == '_')
                     if (close > i + 2) {
-                        sb.append("<strong>").append(renderInline(text.substring(i + 2, close), ctx)).append("</strong>")
+                        sb.append("<strong>").append(renderInline(text.substring(i + 2, close), ctx, depth + 1)).append("</strong>")
                         i = close + 2
                         continue
+                    } else if (close < 0) {
+                        if (ch == '*') noStar2AtOrAfter = i else noUnder2AtOrAfter = i
                     }
                 }
             }
 
             // 8. Strikethrough (~~)
-            if (ch == '~' && i + 1 < n && text[i + 1] == '~') {
+            if (ch == '~' && i + 1 < n && text[i + 1] == '~' && i < noTilde2AtOrAfter) {
                 val close = findClosingDelimiter(text, i + 2, "~~", requireWordBoundary = false)
                 if (close > i + 2) {
-                    sb.append("<del>").append(renderInline(text.substring(i + 2, close), ctx)).append("</del>")
+                    sb.append("<del>").append(renderInline(text.substring(i + 2, close), ctx, depth + 1)).append("</del>")
                     i = close + 2
                     continue
+                } else if (close < 0) {
+                    noTilde2AtOrAfter = i
                 }
             }
 
             // 9. Italic (* or _)
             if (ch == '*' || ch == '_') {
-                if (ch == '*' || isWordBoundaryLeft(text, i)) {
+                val limit = if (ch == '*') noStarAtOrAfter else noUnderAtOrAfter
+                if (i < limit && (ch == '*' || isWordBoundaryLeft(text, i))) {
                     val close = findSingleItalicClose(text, i + 1, ch)
                     if (close > i + 1) {
-                        sb.append("<em>").append(renderInline(text.substring(i + 1, close), ctx)).append("</em>")
+                        sb.append("<em>").append(renderInline(text.substring(i + 1, close), ctx, depth + 1)).append("</em>")
                         i = close + 1
                         continue
+                    } else if (close < 0) {
+                        if (ch == '*') noStarAtOrAfter = i else noUnderAtOrAfter = i
                     }
                 }
             }
@@ -1044,13 +1098,17 @@ object MarkdownHtmlRenderer {
                 (i == 0 || !text[i - 1].isLetterOrDigit())
             ) {
                 var end = i
-                while (end < n && !text[end].isWhitespace() && text[end] !in setOf('<', '>', '"', '\'')) {
+                var openParens = 0
+                var closeParens = 0
+                while (end < n && !text[end].isWhitespace() && text[end] !in URL_STOP_CHARS) {
+                    if (text[end] == '(') openParens++
+                    else if (text[end] == ')') closeParens++
                     end++
                 }
-                // Trim trailing punctuation commonly adjacent to URLs in prose
-                while (end > i && text[end - 1] in setOf('.', ',', ';', ':', '!', '?', ')', ']')) {
-                    if (text[end - 1] == ')' && text.substring(i, end).count { it == '(' } >= text.substring(i, end).count { it == ')' }) {
-                        break
+                while (end > i && text[end - 1] in URL_TRAIL_CHARS) {
+                    if (text[end - 1] == ')') {
+                        if (openParens >= closeParens) break
+                        closeParens--
                     }
                     end--
                 }

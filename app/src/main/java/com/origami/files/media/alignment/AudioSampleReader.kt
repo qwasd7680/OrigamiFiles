@@ -168,7 +168,11 @@ private class SampleBuffer : TrackOutput {
     }
 
     override fun sampleMetadata(timeUs: Long, flags: Int, size: Int, offset: Int, cryptoData: TrackOutput.CryptoData?) {
-        pending += Boundary(written - offset - size, size, timeUs)
+        val start = written - offset - size
+        if (start < 0 || size < 0 || start + size > written) {
+            throw IOException("Invalid audio sample boundary: start=$start size=$size written=$written")
+        }
+        pending += Boundary(start, size, timeUs)
     }
 
     private companion object {

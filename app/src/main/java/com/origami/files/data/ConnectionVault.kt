@@ -87,6 +87,7 @@ internal class ConnectionVault(directory: File) {
 
         internal fun decrypt(encoded: String, secret: SecretKey): String {
             val bytes = Base64.getDecoder().decode(encoded)
+            require(bytes.size >= 28) { "Ciphertext too short" }
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, secret, GCMParameterSpec(128, bytes, 0, 12))
             return cipher.doFinal(bytes, 12, bytes.size - 12).decodeToString(throwOnInvalidSequence = true)

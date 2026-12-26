@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 
 namespace neri::lyricalign {
 namespace {
@@ -219,11 +220,16 @@ bool allBelow(const uint8_t* values, std::size_t count, uint32_t limit) {
     return true;
 }
 
-/** 每项的长度换成每项的起点，最后多一个总长 */
+/** 每项的长度换成每项的起点，最后多一个总长；溢出时返回空数组 */
 std::vector<uint32_t> startsOf(Bytes lengths, int shift = 0, int mask = 255) {
     std::vector<uint32_t> starts(lengths.size + 1);
+    uint64_t total = 0;
     for (std::size_t i = 0; i < lengths.size; ++i) {
-        starts[i + 1] = starts[i] + ((lengths[i] >> shift) & mask);
+        total += static_cast<uint64_t>((lengths[i] >> shift) & mask);
+        if (total > std::numeric_limits<uint32_t>::max()) {
+            return {};
+        }
+        starts[i + 1] = static_cast<uint32_t>(total);
     }
     return starts;
 }
@@ -272,7 +278,9 @@ PronunciationTable::PronunciationTable(const uint8_t* data, std::size_t size) {
     kanjiAt_ = startsOf(keyLengths, 4, 15);
     afterAt_ = startsOf(keyLengths, 0, 15);
     readingsAt_ = startsOf(readingLengths);
-    const bool lengthsMatch = wordAt_.back() == words.size && wordSymbolsAt_.back() == symbols.size &&
+    const bool lengthsMatch = !wordAt_.empty() && !wordSymbolsAt_.empty() && !kanjiAt_.empty() &&
+        !afterAt_.empty() && !readingsAt_.empty() &&
+        wordAt_.back() == words.size && wordSymbolsAt_.back() == symbols.size &&
         static_cast<std::size_t>(kanjiAt_.back()) * 2 == kanji.size && afterAt_.back() == after.size &&
         readingsAt_.back() == readings.size;
     std::vector<Bytes> rules;

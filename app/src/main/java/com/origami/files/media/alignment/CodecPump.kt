@@ -54,7 +54,11 @@ internal class CodecPump<R>(
             inputDone = true
         } else {
             TrackAudioDecoder.rejectTooLong(reader.timeUs)
-            reader.copyTo(requireNotNull(codec.getInputBuffer(index)))
+            val inputBuffer = requireNotNull(codec.getInputBuffer(index))
+            if (size > inputBuffer.remaining()) {
+                throw java.io.IOException("Compressed audio packet exceeds codec input buffer: $size > ${inputBuffer.remaining()}")
+            }
+            reader.copyTo(inputBuffer)
             codec.queueInputBuffer(index, 0, size, reader.timeUs, 0)
         }
         return true

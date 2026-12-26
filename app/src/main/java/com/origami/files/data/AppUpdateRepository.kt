@@ -135,17 +135,20 @@ object AppVersionComparator {
  */
 internal object SimpleJson {
 
-    fun parse(input: String): Any? = Parser(input).parseValue()
+    private const val MAX_DEPTH = 64
+
+    fun parse(input: String): Any? = Parser(input).parseValue(0)
 
     private class Parser(private val s: String) {
         private var pos = 0
 
-        fun parseValue(): Any? {
+        fun parseValue(depth: Int = 0): Any? {
+            if (depth > MAX_DEPTH) throw IllegalArgumentException("JSON nesting exceeds maximum depth $MAX_DEPTH")
             skipWhitespace()
             if (pos >= s.length) return null
             return when (val ch = s[pos]) {
-                '{' -> parseObject()
-                '[' -> parseArray()
+                '{' -> parseObject(depth + 1)
+                '[' -> parseArray(depth + 1)
                 '"' -> parseString()
                 't' -> parseLiteral("true", true)
                 'f' -> parseLiteral("false", false)
@@ -155,7 +158,7 @@ internal object SimpleJson {
             }
         }
 
-        private fun parseObject(): Map<String, Any?> {
+        private fun parseObject(depth: Int): Map<String, Any?> {
             expect('{')
             val map = LinkedHashMap<String, Any?>()
             skipWhitespace()
@@ -168,7 +171,7 @@ internal object SimpleJson {
                 val key = parseString()
                 skipWhitespace()
                 expect(':')
-                val value = parseValue()
+                val value = parseValue(depth)
                 map[key] = value
                 skipWhitespace()
                 when (peek()) {
@@ -183,7 +186,7 @@ internal object SimpleJson {
             throw IllegalArgumentException("Unterminated JSON object")
         }
 
-        private fun parseArray(): List<Any?> {
+        private fun parseArray(depth: Int): List<Any?> {
             expect('[')
             val list = ArrayList<Any?>()
             skipWhitespace()
@@ -192,7 +195,7 @@ internal object SimpleJson {
                 return list
             }
             while (pos < s.length) {
-                list.add(parseValue())
+                list.add(parseValue(depth))
                 skipWhitespace()
                 when (peek()) {
                     ',' -> pos++
@@ -227,6 +230,9 @@ internal object SimpleJson {
                             'u' -> {
                                 if (pos + 4 > s.length) throw IllegalArgumentException("Invalid unicode escape")
                                 val hex = s.substring(pos, pos + 4)
+                                if (!hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+                                    throw IllegalArgumentException("Invalid unicode escape: \\u$hex")
+                                }
                                 pos += 4
                                 sb.append(hex.toInt(16).toChar())
                             }

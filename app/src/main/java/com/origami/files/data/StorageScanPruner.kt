@@ -19,7 +19,9 @@ object StorageScanPruner {
         if (item.isDirectory || file.name != item.name) return false
         if (kind == StorageInsightKind.CLEANABLE && !isCleanable(item.name)) return false
         if (kind == StorageInsightKind.LARGE_FILES && item.sizeBytes < LARGE_THRESHOLD) return false
-        val attrs = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+        val attrs = runCatching {
+            Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+        }.getOrNull() ?: return false
         return attrs.isRegularFile && attrs.size() == item.sizeBytes &&
             attrs.lastModifiedTime().toMillis() == item.lastModifiedMs && file.delete()
     }
@@ -30,12 +32,25 @@ object StorageScanPruner {
     fun normalizePath(path: String): String {
         val trimmed = path.trim()
         if (trimmed.isEmpty()) return ""
-        val withoutTrailing = if (trimmed.length > 1) trimmed.trimEnd('/') else trimmed
+        val isAbsolute = trimmed.startsWith('/')
+        val parts = ArrayList<String>()
+        for (seg in trimmed.split('/')) {
+            when {
+                seg.isEmpty() || seg == "." -> Unit
+                seg == ".." -> if (parts.isNotEmpty() && parts.last() != "..") parts.removeAt(parts.lastIndex) else if (!isAbsolute) parts.add(seg)
+                else -> parts.add(seg)
+            }
+        }
+        val collapsed = if (isAbsolute) {
+            if (parts.isEmpty()) "/" else "/" + parts.joinToString("/")
+        } else {
+            parts.joinToString("/")
+        }
         return when {
-            withoutTrailing == PRIMARY_STORAGE_ALIAS -> PRIMARY_STORAGE_CANONICAL
-            withoutTrailing.startsWith("$PRIMARY_STORAGE_ALIAS/") ->
-                PRIMARY_STORAGE_CANONICAL + withoutTrailing.removePrefix(PRIMARY_STORAGE_ALIAS)
-            else -> withoutTrailing
+            collapsed == PRIMARY_STORAGE_ALIAS -> PRIMARY_STORAGE_CANONICAL
+            collapsed.startsWith("$PRIMARY_STORAGE_ALIAS/") ->
+                PRIMARY_STORAGE_CANONICAL + collapsed.removePrefix(PRIMARY_STORAGE_ALIAS)
+            else -> collapsed
         }
     }
 
@@ -130,10 +145,10 @@ object StorageScanPruner {
             }
         }
 
-        val large = result.largeFiles.map(::remap)
+        val large = result.largeFiles.map(::remap).distinctBy { normalizePath(it.path) }
         val clean = result.cleanableFiles.mapNotNullTo(ArrayList()) { item ->
             remap(item).takeIf { isCleanable(it.name) }
-        }
+        }.distinctBy { normalizePath(it.path) }.toMutableList()
         // A small document can enter the scan for the first time after a rename.
         if (isCleanable(newName) && clean.none { normalizePath(it.path) == newPath }) {
             val candidate = renamed ?: original?.takeUnless { it.isDirectory }?.let(::rename)

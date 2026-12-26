@@ -68,6 +68,9 @@ Java_com_origami_files_media_alignment_LyricAlignNativeBridge_nativeOpenPronunci
     jclass /*clazz*/,
     jobject data
 ) {
+    if (data == nullptr) {
+        return 0;
+    }
     const auto* address = static_cast<const uint8_t*>(env->GetDirectBufferAddress(data));
     const jlong size = env->GetDirectBufferCapacity(data);
     if (address == nullptr || size <= 0) {
@@ -269,12 +272,14 @@ Java_com_origami_files_media_alignment_LyricAlignNativeBridge_nativeAlign(
             copyInts(env, lineEnds),
             copyFlags(env, asides)
         };
-        const bool fits = lyrics.valid(scores.symbols) && env->GetArrayLength(times) >= 2 * lyrics.units() &&
+        const std::vector<int> starts = copyInts(env, lineStartMs);
+        const bool arraysOk = times != nullptr && confidence != nullptr && trusted != nullptr &&
+            (starts.empty() || static_cast<int>(starts.size()) == lyrics.lines());
+        const bool fits = arraysOk && lyrics.valid(scores.symbols) && env->GetArrayLength(times) >= 2 * lyrics.units() &&
             env->GetArrayLength(confidence) >= lyrics.lines() && env->GetArrayLength(trusted) >= lyrics.lines();
         if (!fits) {
             return kFailed;
         }
-        const std::vector<int> starts = copyInts(env, lineStartMs);
         const auto timing = song.listeners() > 1 ?
             neri::lyricalign::timeSongTwice(scores, song.scores(1), lyrics, starts) :
             neri::lyricalign::timeSong(scores, lyrics, starts);

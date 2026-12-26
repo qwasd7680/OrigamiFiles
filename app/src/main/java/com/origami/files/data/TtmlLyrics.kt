@@ -146,7 +146,11 @@ internal object TtmlLyrics {
                     }
                 } else if (current.nodeType == Node.TEXT_NODE || current.nodeType == Node.CDATA_SECTION_NODE) {
                     val value = current.nodeValue
-                    if (!value.isBlank() || '\n' !in value) text.append(value.replace(spaces, " "))
+                    if (!value.isBlank() || '\n' !in value) {
+                        text.append(value.replace(spaces, " "))
+                    } else if (segments.isNotEmpty() && text.isNotEmpty() && !text.last().isWhitespace()) {
+                        text.append(' ')
+                    }
                 }
             }
         }

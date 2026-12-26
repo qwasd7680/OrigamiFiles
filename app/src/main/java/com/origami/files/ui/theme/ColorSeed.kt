@@ -199,10 +199,12 @@ fun buildAppColorScheme(
         } else {
             lchToColor(seedLch.copy(l = targetTone))
         }
-        adjustedOnPrimary = if (targetTone <= MAX_ACCENT_TONE) {
-            Color.White
-        } else {
-            lchToColor(seedLch.copy(l = 10.0))
+        adjustedOnPrimary = run {
+            val argb = adjustedPrimary.toArgb()
+            val whiteContrast = com.origami.files.data.AlbumPaletteExtractor.contrastRatio(0xFFFFFFFF.toInt(), argb)
+            val dark = lchToColor(seedLch.copy(l = 10.0))
+            val darkContrast = com.origami.files.data.AlbumPaletteExtractor.contrastRatio(dark.toArgb(), argb)
+            if (whiteContrast >= darkContrast) Color.White else dark
         }
     } else {
         adjustedPrimary = base.primary

@@ -397,7 +397,12 @@ class ApkKeystoreManager(
         if (!profilesFile.isFile) return emptyList()
         val raw = profilesFile.readText()
         val encrypted = raw.startsWith(ENCRYPTED_PREFIX)
-        val text = if (encrypted) ConnectionVault.decrypt(raw.removePrefix(ENCRYPTED_PREFIX), profileKey()) else raw
+        val text = if (encrypted) {
+            runCatching { ConnectionVault.decrypt(raw.removePrefix(ENCRYPTED_PREFIX), profileKey()) }
+                .getOrNull() ?: return emptyList()
+        } else {
+            raw
+        }
         val profiles = run {
             val decoder = Base64.getDecoder()
             fun dec(s: String): String = String(decoder.decode(s), Charsets.UTF_8)
@@ -482,6 +487,13 @@ internal object JksKeyStoreReader {
         return magic == JKS_MAGIC
     }
 
+    private fun readBoundedBytes(dis: DataInputStream, len: Int, maxRemaining: Int): ByteArray {
+        require(len in 0..maxRemaining) { "Invalid JKS field length: $len" }
+        val buf = ByteArray(len)
+        dis.readFully(buf)
+        return buf
+    }
+
     fun listKeyAliases(bytes: ByteArray, storePassword: String): List<String> {
         verifyIntegrity(bytes, storePassword)
         val dis = DataInputStream(ByteArrayInputStream(bytes))
@@ -490,6 +502,7 @@ internal object JksKeyStoreReader {
         val version = dis.readInt()
         require(version == 1 || version == 2) { "Unsupported JKS version: $version" }
         val count = dis.readInt()
+        require(count in 0..bytes.size) { "Invalid JKS entry count: $count" }
         val aliases = mutableListOf<String>()
         for (i in 0 until count) {
             val tag = dis.readInt()
@@ -499,17 +512,21 @@ internal object JksKeyStoreReader {
                 TAG_PRIVATE_KEY -> {
                     aliases += alias
                     val keyLen = dis.readInt()
+                    require(keyLen in 0..bytes.size) { "Invalid JKS key length: $keyLen" }
                     skipExact(dis, keyLen)
                     val certCount = dis.readInt()
+                    require(certCount in 0..(bytes.size / 4)) { "Invalid JKS cert count: $certCount" }
                     repeat(certCount) {
                         if (version == 2) dis.readUTF()
                         val certLen = dis.readInt()
+                        require(certLen in 0..bytes.size) { "Invalid JKS cert length: $certLen" }
                         skipExact(dis, certLen)
                     }
                 }
                 TAG_TRUSTED_CERT -> {
                     if (version == 2) dis.readUTF()
                     val certLen = dis.readInt()
+                    require(certLen in 0..bytes.size) { "Invalid JKS cert length: $certLen" }
                     skipExact(dis, certLen)
                 }
                 else -> error("Unknown JKS entry tag: $tag")
@@ -531,6 +548,7 @@ internal object JksKeyStoreReader {
         val version = dis.readInt()
         require(version == 1 || version == 2) { "Unsupported JKS version: $version" }
         val count = dis.readInt()
+        require(count in 0..bytes.size) { "Invalid JKS entry count: $count" }
         val cf = CertificateFactory.getInstance("X.509")
 
         val rawEntries = mutableListOf<Triple<String, ByteArray, List<X509Certificate>>>()
@@ -541,15 +559,14 @@ internal object JksKeyStoreReader {
             when (tag) {
                 TAG_PRIVATE_KEY -> {
                     val keyLen = dis.readInt()
-                    val encKey = ByteArray(keyLen)
-                    dis.readFully(encKey)
+                    val encKey = readBoundedBytes(dis, keyLen, bytes.size)
                     val certCount = dis.readInt()
+                    require(certCount in 0..(bytes.size / 4)) { "Invalid JKS cert count: $certCount" }
                     val certs = ArrayList<X509Certificate>(certCount)
                     repeat(certCount) {
                         if (version == 2) dis.readUTF()
                         val certLen = dis.readInt()
-                        val certBytes = ByteArray(certLen)
-                        dis.readFully(certBytes)
+                        val certBytes = readBoundedBytes(dis, certLen, bytes.size)
                         val cert = cf.generateCertificate(ByteArrayInputStream(certBytes)) as X509Certificate
                         certs += cert
                     }

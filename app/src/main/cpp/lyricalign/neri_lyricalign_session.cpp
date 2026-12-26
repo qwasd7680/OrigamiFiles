@@ -17,6 +17,9 @@ int SongSession::finishAudio(int listeners) {
         heard_.resize(listeners);
         recorder_->finish();
         frames_ = static_cast<int>(recorder_->samples() * kScoreFramesPerSecond / kSampleRate);
+        if (frames_ <= 0) {
+            return 0;
+        }
         // 末尾不到一帧的零头没有结果可留，不值得为它多跑一个窗口
         windows_ = std::min(recorder_->windowCount(), std::max((frames_ + kCoreScoreFrames - 1) / kCoreScoreFrames, 1));
     }
@@ -32,7 +35,8 @@ bool SongSession::readWindow(int index, float* out) const {
 }
 
 bool SongSession::storeScores(int listener, int index, const float* values, int symbols, bool voiced) {
-    const bool expected = index >= 0 && index < windows_ && listener < listeners() && listener * windows_ + index == stored_;
+    const bool expected = listener >= 0 && listener < listeners() && index >= 0 && index < windows_ &&
+        static_cast<int64_t>(listener) * windows_ + index == stored_;
     if (!expected || symbols < 2 || (symbols_ != 0 && symbols != symbols_)) {
         return false;
     }

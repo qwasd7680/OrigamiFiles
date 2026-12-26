@@ -303,7 +303,13 @@ class OnlineLyricsMatcher(context: Context) {
                 put("wordLyrics", candidate.wordLyrics.orEmpty())
                 put("romanLyrics", candidate.romanLyrics.orEmpty())
             }
-            cacheFileFor(trackPath).writeText(json.toString(), Charsets.UTF_8)
+            val target = cacheFileFor(trackPath)
+            val tmp = File(cacheDir, "${target.name}.tmp")
+            tmp.writeText(json.toString(), Charsets.UTF_8)
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
         }
     }
 

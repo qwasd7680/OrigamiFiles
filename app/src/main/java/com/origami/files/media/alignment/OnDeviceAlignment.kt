@@ -177,17 +177,19 @@ internal object OnDeviceAlignment {
     }
 
     suspend fun clearCache(context: Context): Int = withContext(Dispatchers.IO) {
-        val cacheDir = File(context.cacheDir, "lyric-timings")
-        var removed = 0
-        cacheDir.listFiles()?.forEach { file ->
-            if (file.isFile && file.delete() && !file.name.endsWith(".tmp")) {
-                removed++
+        serial.withLock {
+            val cacheDir = File(context.cacheDir, "lyric-timings")
+            var removed = 0
+            cacheDir.listFiles()?.forEach { file ->
+                if (file.isFile && file.delete() && !file.name.endsWith(".tmp")) {
+                    removed++
+                }
             }
+            File(context.cacheDir, "nla-remote-tmp").listFiles()?.forEach { file ->
+                if (file.isFile) file.delete()
+            }
+            removed
         }
-        File(context.cacheDir, "nla-remote-tmp").listFiles()?.forEach { file ->
-            if (file.isFile) file.delete()
-        }
-        removed
     }
 
     // Only the three data files are imported. Never load executable code from a selected archive.

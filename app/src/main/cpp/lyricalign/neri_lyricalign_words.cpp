@@ -243,7 +243,7 @@ void settleWords(const FrameScores& scores, const Lyrics& lyrics, const std::vec
         }
         const LineHint* hint = hints.empty() ? nullptr : &hints[place.line];
         const auto chances = Likelihoods(scores, chain, hint, begin, end - begin).onsets();
-        if (chances.empty()) {
+        if (chances.empty() || static_cast<int>(chances.size()) > end - begin) {
             continue;
         }
         std::vector<int> starts(chances.size());
@@ -253,6 +253,11 @@ void settleWords(const FrameScores& scores, const Lyrics& lyrics, const std::vec
             Span& span = spans[chain.unit[k]];
             span.first = begin + starts[k];
             span.last = std::max(span.last, span.first);
+            if (k > 0) {
+                Span& prev = spans[chain.unit[k - 1]];
+                prev.last = std::min(prev.last, span.first);
+                prev.last = std::max(prev.last, prev.first);
+            }
         }
         taken = begin + starts.back() + 1;
     }

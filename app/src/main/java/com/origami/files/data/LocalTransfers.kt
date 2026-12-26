@@ -131,7 +131,13 @@ internal class LocalTransfers(
         return trees
     }
 
-    private fun transfer(input: InputStream, output: OutputStream, size: Long, crc: Long = -1) {
+    private fun transfer(
+        input: InputStream,
+        output: OutputStream,
+        size: Long,
+        crc: Long = -1,
+        maxBytes: Long = Long.MAX_VALUE,
+    ): Long {
         val checksum = if (crc >= 0) CRC32() else null
         var bytes = 0L
         while (true) {
@@ -139,6 +145,7 @@ internal class LocalTransfers(
             val n = input.read(buffer)
             if (n < 0) break
             bytes += n
+            check(bytes <= maxBytes) { AppStrings.get(R.string.err_file_size_mismatch) }
             check(size < 0 || bytes <= size) { AppStrings.get(R.string.err_file_size_mismatch) }
             output.write(buffer, 0, n)
             checksum?.update(buffer, 0, n)
@@ -146,6 +153,7 @@ internal class LocalTransfers(
         }
         check(size < 0 || bytes == size) { AppStrings.get(R.string.err_file_incomplete_read) }
         check(checksum == null || checksum.value == crc) { AppStrings.get(R.string.err_zip_checksum) }
+        return bytes
     }
 
     fun copyOrMove(paths: List<String>, parent: File, move: Boolean, allowRename: Boolean = true) {
@@ -212,9 +220,10 @@ internal class LocalTransfers(
         }
     }
 
-    fun extract(source: File, destination: File): File = StagedOutput(destination).use { stage ->
+    fun extract(source: File, destination: File, maxTotalBytes: Long = MAX_EXTRACT_BYTES): File = StagedOutput(destination).use { stage ->
         check(stage.file.mkdir()) { AppStrings.get(R.string.err_cannot_create_extract_dir) }
         val base = stage.file.canonicalFile.toPath()
+        var totalExtracted = 0L
         ZipFile(source).use { zip ->
             onTotal(zip.entries().asSequence().sumOf { checkpoint(); it.size.coerceAtLeast(0L) })
             for (entry in zip.entries()) {
@@ -233,12 +242,18 @@ internal class LocalTransfers(
                     Files.createDirectories(path.parent)
                     Files.createFile(path)
                     zip.getInputStream(entry).use { input ->
-                        path.toFile().outputStream().buffered().use { transfer(input, it, entry.size, entry.crc) }
+                        path.toFile().outputStream().buffered().use {
+                            totalExtracted += transfer(input, it, entry.size, entry.crc, maxTotalBytes - totalExtracted)
+                        }
                     }
                 }
             }
         }
         checkpoint()
         stage.publish()
+    }
+
+    companion object {
+        const val MAX_EXTRACT_BYTES = 2L * 1024 * 1024 * 1024
     }
 }

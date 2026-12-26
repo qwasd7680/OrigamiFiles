@@ -131,16 +131,16 @@ internal object LegacyOleParser {
         private fun readChain(startSector: Int, maxBytes: Int): ByteArray {
             if (startSector < 0) return ByteArray(0)
             val out = ByteArrayOutputStream()
+            val visited = BooleanArray(fat.size)
             var sector = startSector
-            var steps = 0
-            val maxSteps = (data.size / sectorSize) + 16
-            while (sector >= 0 && sector != END_OF_CHAIN && steps < maxSteps && out.size() < maxBytes) {
+            while (sector >= 0 && sector != END_OF_CHAIN && out.size() < maxBytes) {
+                if (sector !in fat.indices || visited[sector]) break
+                visited[sector] = true
                 val off = sectorOffset(sector)
                 if (off < 0 || off >= data.size) break
                 val len = minOf(sectorSize, data.size - off, maxBytes - out.size())
                 out.write(data, off, len)
-                sector = if (sector in fat.indices) fat[sector] else END_OF_CHAIN
-                steps++
+                sector = fat[sector]
             }
             return out.toByteArray()
         }
@@ -148,16 +148,17 @@ internal object LegacyOleParser {
         private fun readMiniChain(startSector: Int, size: Int): ByteArray {
             if (startSector < 0 || size <= 0) return ByteArray(0)
             val out = ByteArrayOutputStream(minOf(size, MAX_STREAM_BYTES))
+            val visited = BooleanArray(miniFat.size)
             var sector = startSector
-            var steps = 0
-            val maxSteps = (miniStream.size / miniSectorSize) + 16
-            while (sector >= 0 && sector != END_OF_CHAIN && steps < maxSteps && out.size() < size) {
-                val off = sector * miniSectorSize
-                if (off < 0 || off >= miniStream.size) break
+            while (sector >= 0 && sector != END_OF_CHAIN && out.size() < size) {
+                if (sector !in miniFat.indices || visited[sector]) break
+                visited[sector] = true
+                val offLong = sector.toLong() * miniSectorSize.toLong()
+                if (offLong < 0L || offLong >= miniStream.size.toLong()) break
+                val off = offLong.toInt()
                 val len = minOf(miniSectorSize, miniStream.size - off, size - out.size())
                 out.write(miniStream, off, len)
-                sector = if (sector in miniFat.indices) miniFat[sector] else END_OF_CHAIN
-                steps++
+                sector = miniFat[sector]
             }
             return out.toByteArray()
         }

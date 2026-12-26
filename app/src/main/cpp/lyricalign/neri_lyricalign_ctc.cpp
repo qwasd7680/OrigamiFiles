@@ -207,6 +207,11 @@ public:
         std::fill(bufferA_.begin(), bufferA_.end(), kImpossible);
         loadEmission(0);
         std::copy(emission_.begin(), emission_.begin() + 3, totals());
+        for (const auto& entrance : chain_.entrances) {
+            if (entrance.state == 2) {
+                totals()[2] -= entrance.hint.cost(firstFrame_);
+            }
+        }
     }
 
     std::vector<float> save() { return {totals(), totals() + states_}; }

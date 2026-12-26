@@ -64,7 +64,11 @@ internal class AlignmentCache(root: File, audioKey: String, private val lines: L
                     line.endMs.forEach(out::writeInt)
                 }
             }
-            Files.move(part.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
+            try {
+                Files.move(part.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                Files.move(part.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
             dir.listFiles()?.sortedByDescending { it.lastModified() }?.drop(500)?.forEach { it.delete() }
         } finally {
             part.delete()

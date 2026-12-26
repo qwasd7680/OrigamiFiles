@@ -219,7 +219,11 @@ object LyricsParser {
                     prev.translation == null &&
                     prev.text != entry.text
                 ) {
-                    merged[merged.lastIndex] = prev.copy(translation = entry.text)
+                    merged[merged.lastIndex] = if (prev.words.isEmpty() && entry.words.isNotEmpty()) {
+                        entry.copy(translation = prev.text)
+                    } else {
+                        prev.copy(translation = entry.text)
+                    }
                 } else {
                     merged.add(entry)
                 }
@@ -282,6 +286,7 @@ object LyricsParser {
             if (words.isNotEmpty()) {
                 words[0] = words.first().copy(text = words.first().text.trimStart())
                 words[words.lastIndex] = words.last().copy(text = words.last().text.trimEnd())
+                words.removeAll { it.text.isEmpty() }
             }
             val fullText = words.joinToString("") { it.text }.trim()
             if (fullText.isEmpty()) continue

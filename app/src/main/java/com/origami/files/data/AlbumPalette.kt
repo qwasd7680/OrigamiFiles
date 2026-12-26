@@ -200,10 +200,11 @@ object AlbumPaletteExtractor {
         } else {
             hslToArgb(accent.h, accent.s.coerceIn(0.55f, 0.88f), 0.72f)
         }
-        val onAccentArgb = if (relativeLuminance(accentArgb) > 0.36) {
-            hslToArgb(dominant.h, dominant.s.coerceAtMost(0.30f), 0.10f)
-        } else {
+        val darkOnAccent = hslToArgb(dominant.h, dominant.s.coerceAtMost(0.30f), 0.10f)
+        val onAccentArgb = if (contrastRatio(0xFFFFFFFF.toInt(), accentArgb) >= contrastRatio(darkOnAccent, accentArgb)) {
             0xFFFFFFFF.toInt()
+        } else {
+            darkOnAccent
         }
 
         val surfacePill = hslToArgb(dominant.h, if (isMonochrome) 0.08f else dominant.s.coerceIn(0.18f, 0.38f), 0.28f, alpha = 158)
@@ -247,6 +248,14 @@ object AlbumPaletteExtractor {
         var diff = ((b - a + 540f) % 360f) - 180f
         if (diff < -180f) diff += 360f
         return ((a + diff * t) % 360f + 360f) % 360f
+    }
+
+    internal fun contrastRatio(fgArgb: Int, bgArgb: Int): Double {
+        val l1 = relativeLuminance(fgArgb)
+        val l2 = relativeLuminance(bgArgb)
+        val hi = max(l1, l2)
+        val lo = min(l1, l2)
+        return (hi + 0.05) / (lo + 0.05)
     }
 
     internal fun relativeLuminance(argb: Int): Double {

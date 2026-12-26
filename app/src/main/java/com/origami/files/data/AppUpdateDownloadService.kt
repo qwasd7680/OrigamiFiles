@@ -283,15 +283,20 @@ object AppUpdateDownloadCoordinator {
             val result = repo.downloadApk(
                 release = release,
                 onProgress = { progress, downloaded, total ->
-                    if (!isCancelled(gen)) {
-                        _state.value = AppUpdateState.Downloading(
-                            release = release,
-                            progress = progress,
-                            downloadedBytes = downloaded,
-                            totalBytes = total,
-                        )
-                        onNotifyProgress(progress, downloaded, total)
+                    val shouldNotify = synchronized(lock) {
+                        if (isCancelled(gen)) {
+                            false
+                        } else {
+                            _state.value = AppUpdateState.Downloading(
+                                release = release,
+                                progress = progress,
+                                downloadedBytes = downloaded,
+                                totalBytes = total,
+                            )
+                            true
+                        }
                     }
+                    if (shouldNotify) onNotifyProgress(progress, downloaded, total)
                 },
                 isCancelled = { isCancelled(gen) },
             )

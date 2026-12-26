@@ -62,9 +62,13 @@ MelRecorder::MelRecorder(int sourceRate)
 }
 
 void MelRecorder::push(const float* mono, int count) {
+    // Sanitize non-finite samples BEFORE resampling so a single NaN cannot poison the FIR window
+    std::vector<float> clean(static_cast<std::size_t>(count));
+    for (int i = 0; i < count; ++i) {
+        clean[static_cast<std::size_t>(i)] = std::isfinite(mono[i]) ? mono[i] : 0.0f;
+    }
     resampled_.clear();
-    resampler_.push(mono, count, resampled_);
-    // 解码器给出的浮点声音里偶尔有坏的样本，一个就会毁掉整首的响度
+    resampler_.push(clean.data(), count, resampled_);
     std::replace_if(resampled_.begin(), resampled_.end(), [](float sample) { return !std::isfinite(sample); }, 0.0f);
     samples_ += static_cast<int64_t>(resampled_.size());
     absorb(resampled_.data(), resampled_.size());
@@ -73,6 +77,7 @@ void MelRecorder::push(const float* mono, int count) {
 void MelRecorder::finish() {
     resampled_.clear();
     resampler_.flush(resampled_);
+    std::replace_if(resampled_.begin(), resampled_.end(), [](float sample) { return !std::isfinite(sample); }, 0.0f);
     samples_ += static_cast<int64_t>(resampled_.size());
     // 再补一段静音，让最后几帧也凑满一个窗
     resampled_.resize(resampled_.size() + kWindow + kHop, 0.0f);
@@ -129,7 +134,11 @@ const uint16_t* MelRecorder::frame(int64_t index) const {
     if (stored < 0 || stored >= frames_) {
         return nullptr;
     }
-    return blocks_[static_cast<size_t>(stored / kBlockFrames)].data() + stored % kBlockFrames * kMelBands;
+    const auto& block = blocks_[static_cast<size_t>(stored / kBlockFrames)];
+    if (block.empty()) {
+        return nullptr;
+    }
+    return block.data() + stored % kBlockFrames * kMelBands;
 }
 
 void MelRecorder::releaseBefore(int index) {

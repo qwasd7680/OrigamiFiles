@@ -138,8 +138,9 @@ object RubyLyricsAligner {
                     units.add(TextUnit(text.substring(start, i), UnitKind.LATIN, start, i))
                 }
                 else -> {
-                    units.add(TextUnit(c.toString(), UnitKind.OTHER, i, i + 1))
-                    i++
+                    val step = Character.charCount(text.codePointAt(i))
+                    units.add(TextUnit(text.substring(i, (i + step).coerceAtMost(text.length)), UnitKind.OTHER, i, (i + step).coerceAtMost(text.length)))
+                    i += step
                 }
             }
         }
@@ -169,7 +170,9 @@ object RubyLyricsAligner {
                 }
             }
             // Short all-kanji Japanese phrase (e.g. "夢幻" + "mu ge n")
-            scriptCount <= 6 && units.none { it.kind == UnitKind.LATIN } && tokens.size <= scriptCount * 3 -> {
+            scriptCount <= 6 && units.none { it.kind == UnitKind.LATIN } &&
+                units.none { it.kind == UnitKind.KANJI && isHangul(it.text[0]) } &&
+                tokens.size > scriptCount && tokens.size <= scriptCount * 3 -> {
                 val joined = tokens.joinToString("")
                 listOf(RubySegment(text, joined, 0, text.length))
             }
@@ -233,8 +236,9 @@ object RubyLyricsAligner {
                     out.add(TextUnit(text.substring(start, i), UnitKind.LATIN, start, i))
                 }
                 else -> {
-                    out.add(TextUnit(c.toString(), UnitKind.OTHER, i, i + 1))
-                    i++
+                    val step = Character.charCount(text.codePointAt(i))
+                    out.add(TextUnit(text.substring(i, (i + step).coerceAtMost(n)), UnitKind.OTHER, i, (i + step).coerceAtMost(n)))
+                    i += step
                 }
             }
         }

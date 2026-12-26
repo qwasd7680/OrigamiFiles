@@ -644,8 +644,9 @@ class StorageRepository(private val context: Context) {
 
     suspend fun createFolder(parentPath: String, name: String): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
-            val target = File(parentPath, name.trim())
-            require(name.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
+            val clean = name.trim()
+            require(validLeaf(clean)) { AppStrings.get(R.string.err_empty_name) }
+            val target = File(parentPath, clean)
             require(!target.exists()) { AppStrings.get(R.string.err_folder_exists) }
             check(target.mkdirs()) { AppStrings.get(R.string.err_create_folder_failed) }
             target
@@ -655,7 +656,7 @@ class StorageRepository(private val context: Context) {
     suspend fun createTextFile(parentPath: String, name: String): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             val clean = name.trim()
-            require(clean.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
+            require(validLeaf(clean)) { AppStrings.get(R.string.err_empty_name) }
             val target = File(parentPath, clean)
             require(!target.exists()) { AppStrings.get(R.string.err_file_exists) }
             check(target.createNewFile()) { AppStrings.get(R.string.err_create_file_failed) }

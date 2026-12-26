@@ -116,16 +116,16 @@ object FileSorter {
                 while (endB < lb && b[endB].isDigit()) endB++
 
                 var startSigA = ia
-                while (startSigA < endA && a[startSigA] == '0') startSigA++
+                while (startSigA < endA && Character.digit(a[startSigA], 10) == 0) startSigA++
                 var startSigB = ib
-                while (startSigB < endB && b[startSigB] == '0') startSigB++
+                while (startSigB < endB && Character.digit(b[startSigB], 10) == 0) startSigB++
 
                 val sigLenA = endA - startSigA
                 val sigLenB = endB - startSigB
                 if (sigLenA != sigLenB) return sigLenA.compareTo(sigLenB)
 
                 for (k in 0 until sigLenA) {
-                    val diff = a[startSigA + k].compareTo(b[startSigB + k])
+                    val diff = Character.digit(a[startSigA + k], 10).compareTo(Character.digit(b[startSigB + k], 10))
                     if (diff != 0) return diff
                 }
 

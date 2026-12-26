@@ -109,6 +109,9 @@ std::vector<uint8_t> trustedLines(const std::vector<float>& confidence) {
 }
 
 float median(std::vector<float> values) {
+    if (values.empty()) {
+        return 0.0f;
+    }
     const auto middle = values.begin() + static_cast<std::ptrdiff_t>(values.size() / 2);
     std::nth_element(values.begin(), middle, values.end());
     return *middle;
@@ -462,7 +465,7 @@ void placeSkippedAsides(const Lyrics& lyrics, const Draft& draft, int line, int 
         const int limit = sung < end ? timing.startMs[sung] : std::min(timing.endMs[unit - 1] + kReleaseMs, lineLimit);
         const int start = unit > first ? std::min(timing.endMs[unit - 1], limit) : limit;
         timing.startMs[unit] = start;
-        timing.endMs[unit] = std::max(std::min(start + kReleaseMs, limit), start + kFrameMs);
+        timing.endMs[unit] = std::min(std::max(start + kFrameMs, std::min(start + kReleaseMs, limit)), std::max(start, limit));
     }
 }
 
