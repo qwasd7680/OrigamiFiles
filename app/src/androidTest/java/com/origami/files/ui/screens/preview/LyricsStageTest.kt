@@ -17,12 +17,19 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import com.origami.files.data.LyricsParser
+import com.origami.files.data.FileItem
+import com.origami.files.R
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import org.junit.Assume.assumeTrue
 import com.origami.files.ui.theme.OrigamiTheme
 import com.origami.files.ui.theme.ThemeSettings
 import org.junit.Assert.assertEquals
@@ -76,6 +83,44 @@ class LyricsStageTest {
         Color.Black, Color.Black, Color.Black, Color.Cyan, Color.Cyan, Color.Cyan,
         Color.Black, Color.DarkGray, Color.DarkGray, Color.Gray, Color.White, Color.LightGray,
     )
+
+    @Test fun enablingAndDisablingTimingRestoresSource() {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.containsKey("nlaFixture"))
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = requireNotNull(args.getString("nlaFixture"))
+        val audio = File(context.filesDir, "$name.wav")
+        val track = FileItem(audio.path, audio.name, false, audio.length(), audio.lastModified())
+        val source = LyricsParser.parse(File(context.filesDir, "$name.txt").readText())
+        val prefs = context.getSharedPreferences("lyric_timing", android.content.Context.MODE_PRIVATE)
+        val previous = prefs.getBoolean("auto", false)
+        prefs.edit().putBoolean("auto", false).apply()
+        try {
+            compose.setContent {
+                OrigamiTheme(ThemeSettings()) {
+                    val timing = rememberLyricTiming(track, source, 0L)
+                    LyricsStageContent(
+                        bitmap = null, title = "Test", subtitle = "", lyrics = timing?.lyrics ?: source,
+                        activeLyricIndex = 0, positionMs = remember { mutableLongStateOf(0L) },
+                        colors = colors, hasOnlineLyricOverride = false, translationChoice = "auto",
+                        onTranslationChange = {}, onBackToCover = {}, onSeekTo = {},
+                        onSearchOnlineLyrics = {}, onRestoreLocalLyrics = {}, timing = timing,
+                    )
+                }
+            }
+            fun button(id: Int) = compose.onNodeWithText(context.getString(id))
+            button(R.string.timing_action).performClick()
+            button(R.string.timing_enable).performClick()
+            val success = context.getString(R.string.timing_aligned)
+            compose.waitUntil(20_000) { compose.onAllNodesWithText(success).fetchSemanticsNodes().isNotEmpty() }
+            button(R.string.timing_aligned).performClick()
+            button(R.string.timing_disable).performClick()
+            button(R.string.timing_action).assertExists()
+            button(R.string.timing_aligned).assertDoesNotExist()
+        } finally {
+            prefs.edit().putBoolean("auto", previous).apply()
+        }
+    }
 
     @Test fun consecutiveAutomaticScrollsKeepTheActiveLineAtTheSameHeight() {
         val song = LyricsParser.parse((0..30).joinToString("\n") { "[00:$it.00]Verse $it" })

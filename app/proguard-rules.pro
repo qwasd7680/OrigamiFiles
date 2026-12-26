@@ -2,6 +2,11 @@
 
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 
+# JNI entry points for on-device lyric alignment
+-keep class com.origami.files.media.alignment.LyricAlignNativeBridge { *; }
+-keep class org.pytorch.executorch.** { *; }
+-keep class com.facebook.jni.** { *; }
+
 # MBassador EventBus (used reflectively by SMBJ)
 -keep class net.engio.mbassy.** { *; }
 -keep interface net.engio.mbassy.** { *; }

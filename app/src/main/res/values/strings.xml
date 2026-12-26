@@ -1303,4 +1303,21 @@
     <string name="reset_connection_warning">Delete all saved remote connections and passwords? This cannot be undone.</string>
     <string name="storage_settings_unavailable">Storage permission settings are unavailable</string>
     <string name="apk_visibility_unknown">Not installed or not visible</string>
+    <string name="timing_action">Auto-sync</string>
+    <string name="timing_on">Sync on</string>
+    <string name="timing_installing">Downloading…</string>
+    <string name="timing_analyzing">Syncing…</string>
+    <string name="timing_aligned">Synced</string>
+    <string name="timing_unmatched">No match</string>
+    <string name="timing_unsupported">Unsupported</string>
+    <string name="timing_failed">Sync failed</string>
+    <string name="timing_title">Automatic lyric timing</string>
+    <string name="timing_description">Download NeriPlayer NLA v3 (8.7 MB) from GitHub on first use. Local tracks up to 15 minutes are processed on this device while the player is open. Audio and lyrics stay on your device during alignment. Original files remain unchanged. Models by cwuom, CC BY-NC-SA 4.0, noncommercial use only.</string>
+    <string name="timing_skipped">Skipped this track. Timing requires a local track with at least two lyric lines and no existing word timings.</string>
+    <string name="timing_disable">Turn off and restore</string>
+    <string name="timing_enable">Enable</string>
+    <string name="timing_retry">Retry</string>
+    <string name="timing_import">Import offline ZIP and enable</string>
+    <string name="timing_importing">Importing…</string>
+    <string name="timing_bad_zip">Select the original nla-offline-v3-arm64-v8a.zip file.</string>
 </resources>

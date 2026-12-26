@@ -1301,4 +1301,21 @@
     <string name="reset_connection_warning">确定删除所有已保存的远程连接及密码吗？此操作无法撤销。</string>
     <string name="storage_settings_unavailable">此设备没有可用的存储权限设置页</string>
     <string name="apk_visibility_unknown">未安装或不可见</string>
+    <string name="timing_action">自动打轴</string>
+    <string name="timing_on">打轴已开</string>
+    <string name="timing_installing">下载模型中</string>
+    <string name="timing_analyzing">打轴中</string>
+    <string name="timing_aligned">已打轴</string>
+    <string name="timing_unmatched">未匹配</string>
+    <string name="timing_unsupported">不支持</string>
+    <string name="timing_failed">打轴失败</string>
+    <string name="timing_title">自动逐字打轴</string>
+    <string name="timing_description">首次使用将从 GitHub 下载 NeriPlayer NLA v3 模型和读音表（约 8.7 MB）。打开播放页后，自动为 15 分钟以内的本地歌曲打轴。打轴过程不上传音频和歌词，不修改原文件。模型由 cwuom 提供，采用 CC BY-NC-SA 4.0 协议，仅限非商业用途。</string>
+    <string name="timing_skipped">已跳过这首歌。仅处理有至少两行歌词且没有逐字时间的本地歌曲。</string>
+    <string name="timing_disable">关闭并恢复原歌词</string>
+    <string name="timing_enable">开启</string>
+    <string name="timing_retry">重试</string>
+    <string name="timing_import">导入离线 ZIP 并开启</string>
+    <string name="timing_importing">正在导入…</string>
+    <string name="timing_bad_zip">请选择官方原版 nla-offline-v3-arm64-v8a.zip。</string>
 </resources>

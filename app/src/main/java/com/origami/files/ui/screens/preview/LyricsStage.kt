@@ -179,6 +179,7 @@ internal fun LyricsStageContent(
     onSearchOnlineLyrics: () -> Unit,
     onRestoreLocalLyrics: () -> Unit,
     strictRubyRomanization: Boolean = true,
+    timing: LyricTimingControl? = null,
     compactHeader: Boolean = false,
     compactMode: Boolean = false,
 ) {
@@ -266,6 +267,7 @@ internal fun LyricsStageContent(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+                if (timing != null) LyricTimingButton(timing, colors)
                 Row(
                     modifier = Modifier
                         .clip(AppShapes.Full)
@@ -314,6 +316,7 @@ internal fun LyricsStageContent(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                if (timing != null) LyricTimingButton(timing, colors)
                 Row(
                     modifier = Modifier
                         .clip(AppShapes.Full)
@@ -551,4 +554,19 @@ internal fun LyricsStageContent(
             }
         }
     }
+}
+
+@Composable
+private fun LyricTimingButton(timing: LyricTimingControl, colors: ImmersivePlayerColors) {
+    Text(
+        text = timing.label,
+        style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+        color = colors.accent,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .clip(AppShapes.Full)
+            .clickable(onClick = timing.onClick)
+            .padding(horizontal = 4.dp, vertical = 8.dp),
+    )
 }

@@ -32,6 +32,13 @@ val enableAbiSplits: Boolean = (project.findProperty("enableAbiSplits") as? Stri
     ?.equals("true", ignoreCase = true) == true
 
 android {
+    ndkVersion = "28.2.13676358"
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
     namespace = "com.origami.files"
     compileSdk {
         version = release(37) {
@@ -40,6 +47,12 @@ android {
     }
 
     defaultConfig {
+        externalNativeBuild {
+            cmake {
+                abiFilters += listOf("arm64-v8a", "x86_64")
+                arguments += "-DANDROID_STL=c++_static"
+            }
+        }
         applicationId = "com.origami.files"
         minSdk = 26
         targetSdk = 36
@@ -172,6 +185,7 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
     implementation(libs.media3.ffmpeg)
+    implementation("org.pytorch:executorch-android:1.5.1")
 
     implementation(libs.smbj) {
         exclude(group = "org.bouncycastle", module = "bcprov-jdk15on")

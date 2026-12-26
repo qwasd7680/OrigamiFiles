@@ -201,7 +201,8 @@ fun MediaPreviewScreen(
         state.positionMs
     }
 
-    val sourceLyrics = state.resolvedMeta.lyrics
+    val timing = rememberLyricTiming(item, state.resolvedMeta.lyrics, state.durationMs)
+    val sourceLyrics = timing?.lyrics ?: state.resolvedMeta.lyrics
     val locale = LocalConfiguration.current.locales[0]
     val lyrics = remember(sourceLyrics, lyricTranslation, locale) {
         sourceLyrics.withTranslation(lyricTranslation, locale)
@@ -558,6 +559,7 @@ fun MediaPreviewScreen(
                         ) { lyricsExpanded ->
                             if (lyricsExpanded) {
                                 LyricsStageContent(
+                                    timing = timing,
                                     bitmap = state.resolvedMeta.artworkBitmap,
                                     title = state.displayTitle,
                                     subtitle = state.displaySubtitle,
@@ -661,6 +663,7 @@ fun MediaPreviewScreen(
                             )
                         } else {
                             LyricsStageContent(
+                                timing = timing,
                                 bitmap = state.resolvedMeta.artworkBitmap,
                                 title = state.displayTitle,
                                 subtitle = state.displaySubtitle,

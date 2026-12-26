@@ -1301,4 +1301,21 @@
     <string name="reset_connection_warning">保存した接続とパスワードをすべて削除しますか？この操作は取り消せません。</string>
     <string name="storage_settings_unavailable">ストレージ権限の設定画面を開けません</string>
     <string name="apk_visibility_unknown">未インストールまたは非表示</string>
+    <string name="timing_action">自動同期</string>
+    <string name="timing_on">同期オン</string>
+    <string name="timing_installing">取得中</string>
+    <string name="timing_analyzing">同期中</string>
+    <string name="timing_aligned">同期済み</string>
+    <string name="timing_unmatched">一致なし</string>
+    <string name="timing_unsupported">非対応</string>
+    <string name="timing_failed">同期失敗</string>
+    <string name="timing_title">歌詞の自動同期</string>
+    <string name="timing_description">初回に GitHub から NeriPlayer NLA v3 と発音辞書（約 8.7 MB）を取得します。再生画面を開くと、15 分以内の端末内の曲を処理します。同期中に音声や歌詞を送信せず、元のファイルも変更しません。モデルは cwuom 提供の CC BY-NC-SA 4.0 で、非営利目的に限ります。</string>
+    <string name="timing_skipped">この曲は対象外です。2 行以上の歌詞があり、文字単位の時刻がない端末内の曲に対応します。</string>
+    <string name="timing_disable">オフにして元に戻す</string>
+    <string name="timing_enable">有効にする</string>
+    <string name="timing_retry">再試行</string>
+    <string name="timing_import">オフライン ZIP を読み込んで有効にする</string>
+    <string name="timing_importing">読み込み中…</string>
+    <string name="timing_bad_zip">公式の nla-offline-v3-arm64-v8a.zip を選択してください。</string>
 </resources>
