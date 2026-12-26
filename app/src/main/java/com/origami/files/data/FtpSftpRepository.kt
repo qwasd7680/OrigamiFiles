@@ -17,6 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.apache.commons.net.ftp.FTP
 import org.apache.commons.net.ftp.FTPClient
+import org.apache.commons.net.ftp.FTPFile
 import org.apache.commons.net.ftp.FTPReply
 import java.io.BufferedOutputStream
 import java.io.ByteArrayInputStream
@@ -126,11 +127,23 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
         runCatching { client.disconnect() }
     }
 
+    private fun listFtp(ftp: FTPClient, path: String): List<FTPFile> {
+        // Some servers treat the "-a" in LIST -a /dir as a literal part of the path.
+        val entries = if (ftp.hasFeature("MLST")) ftp.mlistDir(path) else ftp.listFiles(path)
+        if (FTPReply.isPositiveCompletion(ftp.replyCode)) return entries.filterNotNull()
+        val plain = try {
+            ftp.setListHiddenFiles(false)
+            ftp.listFiles(path)
+        } finally {
+            ftp.setListHiddenFiles(true)
+        }
+        check(FTPReply.isPositiveCompletion(ftp.replyCode)) { AppStrings.get(R.string.err_no_permission_or_missing) }
+        return plain.filterNotNull()
+    }
+
     private fun requireUnusedFtpPath(ftp: FTPClient, path: String) {
         val parent = path.substringBeforeLast('/').ifEmpty { "/" }
-        val entries = ftp.listFiles(parent)
-        check(FTPReply.isPositiveCompletion(ftp.replyCode) &&
-            entries.none { it.name.equals(path.substringAfterLast('/'), ignoreCase = true) }) {
+        check(listFtp(ftp, parent).none { it.name.equals(path.substringAfterLast('/'), ignoreCase = true) }) {
             AppStrings.get(R.string.err_target_name_exists)
         }
     }
@@ -301,7 +314,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                 RemoteProtocol.FTP -> {
                     val client = openFtpClient(config)
                     try {
-                        client.listFiles(basePath).count { it != null && it.name != "." && it.name != ".." }
+                        listFtp(client, basePath).count { it.name != "." && it.name != ".." }
                     } finally {
                         disconnectFtpQuietly(client)
                     }
@@ -341,12 +354,9 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
             val absPath = resolveRemotePath(config, normalized)
             val items = when (config.protocol) {
                 RemoteProtocol.FTP -> withFtp(config) { ftp ->
-                    ftp.listFiles(absPath).orEmpty()
+                    listFtp(ftp, absPath)
                         .filter { info ->
-                            info != null &&
-                                validLeaf(info.name) &&
-                                info.name != ".." &&
-                                (showHidden || !info.name.startsWith("."))
+                            validLeaf(info.name) && (showHidden || !info.name.startsWith("."))
                         }
                         .map { info ->
                             val name = info.name
@@ -360,6 +370,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                                 lastModifiedMs = info.timestamp?.timeInMillis?.coerceAtLeast(0L) ?: 0L,
                                 category = FileCategory.fromFileName(name, isDir),
                                 isRemoteSmb = true,
+                                isSymbolicLink = info.isSymbolicLink,
                                 remoteProtocol = RemoteProtocol.FTP,
                                 remoteSource = config.cacheSource,
                                 smbConnectionId = config.id,
@@ -388,6 +399,7 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                                 lastModifiedMs = (entry.attrs.mTime.toLong() * 1000L).coerceAtLeast(0L),
                                 category = FileCategory.fromFileName(name, isDir),
                                 isRemoteSmb = true,
+                                isSymbolicLink = entry.attrs.isLink,
                                 remoteProtocol = RemoteProtocol.SFTP,
                                 remoteSource = config.cacheSource,
                                 smbConnectionId = config.id,
@@ -587,12 +599,19 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
     class RemoteInputStreamHandle(
         rawStream: java.io.InputStream,
         override val totalLength: Long,
+        private var onEof: (() -> Unit)? = null,
         private val onClose: () -> Unit,
     ) : RemoteStream {
         private val inputStream = java.io.BufferedInputStream(rawStream, 256 * 1024)
 
-        override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
-            inputStream.read(buffer, offset, length)
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+            val count = inputStream.read(buffer, offset, length)
+            if (count < 0) {
+                onEof?.invoke()
+                onEof = null
+            }
+            return count
+        }
 
         override fun close() {
             runCatching { inputStream.close() }
@@ -609,6 +628,13 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
         offset: Long,
     ): RemoteInputStreamHandle {
         val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_remote_config_missing))
+        return openStream(config, remotePath, offset)
+    }
+
+    override fun openTransferStream(config: SmbConnectionConfig, remotePath: String): RemoteStream =
+        openStream(config, remotePath, 0L, transfer = true)
+
+    private fun openStream(config: SmbConnectionConfig, remotePath: String, offset: Long, transfer: Boolean = false): RemoteInputStreamHandle {
         val absPath = resolveRemotePath(config, remotePath)
         return when (config.protocol) {
             RemoteProtocol.SFTP -> {
@@ -641,7 +667,12 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
                     }
                     val stream = client.retrieveFileStream(absPath)
                         ?: error(AppStrings.get(R.string.err_ftp_stream_failed, client.replyCode))
-                    RemoteInputStreamHandle(stream, totalLength) {
+                    RemoteInputStreamHandle(stream, totalLength, onEof = {
+                        if (transfer) {
+                            stream.close()
+                            check(client.completePendingCommand()) { AppStrings.get(R.string.err_ftp_download_incomplete) }
+                        }
+                    }) {
                         disconnectFtpQuietly(client)
                     }
                 } catch (t: Throwable) {
@@ -652,6 +683,32 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
             RemoteProtocol.SMB -> error(AppStrings.get(R.string.err_use_smb_repo))
             RemoteProtocol.WEBDAV -> error(AppStrings.get(R.string.err_use_webdav_repo))
         }
+    }
+
+    override suspend fun upload(
+        config: SmbConnectionConfig,
+        remotePath: String,
+        size: Long,
+        write: (java.io.OutputStream) -> Unit,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        catchingUnlessCancelled {
+            val path = resolveRemotePath(config, remotePath)
+            when (config.protocol) {
+                RemoteProtocol.FTP -> withFtp(config) { ftp ->
+                    requireUnusedFtpPath(ftp, path)
+                    val stream = ftp.storeFileStream(path)
+                        ?: error(AppStrings.get(R.string.err_write_failed_code, ftp.replyCode))
+                    stream.use(write)
+                    check(ftp.completePendingCommand()) { AppStrings.get(R.string.err_write_failed_code, ftp.replyCode) }
+                }
+                RemoteProtocol.SFTP -> withSftpChannel(config) { ch ->
+                    requireUnusedSftpPath(ch, path)
+                    ch.put(literalSftpPath(path)).use(write)
+                }
+                RemoteProtocol.SMB -> error(AppStrings.get(R.string.err_use_smb_repo))
+                RemoteProtocol.WEBDAV -> error(AppStrings.get(R.string.err_use_webdav_repo))
+            }
+        }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
 
     override suspend fun writeTextRemote(
@@ -793,18 +850,15 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
         }.recoverCatching { throw IllegalStateException(friendlyRemoteError(it), it) }
     }
 
-    override suspend fun rename(
+    override suspend fun move(
         config: SmbConnectionConfig,
         relativePath: String,
-        newName: String,
+        destinationPath: String,
         isDirectory: Boolean,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         catchingUnlessCancelled {
-            val clean = newName.trim()
-            require(clean.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val src = resolveRemotePath(config, relativePath)
-            val parent = SmbPathUtils.parentPath(relativePath)
-            val dest = resolveRemotePath(config, SmbPathUtils.childPath(parent, clean))
+            val dest = resolveRemotePath(config, destinationPath)
             when (config.protocol) {
                 RemoteProtocol.FTP -> withFtp(config) { ftp ->
                     requireUnusedFtpPath(ftp, dest)
@@ -824,20 +878,23 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
         config: SmbConnectionConfig,
         relativePath: String,
         isDirectory: Boolean,
+        recursive: Boolean,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         catchingUnlessCancelled {
             val absPath = resolveRemotePath(config, relativePath)
             when (config.protocol) {
                 RemoteProtocol.FTP -> withFtp(config) { ftp ->
                     if (isDirectory) {
-                        deleteFtpRecursive(ftp, absPath)
+                        if (recursive) deleteFtpRecursive(ftp, absPath)
+                        else check(ftp.removeDirectory(absPath)) { AppStrings.get(R.string.err_delete_failed_code, ftp.replyCode) }
                     } else {
                         check(ftp.deleteFile(absPath)) { AppStrings.get(R.string.err_delete_failed_code, ftp.replyCode) }
                     }
                 }
                 RemoteProtocol.SFTP -> withSftpChannel(config) { ch ->
                     if (isDirectory) {
-                        deleteSftpRecursive(ch, absPath)
+                        if (recursive) deleteSftpRecursive(ch, absPath)
+                        else ch.rmdir(literalSftpPath(absPath))
                     } else {
                         ch.rm(literalSftpPath(absPath))
                     }
@@ -849,10 +906,8 @@ class FtpSftpRepository(context: android.content.Context) : RemoteFileRepository
     }
 
     private fun deleteFtpRecursive(ftp: FTPClient, path: String) {
-        val children = ftp.listFiles(path).orEmpty()
-        check(FTPReply.isPositiveCompletion(ftp.replyCode))
-        for (child in children) {
-            if (child == null || child.name == "." || child.name == "..") continue
+        for (child in listFtp(ftp, path)) {
+            if (child.name == "." || child.name == "..") continue
             val childPath = if (path == "/") "/${child.name}" else "$path/${child.name}"
             require(validLeaf(child.name))
             if (child.isDirectory && !child.isSymbolicLink) deleteFtpRecursive(ftp, childPath)

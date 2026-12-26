@@ -9,6 +9,8 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -167,6 +169,17 @@ interface RemoteFileRepository {
         smartNumericSort: Boolean = true,
     ): Result<List<FileItem>>
 
+    /** Opens a separate reader bound to the selected endpoint, even if settings change mid-copy. */
+    fun openTransferStream(config: SmbConnectionConfig, remotePath: String): RemoteStream
+
+    /** Write a new file. Authentication retries may invoke the writer again from byte zero. */
+    suspend fun upload(
+        config: SmbConnectionConfig,
+        remotePath: String,
+        size: Long,
+        write: (java.io.OutputStream) -> Unit,
+    ): Result<Unit>
+
     suspend fun downloadToLocal(
         config: SmbConnectionConfig,
         remotePath: String,
@@ -236,12 +249,24 @@ interface RemoteFileRepository {
         relativePath: String,
         newName: String,
         isDirectory: Boolean,
+    ): Result<Unit> {
+        if (!validLeaf(newName.trim())) return Result.failure(IllegalArgumentException(AppStrings.get(R.string.err_invalid_filename)))
+        val parent = SmbPathUtils.parentPath(relativePath)
+        return move(config, relativePath, SmbPathUtils.childPath(parent, newName.trim()), isDirectory)
+    }
+
+    suspend fun move(
+        config: SmbConnectionConfig,
+        relativePath: String,
+        destinationPath: String,
+        isDirectory: Boolean,
     ): Result<Unit>
 
     suspend fun delete(
         config: SmbConnectionConfig,
         relativePath: String,
         isDirectory: Boolean,
+        recursive: Boolean = true,
     ): Result<Unit>
 }
 
@@ -276,6 +301,8 @@ class RemoteFiles(
         ftp.resetSessions()
         webdav.resetSessions()
     }
+
+    internal fun endpoint(config: SmbConnectionConfig) = RemoteEndpoint(config, get(config.protocol))
 
     fun configFor(item: FileItem, active: SmbConnectionConfig?): SmbConnectionConfig? {
         val id = item.smbConnectionId ?: return active

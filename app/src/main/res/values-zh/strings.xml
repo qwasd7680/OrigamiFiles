@@ -28,7 +28,7 @@
     <string name="common_download">下载</string>
     <string name="common_rename">重命名</string>
     <string name="common_copy">复制</string>
-    <string name="common_move">移动</string>
+    <string name="common_cut">剪切</string>
     <string name="common_paste">粘贴</string>
     <string name="common_compress">压缩</string>
     <string name="common_extract">解压</string>
@@ -97,6 +97,7 @@
     <string name="transfer_move">移动</string>
     <string name="transfer_compress">压缩</string>
     <string name="transfer_extract">解压</string>
+    <string name="transfer_upload">上传</string>
     <string name="transfer_download">下载</string>
     <string name="transfer_delete">删除</string>
     <string name="retention_7_days">7 天</string>
@@ -559,6 +560,7 @@
     <string name="browser_section_folders">文件夹（%1$d）</string>
     <string name="browser_section_files">文件（%1$d）</string>
     <string name="browser_new_cd">新建</string>
+    <string name="browser_upload_files">上传文件</string>
     <string name="browser_new_folder">新建文件夹</string>
     <string name="browser_new_text">新建文本文件</string>
     <string name="browser_rename_placeholder">输入新名称</string>
@@ -688,7 +690,8 @@
     <string name="banner_root_denied">未检测到 ROOT 权限或授权被拒绝</string>
     <string name="banner_clip_copy">已准备复制 %1$d 项，前往目标目录粘贴</string>
     <string name="banner_clip_move">已准备移动 %1$d 项，前往目标目录粘贴</string>
-    <string name="banner_paste_unsupported">暂不支持直接粘贴到压缩包或 SMB 共享</string>
+    <string name="banner_paste_unsupported">此处无法粘贴，请选择普通本地目录或远程目录</string>
+    <string name="err_transfer_depth">文件夹层级过深，无法传输</string>
     <string name="banner_root_op_done">ROOT 操作完成</string>
     <string name="banner_root_op_fail">ROOT 操作失败：%1$s</string>
     <string name="banner_invalid_name">请输入有效的名称</string>

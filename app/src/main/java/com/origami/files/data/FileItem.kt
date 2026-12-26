@@ -34,6 +34,7 @@ data class FileItem(
     val remoteSource: String = "",
     val smbConnectionId: String? = null,
     val smbRelativePath: String? = null,
+    val isSymbolicLink: Boolean = false,
     val isRootProtected: Boolean = false,
     val permissions: String? = null,
     val mediaTitle: String? = null,
@@ -116,8 +117,11 @@ enum class ClipboardMode {
 data class ClipboardState(
     val fromRoot: Boolean = false,
     val mode: ClipboardMode,
-    val paths: List<String>,
-)
+    val items: List<FileItem>,
+) {
+    val paths get() = items.map { it.path }
+    val isRemote get() = items.first().isRemoteSmb
+}
 
 enum class TransferType(@StringRes val labelRes: Int) {
     COPY(R.string.transfer_copy),
@@ -125,6 +129,7 @@ enum class TransferType(@StringRes val labelRes: Int) {
     COMPRESS(R.string.transfer_compress),
     EXTRACT(R.string.transfer_extract),
     DOWNLOAD(R.string.transfer_download),
+    UPLOAD(R.string.transfer_upload),
     DELETE(R.string.transfer_delete);
 
     val label: String get() = AppStrings.get(labelRes)

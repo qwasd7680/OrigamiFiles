@@ -1,5 +1,8 @@
 package com.origami.files.ui.screens
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -39,7 +42,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
@@ -47,6 +49,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.CreateNewFolder
 import androidx.compose.material.icons.rounded.Delete
@@ -60,6 +63,7 @@ import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Unarchive
+import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -152,6 +156,7 @@ fun BrowserScreen(
     onCreateFolder: (String) -> Unit,
     onCreateTextFile: (String) -> Unit,
     onRenameItem: (FileItem, String) -> Unit,
+    onUploadFiles: (List<Uri>) -> Unit,
     onDownloadSmbItem: (FileItem) -> Unit,
     onDownloadSelectedSmb: (List<String>) -> Unit = {},
     onCopySelected: (List<String>) -> Unit,
@@ -210,6 +215,13 @@ fun BrowserScreen(
     }
 
     var showSortMenu by remember { mutableStateOf(false) }
+    var uploadLocation by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    val uploadPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { documents ->
+        if (documents.isNotEmpty() && state.inSmbMode && uploadLocation == state.locationKey) {
+            onUploadFiles(documents)
+        }
+        uploadLocation = null
+    }
     var showCreateMenu by remember { mutableStateOf(false) }
     var showNewFolderDialog by remember { mutableStateOf(false) }
     var showNewFileDialog by remember { mutableStateOf(false) }
@@ -477,11 +489,13 @@ fun BrowserScreen(
 
             // Clipboard Paste Bar
             AnimatedVisibility(
-                visible = clipboard != null && !state.inZipMode && !state.inSmbMode && !state.inSelectionMode,
+                visible = clipboard != null && !state.inZipMode && !state.inSelectionMode &&
+                    !(state.inSmbMode && clipboard.fromRoot || state.isRootBrowsing && clipboard.isRemote),
                 enter = expandVertically(AppSprings.sortableMove()) + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
                 exit = shrinkVertically(tween(AppDurations.OVERLAY_ENTER_MS)) + fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
             ) {
                 val activeClipboard = clipboard ?: return@AnimatedVisibility
+                val uploading = state.inSmbMode && !activeClipboard.isRemote && activeClipboard.mode == ClipboardMode.COPY
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -495,8 +509,9 @@ fun BrowserScreen(
                     Text(
                         text = stringResource(
                             if (activeClipboard.mode == ClipboardMode.COPY) R.string.browser_clipboard_copy else R.string.browser_clipboard_move,
-                            activeClipboard.paths.size,
+                            activeClipboard.items.size,
                         ),
+                        modifier = Modifier.weight(1f),
                         style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                         color = scheme.onPrimaryContainer,
                     )
@@ -504,12 +519,13 @@ fun BrowserScreen(
                         TextButton(onClick = onClearClipboard) { Text(stringResource(R.string.common_cancel)) }
                         Button(
                             onClick = onPasteHere,
+                            enabled = !state.isLoading && state.error == null && state.loadedLocationKey == state.locationKey,
                             shape = AppShapes.Full,
                             contentPadding = PaddingValues(horizontal = AppSpace.space14, vertical = AppSpace.space6),
                         ) {
-                            Icon(Icons.Rounded.ContentPaste, null, modifier = Modifier.size(AppSpace.space16))
+                            Icon(if (uploading) Icons.Rounded.Upload else Icons.Rounded.ContentPaste, null, modifier = Modifier.size(AppSpace.space16))
                             Spacer(Modifier.width(AppSpace.space4))
-                            Text(stringResource(R.string.common_paste))
+                            Text(stringResource(if (uploading) R.string.transfer_upload else R.string.common_paste))
                         }
                     }
                 }
@@ -702,6 +718,18 @@ fun BrowserScreen(
                     onDismissRequest = { showCreateMenu = false },
                     shape = AppShapes.Xl,
                 ) {
+                    if (state.inSmbMode) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.browser_upload_files)) },
+                            leadingIcon = { Icon(Icons.Rounded.Upload, null) },
+                            enabled = !state.isLoading && state.error == null && state.loadedLocationKey == state.locationKey,
+                            onClick = {
+                                showCreateMenu = false
+                                uploadLocation = state.locationKey
+                                uploadPicker.launch(arrayOf("*/*"))
+                            },
+                        )
+                    }
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.browser_new_folder)) },
                         leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, null) },
@@ -746,14 +774,14 @@ fun BrowserScreen(
                 ) {
                     val selected = state.selectedPaths.toList()
                     val local = !state.inSmbMode && !state.inZipMode
+                    ToolbarAction(Icons.Rounded.ContentCopy, stringResource(R.string.common_copy), enabled = !state.inZipMode) { onCopySelected(selected) }
+                    ToolbarAction(Icons.Rounded.ContentCut, stringResource(R.string.common_cut), enabled = !state.inZipMode) { onMoveSelected(selected) }
                     if (state.inSmbMode) {
                         ToolbarAction(Icons.Rounded.Download, stringResource(R.string.common_download), tint = scheme.primary) {
                             onDownloadSelectedSmb(selected)
                             onClearSelection()
                         }
                     } else {
-                        ToolbarAction(Icons.Rounded.ContentCopy, stringResource(R.string.common_copy), enabled = local) { onCopySelected(selected) }
-                        ToolbarAction(Icons.AutoMirrored.Rounded.DriveFileMove, stringResource(R.string.common_move), enabled = local) { onMoveSelected(selected) }
                         ToolbarAction(Icons.Rounded.Share, stringResource(R.string.common_share), enabled = local) { onShareSelected(selected) }
                         ToolbarAction(Icons.Rounded.FolderZip, stringResource(R.string.common_compress), enabled = local) { showCompressDialog = true }
                     }

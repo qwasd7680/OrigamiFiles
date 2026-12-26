@@ -506,6 +506,7 @@ class SmbRepository : RemoteFileRepository {
                         lastModifiedMs = info.lastWriteTime.toEpochMillis().coerceAtLeast(0L),
                         category = FileCategory.fromFileName(name, isDir),
                         isRemoteSmb = true,
+                        isSymbolicLink = (info.fileAttributes and FileAttributes.FILE_ATTRIBUTE_REPARSE_POINT.value) != 0L,
                         remoteProtocol = RemoteProtocol.SMB,
                         remoteSource = config.cacheSource,
                         smbConnectionId = config.id,
@@ -793,11 +794,12 @@ class SmbRepository : RemoteFileRepository {
         prefetchChunks: Int,
         executor: java.util.concurrent.ExecutorService,
         failFastIfUnreachable: Boolean = false,
+        endpoint: SmbConnectionConfig? = null,
     ): RemoteStream {
         if (failFastIfUnreachable && isRecentlyUnreachable(connectionId)) {
             throw IOException(AppStrings.get(R.string.err_smb_disconnected))
         }
-        val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_smb_config_missing))
+        val config = endpoint ?: configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_smb_config_missing))
         val smbPath = SmbPathUtils.toSmbPath(remotePath)
         val baseKey = "$connectionId:${SmbPathUtils.normalize(remotePath)}"
 
@@ -1050,6 +1052,33 @@ class SmbRepository : RemoteFileRepository {
         }
     }
 
+    override fun openTransferStream(config: SmbConnectionConfig, remotePath: String): RemoteStream =
+        openPipelinedStream(
+            config.id, remotePath, 0L, null, sessions, mutexFor(config.id),
+            PipelinedChunkStream.PROBE_CHUNK_SIZE, PipelinedChunkStream.PROBE_PREFETCH_CHUNKS,
+            PipelinedChunkStream.probeExecutor, endpoint = config,
+        )
+
+    override suspend fun upload(
+        config: SmbConnectionConfig,
+        remotePath: String,
+        size: Long,
+        write: (java.io.OutputStream) -> Unit,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        catchingUnlessCancelled {
+            withFreshShareRetry(config, canRetry = { false }) { share ->
+                share.openFile(
+                    SmbPathUtils.toSmbPath(remotePath),
+                    EnumSet.of(AccessMask.GENERIC_WRITE),
+                    EnumSet.of(FileAttributes.FILE_ATTRIBUTE_NORMAL),
+                    SMB2ShareAccess.ALL,
+                    SMB2CreateDisposition.FILE_CREATE,
+                    null,
+                ).use { file -> file.outputStream.use(write) }
+            }
+        }
+    }
+
     override suspend fun writeTextRemote(
         connectionId: String,
         remotePath: String,
@@ -1109,17 +1138,15 @@ class SmbRepository : RemoteFileRepository {
         }
     }
 
-    override suspend fun rename(
+    override suspend fun move(
         config: SmbConnectionConfig,
         relativePath: String,
-        newName: String,
+        destinationPath: String,
         isDirectory: Boolean,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         catchingUnlessCancelled {
-            require(newName.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val oldSmb = SmbPathUtils.toSmbPath(relativePath)
-            val parent = SmbPathUtils.parentPath(relativePath)
-            val newSmb = SmbPathUtils.toSmbPath(SmbPathUtils.childPath(parent, newName.trim()))
+            val newSmb = SmbPathUtils.toSmbPath(destinationPath)
             withFreshShareRetry(config) { share ->
                 if (isDirectory) {
                     share.openDirectory(
@@ -1149,12 +1176,13 @@ class SmbRepository : RemoteFileRepository {
         config: SmbConnectionConfig,
         relativePath: String,
         isDirectory: Boolean,
+        recursive: Boolean,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         catchingUnlessCancelled {
             val smbPath = SmbPathUtils.toSmbPath(relativePath)
             withFreshShareRetry(config) { share ->
                 if (isDirectory) {
-                    share.rmdir(smbPath, true)
+                    share.rmdir(smbPath, recursive)
                     evictRawCache(config.id)
                 } else {
                     share.rm(smbPath)

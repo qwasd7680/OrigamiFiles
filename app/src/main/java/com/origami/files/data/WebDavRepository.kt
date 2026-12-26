@@ -629,7 +629,7 @@ class WebDavRepository : RemoteFileRepository {
                 throw WebDavHttpException(code, httpStatusMessage(code))
             }
             val bodyBytes = resp.body?.bytes() ?: ByteArray(0)
-            if (bodyBytes.isEmpty()) return emptyList()
+            check(bodyBytes.isNotEmpty()) { AppStrings.get(R.string.err_empty_response_body) }
             val selfPaths = setOf(url.encodedPath, resp.request.url.encodedPath)
             return parsePropfindXml(bodyBytes, selfPaths)
         }
@@ -831,6 +831,13 @@ class WebDavRepository : RemoteFileRepository {
         offset: Long,
     ): RemoteStream {
         val config = configRegistry[connectionId] ?: error(AppStrings.get(R.string.err_remote_config_missing))
+        return openStream(config, remotePath, offset)
+    }
+
+    override fun openTransferStream(config: SmbConnectionConfig, remotePath: String): RemoteStream =
+        openStream(config, remotePath, 0L)
+
+    private fun openStream(config: SmbConnectionConfig, remotePath: String, offset: Long): RemoteStream {
         val url = buildUrl(config, remotePath, isDirectory = false)
         val start = offset.coerceAtLeast(0L)
         val builder = requestBuilder(config, url).get()
@@ -1059,6 +1066,34 @@ class WebDavRepository : RemoteFileRepository {
         }
     }
 
+    override suspend fun upload(
+        config: SmbConnectionConfig,
+        remotePath: String,
+        size: Long,
+        write: (java.io.OutputStream) -> Unit,
+    ): Result<Unit> = withContext(Dispatchers.IO) {
+        catchingUnlessCancelled {
+            val body = object : okhttp3.RequestBody() {
+                override fun contentType() = "application/octet-stream".toMediaType()
+                override fun contentLength() = size
+                // Permit a challenge or stale socket retry, but never loop replaying a failing source.
+                private var attempts = 0
+                override fun isOneShot() = attempts >= 2
+                override fun writeTo(sink: okio.BufferedSink) {
+                    attempts++
+                    write(sink.outputStream())
+                }
+            }
+            val req = requestBuilder(config, buildUrl(config, remotePath))
+                .header("If-None-Match", "*").put(body).build()
+            clientFor(config).newCall(req).execute().use { resp ->
+                if (resp.code !in listOf(200, 201, 204)) {
+                    throw WebDavHttpException(resp.code, httpStatusMessage(resp.code))
+                }
+            }
+        }.recoverCatching { throw IllegalStateException(friendlyWebDavError(it), it) }
+    }
+
     override suspend fun writeTextRemote(
         connectionId: String,
         remotePath: String,
@@ -1113,25 +1148,22 @@ class WebDavRepository : RemoteFileRepository {
         }.recoverCatching { throw IllegalStateException(friendlyWebDavError(it), it) }
     }
 
-    override suspend fun rename(
+    override suspend fun move(
         config: SmbConnectionConfig,
         relativePath: String,
-        newName: String,
+        destinationPath: String,
         isDirectory: Boolean,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         catchingUnlessCancelled {
-            val clean = newName.trim()
-            require(clean.isNotBlank()) { AppStrings.get(R.string.err_empty_name) }
             val srcUrl = buildUrl(config, relativePath, isDirectory = isDirectory)
-            val parent = SmbPathUtils.parentPath(relativePath)
-            val destUrl = buildUrl(config, SmbPathUtils.childPath(parent, clean), isDirectory = isDirectory)
+            val destUrl = buildUrl(config, destinationPath, isDirectory = isDirectory)
             val req = requestBuilder(config, srcUrl)
                 .method("MOVE", null)
                 .header("Destination", destUrl.toString())
                 .header("Overwrite", "F")
                 .build()
             clientFor(config).newCall(req).execute().use { resp ->
-                if (resp.code !in 200..299) {
+                if (resp.code !in listOf(200, 201, 204)) {
                     throw WebDavHttpException(resp.code, httpStatusMessage(resp.code))
                 }
             }
@@ -1142,12 +1174,17 @@ class WebDavRepository : RemoteFileRepository {
         config: SmbConnectionConfig,
         relativePath: String,
         isDirectory: Boolean,
+        recursive: Boolean,
     ): Result<Unit> = withContext(Dispatchers.IO) {
         catchingUnlessCancelled {
+            // WebDAV DELETE on a collection is recursive even without a Depth header.
+            if (isDirectory && !recursive) {
+                check(executePropfind(config, relativePath).isEmpty()) { AppStrings.get(R.string.err_source_changed, relativePath) }
+            }
             val url = buildUrl(config, relativePath, isDirectory = isDirectory)
             val req = requestBuilder(config, url).delete().build()
             clientFor(config).newCall(req).execute().use { resp ->
-                if (resp.code !in 200..299) {
+                if (resp.code !in listOf(200, 201, 204)) {
                     throw WebDavHttpException(resp.code, httpStatusMessage(resp.code))
                 }
             }

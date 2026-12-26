@@ -1,5 +1,7 @@
 package com.origami.files.ui.screens
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,7 +11,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
+import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Delete
@@ -70,6 +72,7 @@ internal fun QuickFileActionSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(bottom = AppSpace.space28),
             ) {
                 Row(
@@ -126,20 +129,18 @@ internal fun QuickFileActionSheet(
                                 onClick = onDownloadSmb,
                             )
                         }
-                        if (!item.isRemoteSmb) {
-                            ListRowDivider()
-                            PrismListRow(
-                                title = stringResource(R.string.common_copy),
-                                leadingIcon = Icons.Rounded.ContentCopy,
-                                onClick = onCopy,
-                            )
-                            ListRowDivider()
-                            PrismListRow(
-                                title = stringResource(R.string.common_move),
-                                leadingIcon = Icons.AutoMirrored.Rounded.DriveFileMove,
-                                onClick = onMove,
-                            )
-                        }
+                        ListRowDivider()
+                        PrismListRow(
+                            title = stringResource(R.string.common_copy),
+                            leadingIcon = Icons.Rounded.ContentCopy,
+                            onClick = onCopy,
+                        )
+                        ListRowDivider()
+                        PrismListRow(
+                            title = stringResource(R.string.common_cut),
+                            leadingIcon = Icons.Rounded.ContentCut,
+                            onClick = onMove,
+                        )
                         ListRowDivider()
                         PrismListRow(
                             title = stringResource(R.string.common_rename),

@@ -428,6 +428,7 @@ fun OrigamiApp(
                                     onCreateFolder = viewModel::createFolder,
                                     onCreateTextFile = viewModel::createTextFile,
                                     onRenameItem = viewModel::renameItem,
+                                    onUploadFiles = viewModel::uploadFiles,
                                     onDownloadSmbItem = viewModel.connections::downloadSmbFile,
                                     onDownloadSelectedSmb = viewModel.connections::downloadSmbItems,
                                     onCopySelected = { viewModel.copyToClipboard(it, ClipboardMode.COPY) },

@@ -47,6 +47,20 @@ internal fun requireOutside(source: File, destination: File) {
     }
 }
 
+internal fun availableName(name: String, exists: (String) -> Boolean): String {
+    val dot = if (FileCategory.isApk1FileName(name)) {
+        name.length - FileCategory.extensionOf(name).length - 1
+    } else {
+        name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
+    }
+    var candidate = name
+    var index = 1
+    while (exists(candidate)) {
+        candidate = name.take(dot) + " (${index++})" + name.drop(dot)
+    }
+    return candidate
+}
+
 /** Stage on the target volume. Only remove output owned by this task. */
 internal class StagedOutput(val desired: File) : AutoCloseable {
     private val parent = requireNotNull(desired.absoluteFile.parentFile)
@@ -72,18 +86,7 @@ internal class StagedOutput(val desired: File) : AutoCloseable {
         private val lock = Any()
 
         private fun availableName(parent: File, name: String): File {
-            val dot = if (FileCategory.isApk1FileName(name)) {
-                name.length - FileCategory.extensionOf(name).length - 1
-            } else {
-                name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
-            }
-            var target = File(parent, name)
-            var index = 1
-            while (Files.exists(target.toPath(), NOFOLLOW_LINKS)) {
-                target = File(parent, name.take(dot) + " ($index)" + name.drop(dot))
-                index++
-            }
-            return target
+            return File(parent, availableName(name) { Files.exists(File(parent, it).toPath(), NOFOLLOW_LINKS) })
         }
 
         fun tryRename(src: File, parent: File): Boolean = synchronized(lock) {

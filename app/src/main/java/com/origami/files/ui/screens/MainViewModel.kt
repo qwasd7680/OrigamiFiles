@@ -7,6 +7,8 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.origami.files.BuildConfig
@@ -81,8 +83,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val transferManager = TransferManager(
         scope = viewModelScope,
         onBanner = { msg, tone -> showBanner(msg, tone) },
-        onCompleted = ::refreshLocalChanges,
-        onPartialChange = ::refreshLocalChanges,
+        onCompleted = ::refreshChangedDirectories,
+        onPartialChange = ::refreshChangedDirectories,
     )
     val transferTasks: StateFlow<List<TransferTask>> = transferManager.tasks
 
@@ -412,7 +414,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onApkOutputCreated(file: File) {
-        file.parent?.let { refreshLocalChanges(setOf(it)) }
+        file.parent?.let { refreshChangedDirectories(setOf(it)) }
     }
 
     fun cancelUpdateDownload() {
@@ -518,11 +520,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var dashboardDirty = false
     private var transferRefresh: Job? = null
 
-    private fun refreshLocalChanges(directories: Set<String>) {
+    private fun refreshChangedDirectories(directories: Set<String>) {
         if (directories.isEmpty()) return
         viewModelScope.launch {
             val state = _browser.value
-            if (!state.inZipMode && !state.inSmbMode && state.currentPath in directories) refreshBrowser()
+            val current = state.activeSmbConfig?.let { SmbPathUtils.displayUri(it.protocol, it.id, state.smbPath) }
+                ?: state.currentPath
+            if (!state.inZipMode && current in directories) refreshBrowser()
+            if (directories.all(SmbPathUtils::isRemoteUri)) return@launch
             dashboardDirty = true
             transferRefresh?.cancel()
             transferRefresh = launch {
@@ -727,9 +732,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         categories.select(category)
     }
 
+    fun uploadFiles(documents: List<Uri>) {
+        if (documents.isEmpty()) return
+        val state = browser.value
+        val config = state.activeSmbConfig ?: return
+        val resolver = getApplication<Application>().contentResolver
+        viewModelScope.launch {
+            val items = try {
+                withContext(Dispatchers.IO) {
+                    val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+                    documents.distinct().map { uri ->
+                        require(uri.scheme == "content") { AppStrings.get(R.string.err_invalid_filename) }
+                        val (name, size) = resolver.query(uri, columns, null, null, null)?.use { cursor ->
+                            if (!cursor.moveToFirst()) return@use null
+                            val name = cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
+                            val index = cursor.getColumnIndex(OpenableColumns.SIZE)
+                            name to if (index < 0 || cursor.isNull(index)) null else cursor.getLong(index)
+                        } ?: error(AppStrings.get(R.string.err_target_missing))
+                        require(name != null && validLeaf(name)) { AppStrings.get(R.string.err_invalid_filename) }
+                        val length = size?.takeIf { it >= 0L }
+                            ?: resolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+                        check(length != null && length >= 0L) { AppStrings.get(R.string.err_file_unreadable, name) }
+                        FileItem(uri.toString(), name, false, length, 0L)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                showBanner(e.message ?: AppStrings.get(R.string.err_target_missing), BannerTone.ERROR)
+                return@launch
+            }
+            if (remoteFiles.config(config.id) != config) {
+                showBanner(AppStrings.get(R.string.err_remote_config_missing), BannerTone.WARNING)
+                return@launch
+            }
+            transferManager.pasteRemote(
+                ClipboardState(mode = ClipboardMode.COPY, items = items), null, remoteFiles.endpoint(config), state.smbPath,
+            ) { item ->
+                resolver.openInputStream(Uri.parse(item.path))
+                    ?: error(AppStrings.get(R.string.err_file_unreadable, item.name))
+            }
+        }
+    }
+
     fun copyToClipboard(paths: List<String>, mode: ClipboardMode) {
-        if (paths.isEmpty() || paths.any(SmbPathUtils::isRemoteUri) || _browser.value.inZipMode) return
-        _clipboard.value = ClipboardState(mode = mode, paths = paths, fromRoot = _browser.value.isRootBrowsing)
+        val state = _browser.value
+        if (paths.isEmpty() || state.inZipMode) return
+        val selected = paths.toSet()
+        val items = state.items.filter { it.path in selected }
+        if (items.size != selected.size || items.any { it.isVirtualZipEntry || it.isRemoteSmb != state.inSmbMode }) return
+        _clipboard.value = ClipboardState(mode = mode, items = items, fromRoot = state.isRootBrowsing)
         directory.clearSelection()
         showBanner(
             AppStrings.get(if (mode == ClipboardMode.COPY) R.string.banner_clip_copy else R.string.banner_clip_move, paths.size),
@@ -740,8 +792,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun pasteClipboardHere() {
         val cb = _clipboard.value ?: return
         val state = _browser.value
-        if (state.inZipMode || state.inSmbMode) {
+        if (state.isLoading || state.loadedLocationKey != state.locationKey || state.error != null) return
+        if (state.inZipMode || (state.inSmbMode && cb.fromRoot) || (state.isRootBrowsing && cb.isRemote)) {
             showBanner(AppStrings.get(R.string.banner_paste_unsupported), BannerTone.WARNING)
+            return
+        }
+        if (state.inSmbMode || cb.isRemote) {
+            val source = cb.items.first().smbConnectionId?.let(remoteFiles::config)
+            val target = state.activeSmbConfig
+            if ((cb.isRemote && (source == null || cb.items.any { it.remoteSource != source.cacheSource })) ||
+                (target != null && remoteFiles.config(target.id) != target)
+            ) {
+                showBanner(AppStrings.get(R.string.err_remote_config_missing), BannerTone.WARNING)
+                return
+            }
+            if (_clipboard.compareAndSet(cb, null)) {
+                transferManager.pasteRemote(
+                    cb, source?.let(remoteFiles::endpoint), target?.let(remoteFiles::endpoint),
+                    if (target == null) state.currentPath else state.smbPath,
+                )
+            }
             return
         }
         val dest = state.currentPath
@@ -754,7 +824,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 rootRepository.copyOrMove(cb.paths, dest, isMove = cb.mode == ClipboardMode.MOVE)
                     .onSuccess {
                         _clipboard.compareAndSet(cb, null)
-                    showBanner(AppStrings.get(R.string.banner_root_op_done), BannerTone.SUCCESS)
+                        showBanner(AppStrings.get(R.string.banner_root_op_done), BannerTone.SUCCESS)
                         refreshBrowser()
                     }
                     .onFailure { showBanner(AppStrings.get(R.string.banner_root_op_fail, it.message ?: ""), BannerTone.ERROR) }
@@ -788,7 +858,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             res.onSuccess {
                 showBanner(AppStrings.get(R.string.banner_folder_created, name), BannerTone.SUCCESS)
-                if (state.inSmbMode) refreshBrowser() else refreshLocalChanges(setOf(state.currentPath))
+                if (state.inSmbMode) refreshBrowser() else refreshChangedDirectories(setOf(state.currentPath))
             }.onFailure { showBanner(it.message ?: AppStrings.get(R.string.banner_create_fail), BannerTone.ERROR) }
         }
     }
@@ -814,7 +884,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             res.onSuccess {
                 showBanner(AppStrings.get(R.string.banner_file_created, name), BannerTone.SUCCESS)
-                if (state.inSmbMode) refreshBrowser() else refreshLocalChanges(setOf(state.currentPath))
+                if (state.inSmbMode) refreshBrowser() else refreshChangedDirectories(setOf(state.currentPath))
             }.onFailure { showBanner(it.message ?: AppStrings.get(R.string.banner_create_fail), BannerTone.ERROR) }
         }
     }
@@ -844,7 +914,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 showBanner(AppStrings.get(R.string.banner_renamed, newName), BannerTone.SUCCESS)
                 if (item.isRemoteSmb) refreshBrowser()
-                else refreshLocalChanges(setOfNotNull(File(item.path).parent))
+                else refreshChangedDirectories(setOfNotNull(File(item.path).parent))
             }.onFailure { showBanner(it.message ?: AppStrings.get(R.string.banner_rename_fail), BannerTone.ERROR) }
         }
     }
@@ -877,7 +947,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         pruneDeletedFromState(deleted)
         viewModelScope.launch {
             storageRepository.notifyMediaStoreDeleted(deleted)
-            refreshLocalChanges(deleted.mapNotNullTo(mutableSetOf()) { File(it).parent })
+            refreshChangedDirectories(deleted.mapNotNullTo(mutableSetOf()) { File(it).parent })
         }
     }
 
@@ -999,7 +1069,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (item.isRemoteSmb) {
             if (item.smbConnectionId == browser.value.activeSmbConfig?.id) refreshBrowser()
         } else {
-            refreshLocalChanges(setOfNotNull(File(item.path).parent))
+            refreshChangedDirectories(setOfNotNull(File(item.path).parent))
         }
     }
 

@@ -48,7 +48,15 @@ class TransferManager(
         }
     }
 
-    private fun launchTracked(task: TransferTask, affected: () -> Set<String>, block: suspend (LocalTransfers, (Long) -> Unit) -> String?) {
+    private class Progress(
+        val checkpoint: () -> Unit,
+        val total: (Long) -> Unit,
+        val bytes: (Long) -> Unit,
+    ) {
+        val local by lazy { LocalTransfers(checkpoint, total, bytes) }
+    }
+
+    private fun launchTracked(task: TransferTask, affected: () -> Set<String>, block: suspend (Progress) -> String?) {
         val id = task.id
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val slots = if (task.type == TransferType.DOWNLOAD) downloads else localSlot
@@ -72,7 +80,7 @@ class TransferManager(
     private suspend fun execute(
         task: TransferTask,
         affected: () -> Set<String>,
-        block: suspend (LocalTransfers, (Long) -> Unit) -> String?,
+        block: suspend (Progress) -> String?,
     ) {
         val id = task.id
         val context = currentCoroutineContext()
@@ -85,24 +93,24 @@ class TransferManager(
             processed += delta
             if (throttler.shouldEmit(processed, total)) updateProgress(id, processed, startMs)
         }
-        val local = LocalTransfers({ context.ensureActive() }, { size ->
+        val tracker = Progress({ context.ensureActive() }, { size ->
             total = size
             _tasks.update { list -> list.map { if (it.id == id) it.copy(totalBytes = size) else it } }
         }, progress)
         try {
-            val message = block(local, progress)
+            val message = block(tracker)
             context.ensureActive()
             finishTask(id, TransferStatus.COMPLETED, processed)
             if (message != null) onBanner(message, BannerTone.SUCCESS)
             onCompleted(affected())
         } catch (cancelled: CancellationException) {
             finishTask(id, TransferStatus.CANCELLED, processed)
-            if (task.type == TransferType.MOVE || task.type == TransferType.COPY) onPartialChange(affected())
+            if (task.type in setOf(TransferType.MOVE, TransferType.COPY, TransferType.UPLOAD, TransferType.DOWNLOAD)) onPartialChange(affected())
             throw cancelled
         } catch (err: Exception) {
             context.ensureActive()
             finishTask(id, TransferStatus.FAILED, processed, err.message)
-            if (task.type == TransferType.MOVE || task.type == TransferType.COPY) onPartialChange(affected())
+            if (task.type in setOf(TransferType.MOVE, TransferType.COPY, TransferType.UPLOAD, TransferType.DOWNLOAD)) onPartialChange(affected())
             onBanner(AppStrings.get(R.string.transfer_failed_banner, task.type.label, err.message ?: AppStrings.get(R.string.common_unknown_error)), BannerTone.ERROR)
         }
     }
@@ -115,10 +123,42 @@ class TransferManager(
         val task = TransferTask(UUID.randomUUID().toString(), title, type, FileCategory.fromFileName(firstName, false))
         launchTracked(task, {
             if (isMove) paths.mapNotNullTo(mutableSetOf(destinationDir)) { File(it).parent } else setOf(destinationDir)
-        }) { local, _ ->
+        }) { tracker ->
             val directory = File(paths.first()).isDirectory
             if (directory) _tasks.update { list -> list.map { if (it.id == task.id) it.copy(category = FileCategory.FOLDER) else it } }
-            local.copyOrMove(paths, File(destinationDir), isMove)
+            tracker.local.copyOrMove(paths, File(destinationDir), isMove)
+            AppStrings.get(R.string.transfer_done_banner, type.label, title)
+        }
+    }
+
+    internal fun pasteRemote(
+        clipboard: ClipboardState,
+        source: RemoteEndpoint?,
+        target: RemoteEndpoint?,
+        destination: String,
+        openDocument: ((FileItem) -> java.io.InputStream)? = null,
+    ) {
+        val items = clipboard.items
+        val first = items.first()
+        val title = if (items.size == 1) first.name else AppStrings.get(R.string.transfer_title_multi, first.name, items.size - 1)
+        val move = clipboard.mode == ClipboardMode.MOVE
+        val type = when {
+            move -> TransferType.MOVE
+            source == null -> TransferType.UPLOAD
+            target == null -> TransferType.DOWNLOAD
+            else -> TransferType.COPY
+        }
+        val task = TransferTask(UUID.randomUUID().toString(), title, type, first.category)
+        val affected = buildSet {
+            add(target?.uri(destination) ?: destination)
+            if (move) for (item in items) {
+                if (source == null) File(item.path).parent?.let(::add)
+                else add(source.uri(SmbPathUtils.parentPath(requireNotNull(item.smbRelativePath))))
+            }
+        }
+        launchTracked(task, { affected }) { progress ->
+            RemoteTransfers(source, target, progress.checkpoint, progress.total, progress.bytes, openDocument)
+                .paste(items, destination, move)
             AppStrings.get(R.string.transfer_done_banner, type.label, title)
         }
     }
@@ -127,16 +167,16 @@ class TransferManager(
         if (paths.isEmpty()) return
         val target = File(outputZipPath)
         val task = TransferTask(UUID.randomUUID().toString(), target.name, TransferType.COMPRESS, FileCategory.ARCHIVE)
-        launchTracked(task, { setOfNotNull(target.parent) }) { local, _ ->
-            AppStrings.get(R.string.transfer_compressed_banner, local.compress(paths, target).name)
+        launchTracked(task, { setOfNotNull(target.parent) }) { tracker ->
+            AppStrings.get(R.string.transfer_compressed_banner, tracker.local.compress(paths, target).name)
         }
     }
 
     fun extract(zipPath: String, destinationDir: String) {
         val zip = File(zipPath)
         val task = TransferTask(UUID.randomUUID().toString(), zip.name, TransferType.EXTRACT, FileCategory.ARCHIVE)
-        launchTracked(task, { setOfNotNull(File(destinationDir).parent) }) { local, _ ->
-            AppStrings.get(R.string.transfer_extracted_banner, local.extract(zip, File(destinationDir)).name)
+        launchTracked(task, { setOfNotNull(File(destinationDir).parent) }) { tracker ->
+            AppStrings.get(R.string.transfer_extracted_banner, tracker.local.extract(zip, File(destinationDir)).name)
         }
     }
 
@@ -151,13 +191,13 @@ class TransferManager(
         runner: suspend (File, (Long) -> Unit, () -> Boolean) -> Result<File>,
     ) {
         val task = TransferTask(UUID.randomUUID().toString(), title, TransferType.DOWNLOAD, category, totalBytes = totalBytes)
-        launchTracked(task, { if (silentBanner) emptySet() else setOfNotNull(destFile.parent) }) { _, progress ->
+        launchTracked(task, { if (silentBanner) emptySet() else setOfNotNull(destFile.parent) }) { tracker ->
             val file = if (cache != null) {
                 cache.load(destFile, totalBytes) { temp ->
-                    runner(temp, progress) { !isActiveJob(task.id) }.getOrThrow()
+                    runner(temp, tracker.bytes) { !isActiveJob(task.id) }.getOrThrow()
                 }
             } else StagedOutput(destFile).use { stage ->
-                runner(stage.file, progress) { !isActiveJob(task.id) }.getOrThrow()
+                runner(stage.file, tracker.bytes) { !isActiveJob(task.id) }.getOrThrow()
                 currentCoroutineContext().ensureActive()
                 check(totalBytes <= 0 || stage.file.length() == totalBytes) { AppStrings.get(R.string.err_file_size_mismatch) }
                 stage.publish()
@@ -184,13 +224,8 @@ class TransferManager(
             category = FileCategory.FOLDER,
             totalBytes = 0L,
         )
-        launchTracked(task, { setOfNotNull(destDir.parent) }) { _, progress ->
-            val onTotal: (Long) -> Unit = { total ->
-                _tasks.update { list ->
-                    list.map { if (it.id == task.id) it.copy(totalBytes = maxOf(it.totalBytes, total)) else it }
-                }
-            }
-            val count = runner(destDir, onTotal, progress) { !isActiveJob(task.id) }
+        launchTracked(task, { setOfNotNull(destDir.parent) }) { tracker ->
+            val count = runner(destDir, tracker.total, tracker.bytes) { !isActiveJob(task.id) }
             if (count == 0) {
                 AppStrings.get(R.string.transfer_downloaded_empty_folder, destDir.name)
             } else {

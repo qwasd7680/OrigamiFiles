@@ -29,7 +29,7 @@
     <string name="common_download">Download</string>
     <string name="common_rename">Rename</string>
     <string name="common_copy">Copy</string>
-    <string name="common_move">Move</string>
+    <string name="common_cut">Cut</string>
     <string name="common_paste">Paste</string>
     <string name="common_compress">Compress</string>
     <string name="common_extract">Extract</string>
@@ -98,6 +98,7 @@
     <string name="transfer_move">Move</string>
     <string name="transfer_compress">Compress</string>
     <string name="transfer_extract">Extract</string>
+    <string name="transfer_upload">Upload</string>
     <string name="transfer_download">Download</string>
     <string name="transfer_delete">Delete</string>
     <string name="retention_7_days">7 days</string>
@@ -560,6 +561,7 @@
     <string name="browser_section_folders">Folders (%1$d)</string>
     <string name="browser_section_files">Files (%1$d)</string>
     <string name="browser_new_cd">New</string>
+    <string name="browser_upload_files">Upload files</string>
     <string name="browser_new_folder">New folder</string>
     <string name="browser_new_text">New text file</string>
     <string name="browser_rename_placeholder">Enter new name</string>
@@ -689,7 +691,8 @@
     <string name="banner_root_denied">ROOT not detected or denied</string>
     <string name="banner_clip_copy">Ready to copy %1$d item(s). Open a destination folder and paste.</string>
     <string name="banner_clip_move">Ready to move %1$d item(s). Open a destination folder and paste.</string>
-    <string name="banner_paste_unsupported">Direct paste into archives or remote shares is not supported</string>
+    <string name="banner_paste_unsupported">Cannot paste here. Choose a regular local or remote folder.</string>
+    <string name="err_transfer_depth">Folder nesting exceeds the transfer limit.</string>
     <string name="banner_root_op_done">ROOT operation completed</string>
     <string name="banner_root_op_fail">ROOT operation failed: %1$s</string>
     <string name="banner_invalid_name">Please enter a valid name</string>
