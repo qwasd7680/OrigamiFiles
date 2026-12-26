@@ -257,21 +257,24 @@ internal object OfficeXmlUtils {
 
     private val EXCEL_EPOCH: LocalDate = LocalDate.of(1899, 12, 30)
     private val DATE_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd")
+    private val QUOTED_LITERAL_REGEX = Regex("\"[^\"]*\"")
+    private val BRACKET_SECTION_REGEX = Regex("\\[[^]]*]")
 
     fun isDateNumFmt(numFmtId: Int, formatCode: String?): Boolean {
         if (numFmtId in 14..22 || numFmtId in 27..36 || numFmtId in 45..47 || numFmtId in 50..58) return true
         if (formatCode.isNullOrBlank()) return false
         val stripped = formatCode
-            .replace(Regex("\"[^\"]*\""), "")
-            .replace(Regex("\\[[^]]*]"), "")
+            .replace(QUOTED_LITERAL_REGEX, "")
+            .replace(BRACKET_SECTION_REGEX, "")
             .lowercase(Locale.US)
         return ('y' in stripped || 'm' in stripped || 'd' in stripped) && '0' !in stripped && '#' !in stripped
     }
 
-    fun formatExcelNumber(raw: String, numFmtId: Int = 0, formatCode: String? = null): String {
+    fun formatExcelNumber(raw: String, numFmtId: Int = 0, formatCode: String? = null, knownDate: Boolean? = null): String {
         val value = raw.toDoubleOrNull() ?: return raw
         if (value.isNaN() || value.isInfinite()) return raw
-        if (isDateNumFmt(numFmtId, formatCode) && value in 0.0..100000.0) {
+        val isDate = knownDate ?: isDateNumFmt(numFmtId, formatCode)
+        if (isDate && value in 0.0..100000.0) {
             val days = value.toLong()
             val minutes = ((value - days) * 1440.0).roundToInt()
             val hasTime = numFmtId in 18..22 || numFmtId in 45..47 || formatCode?.contains("h", true) == true

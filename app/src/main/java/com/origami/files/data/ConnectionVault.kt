@@ -23,10 +23,16 @@ internal class ConnectionVault(directory: File) {
     private val record = stringPreferencesKey("connections.v1")
     private val store by lazy { PreferenceDataStoreFactory.create { File(directory, "remote.preferences_pb") } }
 
-    private val key: SecretKey get() = androidKey(ALIAS)
+    @Volatile
+    private var cachedKey: SecretKey? = null
+    private val key: SecretKey
+        get() = cachedKey ?: synchronized(this) {
+            cachedKey ?: androidKey(ALIAS).also { cachedKey = it }
+        }
 
     suspend fun reset() {
         store.edit { it.remove(record) }
+        synchronized(this) { cachedKey = null }
         val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         keys.deleteEntry(ALIAS)
     }

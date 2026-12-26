@@ -285,9 +285,9 @@ object MarkdownHtmlRenderer {
 
         fun nextHeadingId(rawText: String): String {
             val base = rawText.lowercase(Locale.ROOT)
-                .replace(Regex("[^\\p{L}\\p{N}\\s-]"), "")
+                .replace(HEADING_STRIP_REGEX, "")
                 .trim()
-                .replace(Regex("\\s+"), "-")
+                .replace(WHITESPACE_REGEX, "-")
                 .ifEmpty { "section" }
             val count = usedSlugs.getOrDefault(base, 0)
             usedSlugs[base] = count + 1
@@ -298,7 +298,24 @@ object MarkdownHtmlRenderer {
     private val atxHeadingRegex = Regex("^ {0,3}(#{1,6})(?:[ \\t]+(.*?))?(?:[ \\t]+#+)?[ \\t]*$")
     private val setextH1Regex = Regex("^ {0,3}=+\\s*$")
     private val setextH2Regex = Regex("^ {0,3}-+\\s*$")
-    private val thematicBreakRegex = Regex("^ {0,3}(?:(\\*[ \\t]*){3,}|(-[ \\t]*){3,}|(_[ \\t]*){3,})$")
+    private fun isThematicBreak(line: String): Boolean {
+        var i = 0
+        var leading = 0
+        while (i < line.length && line[i] == ' ') { leading++; i++ }
+        if (leading > 3 || i >= line.length) return false
+        val ch = line[i]
+        if (ch != '*' && ch != '-' && ch != '_') return false
+        var count = 0
+        while (i < line.length) {
+            when (line[i]) {
+                ch -> count++
+                ' ', '\t' -> Unit
+                else -> return false
+            }
+            i++
+        }
+        return count >= 3
+    }
     private val orderedListRegex = Regex("^(\\s*)(\\d{1,9})([.)])\\s+(.*)$")
     private val unorderedListRegex = Regex("^(\\s*)([-*+])\\s+(.*)$")
     private val taskPrefixRegex = Regex("^\\[([ xX])]\\s+(.*)$")
@@ -357,7 +374,7 @@ object MarkdownHtmlRenderer {
             }
 
             // 3. Thematic break (--- / *** / ___)
-            if (thematicBreakRegex.matches(line)) {
+            if (isThematicBreak(line)) {
                 out.append("<hr/>")
                 i++
                 continue
@@ -509,14 +526,14 @@ object MarkdownHtmlRenderer {
         val info = trimmed.substring(len).trim()
         // Backtick info strings cannot contain backticks per CommonMark
         if (ch == '`' && info.contains('`')) return null
-        val lang = info.split(Regex("\\s+")).firstOrNull().orEmpty()
+        val lang = info.split(WHITESPACE_REGEX).firstOrNull().orEmpty()
         return Triple(ch, len, lang)
     }
 
     private fun isBlockStart(line: String): Boolean {
         if (parseFenceOpen(line) != null) return true
         if (atxHeadingRegex.matches(line)) return true
-        if (thematicBreakRegex.matches(line)) return true
+        if (isThematicBreak(line)) return true
         val trimmed = line.trimStart()
         if (trimmed.startsWith(">") && (line.length - trimmed.length) <= 3) return true
         if (isListStart(line)) return true
@@ -729,7 +746,7 @@ object MarkdownHtmlRenderer {
         if (cells.isEmpty()) return false
         return cells.all { cell ->
             val c = cell.trim()
-            c.isNotEmpty() && Regex("^:?-{1,}:?$").matches(c)
+            c.isNotEmpty() && TABLE_DELIM_REGEX.matches(c)
         }
     }
 

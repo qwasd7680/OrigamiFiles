@@ -8,7 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -345,8 +345,10 @@ internal fun RubyLyricLineText(
         content = {},
         modifier = modifier
             .semantics { text = AnnotatedString(line.text) }
-            .drawBehind {
-                val plan = planHolder[0] ?: return@drawBehind
+            .drawWithCache {
+                val planMasks = HashMap<PlacedRubyItem, Path>()
+                onDrawBehind {
+                val plan = planHolder[0] ?: return@onDrawBehind
                 val karaokeActive = isActive && line.hasWordTiming
                 val now = if (karaokeActive) positionMs.value else 0L
 
@@ -415,12 +417,15 @@ internal fun RubyLyricLineText(
                             topLeft = Offset(p.slotX + item.mainOffsetX, p.mainTopY),
                         )
                     } else {
-                        // Keep untimed punctuation and gaps visible underneath the animated runs.
+                    // Keep untimed punctuation and gaps visible underneath the animated runs.
                     val origin = Offset(p.slotX + item.mainOffsetX, p.mainTopY)
-                    val mask = Path()
-                    for (run in item.timedRuns) {
-                        val left = origin.x + run.localX
-                        mask.addRect(Rect(left, origin.y, left + run.width, origin.y + run.height))
+                    val mask = planMasks.getOrPut(p) {
+                        Path().apply {
+                            for (run in item.timedRuns) {
+                                val left = origin.x + run.localX
+                                addRect(Rect(left, origin.y, left + run.width, origin.y + run.height))
+                            }
+                        }
                     }
                     clipPath(mask, ClipOp.Difference) {
                         drawText(item.mainLayout, color = inactiveColor, topLeft = origin)
@@ -443,6 +448,7 @@ internal fun RubyLyricLineText(
                         }
                     }
                 }
+            }
             },
     ) { _, constraints ->
         val maxW = constraints.maxWidth.coerceAtLeast(1)

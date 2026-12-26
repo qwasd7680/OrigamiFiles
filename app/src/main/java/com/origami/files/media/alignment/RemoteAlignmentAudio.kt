@@ -132,10 +132,10 @@ internal class RemoteAlignmentAudio internal constructor(
                         return use(PlaybackBlocks(blocks, totalBytes, blockSize), uri)
                     }
                     if (loadedToEnd && streamCapture != null) {
-                        val partials = partialSnapshot()
-                        if (partials.isNotEmpty()) {
-                            val sig = coverageSignature(blocks, partials)
-                            if (sig != lastPartialSignature) {
+                        val sig = streamCapture.partialSignature()
+                        if (sig != lastPartialSignature) {
+                            val partials = partialSnapshot()
+                            if (partials.isNotEmpty()) {
                                 lastPartialSignature = sig
                                 val merged = HashMap<Long, BlockSlice>(blocks.size + partials.size)
                                 merged.putAll(blocks)

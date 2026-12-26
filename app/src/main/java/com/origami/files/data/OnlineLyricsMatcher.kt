@@ -217,45 +217,43 @@ class OnlineLyricsMatcher(context: Context) {
         private val USER_AGENT = "OrigamiFiles/${BuildConfig.VERSION_NAME} (https://github.com/qwasd7680/OrigamiFiles)"
         private const val TRANSLATION_ALIGN_WINDOW_MS = 350L
 
+        private val WHITESPACE_REGEX = Regex("""\s+""")
+
         /**
-         * Aligns translated lyric lines onto original synced lyric lines by nearest timestamp.
+         * O(N + M) two-pointer alignment of translated or romanized lyric lines onto sorted base lines.
          */
-        fun mergeTranslationLines(base: ParsedLyrics, translation: ParsedLyrics): ParsedLyrics {
-            if (!base.isSynced || !translation.isSynced || translation.lines.isEmpty()) return base
-            val transTimed = translation.lines.filter { it.timeMs != null && it.text.isNotBlank() }
-            if (transTimed.isEmpty()) return base
+        private fun mergeByTimestamp(
+            base: ParsedLyrics,
+            secondary: ParsedLyrics,
+            alreadyPresent: (LyricLine) -> Boolean,
+            attach: (LyricLine, String) -> LyricLine,
+        ): ParsedLyrics {
+            if (!base.isSynced || !secondary.isSynced || secondary.lines.isEmpty()) return base
+            val secTimed = secondary.lines.filter { it.timeMs != null && it.text.isNotBlank() }
+                .sortedBy { it.timeMs ?: 0L }
+            if (secTimed.isEmpty()) return base
+            var j = 0
+            val secSize = secTimed.size
             val merged = base.lines.map { line ->
                 val ts = line.timeMs ?: return@map line
-                if (!line.translation.isNullOrBlank()) return@map line
-                val best = transTimed.minByOrNull { abs((it.timeMs ?: 0L) - ts) }
-                if (best != null && abs((best.timeMs ?: 0L) - ts) <= TRANSLATION_ALIGN_WINDOW_MS && best.text != line.text) {
-                    line.copy(translation = best.text)
-                } else {
-                    line
-                }
+                if (alreadyPresent(line)) return@map line
+                while (j + 1 < secSize && (secTimed[j + 1].timeMs ?: 0L) <= ts) j++
+                val cand1 = secTimed[j]
+                val cand2 = if (j + 1 < secSize) secTimed[j + 1] else null
+                val d1 = abs((cand1.timeMs ?: 0L) - ts)
+                val d2 = if (cand2 != null) abs((cand2.timeMs ?: 0L) - ts) else Long.MAX_VALUE
+                val best = if (d2 < d1) cand2!! else cand1
+                val bestDiff = minOf(d1, d2)
+                if (bestDiff <= TRANSLATION_ALIGN_WINDOW_MS && best.text != line.text) attach(line, best.text) else line
             }
             return base.copy(lines = merged)
         }
 
-        /**
-         * Aligns romanized lyric lines (romaji / pinyin / romanization) onto original synced lines.
-         */
-        fun mergeRomanizationLines(base: ParsedLyrics, romanization: ParsedLyrics): ParsedLyrics {
-            if (!base.isSynced || !romanization.isSynced || romanization.lines.isEmpty()) return base
-            val romaTimed = romanization.lines.filter { it.timeMs != null && it.text.isNotBlank() }
-            if (romaTimed.isEmpty()) return base
-            val merged = base.lines.map { line ->
-                val ts = line.timeMs ?: return@map line
-                if (!line.romanization.isNullOrBlank()) return@map line
-                val best = romaTimed.minByOrNull { abs((it.timeMs ?: 0L) - ts) }
-                if (best != null && abs((best.timeMs ?: 0L) - ts) <= TRANSLATION_ALIGN_WINDOW_MS && best.text != line.text) {
-                    line.copy(romanization = best.text)
-                } else {
-                    line
-                }
-            }
-            return base.copy(lines = merged)
-        }
+        fun mergeTranslationLines(base: ParsedLyrics, translation: ParsedLyrics): ParsedLyrics =
+            mergeByTimestamp(base, translation, { !it.translation.isNullOrBlank() }, { l, t -> l.copy(translation = t) })
+
+        fun mergeRomanizationLines(base: ParsedLyrics, romanization: ParsedLyrics): ParsedLyrics =
+            mergeByTimestamp(base, romanization, { !it.romanization.isNullOrBlank() }, { l, r -> l.copy(romanization = r) })
 
         private fun hashKey(raw: String): String {
             val md = MessageDigest.getInstance("SHA-256")

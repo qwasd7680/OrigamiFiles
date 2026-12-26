@@ -116,8 +116,10 @@ object RubyLyricsAligner {
         return alignJapaneseDp(units, normalized)
     }
 
+    private val WHITESPACE_REGEX = Regex("""\s+""")
+
     private fun alignSyllableScript(text: String, rawRoma: String): List<RubySegment>? {
-        val tokens = rawRoma.split(Regex("""\s+""")).filter { it.isNotBlank() }
+        val tokens = rawRoma.split(WHITESPACE_REGEX).filter { it.isNotBlank() }
         if (tokens.isEmpty()) return null
 
         // Count CJK/Hangul characters (ignoring spaces, punctuation, and Latin words)

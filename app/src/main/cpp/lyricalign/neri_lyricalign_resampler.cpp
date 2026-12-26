@@ -69,6 +69,7 @@ Resampler::Resampler(int sourceRate) {
     const int half = (static_cast<int>(std::ceil(kZeroCrossings / cutoff)) + kStep - 1) / kStep * kStep;
     taps_ = 2 * half;
     table_.resize(static_cast<size_t>(phases_) * taps_);
+    const double invBesselBeta = 1.0 / bessel0(kKaiserBeta);
     for (int phase = 0; phase < phases_; ++phase) {
         float* row = table_.data() + static_cast<size_t>(phase) * taps_;
         double sum = 0.0;
@@ -76,13 +77,14 @@ Resampler::Resampler(int sourceRate) {
             const double x = k - (half - 1) - static_cast<double>(phase) / phases_;
             const double edge = x / half;
             const double window = edge * edge < 1.0
-                ? bessel0(kKaiserBeta * std::sqrt(1.0 - edge * edge)) / bessel0(kKaiserBeta)
+                ? bessel0(kKaiserBeta * std::sqrt(1.0 - edge * edge)) * invBesselBeta
                 : 0.0;
             row[k] = static_cast<float>(sinc(cutoff * x) * window);
             sum += row[k];
         }
+        const double invSum = 1.0 / sum;
         for (int k = 0; k < taps_; ++k) {
-            row[k] = static_cast<float>(row[k] / sum);
+            row[k] = static_cast<float>(row[k] * invSum);
         }
     }
     pending_.assign(half - 1, 0.0f);

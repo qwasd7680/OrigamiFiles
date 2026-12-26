@@ -86,16 +86,21 @@ public:
     Likelihoods(const FrameScores& scores, const LineChain& chain, const LineHint* hint, int firstFrame, int frames)
         : chain_(chain), frames_(frames), states_(chain.size()),
           emission_(cells()), forward_(cells()), total_(frames), punctuality_(frames, 1.0) {
+        std::vector<double> symExp(static_cast<std::size_t>(scores.symbols));
+        const double foreignExp = std::exp(-static_cast<double>(kForeignVoiceCost));
         for (int frame = 0; frame < frames_; ++frame) {
             if (hint != nullptr) {
                 punctuality_[frame] = std::exp(-static_cast<double>(hint->cost(firstFrame + frame)));
             }
             const uint16_t* row = scores.row(firstFrame + frame);
             const int best = *std::min_element(row, row + scores.symbols);
+            for (int sym = 0; sym < scores.symbols; ++sym) {
+                symExp[sym] = std::exp(-static_cast<double>(kScoreStep * static_cast<float>(row[sym] - best)));
+            }
+            double* em = emission_.data() + at(frame, 0);
             for (int state = 0; state < states_; ++state) {
                 const int column = chain_.column[state];
-                const float cost = column < 0 ? kForeignVoiceCost : kScoreStep * static_cast<float>(row[column] - best);
-                emission_[at(frame, state)] = std::exp(-static_cast<double>(cost));
+                em[state] = column < 0 ? foreignExp : symExp[column];
             }
         }
     }

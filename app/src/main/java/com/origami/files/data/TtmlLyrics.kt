@@ -62,12 +62,25 @@ internal object TtmlLyrics {
         }
     }
 
+    private val builderFactory: ThreadLocal<javax.xml.parsers.DocumentBuilder> = ThreadLocal.withInitial {
+        DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = false
+            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+        }.newDocumentBuilder().apply {
+            setEntityResolver { _, _ -> InputSource(StringReader("")) }
+            setErrorHandler(DefaultHandler())
+        }
+    }
+
     fun parse(raw: String, label: String): ParsedLyrics {
         val empty = ParsedLyrics(emptyList(), false, label)
         if (forbidden.containsMatchIn(raw)) return empty
         return try {
             // Some sidecars use ttm:role / itunes:key without declaring the prefix.
-            val builder = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = false }.newDocumentBuilder()
+            val builder = requireNotNull(builderFactory.get())
+            builder.reset()
             builder.setEntityResolver { _, _ -> InputSource(StringReader("")) }
             builder.setErrorHandler(DefaultHandler())
             val xml = if (raw.startsWith("<p ", true)) "<tt>$raw</tt>" else raw

@@ -97,31 +97,32 @@ object FileSorter {
      * Arbitrary-length natural string comparator (case-insensitive for text, numeric value for digits).
      * Never overflows on very long digit sequences and guarantees strict total ordering.
      */
-    fun naturalCompare(a: String, b: String): Int {
-        var ia = 0
-        var ib = 0
-        val la = a.length
-        val lb = b.length
+    fun naturalCompare(a: String, b: String): Int =
+        naturalCompareRange(a, 0, a.length, b, 0, b.length)
 
-        while (ia < la && ib < lb) {
+    fun naturalCompareRange(a: String, startA: Int, endA: Int, b: String, startB: Int, endB: Int): Int {
+        var ia = startA
+        var ib = startB
+
+        while (ia < endA && ib < endB) {
             val ca = a[ia]
             val cb = b[ib]
             val da = ca.isDigit()
             val db = cb.isDigit()
 
             if (da && db) {
-                var endA = ia
-                while (endA < la && a[endA].isDigit()) endA++
-                var endB = ib
-                while (endB < lb && b[endB].isDigit()) endB++
+                var runEndA = ia
+                while (runEndA < endA && a[runEndA].isDigit()) runEndA++
+                var runEndB = ib
+                while (runEndB < endB && b[runEndB].isDigit()) runEndB++
 
                 var startSigA = ia
-                while (startSigA < endA && Character.digit(a[startSigA], 10) == 0) startSigA++
+                while (startSigA < runEndA && Character.digit(a[startSigA], 10) == 0) startSigA++
                 var startSigB = ib
-                while (startSigB < endB && Character.digit(b[startSigB], 10) == 0) startSigB++
+                while (startSigB < runEndB && Character.digit(b[startSigB], 10) == 0) startSigB++
 
-                val sigLenA = endA - startSigA
-                val sigLenB = endB - startSigB
+                val sigLenA = runEndA - startSigA
+                val sigLenB = runEndB - startSigB
                 if (sigLenA != sigLenB) return sigLenA.compareTo(sigLenB)
 
                 for (k in 0 until sigLenA) {
@@ -130,12 +131,12 @@ object FileSorter {
                 }
 
                 // Equal numeric value: prefer shorter leading-zero padding first (e.g. "1" before "01")
-                val padLenA = endA - ia
-                val padLenB = endB - ib
+                val padLenA = runEndA - ia
+                val padLenB = runEndB - ib
                 if (padLenA != padLenB) return padLenA.compareTo(padLenB)
 
-                ia = endA
-                ib = endB
+                ia = runEndA
+                ib = runEndB
             } else {
                 // Keep Unicode and ASCII digit runs in one ordering class, even against text.
                 val left = if (da) '0' else ca.lowercaseChar()
@@ -147,25 +148,31 @@ object FileSorter {
             }
         }
 
-        if (la != lb) return la.compareTo(lb)
-        return a.compareTo(b)
+        val lenA = endA - startA
+        val lenB = endB - startB
+        if (lenA != lenB) return lenA.compareTo(lenB)
+        var k = 0
+        while (k < lenA) {
+            val d = a[startA + k].compareTo(b[startB + k])
+            if (d != 0) return d
+            k++
+        }
+        return 0
     }
 
     /**
-     * Compares filenames by base name naturally first, then extension naturally.
-     * Ensures `2.jpg` < `10.jpg`, `1.jpg` < `1.png`, and `page_2.png` < `page_10.png`.
+     * Compares filenames by base name naturally first, then extension naturally (zero allocations).
      */
     fun compareFileNamesNaturally(a: String, b: String): Int {
         val dotA = a.lastIndexOf('.')
         val dotB = b.lastIndexOf('.')
-        val baseA = if (dotA > 0) a.substring(0, dotA) else a
-        val baseB = if (dotB > 0) b.substring(0, dotB) else b
-        val extA = if (dotA > 0) a.substring(dotA + 1) else ""
-        val extB = if (dotB > 0) b.substring(dotB + 1) else ""
-
-        val baseCmp = naturalCompare(baseA, baseB)
+        val baseEndA = if (dotA > 0) dotA else a.length
+        val baseEndB = if (dotB > 0) dotB else b.length
+        val baseCmp = naturalCompareRange(a, 0, baseEndA, b, 0, baseEndB)
         if (baseCmp != 0) return baseCmp
-        val extCmp = naturalCompare(extA, extB)
+        val extStartA = if (dotA > 0) dotA + 1 else a.length
+        val extStartB = if (dotB > 0) dotB + 1 else b.length
+        val extCmp = naturalCompareRange(a, extStartA, a.length, b, extStartB, b.length)
         if (extCmp != 0) return extCmp
         return a.compareTo(b)
     }

@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -41,7 +42,7 @@ data class OrigamiColors(
     val colorStyle: ColorStyle,
 )
 
-val LocalAppColors = staticCompositionLocalOf {
+val LocalAppColors = compositionLocalOf {
     val defaultScheme = buildAppColorScheme(DefaultBrandSeedColor, isDark = false, style = ColorStyle.VIVID)
     OrigamiColors(
         status = AppStatusColors.from(defaultScheme, isDark = false, style = ColorStyle.VIVID),

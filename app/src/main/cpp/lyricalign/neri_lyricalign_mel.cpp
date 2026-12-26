@@ -156,11 +156,11 @@ void MelRecorder::window(int index, float* out) const {
     const auto lowest = static_cast<float>(kLowestLogPower + 2.0 * std::log(gain));
     const auto shown = [floor](float logPower) { return (std::max(logPower, floor) + 4.0f) / 4.0f; };
     const int64_t first = static_cast<int64_t>(index) * kCoreMelFrames - kContextMelFrames;
-    for (int t = 0; t < kWindowMelFrames; ++t) {
-        const uint16_t* power = frame(first + t);
-        for (int band = 0; band < kMelBands; ++band) {
-            out[static_cast<size_t>(band) * kWindowMelFrames + t] =
-                power == nullptr ? shown(floor) : shown(lowest + kLogPowerStep * static_cast<float>(power[band]));
+    for (int band = 0; band < kMelBands; ++band) {
+        float* dst = out + static_cast<size_t>(band) * kWindowMelFrames;
+        for (int t = 0; t < kWindowMelFrames; ++t) {
+            const uint16_t* power = frame(first + t);
+            dst[t] = power == nullptr ? shown(floor) : shown(lowest + kLogPowerStep * static_cast<float>(power[band]));
         }
     }
 }

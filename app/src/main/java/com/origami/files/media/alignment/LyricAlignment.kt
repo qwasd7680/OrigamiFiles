@@ -47,20 +47,35 @@ private val AlignedLyricLine.release: Long get() = endMs.last().toLong()
  */
 private fun shiftOnsets(entries: List<LyricLine>, placed: Map<Int, AlignedLyricLine>, offsetMs: Int?): List<Long> {
     val known = placed.mapValues { (index, line) -> line.onset - requireNotNull(entries[index].timeMs) }
+    val sortedKeys = known.keys.sorted().toIntArray()
     return entries.mapIndexed { index, entry ->
-        placed[index]?.onset ?: (requireNotNull(entry.timeMs) + lineShift(known, index, offsetMs))
+        placed[index]?.onset ?: (requireNotNull(entry.timeMs) + lineShift(sortedKeys, known, index, offsetMs))
     }
 }
 
-private fun lineShift(known: Map<Int, Long>, index: Int, offsetMs: Int?): Long {
+private fun lineShift(sortedKeys: IntArray, known: Map<Int, Long>, index: Int, offsetMs: Int?): Long {
     val song = (offsetMs ?: return 0L).toLong()
-    val nearby = known.nearest(index, PASSAGE_LINES).sorted()
-    if (nearby.size < PASSAGE_LINES) return song
-    return nearby[PASSAGE_LINES / 2].takeIf { abs(it - song) >= MIN_PASSAGE_GAP_MS } ?: song
+    if (sortedKeys.size < PASSAGE_LINES) return song
+    val ins = sortedKeys.binarySearch(index).let { if (it >= 0) it else -it - 1 }
+    var lo = (ins - 1).coerceAtLeast(0)
+    var hi = ins.coerceAtMost(sortedKeys.lastIndex)
+    val picked = LongArray(PASSAGE_LINES)
+    var count = 0
+    while (count < PASSAGE_LINES && (lo >= 0 || hi < sortedKeys.size)) {
+        val pickLo = when {
+            lo < 0 -> false
+            hi >= sortedKeys.size -> true
+            lo == hi -> true
+            abs(sortedKeys[lo] - index) <= abs(sortedKeys[hi] - index) -> true
+            else -> false
+        }
+        val key = if (pickLo) sortedKeys[lo].also { if (lo == hi) hi++; lo-- } else sortedKeys[hi++]
+        picked[count++] = known.getValue(key)
+    }
+    if (count < PASSAGE_LINES) return song
+    picked.sort()
+    return picked[PASSAGE_LINES / 2].takeIf { abs(it - song) >= MIN_PASSAGE_GAP_MS } ?: song
 }
-
-/** 键离 [index] 最近的几个值 */
-private fun Map<Int, Long>.nearest(index: Int, count: Int): List<Long> = keys.sortedBy { abs(it - index) }.take(count).map(::getValue)
 
 private const val PASSAGE_LINES = 3
 

@@ -50,6 +50,7 @@ struct StateChain {
         int entrance = -1;
     };
     std::vector<Detour> detours;
+    std::vector<int> detourFrom_;
 
     void add(int source, bool previousOptional, int owner) {
         column.push_back(source);
@@ -59,9 +60,14 @@ struct StateChain {
 
     int size() const { return static_cast<int>(column.size()); }
 
-    int detourInto(int state) const {
-        return std::find_if(detours.begin(), detours.end(), [&](const Detour& way) { return way.to == state; })->from;
+    void indexDetours() {
+        detourFrom_.assign(column.size(), -1);
+        for (const auto& way : detours) {
+            detourFrom_[way.to] = way.from;
+        }
     }
+
+    int detourInto(int state) const { return detourFrom_[state]; }
 };
 
 StateChain buildChain(const Lyrics& lyrics, const LineRules& rules, int foreignVoice) {
@@ -115,6 +121,7 @@ StateChain buildChain(const Lyrics& lyrics, const LineRules& rules, int foreignV
             chain.detours.push_back({beforeLine, chain.size() - 1, kMissingLineCost + kMissingSymbolCost * symbols});
         }
     }
+    chain.indexDetours();
     return chain;
 }
 

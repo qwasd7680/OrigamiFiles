@@ -316,6 +316,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (dest != AppDestination.SETTINGS) {
             settings.closeAppearanceScreen()
+            settings.closeLyricTimingScreen()
             settings.closeAboutScreen()
         }
         if (dest == AppDestination.CATEGORIES && prev != dest) {

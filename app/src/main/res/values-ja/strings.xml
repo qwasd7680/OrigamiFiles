@@ -343,7 +343,6 @@
     <string name="cat_font">フォント</string>
     <string name="cat_other">その他</string>
     <string name="home_edit_subtitle">ダッシュボードを編集 · 並べ替えや表示切替</string>
-    <string name="home_free_space">内部ストレージ 空き %1$s</string>
     <string name="home_edit_cards">カードを編集</string>
     <string name="home_sandbox_mode">サンドボックス</string>
     <string name="home_grant_access_hint">タップして全ファイルへのアクセスを許可</string>
@@ -357,8 +356,6 @@
     <string name="home_scan_btn_scanning">スキャン中…</string>
     <string name="home_scan_btn_scan">スキャン</string>
     <string name="home_scan_btn_rescan">再スキャン</string>
-    <string name="home_tap_to_scan">タップして確認・スキャン</string>
-    <string name="home_files_count">%1$d ファイル</string>
     <string name="home_cleanable_apk">クリーンアップ / APK</string>
     <string name="home_toggle_root_title">ROOT フルアクセス</string>
     <string name="home_toggle_root_on">許可済み · / と /data を閲覧可能</string>
@@ -458,8 +455,6 @@
     <string name="appearance_tab_anim">タブ切り替えアニメーション</string>
     <string name="appearance_glass_title">リキッドグラス</string>
     <string name="appearance_list_icons">リストアイコン</string>
-    <string name="appearance_filled_icons_title">カラープレートアイコン</string>
-    <string name="appearance_filled_icons_sub">オフにするとシンプルなアウトラインアイコンを使用</string>
     <string name="list_icon_solid">ソリッド</string>
     <string name="list_icon_soft">ソフト</string>
     <string name="list_icon_linear">ライン</string>
@@ -1061,7 +1056,6 @@
     <string name="video_collapse_less">閉じる</string>
     <string name="video_scrape_btn">メタデータ取得</string>
     <string name="video_scrape_rematch">手動一致</string>
-    <string name="video_scrape_refresh_item">再取得</string>
     <string name="video_scrape_settings_title">動画メタデータ取得</string>
     <string name="video_scrape_settings_sub_off">オフ</string>
     <string name="video_scrape_settings_sub_on">ソース：%1$s</string>
@@ -1280,7 +1274,6 @@
     <string name="apk_toolkit_tr_search_hint">キーまたは文字列を検索…</string>
     <string name="apk_toolkit_tr_only_modified">変更済み (%1$d)</string>
     <string name="apk_toolkit_tr_save">保存して署名 (%1$d)</string>
-    <string name="apk_toolkit_tr_edit_title">文字列を編集</string>
     <string name="apk_toolkit_tr_default_val">デフォルト: %1$s</string>
     <string name="apk_toolkit_tr_revert">元に戻す</string>
     <string name="apk_toolkit_rep_find">検索テキスト</string>
@@ -1295,7 +1288,6 @@
     <string name="apk_toolkit_rep_apply">置換して署名</string>
     <string name="apk_toolkit_rep_preview_summary">%2$d 件の対象で %1$d 箇所一致</string>
     <string name="apk_toolkit_rep_no_matches">一致するテキストはありません</string>
-    <string name="apk_toolkit_result_title">処理完了</string>
     <string name="apk_toolkit_result_size_delta">%1$s → %2$s（%3$s）</string>
     <string name="apk_toolkit_result_locate">場所を開く</string>
     <string name="apk_toolkit_stat_opt">ABI %1$d 件・メタデータ %2$d 件を削除</string>
@@ -1328,7 +1320,6 @@
     <string name="apk_visibility_unknown">未インストールまたは非表示</string>
     <string name="timing_installing">取得中</string>
     <string name="timing_analyzing">同期中</string>
-    <string name="timing_aligned">同期済み</string>
     <string name="timing_unsupported">非対応</string>
     <string name="timing_failed">同期失敗</string>
     <string name="timing_title">歌詞の自動同期</string>

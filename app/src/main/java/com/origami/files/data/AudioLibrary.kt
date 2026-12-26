@@ -12,58 +12,67 @@ data class AudioLibrary(
     val lyricFiles: List<FileItem>,
     val coverFiles: List<FileItem>,
 ) {
+    private val lyricsByDir: Map<String?, List<Pair<FileItem, String>>> by lazy {
+        lyricFiles.groupBy { it.parentKey() }.mapValues { (_, list) ->
+            list.map { it to it.name.substringBeforeLast('.') }
+        }
+    }
+    private val coversByDir: Map<String?, List<Pair<FileItem, String>>> by lazy {
+        coverFiles.groupBy { it.parentKey() }.mapValues { (_, list) ->
+            list.map { it to it.name.substringBeforeLast('.') }
+        }
+    }
+    private val trackStemsByDir: Map<String?, List<String>> by lazy {
+        tracks.groupBy { it.parentKey() }.mapValues { (_, list) ->
+            list.map { it.name.substringBeforeLast('.') }
+        }
+    }
+
     fun lyricsFor(track: FileItem): FileItem? {
         val stem = track.name.substringBeforeLast('.')
         val trackDir = track.parentKey()
-        val matched = lyricFiles.filter { lrc ->
-            if (lrc.parentKey() != trackDir) return@filter false
-            val base = lrc.name.substringBeforeLast('.')
+        val dirLyrics = lyricsByDir[trackDir] ?: return null
+        val dirTrackStems = trackStemsByDir[trackDir].orEmpty()
+        val matched = dirLyrics.filter { (_, base) ->
             if (!base.startsWith(stem, ignoreCase = true)) return@filter false
-            val suffix = base.drop(stem.length)
-            suffix.isEmpty() || (
-                suffix.first() in "._- " &&
-                    suffix.getOrNull(1)?.isDigit() != true &&
-                    tracks.none { other ->
-                        other.parentKey() == trackDir &&
-                            other.name.substringBeforeLast('.').let { otherStem ->
-                                otherStem.length > stem.length && base.startsWith(otherStem, ignoreCase = true)
-                            }
+            val suffixLen = base.length - stem.length
+            suffixLen == 0 || (
+                base[stem.length] in "._- " &&
+                    base.getOrNull(stem.length + 1)?.isDigit() != true &&
+                    dirTrackStems.none { otherStem ->
+                        otherStem.length > stem.length && base.startsWith(otherStem, ignoreCase = true)
                     }
                 )
         }
         if (matched.isEmpty()) return null
-        return matched.sortedWith(
-            compareBy<FileItem>(
-                {
-                    when (it.extension.lowercase()) {
+        return matched.minWith(
+            compareBy<Pair<FileItem, String>>(
+                { (f, _) ->
+                    when (f.extension.lowercase()) {
                         "ttml" -> 0
                         "yrc" -> 1
                         "lrc" -> 2
                         else -> 3
                     }
                 },
-                { if (it.name.substringBeforeLast('.').equals(stem, ignoreCase = true)) 0 else 1 },
-                { it.name.length },
+                { (_, base) -> if (base.equals(stem, ignoreCase = true)) 0 else 1 },
+                { (f, _) -> f.name.length },
             ),
-        ).first()
+        ).first
     }
 
     fun coverFor(track: FileItem): FileItem? {
         val trackDir = track.parentKey()
-        val dirCovers = coverFiles.filter { it.parentKey() == trackDir }
-        if (dirCovers.isEmpty()) return null
+        val dirCovers = coversByDir[trackDir] ?: return null
         val stem = track.name.substringBeforeLast('.')
 
         // Priority 1: Exact track-matched image (e.g. SongName.jpg / SongName.png)
-        dirCovers.firstOrNull {
-            it.name.substringBeforeLast('.').equals(stem, ignoreCase = true)
-        }?.let { return it }
+        dirCovers.firstOrNull { (_, base) -> base.equals(stem, ignoreCase = true) }?.first?.let { return it }
 
         // Priority 2: Standard folder album cover names
         val rankedCover = dirCovers
-            .mapNotNull { file ->
-                val base = file.name.substringBeforeLast('.').lowercase()
-                val rank = STANDARD_COVER_NAMES.indexOf(base)
+            .mapNotNull { (file, base) ->
+                val rank = STANDARD_COVER_NAMES.indexOf(base.lowercase())
                 if (rank >= 0) rank to file else null
             }
             .minByOrNull { it.first }
@@ -71,7 +80,7 @@ data class AudioLibrary(
         if (rankedCover != null) return rankedCover
 
         // Priority 3: Folder contains a single image (common in ripped album directories)
-        if (dirCovers.size == 1) return dirCovers.first()
+        if (dirCovers.size == 1) return dirCovers.first().first
         return null
     }
 

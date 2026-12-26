@@ -20,6 +20,7 @@ internal object XlsxParser {
     private data class CellStyleInfo(
         val numFmtId: Int = 0,
         val formatCode: String? = null,
+        val isDate: Boolean = false,
         val bold: Boolean = false,
         val textColorArgb: Int? = null,
         val fillColorArgb: Int? = null,
@@ -56,8 +57,7 @@ internal object XlsxParser {
                 val rid = sheetEl.relAttr("id") ?: sheetEl.attr("id")
                 val target = rid?.let { rels[it]?.first } ?: "worksheets/sheet${idx + 1}.xml"
                 val sheetPath = OfficeXmlUtils.resolveRelativePath("xl", target)
-                val sheetDoc = OfficeXmlUtils.parseXmlEntry(zip, sheetPath) ?: continue
-                sheets.add(parseWorksheet(name, sheetDoc.documentElement, sharedStrings, styles))
+                parseWorksheetStreaming(zip, sheetPath, name, sharedStrings, styles)?.let(sheets::add)
             }
 
             if (sheets.isEmpty()) {
@@ -156,9 +156,11 @@ internal object XlsxParser {
             val fillIdx = xf.attr("fillId")?.toIntOrNull() ?: -1
             val font = fonts.getOrNull(fontIdx)
             val fill = fills.getOrNull(fillIdx)
+            val formatCode = customFormats[numFmtId]
             CellStyleInfo(
                 numFmtId = numFmtId,
-                formatCode = customFormats[numFmtId],
+                formatCode = formatCode,
+                isDate = OfficeXmlUtils.isDateNumFmt(numFmtId, formatCode),
                 bold = font?.first ?: false,
                 textColorArgb = font?.second,
                 fillColorArgb = fill,
@@ -166,143 +168,198 @@ internal object XlsxParser {
         }
     }
 
-    private fun parseWorksheet(
+    private class StopParsingException : org.xml.sax.SAXException()
+
+    private fun parseWorksheetStreaming(
+        zip: ZipFile,
+        entryPath: String,
         name: String,
-        root: Element,
         sharedStrings: List<String>,
         styles: List<CellStyleInfo>,
-    ): SheetData {
+    ): SheetData? {
+        val entry = zip.getEntry(entryPath) ?: zip.entries().asSequence()
+            .firstOrNull { it.name.equals(entryPath, ignoreCase = true) } ?: return null
         val sparseRows = linkedMapOf<Int, MutableMap<Int, SheetCell>>()
+        val widthByCol = mutableMapOf<Int, Float>()
+        val mergedCells = mutableListOf<MergedCellRange>()
         var maxCol = 0
         var maxRow = 0
         var truncated = false
 
-        val colsEl = root.firstChildElement("cols")
-        val widthByCol = mutableMapOf<Int, Float>()
-        colsEl?.childElements("col")?.forEach { colEl ->
-            val first = colEl.attr("min")?.toIntOrNull() ?: 1
-            if (first !in 1..MAX_SHEET_COLS) return@forEach
-            val minC = first - 1
-            val maxC = (colEl.attr("max")?.toIntOrNull() ?: first).coerceIn(0, MAX_SHEET_COLS) - 1
-            val widthChars = colEl.attr("width")?.toFloatOrNull() ?: return@forEach
-            val widthDp = (widthChars * 8.2f + 16f).coerceIn(56f, 260f)
-            for (c in minC..minOf(maxC, MAX_SHEET_COLS - 1)) {
-                widthByCol[c] = widthDp
-            }
+        val factory = javax.xml.parsers.SAXParserFactory.newInstance().apply {
+            isNamespaceAware = false
+            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+            runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
         }
-
-        val sheetDataEl = root.firstChildElement("sheetData")
-        val rowElements = sheetDataEl?.childElements("row").orEmpty()
-        for ((fallbackRowIdx, rowEl) in rowElements.withIndex()) {
-            val rowIdx = (rowEl.attr("r")?.toIntOrNull()?.minus(1)) ?: fallbackRowIdx
-            if (rowIdx !in 0 until MAX_SHEET_ROWS) {
-                truncated = true
-                break
-            }
-            val rowMap = sparseRows.getOrPut(rowIdx) { mutableMapOf() }
+        val handler = object : org.xml.sax.helpers.DefaultHandler() {
+            var inRow = false
+            var skipRow = false
+            var rowIdx = -1
+            var nextRowFallback = 0
+            var rowMap: MutableMap<Int, SheetCell>? = null
+            var inCell = false
             var fallbackCol = 0
-            for (cellEl in rowEl.childElements("c")) {
-                val ref = cellEl.attr("r")
-                val parsedRef = ref?.let(OfficeXmlUtils::parseCellRef)
-                val colIdx = parsedRef?.second ?: fallbackCol
-                fallbackCol = colIdx + 1
-                if (colIdx >= MAX_SHEET_COLS) {
-                    truncated = true
-                    continue
-                }
-                val cellType = cellEl.attr("t") ?: ""
-                val styleIdx = cellEl.attr("s")?.toIntOrNull() ?: -1
-                val style = styles.getOrNull(styleIdx)
-                val formula = cellEl.firstChildElement("f")?.textContent?.takeIf { it.isNotBlank() }?.let { "=$it" }
-                val rawValue = cellEl.firstChildElement("v")?.textContent ?: ""
+            var colIdx = 0
+            var cellType = ""
+            var styleIdx = -1
+            var capture: StringBuilder? = null
+            val formulaBuf = StringBuilder()
+            val valueBuf = StringBuilder()
+            val inlineBuf = StringBuilder()
+            var inFormula = false
+            var inValue = false
+            var inInline = false
+            var inInlineText = false
+            var inPhonetic = false
 
-                var isNumeric = false
-                val text = when (cellType) {
-                    "s" -> {
-                        val sIdx = rawValue.toIntOrNull()
-                        if (sIdx != null && sIdx in sharedStrings.indices) sharedStrings[sIdx] else ""
+            fun local(qName: String): String = qName.substringAfter(':')
+
+            override fun startElement(uri: String?, localName: String?, qName: String, attrs: org.xml.sax.Attributes) {
+                when (local(qName)) {
+                    "col" -> {
+                        val first = attrs.getValue("min")?.toIntOrNull() ?: 1
+                        val widthChars = attrs.getValue("width")?.toFloatOrNull() ?: return
+                        if (first !in 1..MAX_SHEET_COLS) return
+                        val maxC = (attrs.getValue("max")?.toIntOrNull() ?: first).coerceIn(0, MAX_SHEET_COLS) - 1
+                        val widthDp = (widthChars * 8.2f + 16f).coerceIn(56f, 260f)
+                        for (c in (first - 1)..minOf(maxC, MAX_SHEET_COLS - 1)) widthByCol[c] = widthDp
                     }
-                    "inlineStr" -> {
-                        val isEl = cellEl.firstChildElement("is")
-                        isEl?.descendantElements("t")?.joinToString("") { it.textContent ?: "" }.orEmpty()
-                    }
-                    "b" -> if (rawValue == "1" || rawValue.equals("true", true)) "TRUE" else "FALSE"
-                    "str", "e" -> rawValue
-                    else -> {
-                        if (rawValue.isEmpty()) {
-                            formula.orEmpty()
+                    "row" -> {
+                        rowIdx = (attrs.getValue("r")?.toIntOrNull()?.minus(1)) ?: nextRowFallback
+                        nextRowFallback = rowIdx + 1
+                        inRow = true
+                        fallbackCol = 0
+                        if (rowIdx !in 0 until MAX_SHEET_ROWS) {
+                            truncated = true
+                            skipRow = true
+                            rowMap = null
+                            throw StopParsingException()
                         } else {
-                            isNumeric = true
-                            OfficeXmlUtils.formatExcelNumber(
-                                rawValue,
-                                numFmtId = style?.numFmtId ?: 0,
-                                formatCode = style?.formatCode,
+                            skipRow = false
+                            rowMap = sparseRows.getOrPut(rowIdx) { mutableMapOf() }
+                        }
+                    }
+                    "c" -> if (inRow && !skipRow) {
+                        inCell = true
+                        val ref = attrs.getValue("r")
+                        val parsedRef = ref?.let(OfficeXmlUtils::parseCellRef)
+                        colIdx = parsedRef?.second ?: fallbackCol
+                        fallbackCol = colIdx + 1
+                        if (colIdx >= MAX_SHEET_COLS) truncated = true
+                        cellType = attrs.getValue("t") ?: ""
+                        styleIdx = attrs.getValue("s")?.toIntOrNull() ?: -1
+                        formulaBuf.setLength(0)
+                        valueBuf.setLength(0)
+                        inlineBuf.setLength(0)
+                    }
+                    "f" -> if (inCell) { inFormula = true; capture = formulaBuf }
+                    "v" -> if (inCell) { inValue = true; capture = valueBuf }
+                    "is" -> if (inCell) inInline = true
+                    "rPh" -> if (inInline) inPhonetic = true
+                    "t" -> if (inInline && !inPhonetic) { inInlineText = true; capture = inlineBuf }
+                    "mergeCell" -> {
+                        val ref = attrs.getValue("ref") ?: return
+                        val parts = ref.split(":")
+                        if (parts.size != 2) return
+                        val s = OfficeXmlUtils.parseCellRef(parts[0]) ?: return
+                        val e = OfficeXmlUtils.parseCellRef(parts[1]) ?: return
+                        if (minOf(s.first, e.first) < MAX_SHEET_ROWS && minOf(s.second, e.second) < MAX_SHEET_COLS) {
+                            mergedCells.add(
+                                MergedCellRange(
+                                    s.first.coerceAtMost(MAX_SHEET_ROWS - 1), s.second.coerceAtMost(MAX_SHEET_COLS - 1),
+                                    e.first.coerceAtMost(MAX_SHEET_ROWS - 1), e.second.coerceAtMost(MAX_SHEET_COLS - 1),
+                                ),
                             )
                         }
                     }
                 }
+            }
 
-                if (text.isNotEmpty() || style?.fillColorArgb != null || formula != null) {
-                    rowMap[colIdx] = SheetCell(
-                        text = text,
-                        isNumeric = isNumeric && !OfficeXmlUtils.isDateNumFmt(style?.numFmtId ?: 0, style?.formatCode),
-                        bold = style?.bold ?: false,
-                        backgroundArgb = style?.fillColorArgb,
-                        textColorArgb = style?.textColorArgb,
-                        formula = formula,
-                    )
-                    if (colIdx + 1 > maxCol) maxCol = colIdx + 1
-                    if (rowIdx + 1 > maxRow) maxRow = rowIdx + 1
+            override fun characters(ch: CharArray, start: Int, length: Int) {
+                capture?.append(ch, start, length)
+            }
+
+            override fun endElement(uri: String?, localName: String?, qName: String) {
+                when (local(qName)) {
+                    "f" -> { inFormula = false; capture = null }
+                    "v" -> { inValue = false; capture = null }
+                    "t" -> { inInlineText = false; capture = null }
+                    "rPh" -> inPhonetic = false
+                    "is" -> inInline = false
+                    "c" -> if (inCell) {
+                        inCell = false
+                        if (colIdx < MAX_SHEET_COLS) {
+                            val style = styles.getOrNull(styleIdx)
+                            val formula = if (formulaBuf.isNotBlank()) "=$formulaBuf" else null
+                            val rawValue = valueBuf.toString()
+                            var isNumeric = false
+                            val text = when (cellType) {
+                                "s" -> {
+                                    val sIdx = rawValue.toIntOrNull()
+                                    if (sIdx != null && sIdx in sharedStrings.indices) sharedStrings[sIdx] else ""
+                                }
+                                "inlineStr" -> inlineBuf.toString()
+                                "b" -> if (rawValue == "1" || rawValue.equals("true", true)) "TRUE" else "FALSE"
+                                "str", "e" -> rawValue
+                                else -> if (rawValue.isEmpty()) formula.orEmpty() else {
+                                    isNumeric = true
+                                    OfficeXmlUtils.formatExcelNumber(
+                                        rawValue,
+                                        numFmtId = style?.numFmtId ?: 0,
+                                        formatCode = style?.formatCode,
+                                        knownDate = style?.isDate ?: false,
+                                    )
+                                }
+                            }
+                            if (text.isNotEmpty() || style?.fillColorArgb != null || formula != null) {
+                                rowMap?.put(
+                                    colIdx,
+                                    SheetCell(
+                                        text = text,
+                                        isNumeric = isNumeric && !(style?.isDate ?: false),
+                                        bold = style?.bold ?: false,
+                                        backgroundArgb = style?.fillColorArgb,
+                                        textColorArgb = style?.textColorArgb,
+                                        formula = formula,
+                                    ),
+                                )
+                                if (colIdx + 1 > maxCol) maxCol = colIdx + 1
+                                if (rowIdx + 1 > maxRow) maxRow = rowIdx + 1
+                            }
+                        }
+                    }
+                    "row" -> { inRow = false; skipRow = false; rowMap = null }
                 }
             }
         }
-
-        val mergedCells = root.firstChildElement("mergeCells")?.childElements("mergeCell")?.mapNotNull { el ->
-            val ref = el.attr("ref") ?: return@mapNotNull null
-            val parts = ref.split(":")
-            if (parts.size != 2) return@mapNotNull null
-            val s = OfficeXmlUtils.parseCellRef(parts[0]) ?: return@mapNotNull null
-            val e = OfficeXmlUtils.parseCellRef(parts[1]) ?: return@mapNotNull null
-            if (minOf(s.first, e.first) >= MAX_SHEET_ROWS || minOf(s.second, e.second) >= MAX_SHEET_COLS) return@mapNotNull null
-            MergedCellRange(
-                s.first.coerceAtMost(MAX_SHEET_ROWS - 1), s.second.coerceAtMost(MAX_SHEET_COLS - 1),
-                e.first.coerceAtMost(MAX_SHEET_ROWS - 1), e.second.coerceAtMost(MAX_SHEET_COLS - 1),
-            )
-        }.orEmpty()
+        try {
+            zip.getInputStream(entry).buffered(32 * 1024).use { stream ->
+                factory.newSAXParser().parse(stream, handler)
+            }
+        } catch (_: StopParsingException) {
+            // Reached MAX_SHEET_ROWS cleanly; skip rest of huge sheet immediately!
+        }
 
         val finalRowCount = maxRow.coerceAtMost(MAX_SHEET_ROWS)
         val finalColCount = maxCol.coerceAtLeast(1).coerceAtMost(MAX_SHEET_COLS)
         val emptyCell = SheetCell("")
         val denseRows = (0 until finalRowCount).map { r ->
-            val rowMap = sparseRows[r]
-            if (rowMap == null) {
-                List(finalColCount) { emptyCell }
-            } else {
-                List(finalColCount) { c -> rowMap[c] ?: emptyCell }
-            }
+            val rm = sparseRows[r]
+            if (rm == null) List(finalColCount) { emptyCell } else List(finalColCount) { c -> rm[c] ?: emptyCell }
         }
-
-        // Compute adaptive default column widths from sample rows if not declared in XML
         val widths = (0 until finalColCount).map { c ->
             widthByCol[c] ?: run {
                 var maxLen = 4
-                val sampleLimit = minOf(denseRows.size, 80)
-                for (r in 0 until sampleLimit) {
+                for (r in 0 until minOf(denseRows.size, 80)) {
                     val len = denseRows[r][c].text.length
                     if (len > maxLen) maxLen = len
                 }
                 (maxLen * 9.5f + 22f).coerceIn(72f, 220f).roundToInt().toFloat()
             }
         }
-
-        return SheetData(
-            name = name,
-            rows = denseRows,
-            columnCount = finalColCount,
-            mergedCells = mergedCells,
-            colWidthsDp = widths,
-            truncated = truncated,
-        )
+        return SheetData(name, denseRows, finalColCount, mergedCells, widths, truncated)
     }
 }
 

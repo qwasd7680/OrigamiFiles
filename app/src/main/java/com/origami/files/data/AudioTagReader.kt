@@ -60,19 +60,39 @@ class ByteArrayByteSource(private val data: ByteArray) : RandomAccessByteSource 
 class LocalFileByteSource(file: File) : RandomAccessByteSource {
     private val raf = RandomAccessFile(file, "r")
     override val length: Long = raf.length()
+    private val buf = ByteArray(64 * 1024)
+    private var bufStart = -1L
+    private var bufLen = 0
 
     override fun readAt(offset: Long, length: Int): ByteArray {
         if (offset < 0L || offset >= this.length || length <= 0) return ByteArray(0)
         val count = minOf(length.toLong(), this.length - offset).toInt()
-        val buf = ByteArray(count)
+        if (count <= buf.size) {
+            if (bufStart < 0L || offset < bufStart || offset + count > bufStart + bufLen) {
+                val load = minOf(buf.size.toLong(), this.length - offset).toInt()
+                raf.seek(offset)
+                var filled = 0
+                while (filled < load) {
+                    val r = raf.read(buf, filled, load - filled)
+                    if (r <= 0) break
+                    filled += r
+                }
+                bufStart = offset
+                bufLen = filled
+            }
+            val start = (offset - bufStart).toInt()
+            val avail = minOf(count, (bufLen - start).coerceAtLeast(0))
+            return if (avail <= 0) ByteArray(0) else buf.copyOfRange(start, start + avail)
+        }
+        val out = ByteArray(count)
         raf.seek(offset)
         var filled = 0
         while (filled < count) {
-            val r = raf.read(buf, filled, count - filled)
+            val r = raf.read(out, filled, count - filled)
             if (r <= 0) break
             filled += r
         }
-        return if (filled == count) buf else buf.copyOf(filled)
+        return if (filled == count) out else out.copyOf(filled)
     }
 
     override fun close() {
@@ -89,6 +109,10 @@ class RemoteRandomAccessByteSource(
     private var handle: RemoteRandomAccessHandle? = null
     private var resolvedLength = knownLength
     private var probedLength = false
+    private val cacheBuf = ByteArray(64 * 1024)
+    private var cacheStart = -1L
+    private var cacheLen = 0
+
     override val length: Long
         get() {
             if (resolvedLength <= 0L && !probedLength) {
@@ -104,23 +128,34 @@ class RemoteRandomAccessByteSource(
             .also { handle = it }
     }
 
+    private fun readDirect(offset: Long, dest: ByteArray, length: Int): Int {
+        var filled = 0
+        val h = ensureHandle()
+        while (filled < length) {
+            val r = h.readAt(offset + filled, dest, filled, length - filled)
+            if (r <= 0) break
+            filled += r
+        }
+        return filled
+    }
+
     override fun readAt(offset: Long, length: Int): ByteArray {
         if (offset < 0L || length <= 0) return ByteArray(0)
         val total = this.length
         if (total > 0L && offset >= total) return ByteArray(0)
-        val clamped = if (total > 0L) {
-            minOf(length.toLong(), total - offset).toInt()
-        } else {
-            length
+        val clamped = if (total > 0L) minOf(length.toLong(), total - offset).toInt() else length
+        if (clamped <= cacheBuf.size) {
+            if (cacheStart < 0L || offset < cacheStart || offset + clamped > cacheStart + cacheLen) {
+                val load = if (total > 0L) minOf(cacheBuf.size.toLong(), total - offset).toInt() else cacheBuf.size
+                cacheLen = readDirect(offset, cacheBuf, load)
+                cacheStart = offset
+            }
+            val start = (offset - cacheStart).toInt()
+            val avail = minOf(clamped, (cacheLen - start).coerceAtLeast(0))
+            return if (avail <= 0) ByteArray(0) else cacheBuf.copyOfRange(start, start + avail)
         }
         val buf = ByteArray(clamped)
-        var filled = 0
-        val h = ensureHandle()
-        while (filled < clamped) {
-            val r = h.readAt(offset + filled, buf, filled, clamped - filled)
-            if (r <= 0) break
-            filled += r
-        }
+        val filled = readDirect(offset, buf, clamped)
         return if (filled == clamped) buf else buf.copyOf(filled)
     }
 

@@ -344,7 +344,6 @@
     <string name="cat_font">Fonts</string>
     <string name="cat_other">Other</string>
     <string name="home_edit_subtitle">Edit dashboard · reorder or hide cards</string>
-    <string name="home_free_space">%1$s free of internal storage</string>
     <string name="home_edit_cards">Edit cards</string>
     <string name="home_sandbox_mode">Sandbox mode</string>
     <string name="home_grant_access_hint">Tap to grant All Files Access</string>
@@ -358,8 +357,6 @@
     <string name="home_scan_btn_scanning">Scanning…</string>
     <string name="home_scan_btn_scan">Scan</string>
     <string name="home_scan_btn_rescan">Rescan</string>
-    <string name="home_tap_to_scan">Tap to inspect &amp; scan</string>
-    <string name="home_files_count">%1$d files</string>
     <string name="home_cleanable_apk">Cleanable / APKs</string>
     <string name="home_toggle_root_title">Full ROOT Access</string>
     <string name="home_toggle_root_on">Granted · browse / and /data</string>
@@ -459,8 +456,6 @@
     <string name="appearance_tab_anim">Tab transition</string>
     <string name="appearance_glass_title">Liquid glass</string>
     <string name="appearance_list_icons">List icons</string>
-    <string name="appearance_filled_icons_title">Colored icon plates</string>
-    <string name="appearance_filled_icons_sub">Turn off for clean outlined icons</string>
     <string name="list_icon_solid">Solid</string>
     <string name="list_icon_soft">Soft</string>
     <string name="list_icon_linear">Linear</string>
@@ -1063,7 +1058,6 @@
     <string name="video_collapse_less">Less</string>
     <string name="video_scrape_btn">Scrape metadata</string>
     <string name="video_scrape_rematch">Match</string>
-    <string name="video_scrape_refresh_item">Refresh info</string>
     <string name="video_scrape_settings_title">Video metadata scraping</string>
     <string name="video_scrape_settings_sub_off">Disabled</string>
     <string name="video_scrape_settings_sub_on">Sources: %1$s</string>
@@ -1282,7 +1276,6 @@
     <string name="apk_toolkit_tr_search_hint">Search string key or value…</string>
     <string name="apk_toolkit_tr_only_modified">Modified (%1$d)</string>
     <string name="apk_toolkit_tr_save">Save &amp; Sign (%1$d)</string>
-    <string name="apk_toolkit_tr_edit_title">Edit String</string>
     <string name="apk_toolkit_tr_default_val">Default: %1$s</string>
     <string name="apk_toolkit_tr_revert">Revert</string>
     <string name="apk_toolkit_rep_find">Find text</string>
@@ -1297,7 +1290,6 @@
     <string name="apk_toolkit_rep_apply">Apply &amp; Sign</string>
     <string name="apk_toolkit_rep_preview_summary">%1$d matches across %2$d sources</string>
     <string name="apk_toolkit_rep_no_matches">No matching text found</string>
-    <string name="apk_toolkit_result_title">Completed</string>
     <string name="apk_toolkit_result_size_delta">%1$s → %2$s (%3$s)</string>
     <string name="apk_toolkit_result_locate">Locate</string>
     <string name="apk_toolkit_stat_opt">Removed %1$d ABI files · %2$d metadata entries</string>
@@ -1330,7 +1322,6 @@
     <string name="apk_visibility_unknown">Not installed or not visible</string>
     <string name="timing_installing">Downloading…</string>
     <string name="timing_analyzing">Syncing…</string>
-    <string name="timing_aligned">Synced</string>
     <string name="timing_unsupported">Unsupported</string>
     <string name="timing_failed">Sync failed</string>
     <string name="timing_title">Automatic lyric timing</string>

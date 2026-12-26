@@ -260,10 +260,14 @@ fun AppearanceScreen(
                                     contentAlignment = Alignment.Center,
                                 ) {
                                     if (selected) {
+                                        val checkTint = if (
+                                            com.origami.files.data.AlbumPaletteExtractor.contrastRatio(0xFFFFFFFF.toInt(), preset.toArgb()) >=
+                                            com.origami.files.data.AlbumPaletteExtractor.contrastRatio(0xFF111111.toInt(), preset.toArgb())
+                                        ) Color.White else Color(0xFF111111)
                                         Icon(
                                             Icons.Rounded.Check,
                                             contentDescription = stringResource(R.string.common_selected_short),
-                                            tint = Color.White,
+                                            tint = checkTint,
                                             modifier = Modifier.size(AppSpace.space18),
                                         )
                                     }

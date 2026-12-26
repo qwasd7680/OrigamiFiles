@@ -82,6 +82,12 @@ internal class StreamBlockCapture(
     val observedBytes: Long
         get() = synchronized(lock) { totalObservedNewBytes }
 
+    fun partialSignature(): Long = synchronized(lock) {
+        var partialBytes = 0L
+        for (block in partials.values) partialBytes += block.coveredBytes
+        partials.size.toLong() * 1_000_000_007L + partialBytes * 31L + totalObservedNewBytes
+    }
+
     fun partialSnapshot(): Map<Long, CapturedPartialBlock> = synchronized(lock) {
         if (partials.isEmpty()) return emptyMap()
         val out = HashMap<Long, CapturedPartialBlock>(partials.size)

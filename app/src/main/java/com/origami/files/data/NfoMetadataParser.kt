@@ -230,71 +230,90 @@ object VideoArtworkRef {
 
     private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp")
 
-    fun findSidecarArtwork(
-        group: VideoLibraryGroup,
-        sidecars: List<FileItem>,
-    ): Pair<String?, String?> {
-        val folderSidecars = sidecars.filter { item ->
-            item.extension.lowercase() in IMAGE_EXTS &&
-                (VideoLibraryGrouper.dirKeyFor(item) == group.folderDirKey ||
-                    VideoLibraryGrouper.dirKeyFor(item) == VideoLibraryGrouper.dirKeyFor(group.coverItem))
+    /**
+     * Pre-indexed O(S) sidecar lookup turning O(G * S) per-group scans into O(1) lookups.
+     */
+    class SidecarIndex(sidecars: List<FileItem>) {
+        private val imagesByDir = HashMap<String, MutableList<Pair<FileItem, String>>>()
+        private val nfosByDir = HashMap<String, MutableList<Pair<FileItem, String>>>()
+        private val episodeNfoByDirAndStem = HashMap<Pair<String, String>, FileItem>()
+
+        init {
+            for (item in sidecars) {
+                val ext = item.extension.lowercase()
+                val dir = VideoLibraryGrouper.dirKeyFor(item)
+                val stem = item.name.substringBeforeLast('.').lowercase()
+                when {
+                    ext in IMAGE_EXTS -> imagesByDir.getOrPut(dir) { mutableListOf() }.add(item to stem)
+                    ext == "nfo" -> {
+                        nfosByDir.getOrPut(dir) { mutableListOf() }.add(item to stem)
+                        if (stem != "tvshow") episodeNfoByDirAndStem[dir to stem] = item
+                    }
+                }
+            }
         }
-        if (folderSidecars.isEmpty()) return null to null
 
-        val stem = group.coverItem.name.substringBeforeLast('.').lowercase()
-        val posterPriority = listOf(
-            "$stem-poster", "poster", "folder", "cover", "movie", stem,
-        )
-        val backdropPriority = listOf(
-            "$stem-fanart", "$stem-backdrop", "fanart", "backdrop", "background", "landscape",
-        )
+        private fun collect(map: Map<String, List<Pair<FileItem, String>>>, group: VideoLibraryGroup): List<Pair<FileItem, String>> {
+            val coverDir = VideoLibraryGrouper.dirKeyFor(group.coverItem)
+            val a = map[group.folderDirKey]
+            val b = if (coverDir != group.folderDirKey) map[coverDir] else null
+            return when {
+                a == null -> b.orEmpty()
+                b == null -> a
+                else -> a + b
+            }
+        }
 
-        val posterItem = findFirstByStem(folderSidecars, posterPriority)
-        val backdropItem = findFirstByStem(folderSidecars, backdropPriority)
-        return posterItem?.let(::fromSidecar) to backdropItem?.let(::fromSidecar)
+        private fun findFirst(items: List<Pair<FileItem, String>>, priority: List<String>): FileItem? {
+            for (target in priority) {
+                items.firstOrNull { it.second == target }?.first?.let { return it }
+            }
+            return null
+        }
+
+        fun findSidecarArtwork(group: VideoLibraryGroup): Pair<String?, String?> {
+            val folderSidecars = collect(imagesByDir, group)
+            if (folderSidecars.isEmpty()) return null to null
+            val stem = group.coverItem.name.substringBeforeLast('.').lowercase()
+            val poster = findFirst(folderSidecars, listOf("$stem-poster", "poster", "folder", "cover", "movie", stem))
+            val backdrop = findFirst(folderSidecars, listOf("$stem-fanart", "$stem-backdrop", "fanart", "backdrop", "background", "landscape"))
+            return poster?.let(::fromSidecar) to backdrop?.let(::fromSidecar)
+        }
+
+        fun findGroupNfoFile(group: VideoLibraryGroup): FileItem? {
+            val nfos = collect(nfosByDir, group)
+            if (nfos.isEmpty()) return null
+            val stem = group.coverItem.name.substringBeforeLast('.').lowercase()
+            val priority = if (group.isSeries) listOf("tvshow", stem) else listOf(stem, "movie", "tvshow")
+            return findFirst(nfos, priority)
+        }
+
+        fun findEpisodeNfoFiles(group: VideoLibraryGroup): Map<FileItem, FileItem> {
+            if (!group.isSeries || episodeNfoByDirAndStem.isEmpty()) return emptyMap()
+            val out = linkedMapOf<FileItem, FileItem>()
+            for (video in group.videos) {
+                val key = VideoLibraryGrouper.dirKeyFor(video) to video.name.substringBeforeLast('.').lowercase()
+                episodeNfoByDirAndStem[key]?.let { out[video] = it }
+            }
+            return out
+        }
     }
 
-    fun findGroupNfoFile(
-        group: VideoLibraryGroup,
-        sidecars: List<FileItem>,
-    ): FileItem? {
-        val nfos = sidecars.filter { item ->
-            item.extension.equals("nfo", ignoreCase = true) &&
-                (VideoLibraryGrouper.dirKeyFor(item) == group.folderDirKey ||
-                    VideoLibraryGrouper.dirKeyFor(item) == VideoLibraryGrouper.dirKeyFor(group.coverItem))
-        }
-        if (nfos.isEmpty()) return null
-        val stem = group.coverItem.name.substringBeforeLast('.').lowercase()
-        val priority = if (group.isSeries) {
-            listOf("tvshow", stem)
-        } else {
-            listOf(stem, "movie", "tvshow")
-        }
-        return findFirstByStem(nfos, priority)
-    }
+    fun findSidecarArtwork(group: VideoLibraryGroup, index: SidecarIndex): Pair<String?, String?> =
+        index.findSidecarArtwork(group)
 
-    fun findEpisodeNfoFiles(
-        group: VideoLibraryGroup,
-        sidecars: List<FileItem>,
-    ): Map<FileItem, FileItem> {
-        if (!group.isSeries) return emptyMap()
-        val nfoByDirAndStem = sidecars
-            .filter { it.extension.equals("nfo", ignoreCase = true) && !it.name.equals("tvshow.nfo", ignoreCase = true) }
-            .associateBy { VideoLibraryGrouper.dirKeyFor(it) to it.name.substringBeforeLast('.').lowercase() }
-        if (nfoByDirAndStem.isEmpty()) return emptyMap()
-        val out = linkedMapOf<FileItem, FileItem>()
-        for (video in group.videos) {
-            val key = VideoLibraryGrouper.dirKeyFor(video) to video.name.substringBeforeLast('.').lowercase()
-            nfoByDirAndStem[key]?.let { out[video] = it }
-        }
-        return out
-    }
+    fun findGroupNfoFile(group: VideoLibraryGroup, index: SidecarIndex): FileItem? =
+        index.findGroupNfoFile(group)
 
-    private fun findFirstByStem(items: List<FileItem>, stems: List<String>): FileItem? {
-        for (target in stems) {
-            val found = items.firstOrNull { it.name.substringBeforeLast('.').equals(target, ignoreCase = true) }
-            if (found != null) return found
-        }
-        return null
-    }
+    fun findEpisodeNfoFiles(group: VideoLibraryGroup, index: SidecarIndex): Map<FileItem, FileItem> =
+        index.findEpisodeNfoFiles(group)
+
+    fun findSidecarArtwork(group: VideoLibraryGroup, sidecars: List<FileItem>): Pair<String?, String?> =
+        SidecarIndex(sidecars).findSidecarArtwork(group)
+
+    fun findGroupNfoFile(group: VideoLibraryGroup, sidecars: List<FileItem>): FileItem? =
+        SidecarIndex(sidecars).findGroupNfoFile(group)
+
+    fun findEpisodeNfoFiles(group: VideoLibraryGroup, sidecars: List<FileItem>): Map<FileItem, FileItem> =
+        SidecarIndex(sidecars).findEpisodeNfoFiles(group)
 }

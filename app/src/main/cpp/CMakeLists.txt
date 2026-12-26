@@ -14,4 +14,4 @@ add_library(origami_alignment SHARED
 )
 target_include_directories(origami_alignment PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(origami_alignment PRIVATE cxx_std_17)
-target_compile_options(origami_alignment PRIVATE -O3 -fvisibility=hidden)
+target_compile_options(origami_alignment PRIVATE -O3 -fno-math-errno -fno-trapping-math -fvisibility=hidden -fvisibility-inlines-hidden)
