@@ -24,6 +24,10 @@ class PrebufferHeadCache(private val maxTracks: Int = 3) {
 
     fun get(key: String): ByteArray? = synchronized(lock) { map[key] }
 
+    internal fun peek(key: String): ByteArray? = synchronized(lock) {
+        map.entries.firstOrNull { it.key == key }?.value
+    }
+
     fun put(key: String, bytes: ByteArray) {
         if (bytes.isEmpty()) return
         synchronized(lock) { map[key] = bytes }
@@ -45,6 +49,7 @@ class RemoteMediaDataSource(
     private val sidecars: Map<Uri, FileItem>,
     private val chunkCache: ChunkBlockCache,
     private val prebufferCache: PrebufferHeadCache? = null,
+    private val capture: PlaybackByteCapture? = null,
 ) : BaseDataSource(/* isNetwork = */ true) {
 
     private var currentUri: Uri? = null
@@ -116,6 +121,7 @@ class RemoteMediaDataSource(
             val pOff = currentPosition.toInt()
             val copyLen = minOf(toRead, prefix.size - pOff)
             System.arraycopy(prefix, pOff, buffer, offset, copyLen)
+            if (activeSource === item) capture?.accept(currentPosition, buffer, offset, copyLen)
             currentPosition += copyLen
             if (bytesRemaining != C.LENGTH_UNSET.toLong()) {
                 bytesRemaining -= copyLen.toLong()
@@ -148,6 +154,7 @@ class RemoteMediaDataSource(
         if (read <= 0) {
             return C.RESULT_END_OF_INPUT
         }
+        if (activeSource === item) capture?.accept(currentPosition, buffer, offset, read)
         currentPosition += read
         if (bytesRemaining != C.LENGTH_UNSET.toLong()) {
             bytesRemaining -= read.toLong()
@@ -180,8 +187,9 @@ class RemoteMediaDataSource(
         private val sidecars: Map<Uri, FileItem> = emptyMap(),
         private val chunkCache: ChunkBlockCache = ChunkBlockCache(maxChunks = 8),
         private val prebufferCache: PrebufferHeadCache? = null,
+        private val capture: PlaybackByteCapture? = null,
     ) : DataSource.Factory {
         override fun createDataSource(): DataSource =
-            RemoteMediaDataSource(repository, item, sidecars, chunkCache, prebufferCache)
+            RemoteMediaDataSource(repository, item, sidecars, chunkCache, prebufferCache, capture)
     }
 }

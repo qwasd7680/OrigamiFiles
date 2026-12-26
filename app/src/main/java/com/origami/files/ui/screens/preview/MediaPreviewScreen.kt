@@ -167,6 +167,7 @@ fun MediaPreviewScreen(
     lyricTranslation: String,
     onLyricTranslationChange: (String) -> Unit,
     strictRubyRomanization: Boolean = true,
+    autoLyricTiming: Boolean = false,
     onClose: () -> Unit,
     onOpenExternal: ((FileItem) -> Unit)? = null,
     onAddToPlaylist: ((FileItem) -> Unit)? = null,
@@ -201,8 +202,12 @@ fun MediaPreviewScreen(
         state.positionMs
     }
 
-    val timing = rememberLyricTiming(item, state.resolvedMeta.lyrics, state.durationMs)
-    val sourceLyrics = timing?.lyrics ?: state.resolvedMeta.lyrics
+    val timing = rememberLyricTiming(
+        item, state.resolvedMeta.lyrics, state.durationMs,
+        enabled = autoLyricTiming,
+        remote = audioManager.remoteTiming?.takeIf { it.item == item && state.errorMessage == null },
+    )
+    val sourceLyrics = timing.lyrics
     val locale = LocalConfiguration.current.locales[0]
     val lyrics = remember(sourceLyrics, lyricTranslation, locale) {
         sourceLyrics.withTranslation(lyricTranslation, locale)
@@ -559,7 +564,7 @@ fun MediaPreviewScreen(
                         ) { lyricsExpanded ->
                             if (lyricsExpanded) {
                                 LyricsStageContent(
-                                    timing = timing,
+                                    timingStatusLabel = timing.statusLabel,
                                     bitmap = state.resolvedMeta.artworkBitmap,
                                     title = state.displayTitle,
                                     subtitle = state.displaySubtitle,
@@ -663,7 +668,7 @@ fun MediaPreviewScreen(
                             )
                         } else {
                             LyricsStageContent(
-                                timing = timing,
+                                timingStatusLabel = timing.statusLabel,
                                 bitmap = state.resolvedMeta.artworkBitmap,
                                 title = state.displayTitle,
                                 subtitle = state.displaySubtitle,

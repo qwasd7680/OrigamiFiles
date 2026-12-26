@@ -10,7 +10,7 @@ import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.MediaFormatUtil
 import androidx.media3.decoder.ffmpeg.OfflineFfmpegDecoder
-import java.io.File
+import androidx.media3.datasource.DataSource
 import java.io.IOException
 import java.nio.ByteBuffer
 
@@ -23,8 +23,8 @@ internal class TrackAudioDecoder {
      *
      * 每处理一小段就调用 [mayContinue]，返回 false 时立即停下并返回 null。
      */
-    fun <R> decode(audio: File, consumer: (sampleRate: Int) -> PcmConsumer<R>, mayContinue: () -> Boolean): R? = try {
-        AudioSampleReader(androidx.media3.datasource.FileDataSource(), Uri.fromFile(audio)).use { reader ->
+    fun <R> decode(source: DataSource, uri: Uri, consumer: (sampleRate: Int) -> PcmConsumer<R>, mayContinue: () -> Boolean): R? = try {
+        AudioSampleReader(source, uri).use { reader ->
             val format = reader.readFormat()
             decodeTrack(reader, format, PcmSink(format, consumer), mayContinue)
         }

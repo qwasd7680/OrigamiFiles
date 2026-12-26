@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.FolderShared
 import androidx.compose.material.icons.rounded.FormatListNumbered
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
@@ -81,6 +82,7 @@ fun SettingsScreen(
     onToggleFilterShortAudio: (Boolean) -> Unit = {},
     onToggleOnlineLyrics: (Boolean) -> Unit = {},
     onToggleStrictRubyRomanization: (Boolean) -> Unit = {},
+    onOpenLyricTiming: () -> Unit = {},
     onOpenVideoScrapeSettings: () -> Unit = {},
     onManageMediaFolders: () -> Unit = {},
     onToggleShowHidden: (Boolean) -> Unit,
@@ -311,6 +313,22 @@ fun SettingsScreen(
                         )
                     },
                     onClick = { onToggleStrictRubyRomanization(!preferences.strictRubyRomanization) },
+                )
+                ListRowDivider()
+                PrismListRow(
+                    title = stringResource(R.string.timing_title),
+                    subtitle = stringResource(
+                        if (preferences.autoLyricTiming) R.string.timing_settings_sub_on
+                        else R.string.timing_settings_sub_off,
+                    ),
+                    value = stringResource(
+                        if (preferences.autoLyricTiming) R.string.timing_state_on
+                        else R.string.timing_state_off,
+                    ),
+                    leadingIcon = Icons.Rounded.GraphicEq,
+                    leadingPlateColor = AppAccents.teal,
+                    showChevron = true,
+                    onClick = onOpenLyricTiming,
                 )
                 ListRowDivider()
                 val scrapeCfg = preferences.videoScrapeConfig

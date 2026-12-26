@@ -95,6 +95,7 @@ import dev.chrisbanes.haze.rememberHazeState
 private enum class SettingsSubPage {
     NONE,
     APPEARANCE,
+    LYRIC_TIMING,
     ABOUT,
 }
 
@@ -128,10 +129,12 @@ fun OrigamiApp(
     val activeInsightKind by viewModel.dashboard.activeInsightKind.collectAsStateWithLifecycle()
     val showAppearance by viewModel.settings.showAppearanceScreen.collectAsStateWithLifecycle()
     val showAbout by viewModel.settings.showAboutScreen.collectAsStateWithLifecycle()
+    val showLyricTiming by viewModel.settings.showLyricTimingScreen.collectAsStateWithLifecycle()
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     val playbackHistoryCount by viewModel.settings.playbackHistoryCount.collectAsStateWithLifecycle()
     val settingsSubPage = when {
         showAppearance -> SettingsSubPage.APPEARANCE
+        showLyricTiming -> SettingsSubPage.LYRIC_TIMING
         showAbout -> SettingsSubPage.ABOUT
         else -> SettingsSubPage.NONE
     }
@@ -191,13 +194,14 @@ fun OrigamiApp(
         val hasTopLevelOverlay = activePreview != null || editingSmb.first || playerState.folderPicker.isOpen
 
         BackHandler(
-            enabled = activePreview != null || editingSmb.first || playerState.folderPicker.isOpen || showAppearance || showAbout || destination != AppDestination.HOME || editMode,
+            enabled = activePreview != null || editingSmb.first || playerState.folderPicker.isOpen || showAppearance || showLyricTiming || showAbout || destination != AppDestination.HOME || editMode,
         ) {
             when {
                 activePreview != null -> closeCurrentPreview()
                 editingSmb.first -> viewModel.connections.closeSmbSheet()
                 playerState.folderPicker.isOpen -> viewModel.playerLibrary.closeFolderPicker()
                 showAppearance -> viewModel.settings.closeAppearanceScreen()
+                showLyricTiming -> viewModel.settings.closeLyricTimingScreen()
                 showAbout -> viewModel.settings.closeAboutScreen()
                 playerMode && (destination == AppDestination.FILES || destination == AppDestination.CATEGORIES) -> {
                     viewModel.navigateTo(AppDestination.HOME)
@@ -252,6 +256,14 @@ fun OrigamiApp(
                                     settings = prefs.themeSettings,
                                     onUpdateTheme = viewModel.settings::updateTheme,
                                     onBack = viewModel.settings::closeAppearanceScreen,
+                                    bottomPadding = contentBottomPadding,
+                                )
+                                dest == AppDestination.SETTINGS && subPage == SettingsSubPage.LYRIC_TIMING -> LyricTimingScreen(
+                                    enabled = prefs.autoLyricTiming,
+                                    onToggleEnabled = viewModel.settings::setAutoLyricTiming,
+                                    onOpenUrl = viewModel::openExternalUrl,
+                                    onShowBanner = viewModel::showBanner,
+                                    onBack = viewModel.settings::closeLyricTimingScreen,
                                     bottomPadding = contentBottomPadding,
                                 )
                                 dest == AppDestination.SETTINGS && subPage == SettingsSubPage.ABOUT -> AboutScreen(
@@ -512,6 +524,7 @@ fun OrigamiApp(
                                     onToggleFilterShortAudio = viewModel.settings::setPlayerFilterShortAudio,
                                     onToggleOnlineLyrics = viewModel.settings::setOnlineLyricsEnabled,
                                     onToggleStrictRubyRomanization = viewModel.settings::setStrictRubyRomanization,
+                                    onOpenLyricTiming = viewModel.settings::openLyricTimingScreen,
                                     onOpenVideoScrapeSettings = viewModel.videoMetadata::openSettingsSheet,
                                     onManageMediaFolders = { viewModel.playerLibrary.openFolderPicker(MediaFolderKind.BOTH) },
                                     onToggleShowHidden = viewModel.settings::setShowHiddenFiles,
@@ -664,6 +677,7 @@ fun OrigamiApp(
                                     lyricTranslation = prefs.lyricTranslation,
                                     onLyricTranslationChange = viewModel.settings::setLyricTranslation,
                                     strictRubyRomanization = prefs.strictRubyRomanization,
+                                    autoLyricTiming = prefs.autoLyricTiming,
                                     onClose = closeCurrentPreview,
                                     onOpenExternal = if (!playerMode) {
                                         { audio ->

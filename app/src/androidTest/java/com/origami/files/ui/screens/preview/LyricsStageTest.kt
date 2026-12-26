@@ -2,6 +2,9 @@ package com.origami.files.ui.screens.preview
 
 import com.origami.files.media.PlaybackBridge
 import com.origami.files.media.ActivePlaybackNotification
+import com.origami.files.media.alignment.AlignmentStorageInfo
+import com.origami.files.ui.screens.LyricTimingScreen
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -92,34 +95,56 @@ class LyricsStageTest {
         val audio = File(context.filesDir, "$name.wav")
         val track = FileItem(audio.path, audio.name, false, audio.length(), audio.lastModified())
         val source = LyricsParser.parse(File(context.filesDir, "$name.txt").readText())
-        val prefs = context.getSharedPreferences("lyric_timing", android.content.Context.MODE_PRIVATE)
-        val previous = prefs.getBoolean("auto", false)
-        prefs.edit().putBoolean("auto", false).apply()
-        try {
-            compose.setContent {
-                OrigamiTheme(ThemeSettings()) {
-                    val timing = rememberLyricTiming(track, source, 0L)
-                    LyricsStageContent(
-                        bitmap = null, title = "Test", subtitle = "", lyrics = timing?.lyrics ?: source,
-                        activeLyricIndex = 0, positionMs = remember { mutableLongStateOf(0L) },
-                        colors = colors, hasOnlineLyricOverride = false, translationChoice = "auto",
-                        onTranslationChange = {}, onBackToCover = {}, onSeekTo = {},
-                        onSearchOnlineLyrics = {}, onRestoreLocalLyrics = {}, timing = timing,
-                    )
-                }
+        var timingEnabled by mutableStateOf(false)
+        var latestHasWords = false
+        compose.setContent {
+            OrigamiTheme(ThemeSettings()) {
+                val timing = rememberLyricTiming(track, source, 0L, enabled = timingEnabled)
+                latestHasWords = timing.lyrics.hasWordTiming
+                LyricsStageContent(
+                    bitmap = null, title = "Test", subtitle = "", lyrics = timing.lyrics,
+                    activeLyricIndex = 0, positionMs = remember { mutableLongStateOf(0L) },
+                    colors = colors, hasOnlineLyricOverride = false, translationChoice = "auto",
+                    onTranslationChange = {}, onBackToCover = {}, onSeekTo = {},
+                    onSearchOnlineLyrics = {}, onRestoreLocalLyrics = {},
+                    timingStatusLabel = timing.statusLabel,
+                )
             }
-            fun button(id: Int) = compose.onNodeWithText(context.getString(id))
-            button(R.string.timing_action).performClick()
-            button(R.string.timing_enable).performClick()
-            val success = context.getString(R.string.timing_aligned)
-            compose.waitUntil(20_000) { compose.onAllNodesWithText(success).fetchSemanticsNodes().isNotEmpty() }
-            button(R.string.timing_aligned).performClick()
-            button(R.string.timing_disable).performClick()
-            button(R.string.timing_action).assertExists()
-            button(R.string.timing_aligned).assertDoesNotExist()
-        } finally {
-            prefs.edit().putBoolean("auto", previous).apply()
         }
+        compose.runOnIdle { timingEnabled = true }
+        compose.waitUntil(20_000) { latestHasWords }
+        compose.runOnIdle { timingEnabled = false }
+        compose.runOnIdle { assertTrue(!latestHasWords) }
+    }
+
+    @Test fun lyricTimingSettingsScreenTogglesMasterSwitch() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        var enabled by mutableStateOf(false)
+        val info = AlignmentStorageInfo(
+            supported = true,
+            modelsInstalled = true,
+            installedBytes = 8_661_328L,
+            expectedModelBytes = 8_661_328L,
+            cachedTracks = 3,
+            cacheBytes = 12_288L,
+            activeAbi = "arm64-v8a",
+        )
+        compose.setContent {
+            OrigamiTheme(ThemeSettings()) {
+                LyricTimingScreen(
+                    enabled = enabled,
+                    onToggleEnabled = { enabled = it },
+                    onOpenUrl = {},
+                    onShowBanner = { _, _ -> },
+                    onBack = {},
+                    bottomPadding = PaddingValues(),
+                    storageInfoOverride = info,
+                )
+            }
+        }
+        compose.onNodeWithText(context.getString(R.string.timing_master_switch_title)).performClick()
+        compose.runOnIdle { assertTrue(enabled) }
+        compose.onNodeWithText(context.getString(R.string.timing_pill_ready)).assertExists()
     }
 
     @Test fun consecutiveAutomaticScrollsKeepTheActiveLineAtTheSameHeight() {

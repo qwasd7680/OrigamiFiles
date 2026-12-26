@@ -54,6 +54,7 @@ data class AppPreferences(
     val playerFilterShortAudio: Boolean = true,
     val onlineLyricsEnabled: Boolean = true,
     val strictRubyRomanization: Boolean = true,
+    val autoLyricTiming: Boolean = false,
     val autoCheckUpdates: Boolean = true,
     val lyricTranslation: String = "auto",
     val videoScrapeConfig: VideoScrapeConfig = VideoScrapeConfig(),
@@ -95,6 +96,7 @@ class PreferencesRepository(private val context: Context) {
         val LYRIC_TRANSLATION = stringPreferencesKey("lyric_translation")
         val ONLINE_LYRICS_ENABLED = booleanPreferencesKey("online_lyrics_enabled")
         val STRICT_RUBY_ROMANIZATION = booleanPreferencesKey("strict_ruby_romanization")
+        val AUTO_LYRIC_TIMING = booleanPreferencesKey("auto_lyric_timing")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         val VIDEO_SCRAPE_ENABLED = booleanPreferencesKey("video_scrape_enabled")
         val TMDB_API_KEY = stringPreferencesKey("tmdb_api_key")
@@ -165,6 +167,8 @@ class PreferencesRepository(private val context: Context) {
             lyricTranslation = prefs[Keys.LYRIC_TRANSLATION] ?: "auto",
             onlineLyricsEnabled = prefs[Keys.ONLINE_LYRICS_ENABLED] ?: true,
             strictRubyRomanization = prefs[Keys.STRICT_RUBY_ROMANIZATION] ?: true,
+            autoLyricTiming = prefs[Keys.AUTO_LYRIC_TIMING]
+                ?: context.getSharedPreferences("lyric_timing", Context.MODE_PRIVATE).getBoolean("auto", false),
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
             videoScrapeConfig = VideoScrapeConfig(
                 enabled = prefs[Keys.VIDEO_SCRAPE_ENABLED] ?: true,
@@ -287,6 +291,12 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setStrictRubyRomanization(enabled: Boolean) {
         context.dataStore.edit { it[Keys.STRICT_RUBY_ROMANIZATION] = enabled }
+    }
+
+    suspend fun setAutoLyricTiming(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_LYRIC_TIMING] = enabled }
+        context.getSharedPreferences("lyric_timing", Context.MODE_PRIVATE)
+            .edit().putBoolean("auto", enabled).apply()
     }
 
     suspend fun setAutoCheckUpdates(enabled: Boolean) {

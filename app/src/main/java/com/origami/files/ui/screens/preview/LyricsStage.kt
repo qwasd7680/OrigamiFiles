@@ -179,7 +179,7 @@ internal fun LyricsStageContent(
     onSearchOnlineLyrics: () -> Unit,
     onRestoreLocalLyrics: () -> Unit,
     strictRubyRomanization: Boolean = true,
-    timing: LyricTimingControl? = null,
+    timingStatusLabel: String? = null,
     compactHeader: Boolean = false,
     compactMode: Boolean = false,
 ) {
@@ -259,7 +259,7 @@ internal fun LyricsStageContent(
                         text = listOfNotNull(
                             subtitle.takeIf { it.isNotBlank() },
                             lyrics.sourceLabel.takeIf { it.isNotBlank() },
-                            if (lyrics.hasWordTiming) stringResource(R.string.audio_lyrics_badge_word) else null,
+                            if (lyrics.hasWordTiming) stringResource(R.string.audio_lyrics_badge_word) else timingStatusLabel,
                         ).joinToString(" · "),
                         style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                         color = colors.onSecondary,
@@ -267,7 +267,6 @@ internal fun LyricsStageContent(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (timing != null) LyricTimingButton(timing, colors)
                 Row(
                     modifier = Modifier
                         .clip(AppShapes.Full)
@@ -304,7 +303,7 @@ internal fun LyricsStageContent(
             ) {
                 val landscapeSource = listOfNotNull(
                     lyrics.sourceLabel.takeIf { it.isNotBlank() },
-                    if (lyrics.hasWordTiming) stringResource(R.string.audio_lyrics_badge_word) else null,
+                    if (lyrics.hasWordTiming) stringResource(R.string.audio_lyrics_badge_word) else timingStatusLabel,
                 ).joinToString(" · ")
                 if (landscapeSource.isNotBlank()) {
                     Text(
@@ -316,7 +315,6 @@ internal fun LyricsStageContent(
                         modifier = Modifier.weight(1f),
                     )
                 }
-                if (timing != null) LyricTimingButton(timing, colors)
                 Row(
                     modifier = Modifier
                         .clip(AppShapes.Full)
@@ -554,19 +552,4 @@ internal fun LyricsStageContent(
             }
         }
     }
-}
-
-@Composable
-private fun LyricTimingButton(timing: LyricTimingControl, colors: ImmersivePlayerColors) {
-    Text(
-        text = timing.label,
-        style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-        color = colors.accent,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .clip(AppShapes.Full)
-            .clickable(onClick = timing.onClick)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-    )
 }

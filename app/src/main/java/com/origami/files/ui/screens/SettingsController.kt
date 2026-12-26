@@ -45,8 +45,12 @@ internal class SettingsController(
     private val _showAboutScreen = MutableStateFlow(false)
     val showAboutScreen: StateFlow<Boolean> = _showAboutScreen.asStateFlow()
 
+    private val _showLyricTimingScreen = MutableStateFlow(false)
+    val showLyricTimingScreen: StateFlow<Boolean> = _showLyricTimingScreen.asStateFlow()
+
     fun openAppearanceScreen() {
         _showAboutScreen.value = false
+        _showLyricTimingScreen.value = false
         _showAppearanceScreen.value = true
     }
 
@@ -54,10 +58,19 @@ internal class SettingsController(
 
     fun openAboutScreen() {
         _showAppearanceScreen.value = false
+        _showLyricTimingScreen.value = false
         _showAboutScreen.value = true
     }
 
     fun closeAboutScreen() { _showAboutScreen.value = false }
+
+    fun openLyricTimingScreen() {
+        _showAppearanceScreen.value = false
+        _showAboutScreen.value = false
+        _showLyricTimingScreen.value = true
+    }
+
+    fun closeLyricTimingScreen() { _showLyricTimingScreen.value = false }
     fun moveDashboardCard(id: DashboardCardId, delta: Int) {
         changePreferences { snapshot ->
             val current = snapshot.dashboardOrder.toMutableList()
@@ -218,6 +231,12 @@ internal class SettingsController(
     fun setStrictRubyRomanization(enabled: Boolean) {
         scope.launch {
             preferencesRepository.setStrictRubyRomanization(enabled)
+        }
+    }
+
+    fun setAutoLyricTiming(enabled: Boolean) {
+        scope.launch {
+            preferencesRepository.setAutoLyricTiming(enabled)
         }
     }
 

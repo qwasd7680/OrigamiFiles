@@ -148,6 +148,7 @@ internal fun mediaSource(
     library: VideoLibrary? = null,
     prebufferCache: PrebufferHeadCache? = null,
     chunkCache: ChunkBlockCache? = null,
+    capture: com.origami.files.data.PlaybackByteCapture? = null,
 ): MediaSource {
     val sidecars = library?.subtitlesFor(item).orEmpty().associateBy { it.mediaUri() }
     val configs = sidecars.map { (uri, file) ->
@@ -178,6 +179,7 @@ internal fun mediaSource(
                 sidecars,
                 chunkCache = resolvedChunkCache,
                 prebufferCache = prebufferCache,
+                capture = capture,
             ),
             extractors,
         )

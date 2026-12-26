@@ -31,6 +31,18 @@ class ChunkBlockCache(private val maxChunks: Int = 8) {
         map[key to chunkIndex]
     }
 
+    /** Immutable byte arrays are published only after a read completes. Do not promote
+     * alignment reads in the playback LRU or hold its lock during decoding or disk I/O. */
+    internal fun snapshot(key: String): Map<Long, ByteArray> = synchronized(lock) {
+        buildMap {
+            for ((address, bytes) in map) if (address.first == key) put(address.second, bytes)
+        }
+    }
+
+    internal fun contains(key: String, chunkIndex: Long): Boolean = synchronized(lock) {
+        map.containsKey(key to chunkIndex)
+    }
+
     fun put(key: String, chunkIndex: Long, data: ByteArray) = synchronized(lock) {
         map[key to chunkIndex] = data
     }

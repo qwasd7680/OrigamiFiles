@@ -32,6 +32,9 @@ import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.ResolvedAudioMetadata
 import com.origami.files.data.SmbPathUtils
 import com.origami.files.i18n.AppStrings
+import com.origami.files.media.alignment.MAX_REMOTE_AUDIO_BYTES
+import com.origami.files.media.alignment.OnDeviceAlignment
+import com.origami.files.media.alignment.RemoteAlignmentAudio
 import com.origami.files.ui.screens.preview.codecLabel
 import com.origami.files.ui.screens.preview.mediaSource
 import com.origami.files.ui.screens.preview.newMediaPlayer
@@ -42,6 +45,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -171,10 +176,28 @@ class AudioPlaybackManager(
     // (entries are keyed by "$connId:$normalizedPath:$length" so tracks never collide or wipe the active song).
     private val prebufferHeadCache = PrebufferHeadCache(maxTracks = 5)
     private val audioChunkCache = ChunkBlockCache(maxChunks = 64)
+    @Volatile internal var remoteTiming: RemoteAlignmentAudio? = null
+        private set
     private val metaCacheLock = Any()
     private val metaCache = object : LinkedHashMap<String, ResolvedAudioMetadata>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ResolvedAudioMetadata>?): Boolean =
             size > 8
+    }
+
+    init {
+        scope.launch {
+            preferences
+                .map { it.autoLyricTiming }
+                .distinctUntilChanged()
+                .collect { enabled ->
+                    val timing = remoteTiming ?: return@collect
+                    val cur = _state.value
+                    val dur = cur.durationMs.takeIf { it > 0L } ?: timing.item.durationMs
+                    timing.collecting = enabled &&
+                        (dur == null || dur <= OnDeviceAlignment.MAX_DURATION_MS) &&
+                        !cur.resolvedMeta.lyrics.hasWordTiming
+                }
+        }
     }
 
     private companion object {
@@ -219,9 +242,17 @@ class AudioPlaybackManager(
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                val timing = remoteTiming
+                timing?.ready = playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED
+                if (playbackState == Player.STATE_ENDED) {
+                    timing?.loadedToEnd = true
+                }
                 val buffering = playbackState == Player.STATE_BUFFERING
                 updateBufferingState(buffering, trackGeneration)
                 val rawDur = player.duration
+                if (rawDur > OnDeviceAlignment.MAX_DURATION_MS) {
+                    timing?.collecting = false
+                }
                 _state.update {
                     it.copy(
                         errorMessage = if (playbackState == Player.STATE_READY) null else it.errorMessage,
@@ -237,6 +268,20 @@ class AudioPlaybackManager(
                     }
                 } else if (playbackState == Player.STATE_ENDED && loadedTrackPath != null) {
                     advanceTrack(manual = false)
+                }
+            }
+
+            override fun onIsLoadingChanged(isLoading: Boolean) {
+                val timing = remoteTiming ?: return
+                if (isLoading) {
+                    if (player.playbackState != Player.STATE_ENDED) {
+                        timing.loadedToEnd = false
+                    }
+                } else {
+                    val rawDur = player.duration
+                    if (rawDur > 0L && player.bufferedPosition >= rawDur - 1_000L) {
+                        timing.loadedToEnd = true
+                    }
                 }
             }
 
@@ -495,6 +540,7 @@ class AudioPlaybackManager(
         bufferingIndicatorJob?.cancel()
         bufferingIndicatorJob = null
         stopTickers()
+        remoteTiming = null
         prebufferHeadCache.clear()
         audioChunkCache.clear()
         synchronized(metaCacheLock) { metaCache.clear() }
@@ -548,6 +594,8 @@ class AudioPlaybackManager(
         bufferingIndicatorJob = null
         _lyricsSearchState.value = OnlineLyricsSearchState()
 
+        // The alignment consumer never owns or opens the playback connection.
+        val autoTimingEnabled = preferences.value.autoLyricTiming
         val cachedMeta = synchronized(metaCacheLock) { metaCache[item.path] }
         val initialMeta = cachedMeta ?: ResolvedAudioMetadata(
             title = item.displayMediaTitle,
@@ -558,6 +606,15 @@ class AudioPlaybackManager(
             artworkSourceLabel = null,
             lyrics = ParsedLyrics(emptyList(), isSynced = false),
         )
+        val timing = if (item.isRemoteSmb && item.sizeBytes in 1..MAX_REMOTE_AUDIO_BYTES &&
+            item.smbConnectionId != null && item.smbRelativePath != null) {
+            RemoteAlignmentAudio(item, prebufferHeadCache, audioChunkCache).apply {
+                collecting = autoTimingEnabled &&
+                    (item.durationMs == null || item.durationMs <= OnDeviceAlignment.MAX_DURATION_MS) &&
+                    !initialMeta.lyrics.hasWordTiming
+            }
+        } else null
+        remoteTiming = timing
         _state.update {
             it.copy(
                 currentTrack = item,
@@ -602,6 +659,7 @@ class AudioPlaybackManager(
                 remoteFiles = remoteFiles,
                 prebufferCache = prebufferHeadCache,
                 chunkCache = if (item.isRemoteSmb) audioChunkCache else null,
+                capture = timing?.capture,
             )
             if (savedPosMs != null && savedPosMs >= PlaybackHistoryStore.MIN_SAVE_POSITION_MS) {
                 player.setMediaSource(source, savedPosMs)
@@ -629,6 +687,7 @@ class AudioPlaybackManager(
                 if (gen != trackGeneration) return@launch
                 val merged = loaded.withFallbackArtwork(_state.value.resolvedMeta)
                 if (cachedOnline != null) {
+                    if (cachedOnline.hasWordTiming) remoteTiming?.collecting = false
                     _state.update {
                         it.copy(
                             resolvedMeta = merged.copy(lyrics = cachedOnline),
@@ -636,6 +695,7 @@ class AudioPlaybackManager(
                         )
                     }
                 } else {
+                    if (merged.lyrics.hasWordTiming) remoteTiming?.collecting = false
                     _state.update {
                         it.copy(
                             resolvedMeta = merged,
@@ -651,6 +711,7 @@ class AudioPlaybackManager(
                 val cachedOnline = withContext(Dispatchers.IO) { onlineLyricsMatcher.loadCached(item.path) }
                 if (gen != trackGeneration) return@launch
                 if (cachedOnline != null) {
+                    if (cachedOnline.hasWordTiming) remoteTiming?.collecting = false
                     _state.update {
                         it.copy(
                             resolvedMeta = cachedMeta.copy(lyrics = cachedOnline),
@@ -685,6 +746,7 @@ class AudioPlaybackManager(
             if (gen != trackGeneration) return@launch
             val shouldApply = localLyrics.lines.isEmpty() || matched.isSynced
             if (shouldApply) {
+                if (matched.hasWordTiming) remoteTiming?.collecting = false
                 _state.update { state ->
                     state.copy(
                         resolvedMeta = state.resolvedMeta.copy(lyrics = matched),
@@ -743,6 +805,7 @@ class AudioPlaybackManager(
         val track = _state.value.currentTrack ?: return
         val parsed = candidate.toParsedLyrics()
         if (parsed.lines.isEmpty()) return
+        if (parsed.hasWordTiming) remoteTiming?.collecting = false
         scope.launch(Dispatchers.IO) {
             onlineLyricsMatcher.saveCached(track.path, candidate)
         }

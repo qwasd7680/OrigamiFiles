@@ -9,12 +9,16 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 /** Only offsets and indices are cached. Translations still come from the current source. */
-internal class AlignmentCache(root: File, audio: File, private val lines: List<LyricLine>) {
+internal class AlignmentCache(root: File, audioKey: String, private val lines: List<LyricLine>) {
+    constructor(root: File, audio: File, lines: List<LyricLine>) : this(
+        root, listOf(audio.absolutePath, audio.length(), audio.lastModified()).joinToString("\u0000"), lines
+    )
+
     private val dir = File(root, "lyric-timings")
     private val file: File
 
     init {
-        val identity = listOf("nla-v3-1", audio.absolutePath, audio.length(), audio.lastModified(), lyricFingerprint(lines))
+        val identity = listOf("nla-v3-1", audioKey, lyricFingerprint(lines))
         val hash = MessageDigest.getInstance("SHA-256").digest(identity.joinToString("\u0000").toByteArray())
         file = File(dir, hash.joinToString("") { "%02x".format(it) })
     }
