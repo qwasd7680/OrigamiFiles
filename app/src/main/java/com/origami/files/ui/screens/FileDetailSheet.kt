@@ -64,6 +64,8 @@ import com.origami.files.ui.theme.ElevatedSurfaceTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
 
+private enum class DetailPrompt { RENAME, DELETE }
+
 @Composable
 fun FileDetailSheet(
     item: FileItem,
@@ -81,10 +83,52 @@ fun FileDetailSheet(
     onCopyPath: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-    var showRenameDialog by remember { mutableStateOf(false) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var prompt by remember(item.path) { mutableStateOf<DetailPrompt?>(null) }
+    val scrollState = rememberScrollState()
 
+    // Give just one modal window input focus. Cancelling a prompt restores the same file and scroll position.
+    if (prompt == DetailPrompt.RENAME) {
+        TextInputDialog(
+            title = stringResource(R.string.common_rename),
+            initialValue = item.name,
+            placeholder = stringResource(R.string.browser_rename_placeholder),
+            confirmLabel = stringResource(R.string.common_save),
+            onConfirm = {
+                onRename(it)
+                onDismiss()
+            },
+            onDismiss = { prompt = null },
+        )
+        return
+    }
+
+    if (prompt == DetailPrompt.DELETE) {
+        AlertDialog(
+            onDismissRequest = { prompt = null },
+            shape = AppShapes.Alert,
+            title = { Text(stringResource(R.string.browser_delete_single_title, item.name)) },
+            text = { Text(stringResource(R.string.detail_delete_msg)) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDelete()
+                        onDismiss()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = AppTheme.status.destructive,
+                        contentColor = Color.White,
+                    ),
+                    shape = AppShapes.Full,
+                ) { Text(stringResource(R.string.common_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { prompt = null }) { Text(stringResource(R.string.common_cancel)) }
+            },
+        )
+        return
+    }
+
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -97,7 +141,7 @@ fun FileDetailSheet(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
                     .padding(bottom = AppSpace.space32),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -170,7 +214,10 @@ fun FileDetailSheet(
                         DetailActionButton(
                             icon = Icons.Rounded.Share,
                             label = stringResource(R.string.common_share),
-                            onClick = onShare,
+                            onClick = {
+                                onDismiss()
+                                onShare()
+                            },
                             modifier = Modifier.weight(1f),
                         )
                     } else if (item.isRemoteSmb && onDownloadSmb != null) {
@@ -188,7 +235,7 @@ fun FileDetailSheet(
                         DetailActionButton(
                             icon = Icons.Rounded.DriveFileRenameOutline,
                             label = stringResource(R.string.common_rename),
-                            onClick = { showRenameDialog = true },
+                            onClick = { prompt = DetailPrompt.RENAME },
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -301,53 +348,12 @@ fun FileDetailSheet(
                             title = stringResource(R.string.common_delete),
                             leadingIcon = Icons.Rounded.Delete,
                             titleColor = AppTheme.status.destructive,
-                            onClick = { showDeleteConfirm = true },
+                            onClick = { prompt = DetailPrompt.DELETE },
                         )
                     }
                 }
             }
         }
-    }
-
-    if (showRenameDialog) {
-        TextInputDialog(
-            title = stringResource(R.string.common_rename),
-            initialValue = item.name,
-            placeholder = stringResource(R.string.browser_rename_placeholder),
-            confirmLabel = stringResource(R.string.common_save),
-            onConfirm = {
-                onRename(it)
-                showRenameDialog = false
-                onDismiss()
-            },
-            onDismiss = { showRenameDialog = false },
-        )
-    }
-
-    if (showDeleteConfirm) {
-        AlertDialog(
-            onDismissRequest = { showDeleteConfirm = false },
-            shape = AppShapes.Alert,
-            title = { Text(stringResource(R.string.browser_delete_single_title, item.name)) },
-            text = { Text(stringResource(R.string.detail_delete_msg)) },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        onDelete()
-                        showDeleteConfirm = false
-                        onDismiss()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = AppTheme.status.destructive,
-                        contentColor = Color.White,
-                    ),
-                    shape = AppShapes.Full,
-                ) { Text(stringResource(R.string.common_delete)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) { Text(stringResource(R.string.common_cancel)) }
-            },
-        )
     }
 }
 

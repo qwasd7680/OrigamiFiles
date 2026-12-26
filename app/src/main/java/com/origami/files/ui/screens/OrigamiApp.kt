@@ -85,6 +85,7 @@ import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppTheme
+import com.origami.files.ui.theme.FileCategory
 import com.origami.files.ui.theme.OrigamiTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.TabAnimation
@@ -888,7 +889,18 @@ fun OrigamiApp(
                         item = item,
                         exif = detailExif,
                         mediaMeta = detailMediaMeta,
-                        onPreview = { viewModel.previews.openTextPreview(item) },
+                        onPreview = {
+                            if (item.category != FileCategory.IMAGE) {
+                                viewModel.previews.openTextPreview(item)
+                            } else if (activePreview !is PreviewRequest.Image) {
+                                val siblings = when (destination) {
+                                    AppDestination.CATEGORIES -> categoryFiles
+                                    AppDestination.FILES -> browser.items
+                                    else -> listOf(item)
+                                }
+                                viewModel.previews.openFileItem(item, siblings)
+                            }
+                        },
                         onOpen = {
                             if (item.isDirectory) viewModel.previews.openFileItem(item)
                             else viewModel.previews.openExternally(item)
