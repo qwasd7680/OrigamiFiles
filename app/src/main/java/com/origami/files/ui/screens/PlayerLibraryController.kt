@@ -539,8 +539,13 @@ internal class PlayerLibraryController(
         pickerJob = scope.launch {
             updatePicker { it.copy(isLoading = true, error = null) }
             val result = withContext(Dispatchers.IO) {
-                (if (cur.isRemote) { val cfg = cur.selectedServer!!; remoteFiles[cfg.protocol].listDirectory(cfg, cur.currentRemotePath, false, SortField.NAME, true, true) }
-                else storageRepository.listDirectory(cur.currentLocalPath, false, SortField.NAME, true, true)).map { list -> list.filter { it.isDirectory } }
+                val cfg = cur.selectedServer
+                val listing = if (cur.isRemote && cfg != null) {
+                    remoteFiles[cfg.protocol].listDirectory(cfg, cur.currentRemotePath, false, SortField.NAME, true, true)
+                } else {
+                    storageRepository.listDirectory(cur.currentLocalPath, false, SortField.NAME, true, true)
+                }
+                listing.map { list -> list.filter { it.isDirectory } }
             }
             ensureActive()
             result.onSuccess { dirs -> if (cur.isRemote) cur.selectedServer?.id?.let(::reportRemoteSuccess); updatePicker { it.copy(folders = dirs, isLoading = false, error = null) } }

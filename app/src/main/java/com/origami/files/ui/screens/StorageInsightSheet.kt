@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -66,7 +67,7 @@ fun StorageInsightSheet(
                     }
                 }
                 items.isEmpty() -> EmptyStateView(
-                    icon = if (kind == StorageInsightKind.LARGE_FILES) Icons.Rounded.InsertDriveFile else Icons.Rounded.CleaningServices,
+                    icon = if (kind == StorageInsightKind.LARGE_FILES) Icons.AutoMirrored.Rounded.InsertDriveFile else Icons.Rounded.CleaningServices,
                     title = stringResource(if (kind == StorageInsightKind.LARGE_FILES) R.string.insight_empty_large_title else R.string.insight_empty_clean_title),
                     description = stringResource(if (kind == StorageInsightKind.LARGE_FILES) R.string.insight_empty_large_desc else R.string.insight_empty_clean_desc),
                     actionLabel = stringResource(R.string.home_scan_btn_rescan), onAction = onRescan,

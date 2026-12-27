@@ -1374,4 +1374,9 @@
     <string name="timing_runtime_ready">対応済み</string>
     <string name="timing_attribution_title">モデル出典とライセンス</string>
     <string name="timing_attribution_sub">NeriPlayer NLA v3 by cwuom · CC BY-NC-SA 4.0（非営利目的限定）</string>
+    <string name="apk_toolkit_err_load_keys">署名キーを読み込めません</string>
+    <string name="apk_toolkit_err_inspect">APK の解析に失敗しました</string>
+    <string name="apk_toolkit_err_prepare">APK の準備に失敗しました</string>
+    <string name="apk_toolkit_err_load_key">署名キーの読み込みに失敗しました</string>
+    <string name="apk_toolkit_err_operation_failed">操作に失敗しました</string>
 </resources>

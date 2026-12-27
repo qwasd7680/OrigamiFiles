@@ -28,7 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.origami.files.R
 import com.origami.files.data.*
 import com.origami.files.ui.components.*
-import com.origami.files.ui.components.TextInputDialog as SharedTextInputDialog
+import com.origami.files.ui.components.TextInputDialog
 import com.origami.files.ui.theme.*
 import java.io.File
 
@@ -357,11 +357,11 @@ fun BrowserScreen(
             onDismiss = { quickActionItem = null },
         )
     }
-    renameTarget?.let { t -> SharedTextInputDialog(stringResource(R.string.common_rename), t.name, stringResource(R.string.browser_rename_placeholder), stringResource(R.string.common_save), { onRenameItem(t, it); renameTarget = null }, { renameTarget = null }) }
+    renameTarget?.let { t -> TextInputDialog(stringResource(R.string.common_rename), t.name, stringResource(R.string.browser_rename_placeholder), stringResource(R.string.common_save), { onRenameItem(t, it); renameTarget = null }, { renameTarget = null }) }
     deleteSingleTarget?.let { t -> ConfirmDeleteDialog(stringResource(R.string.browser_delete_single_title, t.name), stringResource(R.string.browser_delete_single_msg), onConfirm = { onDeleteSelected(listOf(t.path)); deleteSingleTarget = null }, onDismiss = { deleteSingleTarget = null }) }
-    if (showNewFolder) SharedTextInputDialog(stringResource(R.string.browser_new_folder), "", stringResource(R.string.browser_new_folder_placeholder), stringResource(R.string.common_create), { onCreateFolder(it); showNewFolder = false }, { showNewFolder = false })
-    if (showNewFile) SharedTextInputDialog(stringResource(R.string.browser_new_text), stringResource(R.string.browser_default_text_name), stringResource(R.string.browser_new_text_placeholder), stringResource(R.string.common_create), { onCreateTextFile(it); showNewFile = false }, { showNewFile = false })
-    if (showCompress) SharedTextInputDialog(stringResource(R.string.browser_compress_title), stringResource(R.string.browser_default_zip_name), stringResource(R.string.browser_compress_placeholder), stringResource(R.string.browser_compress_confirm), { onCompressSelected(state.selectedPaths.toList(), it); showCompress = false }, { showCompress = false })
+    if (showNewFolder) TextInputDialog(stringResource(R.string.browser_new_folder), "", stringResource(R.string.browser_new_folder_placeholder), stringResource(R.string.common_create), { onCreateFolder(it); showNewFolder = false }, { showNewFolder = false })
+    if (showNewFile) TextInputDialog(stringResource(R.string.browser_new_text), stringResource(R.string.browser_default_text_name), stringResource(R.string.browser_new_text_placeholder), stringResource(R.string.common_create), { onCreateTextFile(it); showNewFile = false }, { showNewFile = false })
+    if (showCompress) TextInputDialog(stringResource(R.string.browser_compress_title), stringResource(R.string.browser_default_zip_name), stringResource(R.string.browser_compress_placeholder), stringResource(R.string.browser_compress_confirm), { onCompressSelected(state.selectedPaths.toList(), it); showCompress = false }, { showCompress = false })
     if (showDeleteConfirm) ConfirmDeleteDialog(stringResource(R.string.browser_delete_multi_title, state.selectedPaths.size), stringResource(R.string.browser_delete_multi_msg), onConfirm = { onDeleteSelected(state.selectedPaths.toList()); showDeleteConfirm = false }, onDismiss = { showDeleteConfirm = false })
     if (showManagePinned) {
         val candidate = when {
@@ -384,8 +384,3 @@ private fun ToolbarAction(icon: ImageVector, label: String, tint: Color = AppThe
         Text(label, style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily), color = fg)
     }
 }
-
-/** Forwarding wrapper preserving `com.origami.files.ui.screens.TextInputDialog` signature for sibling files. */
-@Composable
-fun TextInputDialog(title: String, initialValue: String, placeholder: String, confirmLabel: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) =
-    SharedTextInputDialog(title, initialValue, placeholder, confirmLabel, onConfirm, onDismiss)

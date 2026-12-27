@@ -12,6 +12,7 @@ import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
@@ -20,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.origami.files.R
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
+import com.origami.files.data.catchingUnlessCancelled
 import com.origami.files.data.apk.*
 import com.origami.files.ui.components.*
 import com.origami.files.ui.theme.*
@@ -59,6 +61,7 @@ fun ApkToolkitScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val sideMargin = if (AppTheme.spacing.viewMode.isDesktop) AppSpace.space20 else AppTheme.spacing.mobileSideMargin
     val scope = rememberCoroutineScope()
     var loading by remember(item.path) { mutableStateOf(true) }
@@ -75,12 +78,20 @@ fun ApkToolkitScreen(
     var lastOutcome by remember(item.path) { mutableStateOf<Pair<ApkToolkitTool, ApkToolOutcome>?>(null) }
 
     LaunchedEffect(item.path) {
-        loading = true; loadError = null
-        signingProfiles = runCatching { keystoreManager.listProfiles() }.getOrElse { loadError = it.message ?: "Cannot load signing keys"; loading = false; return@LaunchedEffect }
+        loading = true
+        loadError = null
+        signingProfiles = catchingUnlessCancelled { keystoreManager.listProfiles() }.getOrElse {
+            loadError = it.message ?: context.getString(R.string.apk_toolkit_err_load_keys)
+            loading = false
+            return@LaunchedEffect
+        }
         prepareLocalApk().onSuccess { (prepared, targetDir) ->
-            resolvedItem = prepared; outputDir = targetDir
-            ApkResourceToolsEngine.inspectResourceProfile(File(prepared.path)).onSuccess { profile = it }.onFailure { loadError = it.message ?: "Failed to inspect APK" }
-        }.onFailure { loadError = it.message ?: "Failed to prepare APK" }
+            resolvedItem = prepared
+            outputDir = targetDir
+            ApkResourceToolsEngine.inspectResourceProfile(File(prepared.path))
+                .onSuccess { profile = it }
+                .onFailure { loadError = it.message ?: context.getString(R.string.apk_toolkit_err_inspect) }
+        }.onFailure { loadError = it.message ?: context.getString(R.string.apk_toolkit_err_prepare) }
         loading = false
     }
 
@@ -95,10 +106,16 @@ fun ApkToolkitScreen(
         scope.launch {
             try {
                 actionError = null; lastOutcome = null
-                val key = keystoreManager.loadSigningKey(selectedProfileId).getOrElse { actionError = it.message ?: "Failed to load signing key"; return@launch }
+                val key = keystoreManager.loadSigningKey(selectedProfileId).getOrElse {
+                    actionError = it.message ?: context.getString(R.string.apk_toolkit_err_load_key)
+                    return@launch
+                }
                 block(input, ApkSigningAndOptimizeEngine.buildOutputFile(dir, item.name, suffix), key)
-                    .onSuccess { lastOutcome = tool to it; onOutputCreated(it.outputFile) }
-                    .onFailure { actionError = it.message ?: "Operation failed" }
+                    .onSuccess {
+                        lastOutcome = tool to it
+                        onOutputCreated(it.outputFile)
+                    }
+                    .onFailure { actionError = it.message ?: context.getString(R.string.apk_toolkit_err_operation_failed) }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { actionError = e.message }
             finally { running = false }

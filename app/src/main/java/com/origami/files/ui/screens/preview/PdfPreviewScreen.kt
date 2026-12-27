@@ -92,17 +92,19 @@ fun PdfPreviewScreen(
     }
 
     Box(Modifier.fillMaxSize().semantics(false) { isTraversalGroup = true }.pointerInput(Unit) {}.background(currentSurfaceColor(SurfaceLevel.PAGE))) {
+        val currentError = error
+        val currentBitmap = pageBitmap
         when {
-            error != null -> Column(Modifier.align(Alignment.Center).padding(horizontal = AppSpace.space24),
+            currentError != null -> Column(Modifier.align(Alignment.Center).padding(horizontal = AppSpace.space24),
                 Arrangement.spacedBy(AppSpace.space14), Alignment.CenterHorizontally) {
-                EmptyStateView(Icons.Rounded.PictureAsPdf, stringResource(R.string.pdf_err_title), error!!)
+                EmptyStateView(Icons.Rounded.PictureAsPdf, stringResource(R.string.pdf_err_title), currentError)
                 if (onOpenExternal != null && !resolvedItem.isRemoteSmb) Button({ onOpenExternal(resolvedItem) }, shape = AppShapes.Full) {
                     Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.office_open_external_btn))
                 }
             }
-            pageBitmap == null -> LoadingIndicator(Modifier.align(Alignment.Center))
-            else -> Image(pageBitmap!!.asImageBitmap(), stringResource(R.string.pdf_page_cd, pageIndex + 1),
+            currentBitmap == null -> LoadingIndicator(Modifier.align(Alignment.Center))
+            else -> Image(currentBitmap.asImageBitmap(), stringResource(R.string.pdf_page_cd, pageIndex + 1),
                 contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize().padding(vertical = AppSpace.space72, horizontal = AppSpace.space12)
                     .onSizeChanged { viewport = it; offset = Offset.Zero }

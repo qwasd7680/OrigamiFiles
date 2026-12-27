@@ -64,7 +64,9 @@ object DocxHtmlRenderer {
                     block.lineHeightRatio?.let { append("line-height:${fmt(it)};") }
                     val leftTotal = (block.leftIndentPt ?: 0f) + (block.indentLevel * 14f)
                     if (leftTotal > 0f) append("margin-left:${fmt(leftTotal)}pt;")
-                    if (block.listMarker == null && (block.firstLineIndentPt ?: 0f) > 0f) append("text-indent:${fmt(block.firstLineIndentPt!!)}pt;")
+                    block.firstLineIndentPt?.takeIf { block.listMarker == null && it > 0f }?.let {
+                        append("text-indent:${fmt(it)}pt;")
+                    }
                     block.backgroundArgb?.let { adaptCssColor(it, darkMode, true) }?.let { append("background:$it;padding:4pt 6pt;border-radius:3px;") }
                     block.borderLeftColorArgb?.let { adaptCssColor(it, darkMode, false) }?.let { append("border-left:3px solid $it;padding-left:8pt;") }
                     block.borderBottomColorArgb?.let { adaptCssColor(it, darkMode, false) }?.let { append("border-bottom:1px solid $it;padding-bottom:3pt;") }

@@ -54,9 +54,12 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
 
     suspend fun find(file: File, size: Long): File? = withContext(Dispatchers.IO) { lock(file).withLock { lookup(file, size) } }
 
+    private fun pathKey(file: File): String = file.absoluteFile.toPath().normalize().toString()
+
     private fun trackActive(file: File, delta: Int) = synchronized(activeLock) {
-        val next = (activePaths[file.path] ?: 0) + delta
-        if (next <= 0) activePaths.remove(file.path) else activePaths[file.path] = next
+        val key = pathKey(file)
+        val next = (activePaths[key] ?: 0) + delta
+        if (next <= 0) activePaths.remove(key) else activePaths[key] = next
     }
 
     suspend fun load(destination: File, size: Long, protect: File? = null, write: suspend (File) -> Unit): File =
@@ -88,7 +91,7 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
                 try {
                     // A cache hit may have pinned this path since the directory scan.
                     // Check under the same file lock that load() holds while pinning it.
-                    if (synchronized(activeLock) { file.path in activePaths }) continue
+                    if (synchronized(activeLock) { pathKey(file) in activePaths }) continue
                     val len = file.length()
                     if (file.delete()) { total -= len; file.parentFile?.takeIf { it != root }?.delete() }
                 } finally { guard.unlock() }

@@ -1376,4 +1376,9 @@
     <string name="timing_runtime_ready">Supported</string>
     <string name="timing_attribution_title">Model attribution &amp; license</string>
     <string name="timing_attribution_sub">NeriPlayer NLA v3 by cwuom · CC BY-NC-SA 4.0 (noncommercial only)</string>
+    <string name="apk_toolkit_err_load_keys">Cannot load signing keys</string>
+    <string name="apk_toolkit_err_inspect">Failed to inspect APK</string>
+    <string name="apk_toolkit_err_prepare">Failed to prepare APK</string>
+    <string name="apk_toolkit_err_load_key">Failed to load signing key</string>
+    <string name="apk_toolkit_err_operation_failed">Operation failed</string>
 </resources>

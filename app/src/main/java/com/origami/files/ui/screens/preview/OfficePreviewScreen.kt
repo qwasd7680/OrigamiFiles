@@ -85,7 +85,7 @@ fun OfficePreviewScreen(
                         { showSearch = !showSearch; if (!showSearch) searchQuery = "" }, useLiveBlur = false,
                     )
                     is ParsedDocument.Presentation -> GlassCircleButton(
-                        Icons.Rounded.SpeakerNotes,
+                        Icons.AutoMirrored.Rounded.SpeakerNotes,
                         stringResource(if (showNotes) R.string.office_notes_hide else R.string.office_notes_show),
                         { showNotes = !showNotes }, useLiveBlur = false,
                     )

@@ -84,16 +84,19 @@ fun PrismListRow(
     Row(modifier.fillMaxWidth().heightIn(min = spacing.minTouchTarget).then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
         .padding(horizontal = spacing.listInsets.leading, vertical = verticalPad), verticalAlignment = Alignment.CenterVertically) {
         if (leadingIcon != null) {
-            val usePlate = leadingPlateColor != null && iconStyle != ListIconStyle.LINEAR
+            val plateColor = leadingPlateColor
+            val usePlate = plateColor != null && iconStyle != ListIconStyle.LINEAR
             val plateBg = when {
-                !usePlate -> Color.Transparent
-                iconStyle == ListIconStyle.SOLID -> leadingPlateColor!!
-                else -> leadingPlateColor!!.copy(alpha = if (AppTheme.isDark) 0.24f else 0.16f).compositeOver(currentSurfaceColor(SurfaceLevel.CARD))
+                plateColor == null || !usePlate -> Color.Transparent
+                iconStyle == ListIconStyle.SOLID -> plateColor
+                else -> plateColor
+                    .copy(alpha = if (AppTheme.isDark) 0.24f else 0.16f)
+                    .compositeOver(currentSurfaceColor(SurfaceLevel.CARD))
             }
             val iconTint = when {
-                !usePlate -> scheme.onSurfaceVariant
-                iconStyle == ListIconStyle.SOLID -> FileTypeStyle.contrastInkFor(leadingPlateColor!!)
-                else -> leadingPlateColor!!
+                plateColor == null || !usePlate -> scheme.onSurfaceVariant
+                iconStyle == ListIconStyle.SOLID -> FileTypeStyle.contrastInkFor(plateColor)
+                else -> plateColor
             }
             Box(Modifier.size(spacing.listBadgeSize).then(if (usePlate) Modifier.background(plateBg, AppShapes.badge(spacing.listBadgeSize)) else Modifier), contentAlignment = Alignment.Center) {
                 Icon(leadingIcon, null, tint = iconTint, modifier = Modifier.size(if (usePlate) spacing.listBadgeGlyphSize else AppSpace.space22))

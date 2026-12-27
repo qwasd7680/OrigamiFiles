@@ -57,7 +57,8 @@ fun CodeTextPreviewScreen(
             item.isRemoteSmb && (item.smbConnectionId == null || item.smbRelativePath == null) ->
                 Result.failure(IllegalStateException(AppStrings.get(R.string.text_err_remote_expired)))
             item.isRemoteSmb -> {
-                val connId = item.smbConnectionId!!; val relPath = item.smbRelativePath!!
+                val connId = checkNotNull(item.smbConnectionId)
+                val relPath = checkNotNull(item.smbRelativePath)
                 val repo = remoteFiles[item.remoteProtocol ?: RemoteProtocol.SMB]
                 val strict = repo.readTextInMemory(connId, relPath)
                 if (strict.isSuccess || !forcePreview) strict else withContext(Dispatchers.IO) {

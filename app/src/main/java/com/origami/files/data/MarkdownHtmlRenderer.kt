@@ -131,11 +131,19 @@ object MarkdownHtmlRenderer {
         val kept = ArrayList<String>(lines.size)
         var fence: Pair<Char, Int>? = null
         for (line in lines) {
-            if (fence == null) {
-                parseFenceOpen(line)?.let { fence = it.first to it.second; kept.add(line); continue }
+            val activeFence = fence
+            if (activeFence == null) {
+                parseFenceOpen(line)?.let {
+                    fence = it.first to it.second
+                    kept.add(line)
+                    continue
+                }
             } else {
-                if (isFenceClose(line, fence!!.first, fence!!.second)) fence = null
-                kept.add(line); continue
+                if (isFenceClose(line, activeFence.first, activeFence.second)) {
+                    fence = null
+                }
+                kept.add(line)
+                continue
             }
             val m = REF_DEF_REGEX.matchEntire(line)
             if (m != null) {
@@ -161,7 +169,10 @@ object MarkdownHtmlRenderer {
     }
 
     private fun renderBlocks(lines: List<String>, ctx: RenderContext, out: StringBuilder, depth: Int = 0) {
-        if (depth >= MAX_RECURSION_DEPTH) { lines.forEach { out.append("<p>${escapeHtml(it)}</p>") }; return }
+        if (depth >= MAX_RECURSION_DEPTH) {
+            lines.filter(String::isNotBlank).forEach { out.append("<p>${escapeHtml(it)}</p>") }
+            return
+        }
         var i = 0; val n = lines.size
         while (i < n) {
             val line = lines[i]

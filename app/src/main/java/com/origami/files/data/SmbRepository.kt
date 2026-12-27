@@ -509,8 +509,8 @@ class SmbRepository : RemoteFileRepository {
     override suspend fun createTextFile(config: SmbConnectionConfig, parentRelativePath: String, name: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             catchingUnlessCancelled {
-                val clean = name.trim(); require(validLeaf(clean)) { AppStrings.get(R.string.err_invalid_filename) }
-                withFreshShareRetry(config) { share -> openWrite(share, SmbPathUtils.toSmbPath(SmbPathUtils.childPath(parentRelativePath, clean)), SMB2CreateDisposition.FILE_CREATE).use {} }
+                require(validLeaf(name)) { AppStrings.get(R.string.err_invalid_filename) }
+                withFreshShareRetry(config) { share -> openWrite(share, SmbPathUtils.toSmbPath(SmbPathUtils.childPath(parentRelativePath, name)), SMB2CreateDisposition.FILE_CREATE).use {} }
             }
         }
 

@@ -441,8 +441,8 @@ class FtpSftpRepository(context: Context) : RemoteFileRepository {
     }
 
     override suspend fun createTextFile(config: SmbConnectionConfig, parentRelativePath: String, name: String): Result<Unit> = remoteIo {
-        val clean = name.trim(); require(validLeaf(clean)) { AppStrings.get(R.string.err_invalid_filename) }
-        val abs = resolveRemotePath(config, SmbPathUtils.childPath(parentRelativePath, clean))
+        require(validLeaf(name)) { AppStrings.get(R.string.err_invalid_filename) }
+        val abs = resolveRemotePath(config, SmbPathUtils.childPath(parentRelativePath, name))
         when (config.protocol) {
             RemoteProtocol.FTP -> withFtp(config) { ftp -> requireUnusedFtpPath(ftp, abs); ByteArrayInputStream(ByteArray(0)).use { check(ftp.storeFile(abs, it)) { AppStrings.get(R.string.err_mkfile_failed_code, ftp.replyCode) } } }
             RemoteProtocol.SFTP -> withSftpChannel(config) { ch -> requireUnusedSftpPath(ch, abs); ByteArrayInputStream(ByteArray(0)).use { ch.put(it, literalSftpPath(abs)) } }

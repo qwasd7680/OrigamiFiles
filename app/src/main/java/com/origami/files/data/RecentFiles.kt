@@ -12,7 +12,8 @@ internal class RecentFiles(private val limit: Int) {
     fun offer(modified: Long, create: () -> FileItem) {
         if (limit <= 0) return
         if (heap.size == limit) {
-            if (modified <= heap.peek()!!.item.lastModifiedMs) return
+            val oldest = heap.peek()
+            if (oldest != null && modified <= oldest.item.lastModifiedMs) return
             heap.poll()
         }
         heap.add(Entry(create(), sequence++))

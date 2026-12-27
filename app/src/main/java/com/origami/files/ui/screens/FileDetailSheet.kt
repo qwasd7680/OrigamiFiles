@@ -3,6 +3,7 @@ package com.origami.files.ui.screens
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -68,7 +69,7 @@ fun FileDetailSheet(
                     DetailActionButton(Icons.Rounded.FolderOpen, stringResource(R.string.common_open), true, { onDismiss(); onOpen() }, Modifier.weight(1f))
                 } else {
                     DetailActionButton(Icons.Rounded.Description, stringResource(R.string.common_preview), true, { onDismiss(); onPreview() }, Modifier.weight(1f))
-                    DetailActionButton(Icons.Rounded.OpenInNew, stringResource(R.string.common_open), false, { onDismiss(); onOpen() }, Modifier.weight(1f))
+                    DetailActionButton(Icons.AutoMirrored.Rounded.OpenInNew, stringResource(R.string.common_open), false, { onDismiss(); onOpen() }, Modifier.weight(1f))
                 }
                 if (!item.isDirectory && !item.isVirtualZipEntry && !item.isRemoteSmb && !item.isRootProtected) {
                     DetailActionButton(Icons.Rounded.Share, stringResource(R.string.common_share), false, { onDismiss(); onShare() }, Modifier.weight(1f))

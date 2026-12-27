@@ -168,7 +168,7 @@ class OnlineLyricsMatcher(context: Context) {
                 val c2 = secTimed.getOrNull(j + 1)
                 val d1 = abs((c1.timeMs ?: 0L) - ts)
                 val d2 = c2?.let { abs((it.timeMs ?: 0L) - ts) } ?: Long.MAX_VALUE
-                val best = if (d2 < d1) c2!! else c1
+                val best = if (c2 != null && d2 < d1) c2 else c1
                 if (minOf(d1, d2) <= TRANSLATION_ALIGN_WINDOW_MS && best.text != line.text) attach(line, best.text) else line
             }
             return base.copy(lines = merged)

@@ -55,8 +55,8 @@ internal fun VideoArtworkImage(
         when {
             artworkRef.isNullOrBlank() -> null
             VideoArtworkRef.isHttpUrl(artworkRef) -> RemoteHttpImageRequest(artworkRef, maxDimensionPx)
-            VideoArtworkRef.localPathOrNull(artworkRef) != null -> File(VideoArtworkRef.localPathOrNull(artworkRef)!!)
-            else -> VideoArtworkRef.toSmbImageRequestOrNull(artworkRef, maxDimensionPx)
+            else -> VideoArtworkRef.localPathOrNull(artworkRef)?.let(::File)
+                ?: VideoArtworkRef.toSmbImageRequestOrNull(artworkRef, maxDimensionPx)
         }
     }
     if (model == null) {
@@ -385,7 +385,8 @@ internal fun VideoScrapeSettingsSheet(
                 Text(stringResource(R.string.video_scrape_lang_title), style = AppText.SUBHEADLINE.style(true, AppTheme.fontFamily), color = scheme.onSurface)
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
                     ScrapeLanguageOptions.forEach { opt ->
-                        PillChip(opt.literal ?: stringResource(opt.labelRes!!), language.equals(opt.code, ignoreCase = true), { language = opt.code; onSaveConfig(draft()) })
+                        val optLabel = opt.literal ?: opt.labelRes?.let { stringResource(it) }.orEmpty()
+                        PillChip(optLabel, language.equals(opt.code, ignoreCase = true), { language = opt.code; onSaveConfig(draft()) })
                     }
                 }
             }

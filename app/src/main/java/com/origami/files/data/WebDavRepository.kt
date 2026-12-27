@@ -48,7 +48,7 @@ class WebDavRepository : RemoteFileRepository {
                 t is ConnectException || t.cause is ConnectException -> AppStrings.get(R.string.err_conn_refused_webdav)
                 t is SocketTimeoutException || t.cause is SocketTimeoutException -> AppStrings.get(R.string.err_conn_timeout)
                 t is SSLException || t.cause is SSLException -> AppStrings.get(R.string.err_tls_handshake)
-                !t.message.isNullOrBlank() -> t.message!!
+                !t.message.isNullOrBlank() -> t.message.orEmpty()
                 else -> AppStrings.get(R.string.err_webdav_conn_failed)
             }
         }
@@ -409,7 +409,7 @@ class WebDavRepository : RemoteFileRepository {
                         return@catchingUnlessCancelled decodeFull(full) ?: error(AppStrings.get(R.string.err_thumb_decode))
                     }
                 }
-                val start = needRemainderFrom!!
+                val start = checkNotNull(needRemainderFrom) { AppStrings.get(R.string.err_thumb_decode) }
                 val fullCall = clientFor(cfg).newCall(requestBuilder(cfg, url).get().header("Range", "bytes=$start-").build())
                 fullCall.execute().use { resp ->
                     checkDav(resp)
@@ -534,7 +534,8 @@ class WebDavRepository : RemoteFileRepository {
                     activeCall = call; activeResp = resp; activeInput = stream; pos = start
                 }
                 val maxRead = if (rangeEndInclusive >= 0L) minOf(length.toLong(), rangeEndInclusive - pos + 1L).toInt() else length
-                return activeInput!!.read(buffer, destOffset, maxRead).also { if (it > 0) pos += it else closeActive() }
+                val stream = checkNotNull(activeInput) { AppStrings.get(R.string.err_empty_response_body) }
+                return stream.read(buffer, destOffset, maxRead).also { if (it > 0) pos += it else closeActive() }
             }
 
             override fun close() = closeActive()
@@ -569,8 +570,8 @@ class WebDavRepository : RemoteFileRepository {
     }
 
     override suspend fun createTextFile(config: SmbConnectionConfig, parentRelativePath: String, name: String): Result<Unit> {
-        val clean = name.trim(); if (!validLeaf(clean)) return Result.failure(IllegalArgumentException(AppStrings.get(R.string.err_invalid_filename)))
-        return executeDavWrite(config, requestBuilder(config, buildUrl(config, SmbPathUtils.childPath(parentRelativePath, clean))).header("If-None-Match", "*").put(EMPTY_BODY).build())
+        if (!validLeaf(name)) return Result.failure(IllegalArgumentException(AppStrings.get(R.string.err_invalid_filename)))
+        return executeDavWrite(config, requestBuilder(config, buildUrl(config, SmbPathUtils.childPath(parentRelativePath, name))).header("If-None-Match", "*").put(EMPTY_BODY).build())
     }
 
     override suspend fun move(config: SmbConnectionConfig, relativePath: String, destinationPath: String, isDirectory: Boolean): Result<Unit> =

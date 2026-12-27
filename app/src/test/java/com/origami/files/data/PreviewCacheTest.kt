@@ -58,6 +58,43 @@ class PreviewCacheTest {
         assertFalse(target.exists())
     }
 
+    @Test fun unnormalizedPathStillPinsActiveFileDuringTrim() = runBlocking {
+        val beforeLock = CompletableDeferred<Unit>()
+        val touched = CompletableDeferred<Unit>()
+        val resume = CountDownLatch(1)
+        val canonical = File(tmp.root, "cached")
+        canonical.writeText("abc")
+        val unnormalized = object : File(tmp.root, "./cached") {
+            override fun setLastModified(time: Long): Boolean =
+                super.setLastModified(time).also { touched.complete(Unit) }
+        }
+        val candidate = object : File(canonical.path) {
+            override fun hashCode(): Int {
+                beforeLock.complete(Unit)
+                check(resume.await(10, TimeUnit.SECONDS))
+                return super.hashCode()
+            }
+        }
+        val root = object : File(tmp.root.path) {
+            override fun listFiles(): Array<File> = if (canonical.exists()) arrayOf(candidate) else emptyArray()
+        }
+        val cache = PreviewCache(root, maxBytes = 2)
+        withTimeout(10_000) {
+            val trim = async { cache.trim() }
+            try {
+                beforeLock.await()
+                val hit = async { cache.load(unnormalized, 3) { error("Expected a cache hit") } }
+                touched.await()
+                assertNotNull(cache.find(unnormalized, 3))
+                resume.countDown()
+                trim.await()
+                assertEquals("abc", hit.await().readText())
+            } finally {
+                resume.countDown()
+            }
+        }
+    }
+
     @Test fun simultaneousReadersShareOneCompleteDownload() = runBlocking {
         val cache = PreviewCache(tmp.root)
         val dest = cache.target("nas", "photos/a.jpg", "a.jpg", 4, 123)

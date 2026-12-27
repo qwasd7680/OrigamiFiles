@@ -176,7 +176,12 @@ object ApkArchiveInspector {
                     val path = entry.name.trimStart('/'); val leaf = path.substringAfterLast('/')
                     val comp = entry.compressedSize.coerceAtLeast(0L); val uncomp = entry.size.coerceAtLeast(0L); totalUncomp += uncomp
                     val info = ApkArchiveEntryInfo(path, comp, uncomp)
-                    if (heap.size < MAX_LARGEST_ENTRIES) heap.offer(info) else if (comp > heap.peek()!!.compressedBytes) { heap.poll(); heap.offer(info) }
+                    if (heap.size < MAX_LARGEST_ENTRIES) {
+                        heap.offer(info)
+                    } else if (comp > (heap.peek()?.compressedBytes ?: Long.MAX_VALUE)) {
+                        heap.poll()
+                        heap.offer(info)
+                    }
                     when {
                         path.endsWith(".dex", true) && !path.contains('/') -> { dexC += comp; dexU += uncomp; dexFiles += info }
                         path.startsWith("lib/") && path.endsWith(".so", true) -> {

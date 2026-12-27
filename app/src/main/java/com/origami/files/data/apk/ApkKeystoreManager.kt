@@ -257,7 +257,11 @@ internal object JksKeyStoreReader {
                         val certs = if (readPayloads) ArrayList<X509Certificate>(certCount) else mutableListOf()
                         repeat(certCount) {
                             if (version == 2) dis.readUTF(); val certLen = dis.readInt()
-                            if (readPayloads) certs += cf!!.generateCertificate(ByteArrayInputStream(readBoundedBytes(dis, certLen, bytes.size))) as X509Certificate
+                            if (readPayloads) {
+                                val certFactory = checkNotNull(cf) { "CertificateFactory unavailable" }
+                                val certBytes = readBoundedBytes(dis, certLen, bytes.size)
+                                certs += certFactory.generateCertificate(ByteArrayInputStream(certBytes)) as X509Certificate
+                            }
                             else { require(certLen in 0..bytes.size) { "Invalid JKS cert length: $certLen" }; skipExact(dis, certLen) }
                         }
                         add(RawEntry(alias, encKey, certs))

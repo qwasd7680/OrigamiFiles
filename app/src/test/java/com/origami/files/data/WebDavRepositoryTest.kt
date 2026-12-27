@@ -402,6 +402,10 @@ class WebDavRepositoryTest {
             assertEquals("PUT", lastMethod.get())
             assertEquals(0, storedFiles["/dav/note.txt"]?.size)
 
+            repo.createTextFile(cfg, "", " spaced.txt ").getOrThrow()
+            assertEquals("PUT", lastMethod.get())
+            assertEquals(0, storedFiles["/dav/ spaced.txt "]?.size)
+
             repo.writeTextRemote(cfg.id, "note.txt", "你好 WebDAV").getOrThrow()
             assertEquals("你好 WebDAV", storedFiles["/dav/note.txt"]?.decodeToString())
 

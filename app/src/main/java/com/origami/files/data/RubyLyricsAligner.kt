@@ -245,7 +245,7 @@ object RubyLyricsAligner {
             ranges[u - 1] = p until curR; curR = p
         }
         return units.mapIndexed { idx, unit ->
-            val range = ranges[idx]!!
+            val range = ranges[idx] ?: return null
             val slice = if (range.first <= range.last) rStr.substring(range.first, range.last + 1) else ""
             RubySegment(unit.text, if (unit.kind == UnitKind.KANJI || unit.kind == UnitKind.KANA) slice.takeIf { it.isNotEmpty() } else null, unit.charStart, unit.charEnd)
         }.takeIf { list -> list.any { it.ruby != null } }

@@ -2,6 +2,8 @@ package com.origami.files.ui.theme
 
 import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Immutable
@@ -29,9 +31,9 @@ enum class FileCategory(
     ARCHIVE(R.string.cat_archive, Color(0xFFA2845E), Color(0xFFAC8E68), Icons.Rounded.FolderZip, 48.0, 66.0),
     CODE(R.string.cat_code, Color(0xFF5856D6), Color(0xFF5E5CE6), Icons.Rounded.Code, 20.0, 90.0),
     APK(R.string.cat_apk, Color(0xFF00C7BE), Color(0xFF63E6E2), Icons.Rounded.Android, 40.0, 76.0),
-    EBOOK(R.string.cat_ebook, Color(0xFFCB30E0), Color(0xFFBF5AF2), Icons.Rounded.MenuBook, 30.0, 81.0),
+    EBOOK(R.string.cat_ebook, Color(0xFFCB30E0), Color(0xFFBF5AF2), Icons.AutoMirrored.Rounded.MenuBook, 30.0, 81.0),
     FONT(R.string.cat_font, Color(0xFF8E8E93), Color(0xFF98989D), Icons.Rounded.FontDownload, 52.0, 62.0),
-    OTHER(R.string.cat_other, Color(0xFF8E8E93), Color(0xFF98989D), Icons.Rounded.InsertDriveFile, 58.0, 56.0);
+    OTHER(R.string.cat_other, Color(0xFF8E8E93), Color(0xFF98989D), Icons.AutoMirrored.Rounded.InsertDriveFile, 58.0, 56.0);
 
     val displayName: String get() = if (this == PDF) "PDF" else AppStrings.get(displayNameRes)
 
