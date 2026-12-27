@@ -5,11 +5,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 enum class VideoMetadataProvider(val label: String) {
-    TMDB("TMDB"),
-    BANGUMI("Bangumi"),
-    TVMAZE("TVMaze"),
-    LOCAL_NFO("NFO");
-
+    TMDB("TMDB"), BANGUMI("Bangumi"), TVMAZE("TVMaze"), LOCAL_NFO("NFO");
     companion object {
         fun fromName(raw: String?): VideoMetadataProvider =
             entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: TMDB
@@ -28,10 +24,7 @@ data class ScrapedEpisodeInfo(
     val rating: Double? = null,
 ) {
     val key: String get() = episodeMapKey(season, episode)
-
-    companion object {
-        fun episodeMapKey(season: Int, episode: Int): String = "S${season}E${episode}"
-    }
+    companion object { fun episodeMapKey(season: Int, episode: Int): String = "S${season}E${episode}" }
 }
 
 @Immutable
@@ -56,8 +49,7 @@ data class ScrapedVideoMetadata(
     val updatedAtMs: Long = 0L,
     val isManualMatch: Boolean = false,
 ) {
-    fun episodeFor(season: Int, episode: Int): ScrapedEpisodeInfo? =
-        episodes[ScrapedEpisodeInfo.episodeMapKey(season, episode)]
+    fun episodeFor(season: Int, episode: Int): ScrapedEpisodeInfo? = episodes[ScrapedEpisodeInfo.episodeMapKey(season, episode)]
 }
 
 @Immutable
@@ -96,16 +88,12 @@ data class VideoScrapeConfig(
     val cleanTmdbKey: String get() = tmdbApiKey.trim().removePrefix("Bearer ").removePrefix("bearer ").trim()
     val hasTmdbKey: Boolean get() = cleanTmdbKey.isNotEmpty()
     val isBearerToken: Boolean get() = cleanTmdbKey.length > 45 || cleanTmdbKey.count { it == '.' } >= 2
-
-    val effectiveApiBaseUrl: String
-        get() = normalizeBaseUrl(tmdbApiBaseUrl, DEFAULT_TMDB_API_BASE)
-
-    val effectiveImageBaseUrl: String
-        get() = normalizeBaseUrl(tmdbImageBaseUrl, DEFAULT_TMDB_IMAGE_BASE)
+    val effectiveApiBaseUrl: String get() = normalizeBaseUrl(tmdbApiBaseUrl, DEFAULT_TMDB_API_BASE)
+    val effectiveImageBaseUrl: String get() = normalizeBaseUrl(tmdbImageBaseUrl, DEFAULT_TMDB_IMAGE_BASE)
 
     fun resolvedLanguageCode(): String {
         val pref = language.trim()
-        if (pref.isNotEmpty() && !pref.equals("auto", ignoreCase = true)) return pref
+        if (pref.isNotEmpty() && !pref.equals("auto", true)) return pref
         val loc = Locale.getDefault()
         return when (loc.language.lowercase()) {
             "zh" -> if (loc.country.uppercase() in setOf("TW", "HK", "MO")) "zh-TW" else "zh-CN"
@@ -115,33 +103,16 @@ data class VideoScrapeConfig(
     }
 
     private fun normalizeBaseUrl(raw: String, defaultUrl: String): String {
-        val trimmed = raw.trim().trimEnd('/')
-        if (trimmed.isEmpty()) return defaultUrl
-        val withScheme = if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
-            trimmed
-        } else {
-            "https://$trimmed"
-        }
-        return withScheme.trimEnd('/')
+        val trimmed = raw.trim().trimEnd('/').ifEmpty { return defaultUrl }
+        return (if (trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)) trimmed else "https://$trimmed").trimEnd('/')
     }
 }
 
-/**
- * Pure-Kotlin video candidate relevance scorer for auto-matching and manual search ranking.
- */
 object VideoMatchScorer {
     const val AUTO_MATCH_MIN_SCORE = 45
-
     private val SPLIT_REGEX = Regex("""[\s\-_:·,.;!?'"/\\()\[\]{}（）【】]+""")
 
-    fun normalize(raw: String): String =
-        raw.trim().lowercase().replace(SPLIT_REGEX, " ").trim()
-
-    private fun compact(raw: String): String =
-        normalize(raw).replace(" ", "")
-
-    private fun tokenize(raw: String): Set<String> =
-        normalize(raw).split(' ').filter { it.isNotBlank() }.toSet()
+    fun normalize(raw: String): String = raw.trim().lowercase().replace(SPLIT_REGEX, " ").trim()
 
     fun scoreCandidate(
         targetTitle: String,
@@ -156,63 +127,36 @@ object VideoMatchScorer {
         rating: Double? = null,
         preferProviderBonus: Int = 0,
     ): Int {
-        val titleScore = maxOf(
+        var score = maxOf(
             scoreTitlePair(targetTitle, candidateTitle),
             if (candidateOriginalTitle.isNotBlank()) scoreTitlePair(targetTitle, candidateOriginalTitle) else -30,
         )
-        var score = titleScore
-
         if (targetYear != null && candidateYear != null) {
             val diff = abs(targetYear - candidateYear)
-            score += when {
-                diff == 0 -> 22
-                diff == 1 -> 10
-                diff <= 2 -> 0
-                else -> -18
-            }
+            score += when { diff == 0 -> 22; diff == 1 -> 10; diff <= 2 -> 0; else -> -18 }
         }
-        if (targetMediaType != null) {
-            score += if (targetMediaType == candidateMediaType) 12 else -8
-        }
+        if (targetMediaType != null) score += if (targetMediaType == candidateMediaType) 12 else -8
         if (hasPoster) score += 6
         if (hasOverview) score += 3
         if (rating != null && rating > 0.0) score += 2
-        score += preferProviderBonus
-        return score
+        return score + preferProviderBonus
     }
 
     private fun scoreTitlePair(target: String, candidate: String): Int {
-        val tNorm = normalize(target)
-        val cNorm = normalize(candidate)
+        val tNorm = normalize(target); val cNorm = normalize(candidate)
         if (tNorm.isEmpty() || cNorm.isEmpty()) return -30
-        val tComp = compact(target)
-        val cComp = compact(candidate)
-        return when {
-            tNorm == cNorm || tComp == cComp -> 60
-            cComp.contains(tComp) || tComp.contains(cComp) -> {
-                val ratio = minOf(tComp.length, cComp.length).toFloat() / maxOf(tComp.length, cComp.length).coerceAtLeast(1)
-                (30 + (ratio * 22f).toInt()).coerceAtMost(52)
-            }
-            else -> {
-                val tTok = tokenize(target)
-                val cTok = tokenize(candidate)
-                val overlap = tTok.intersect(cTok).size
-                val denom = maxOf(tTok.size, cTok.size).coerceAtLeast(1)
-                if (overlap > 0) {
-                    (34 * overlap) / denom
-                } else {
-                    // CJK character bigram overlap for Chinese/Japanese titles without spaces
-                    val tChars = tComp.toSet()
-                    val cChars = cComp.toSet()
-                    val charOverlap = tChars.intersect(cChars).size
-                    val charDenom = maxOf(tChars.size, cChars.size).coerceAtLeast(1)
-                    if (tComp.length >= 2 && charOverlap * 2 >= charDenom) {
-                        (26 * charOverlap) / charDenom
-                    } else {
-                        -25
-                    }
-                }
-            }
+        val tComp = tNorm.replace(" ", ""); val cComp = cNorm.replace(" ", "")
+        if (tNorm == cNorm || tComp == cComp) return 60
+        if (cComp.contains(tComp) || tComp.contains(cComp)) {
+            return (30 + (minOf(tComp.length, cComp.length).toFloat() / maxOf(tComp.length, cComp.length).coerceAtLeast(1) * 22f).toInt()).coerceAtMost(52)
         }
+        val tTok = tNorm.split(' ').filter { it.isNotBlank() }.toSet()
+        val cTok = cNorm.split(' ').filter { it.isNotBlank() }.toSet()
+        val overlap = tTok.intersect(cTok).size
+        if (overlap > 0) return (34 * overlap) / maxOf(tTok.size, cTok.size).coerceAtLeast(1)
+        val tChars = tComp.toSet(); val cChars = cComp.toSet()
+        val charOverlap = tChars.intersect(cChars).size
+        val charDenom = maxOf(tChars.size, cChars.size).coerceAtLeast(1)
+        return if (tComp.length >= 2 && charOverlap * 2 >= charDenom) (26 * charOverlap) / charDenom else -25
     }
 }

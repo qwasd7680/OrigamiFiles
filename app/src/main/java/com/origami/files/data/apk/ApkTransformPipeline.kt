@@ -1,26 +1,36 @@
 package com.origami.files.data.apk
 
-import com.origami.files.data.FileFormatters
 import com.reandroid.apk.ApkModule
 import java.io.File
 
 /**
- * Shared transform pipeline eliminating the 7 duplicated temp-file -> ApkModule -> minSdk ->
+ * Shared transform pipeline eliminating duplicated temp-file -> ApkModule -> minSdk ->
  * write -> sign -> atomicMove -> cleanup pipelines across APK engines.
  */
 internal object ApkTransformPipeline {
     fun readMinSdkFromModule(module: ApkModule): Int = runCatching {
-        val manifest = module.androidManifest
-        manifest?.minSdkVersion?.takeIf { it in 1..64 } ?: 21
-    }.getOrDefault(21)
+        if (module.hasAndroidManifestBlock()) {
+            module.androidManifestBlock?.minSdkVersion?.takeIf { it > 0 }
+        } else {
+            null
+        }
+    }.getOrNull() ?: 26
+
+    data class TransformStats(
+        val primaryCount: Int = 0,
+        val secondaryCount: Int = 0,
+        val detailLines: List<String> = emptyList(),
+    )
 
     suspend fun runModuleTransform(
         sourceApk: File,
         outputDir: File,
         suffix: String,
+        pageAlignmentBytes: Int,
+        signingKey: LoadedSigningKey?,
         signOptions: ApkSignOptions?,
-        onProgress: (String) -> Unit,
-        transform: (ApkModule, MutableList<String>) -> List<String>,
+        loadDefaultFramework: Boolean = false,
+        transform: suspend (ApkModule) -> TransformStats,
     ): ApkToolOutcome {
         require(sourceApk.isFile) { "Source APK not found: ${sourceApk.absolutePath}" }
         outputDir.mkdirs()
@@ -28,38 +38,29 @@ internal object ApkTransformPipeline {
         val outFile = ApkSigningAndOptimizeEngine.buildOutputFile(outputDir, sourceApk.name, suffix)
         val workTemp = File.createTempFile("apk_work_", ".apk", outputDir)
         val signedTemp = File.createTempFile("apk_signed_", ".apk", outputDir)
-        val notes = mutableListOf<String>()
         try {
-            onProgress("Loading APK...")
             val minSdk: Int
-            val details = ApkModule.loadApkFile(sourceApk).use { module ->
+            val stats = ApkModule.loadApkFile(sourceApk).use { module ->
+                module.setLoadDefaultFramework(loadDefaultFramework)
                 minSdk = readMinSdkFromModule(module)
-                transform(module, notes).also {
-                    onProgress("Writing APK...")
-                    ApkSigningAndOptimizeEngine.writeAlignedModule(module, workTemp)
+                transform(module).also {
+                    ApkSigningAndOptimizeEngine.writeAlignedModule(module, workTemp, pageAlignmentBytes)
                 }
             }
-            val finalTemp = if (signOptions != null) {
-                onProgress("Signing APK...")
-                ApkSigningAndOptimizeEngine.runApkSigner(workTemp, signedTemp, signOptions, minSdk)
+            val finalTemp = if (signingKey != null && signOptions != null) {
+                ApkSigningAndOptimizeEngine.runApkSigner(workTemp, signedTemp, signingKey, signOptions, minSdk)
                 signedTemp
             } else {
                 workTemp
             }
             ApkSigningAndOptimizeEngine.atomicMove(finalTemp, outFile)
-            val afterBytes = outFile.length()
-            val delta = afterBytes - beforeBytes
-            val summary = if (delta != 0L) {
-                "${FileFormatters.formatBytes(beforeBytes)} → ${FileFormatters.formatBytes(afterBytes)}"
-            } else {
-                FileFormatters.formatBytes(afterBytes)
-            }
             return ApkToolOutcome(
                 outputFile = outFile,
-                summary = summary,
-                beforeBytes = beforeBytes,
-                afterBytes = afterBytes,
-                details = details + notes,
+                originalBytes = beforeBytes,
+                outputBytes = outFile.length(),
+                primaryCount = stats.primaryCount,
+                secondaryCount = stats.secondaryCount,
+                detailLines = stats.detailLines,
             )
         } finally {
             workTemp.delete()

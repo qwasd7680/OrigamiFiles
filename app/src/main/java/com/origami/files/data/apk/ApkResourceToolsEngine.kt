@@ -2,6 +2,7 @@ package com.origami.files.data.apk
 
 import com.reandroid.apk.ApkModule
 import com.reandroid.apk.ResFile
+import com.reandroid.arsc.chunk.TypeBlock
 import com.reandroid.arsc.value.ResConfig
 import com.reandroid.arsc.value.ValueType
 import kotlinx.coroutines.Dispatchers
@@ -9,37 +10,18 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.zip.ZipEntry
 
-data class ApkConfigBucket(
-    val code: String,
-    val entryCount: Int,
-)
-
+data class ApkConfigBucket(val code: String, val entryCount: Int)
 data class ApkResourceProfile(
-    val hasTableBlock: Boolean,
-    val abis: List<String>,
-    val languages: List<ApkConfigBucket>,
-    val densities: List<ApkConfigBucket>,
-    val totalResFiles: Int,
-    val obfuscatedResCount: Int,
-    val duplicateGroupCount: Int,
-    val duplicateFileCount: Int,
-    val duplicateReclaimableBytes: Long,
-    val stringLocaleCount: Int,
-    val defaultStringCount: Int,
+    val hasTableBlock: Boolean, val abis: List<String>, val languages: List<ApkConfigBucket>, val densities: List<ApkConfigBucket>,
+    val totalResFiles: Int, val obfuscatedResCount: Int, val duplicateGroupCount: Int, val duplicateFileCount: Int,
+    val duplicateReclaimableBytes: Long, val stringLocaleCount: Int, val defaultStringCount: Int,
 )
-
-data class ApkResShrinkOptions(
-    val keepLanguages: Set<String>? = null, // null = keep all languages
-    val keepDensities: Set<String>? = null, // null = keep all densities
-    val signOptions: ApkSignOptions = ApkSignOptions(),
-)
-
+data class ApkResShrinkOptions(val keepLanguages: Set<String>? = null, val keepDensities: Set<String>? = null, val signOptions: ApkSignOptions = ApkSignOptions())
 data class ApkResObfuscateOptions(
-    val rootDir: String = "r",
-    val keepTypes: Set<String> = DEFAULT_KEEP_TYPES,
-    val keepNamePrefixes: List<String> = DEFAULT_KEEP_PREFIXES,
-    val signOptions: ApkSignOptions = ApkSignOptions(),
+    val rootDir: String = "r", val keepTypes: Set<String> = DEFAULT_KEEP_TYPES,
+    val keepNamePrefixes: List<String> = DEFAULT_KEEP_PREFIXES, val signOptions: ApkSignOptions = ApkSignOptions(),
 ) {
     companion object {
         val DEFAULT_KEEP_TYPES = setOf("mipmap", "raw", "font", "xml")
@@ -47,20 +29,10 @@ data class ApkResObfuscateOptions(
     }
 }
 
-/**
- * ARSCLib-powered APK resource engineering tools:
- * - Resource profile inspection (languages, densities, ABIs, obfuscated paths, duplicates)
- * - RES Resource Shrinking (strip unselected languages & densities + orphan files)
- * - RES De-obfuscation (restore canonical `res/<type>/<name>.<ext>` paths from `resources.arsc`)
- * - RES Obfuscation (shorten `res/` paths to compact `r/<dir>/<short>.<ext>` with whitelist protection)
- * - Data Deduplication Optimization (merge byte-identical resource files in ARSC + ZIP)
- */
+/** ARSCLib-powered APK resource inspection, shrinking, de-obfuscation, obfuscation, and deduplication. */
 object ApkResourceToolsEngine {
-
-    private val FILTERABLE_DENSITIES = setOf(
-        "ldpi", "mdpi", "tvdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi",
-    )
-
+    private val DENSITY_ORDER = listOf("ldpi", "mdpi", "tvdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")
+    private val FILTERABLE_DENSITIES = DENSITY_ORDER.toSet()
     private val STANDARD_RES_PATH_REGEX = Regex("^res/[a-z][a-z0-9_-]*/[a-zA-Z0-9_.-]+$")
 
     suspend fun inspectResourceProfile(apkFile: File): Result<ApkResourceProfile> = withContext(Dispatchers.IO) {
@@ -69,576 +41,174 @@ object ApkResourceToolsEngine {
             ApkModule.loadApkFile(apkFile).use { module ->
                 module.setLoadDefaultFramework(false)
                 val abis = module.zipEntryMap.listInputSources()
-                    .mapNotNull { src ->
-                        val p = src.alias
-                        if (p.startsWith("lib/")) p.split('/').getOrNull(1)?.takeIf { it.isNotBlank() }
-                        else null
-                    }
-                    .distinct()
-                    .sorted()
-
-                if (!module.hasTableBlock()) {
-                    return@runCatching ApkResourceProfile(
-                        hasTableBlock = false,
-                        abis = abis,
-                        languages = emptyList(),
-                        densities = emptyList(),
-                        totalResFiles = 0,
-                        obfuscatedResCount = 0,
-                        duplicateGroupCount = 0,
-                        duplicateFileCount = 0,
-                        duplicateReclaimableBytes = 0L,
-                        stringLocaleCount = 0,
-                        defaultStringCount = 0,
-                    )
-                }
-
-                val table = module.tableBlock
-                val langCounts = linkedMapOf<String, Int>()
-                val densityCounts = linkedMapOf<String, Int>()
-                val stringLocales = linkedSetOf<String>()
-                var defaultStringCount = 0
-
-                val pkgIt = table.packages
-                while (pkgIt.hasNext()) {
-                    val pkg = pkgIt.next()
-                    for (pair in pkg.listSpecTypePairs()) {
-                        val isStringType = pair.typeName == "string"
-                        val tbIt = pair.iteratorNonEmpty()
-                        while (tbIt.hasNext()) {
-                            val tb = tbIt.next()
-                            val count = tb.realSize()
-                            if (count <= 0) continue
-                            val cfg = tb.resConfig
-                            val locale = extractLocaleKey(cfg)
-                            if (locale != null) {
-                                langCounts[locale] = (langCounts[locale] ?: 0) + count
-                            }
-                            val density = extractFilterableDensityKey(cfg)
-                            if (density != null) {
-                                densityCounts[density] = (densityCounts[density] ?: 0) + count
-                            }
-                            if (isStringType) {
-                                val qual = cfg.qualifiers.orEmpty().removePrefix("-")
-                                stringLocales += qual
-                                if (qual.isEmpty()) defaultStringCount += count
-                            }
-                        }
+                    .mapNotNull { it.alias.takeIf { p -> p.startsWith("lib/") }?.split('/')?.getOrNull(1)?.takeIf(String::isNotBlank) }.distinct().sorted()
+                if (!module.hasTableBlock()) return@runCatching ApkResourceProfile(false, abis, emptyList(), emptyList(), 0, 0, 0, 0, 0L, 0, 0)
+                val langs = linkedMapOf<String, Int>(); val dens = linkedMapOf<String, Int>(); val strLocales = linkedSetOf<String>()
+                var defaultStrs = 0; val pkgIt = module.tableBlock.packages
+                while (pkgIt.hasNext()) for (pair in pkgIt.next().listSpecTypePairs()) {
+                    val isStr = pair.typeName == "string"; val tbIt = pair.iteratorNonEmpty()
+                    while (tbIt.hasNext()) {
+                        val tb = tbIt.next(); val count = tb.realSize(); if (count <= 0) continue; val cfg = tb.resConfig
+                        extractLocaleKey(cfg)?.let { langs[it] = (langs[it] ?: 0) + count }
+                        extractFilterableDensityKey(cfg)?.let { dens[it] = (dens[it] ?: 0) + count }
+                        if (isStr) { val q = cfg.qualifiers.orEmpty().removePrefix("-"); strLocales += q; if (q.isEmpty()) defaultStrs += count }
                     }
                 }
-
-                val resFiles = module.listResFiles()
-                var obfuscatedCount = 0
-                for (rf in resFiles) {
-                    if (isLikelyObfuscatedResPath(rf.filePath)) obfuscatedCount++
-                }
-                val dupGroupsList = findDuplicateResGroups(resFiles)
-                var dupGroups = 0
-                var dupFiles = 0
-                var reclaimBytes = 0L
-                for (grp in dupGroupsList) {
-                    dupGroups++
-                    dupFiles += grp.files.size - 1
-                    reclaimBytes += grp.byteSize * (grp.files.size - 1)
-                }
-
-                val densityOrder = listOf("ldpi", "mdpi", "tvdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi")
+                val resFiles = module.listResFiles(); val dups = findDuplicateResGroups(resFiles)
                 ApkResourceProfile(
-                    hasTableBlock = true,
-                    abis = abis,
-                    languages = langCounts.entries
-                        .sortedByDescending { it.value }
-                        .map { ApkConfigBucket(it.key, it.value) },
-                    densities = densityCounts.entries
-                        .sortedBy { densityOrder.indexOf(it.key).let { idx -> if (idx < 0) 99 else idx } }
-                        .map { ApkConfigBucket(it.key, it.value) },
-                    totalResFiles = resFiles.size,
-                    obfuscatedResCount = obfuscatedCount,
-                    duplicateGroupCount = dupGroups,
-                    duplicateFileCount = dupFiles,
-                    duplicateReclaimableBytes = reclaimBytes,
-                    stringLocaleCount = stringLocales.size,
-                    defaultStringCount = defaultStringCount,
+                    true, abis,
+                    langs.entries.sortedByDescending { it.value }.map { ApkConfigBucket(it.key, it.value) },
+                    dens.entries.sortedBy { DENSITY_ORDER.indexOf(it.key).let { i -> if (i < 0) 99 else i } }.map { ApkConfigBucket(it.key, it.value) },
+                    resFiles.size, resFiles.count { isLikelyObfuscatedResPath(it.filePath) },
+                    dups.size, dups.sumOf { it.files.size - 1 }, dups.sumOf { it.byteSize * (it.files.size - 1) }, strLocales.size, defaultStrs,
                 )
             }
         }
     }
 
-    /**
-     * Removes unselected language and/or density resource configs from `resources.arsc`
-     * and deletes any orphaned `res/` files no longer referenced by remaining entries.
-     */
-    suspend fun shrinkResources(
-        inputApk: File,
-        outputApk: File,
-        signingKey: LoadedSigningKey,
-        options: ApkResShrinkOptions,
-    ): Result<ApkToolOutcome> = withContext(Dispatchers.IO) {
-        runCatching {
-            require(inputApk.isFile) { "Input APK not found" }
-            val originalBytes = inputApk.length()
-            outputApk.parentFile?.mkdirs()
-
-            val workTemp = File.createTempFile(".origami_shrink_", ".tmp", outputApk.parentFile)
-            val signedTemp = File.createTempFile(".origami_shrinksign_", ".tmp", outputApk.parentFile)
-            var removedConfigs = 0
-            var removedFiles = 0
-
-            try {
-                ApkModule.loadApkFile(inputApk).use { module ->
-                    module.setLoadDefaultFramework(false)
-                    require(module.hasTableBlock()) { "APK does not contain resources.arsc" }
-                    val table = module.tableBlock
-
-                    val candidatePaths = hashSetOf<String>()
-                    val pkgIt = table.packages
-                    while (pkgIt.hasNext()) {
-                        val pkg = pkgIt.next()
-                        for (pair in pkg.listSpecTypePairs()) {
-                            val blocksToClear = mutableListOf<com.reandroid.arsc.chunk.TypeBlock>()
-                            val tbIt = pair.iteratorNonEmpty()
-                            while (tbIt.hasNext()) {
-                                val tb = tbIt.next()
-                                val cfg = tb.resConfig
-                                if (cfg.isDefault) continue
-                                val shouldRemoveByLang = options.keepLanguages != null &&
-                                    extractLocaleKey(cfg)?.let { it !in options.keepLanguages } == true
-                                val shouldRemoveByDensity = options.keepDensities != null &&
-                                    extractFilterableDensityKey(cfg)?.let { it !in options.keepDensities } == true
-                                if (shouldRemoveByLang || shouldRemoveByDensity) {
-                                    blocksToClear += tb
-                                }
-                            }
-                            for (tb in blocksToClear) {
-                                val entryIt = tb.iterator()
-                                while (entryIt.hasNext()) {
-                                    val entry = entryIt.next()
-                                    if (!entry.isNull && entry.isScalar && entry.valueType == ValueType.STRING) {
-                                        val s = entry.valueAsString
-                                        if (!s.isNullOrBlank() && module.zipEntryMap.contains(s)) {
-                                            candidatePaths += s
-                                        }
-                                    }
-                                }
-                                tb.clear()
-                                removedConfigs++
-                            }
-                            if (blocksToClear.isNotEmpty()) {
-                                pair.removeEmptyTypeBlocks()
-                            }
-                        }
-                    }
-
-                    // Collect all paths still referenced by surviving entries
-                    val survivingPaths = hashSetOf<String>()
-                    val allVals = table.allValues()
-                    while (allVals.hasNext()) {
-                        val v = allVals.next()
-                        if (v.valueType == ValueType.STRING) {
-                            val s = v.valueAsString
-                            if (!s.isNullOrBlank() && s in candidatePaths) {
-                                survivingPaths += s
-                            }
-                        }
-                    }
-
-                    for (orphan in candidatePaths) {
-                        if (orphan !in survivingPaths) {
-                            if (module.zipEntryMap.remove(orphan) != null) {
-                                removedFiles++
-                            }
-                        }
-                    }
-
-                    table.refreshFull()
-                    module.zipEntryMap.refresh()
-                    ApkSigningAndOptimizeEngine.writeAlignedModule(module, workTemp, options.signOptions.pageAlignmentBytes)
+    /** Removes unselected language/density configs from `resources.arsc` and deletes orphaned `res/` files. */
+    suspend fun shrinkResources(inputApk: File, outputApk: File, signingKey: LoadedSigningKey, options: ApkResShrinkOptions): Result<ApkToolOutcome> =
+        ApkSigningAndOptimizeEngine.runToOutputApk(inputApk, outputApk, "shrink", options.signOptions.pageAlignmentBytes, signingKey, options.signOptions) { module ->
+            require(module.hasTableBlock()) { "APK does not contain resources.arsc" }
+            val table = module.tableBlock; val candidates = hashSetOf<String>(); var removedConfigs = 0; val pkgIt = table.packages
+            while (pkgIt.hasNext()) for (pair in pkgIt.next().listSpecTypePairs()) {
+                val toClear = mutableListOf<TypeBlock>(); val tbIt = pair.iteratorNonEmpty()
+                while (tbIt.hasNext()) {
+                    val tb = tbIt.next(); val cfg = tb.resConfig; if (cfg.isDefault) continue
+                    val dropL = options.keepLanguages != null && extractLocaleKey(cfg)?.let { it !in options.keepLanguages } == true
+                    val dropD = options.keepDensities != null && extractFilterableDensityKey(cfg)?.let { it !in options.keepDensities } == true
+                    if (dropL || dropD) toClear += tb
                 }
-
-                val minSdk = ApkSigningAndOptimizeEngine.detectMinSdkSafe(workTemp)
-                ApkSigningAndOptimizeEngine.runApkSigner(workTemp, signedTemp, signingKey, options.signOptions, minSdk)
-                ApkSigningAndOptimizeEngine.atomicMove(signedTemp, outputApk)
-
-                ApkToolOutcome(
-                    outputFile = outputApk,
-                    originalBytes = originalBytes,
-                    outputBytes = outputApk.length(),
-                    primaryCount = removedConfigs,
-                    secondaryCount = removedFiles,
-                )
-            } finally {
-                workTemp.delete()
-                signedTemp.delete()
-            }
-        }
-    }
-
-    /**
-     * Restores obfuscated resource paths (e.g. `r/a/a.png`) to canonical Android paths
-     * (`res/<type>-<qualifiers>/<entryName><ext>`) using `resources.arsc` metadata.
-     */
-    suspend fun deobfuscateResources(
-        inputApk: File,
-        outputApk: File,
-        signingKey: LoadedSigningKey,
-        signOptions: ApkSignOptions = ApkSignOptions(),
-    ): Result<ApkToolOutcome> = withContext(Dispatchers.IO) {
-        runCatching {
-            require(inputApk.isFile) { "Input APK not found" }
-            val originalBytes = inputApk.length()
-            outputApk.parentFile?.mkdirs()
-
-            val workTemp = File.createTempFile(".origami_deobf_", ".tmp", outputApk.parentFile)
-            val signedTemp = File.createTempFile(".origami_deobfsign_", ".tmp", outputApk.parentFile)
-            var renamedCount = 0
-
-            try {
-                ApkModule.loadApkFile(inputApk).use { module ->
-                    module.setLoadDefaultFramework(false)
-                    require(module.hasTableBlock()) { "APK does not contain resources.arsc" }
-
-                    val resFiles = module.listResFiles()
-                    val usedPaths = module.zipEntryMap.listInputSources()
-                        .mapTo(hashSetOf()) { it.alias }
-
-                    for (rf in resFiles) {
-                        val oldPath = rf.filePath
-                        val ext = extractNormalizedExtension(oldPath)
-                        val entry = rf.pickOne()
-                        val typeDir = entry?.typeBlock?.buildUniqueDirectoryName()
-                            ?.takeIf { it.isNotBlank() }
-                            ?: "raw"
-                        val rawName = entry?.name
-                            ?.takeIf { isSafeResEntryName(it) }
-                            ?: "res_${Integer.toHexString(entry?.resourceId ?: renamedCount)}"
-
-                        var target = "res/$typeDir/$rawName$ext"
-                        if (target != oldPath && target in usedPaths) {
-                            val idHex = Integer.toHexString(entry?.resourceId ?: renamedCount)
-                            target = "res/$typeDir/${rawName}_$idHex$ext"
-                            var seq = 2
-                            while (target in usedPaths) {
-                                target = "res/$typeDir/${rawName}_${idHex}_$seq$ext"
-                                seq++
-                            }
-                        }
-                        usedPaths += target
-                        if (target != oldPath) {
-                            rf.setFilePath(target)
-                            renamedCount++
-                        }
+                for (tb in toClear) {
+                    val eit = tb.iterator()
+                    while (eit.hasNext()) {
+                        val e = eit.next()
+                        if (!e.isNull && e.isScalar && e.valueType == ValueType.STRING) e.valueAsString?.takeIf { it.isNotBlank() && module.zipEntryMap.contains(it) }?.let(candidates::add)
                     }
-
-                    module.tableBlock.refreshFull()
-                    module.zipEntryMap.refresh()
-                    ApkSigningAndOptimizeEngine.writeAlignedModule(module, workTemp, signOptions.pageAlignmentBytes)
+                    tb.clear(); removedConfigs++
                 }
-
-                val minSdk = ApkSigningAndOptimizeEngine.detectMinSdkSafe(workTemp)
-                ApkSigningAndOptimizeEngine.runApkSigner(workTemp, signedTemp, signingKey, signOptions, minSdk)
-                ApkSigningAndOptimizeEngine.atomicMove(signedTemp, outputApk)
-
-                ApkToolOutcome(
-                    outputFile = outputApk,
-                    originalBytes = originalBytes,
-                    outputBytes = outputApk.length(),
-                    primaryCount = renamedCount,
-                )
-            } finally {
-                workTemp.delete()
-                signedTemp.delete()
+                if (toClear.isNotEmpty()) pair.removeEmptyTypeBlocks()
             }
+            val surviving = hashSetOf<String>(); val allVals = table.allValues()
+            while (allVals.hasNext()) { val v = allVals.next(); if (v.valueType == ValueType.STRING) v.valueAsString?.takeIf { it in candidates }?.let(surviving::add) }
+            val removedFiles = candidates.count { it !in surviving && module.zipEntryMap.remove(it) != null }
+            table.refreshFull(); module.zipEntryMap.refresh()
+            ApkTransformPipeline.TransformStats(removedConfigs, removedFiles)
         }
-    }
 
-    /**
-     * Shortens `res/` resource paths into compact `r/<dir>/<short><ext>` entries while
-     * preserving whitelisted resource types (`mipmap`, `raw`, `font`, `xml`) and name prefixes
-     * (such as launcher icons or `getIdentifier`-sensitive resources).
-     */
-    suspend fun obfuscateResources(
-        inputApk: File,
-        outputApk: File,
-        signingKey: LoadedSigningKey,
-        options: ApkResObfuscateOptions = ApkResObfuscateOptions(),
-    ): Result<ApkToolOutcome> = withContext(Dispatchers.IO) {
-        runCatching {
-            require(inputApk.isFile) { "Input APK not found" }
-            val originalBytes = inputApk.length()
-            outputApk.parentFile?.mkdirs()
-
-            val workTemp = File.createTempFile(".origami_obf_", ".tmp", outputApk.parentFile)
-            val signedTemp = File.createTempFile(".origami_obfsign_", ".tmp", outputApk.parentFile)
-            var obfuscatedCount = 0
-            var skippedCount = 0
-
-            try {
-                ApkModule.loadApkFile(inputApk).use { module ->
-                    module.setLoadDefaultFramework(false)
-                    require(module.hasTableBlock()) { "APK does not contain resources.arsc" }
-
-                    val root = options.rootDir.trim('/').ifBlank { "r" }
-                    val resFiles = module.listResFiles()
-                    val usedPaths = module.zipEntryMap.listInputSources()
-                        .mapTo(hashSetOf()) { it.alias }
-
-                    // Pre-reserve every whitelisted path BEFORE generating short paths so an
-                    // already-obfuscated kept entry can never collide with a newly generated path.
-                    val toObfuscate = ArrayList<ResFile>(resFiles.size)
-                    for (rf in resFiles) {
-                        val keepUnchanged = rf.entryList.any { entry ->
-                            entry.typeName?.lowercase(Locale.ROOT) in options.keepTypes ||
-                                options.keepNamePrefixes.any { prefix ->
-                                    prefix.isNotBlank() && entry.name.orEmpty().startsWith(prefix, ignoreCase = true)
-                                }
-                        }
-                        if (keepUnchanged) {
-                            usedPaths += rf.filePath
-                            skippedCount++
-                        } else {
-                            toObfuscate += rf
-                        }
-                    }
-
-                    val dirCodeByType = linkedMapOf<String, String>()
-                    val fileCounterByDir = linkedMapOf<String, Int>()
-
-                    for (rf in toObfuscate) {
-                        val oldPath = rf.filePath
-                        val entry = rf.pickOne()
-                        val typeName = entry?.typeName?.lowercase(Locale.ROOT).orEmpty()
-
-                        val ext = extractNormalizedExtension(oldPath)
-                        val typeKey = entry?.typeBlock?.buildUniqueDirectoryName() ?: typeName.ifBlank { "d" }
-                        val shortDir = dirCodeByType.getOrPut(typeKey) { encodeShortAlpha(dirCodeByType.size) }
-
-                        var candidate: String
-                        do {
-                            val idx = fileCounterByDir[shortDir] ?: 0
-                            fileCounterByDir[shortDir] = idx + 1
-                            candidate = "$root/$shortDir/${encodeShortAlpha(idx)}$ext"
-                        } while (candidate != oldPath && candidate in usedPaths)
-
-                        usedPaths += candidate
-                        if (candidate != oldPath) {
-                            rf.setFilePath(candidate)
-                            obfuscatedCount++
-                        }
-                    }
-
-                    module.tableBlock.refreshFull()
-                    module.zipEntryMap.refresh()
-                    ApkSigningAndOptimizeEngine.writeAlignedModule(module, workTemp, options.signOptions.pageAlignmentBytes)
+    /** Restores obfuscated resource paths to canonical `res/<type>-<qualifiers>/<name><ext>` paths. */
+    suspend fun deobfuscateResources(inputApk: File, outputApk: File, signingKey: LoadedSigningKey, signOptions: ApkSignOptions = ApkSignOptions()): Result<ApkToolOutcome> =
+        ApkSigningAndOptimizeEngine.runToOutputApk(inputApk, outputApk, "deobf", signOptions.pageAlignmentBytes, signingKey, signOptions) { module ->
+            require(module.hasTableBlock()) { "APK does not contain resources.arsc" }
+            val used = module.zipEntryMap.listInputSources().mapTo(hashSetOf()) { it.alias }; var renamed = 0
+            for (rf in module.listResFiles()) {
+                val old = rf.filePath; val ext = extractNormalizedExtension(old); val entry = rf.pickOne()
+                val dir = entry?.typeBlock?.buildUniqueDirectoryName()?.takeIf(String::isNotBlank) ?: "raw"
+                val idHex = Integer.toHexString(entry?.resourceId ?: renamed)
+                val name = entry?.name?.takeIf(::isSafeResEntryName) ?: "res_$idHex"
+                var target = "res/$dir/$name$ext"
+                if (target != old && target in used) {
+                    target = "res/$dir/${name}_$idHex$ext"; var seq = 2
+                    while (target in used) target = "res/$dir/${name}_${idHex}_${seq++}$ext"
                 }
-
-                val minSdk = ApkSigningAndOptimizeEngine.detectMinSdkSafe(workTemp)
-                ApkSigningAndOptimizeEngine.runApkSigner(workTemp, signedTemp, signingKey, options.signOptions, minSdk)
-                ApkSigningAndOptimizeEngine.atomicMove(signedTemp, outputApk)
-
-                ApkToolOutcome(
-                    outputFile = outputApk,
-                    originalBytes = originalBytes,
-                    outputBytes = outputApk.length(),
-                    primaryCount = obfuscatedCount,
-                    secondaryCount = skippedCount,
-                )
-            } finally {
-                workTemp.delete()
-                signedTemp.delete()
+                used += target; if (target != old) { rf.setFilePath(target); renamed++ }
             }
+            module.tableBlock.refreshFull(); module.zipEntryMap.refresh()
+            ApkTransformPipeline.TransformStats(renamed)
         }
-    }
 
-    /**
-     * Finds byte-identical resource files (matching exact length, SHA-256, and file extension),
-     * remaps duplicate `resources.arsc` entries to a single canonical path, and removes duplicate ZIP entries.
-     */
-    suspend fun deduplicateResources(
-        inputApk: File,
-        outputApk: File,
-        signingKey: LoadedSigningKey,
-        signOptions: ApkSignOptions = ApkSignOptions(),
-    ): Result<ApkToolOutcome> = withContext(Dispatchers.IO) {
-        runCatching {
-            require(inputApk.isFile) { "Input APK not found" }
-            val originalBytes = inputApk.length()
-            outputApk.parentFile?.mkdirs()
-
-            val workTemp = File.createTempFile(".origami_dedup_", ".tmp", outputApk.parentFile)
-            val signedTemp = File.createTempFile(".origami_dedupsign_", ".tmp", outputApk.parentFile)
-            var mergedFiles = 0
-            var mergedGroups = 0
-
-            try {
-                ApkModule.loadApkFile(inputApk).use { module ->
-                    module.setLoadDefaultFramework(false)
-                    require(module.hasTableBlock()) { "APK does not contain resources.arsc" }
-
-                    val resFiles = module.listResFiles()
-                    val duplicateGroups = findDuplicateResGroups(resFiles)
-
-                    for (dupGroup in duplicateGroups) {
-                        val group = dupGroup.files.sortedBy { it.inputSource.method != java.util.zip.ZipEntry.STORED }
-                        val canonical = group.first()
-                        val canonicalPath = canonical.filePath
-                        var groupHadMerge = false
-                        for (i in 1 until group.size) {
-                            val dup = group[i]
-                            if (dup.filePath == canonicalPath) continue
-                            for (entry in dup.entryList) {
-                                entry.setValueAsString(canonicalPath)
-                            }
-                            module.zipEntryMap.remove(dup.filePath)
-                            mergedFiles++
-                            groupHadMerge = true
-                        }
-                        if (groupHadMerge) mergedGroups++
-                    }
-
-                    module.tableBlock.refreshFull()
-                    module.zipEntryMap.refresh()
-                    ApkSigningAndOptimizeEngine.writeAlignedModule(module, workTemp, signOptions.pageAlignmentBytes)
+    /** Shortens `res/` paths into compact `r/<dir>/<short><ext>` entries while preserving whitelisted entries. */
+    suspend fun obfuscateResources(inputApk: File, outputApk: File, signingKey: LoadedSigningKey, options: ApkResObfuscateOptions = ApkResObfuscateOptions()): Result<ApkToolOutcome> =
+        ApkSigningAndOptimizeEngine.runToOutputApk(inputApk, outputApk, "obf", options.signOptions.pageAlignmentBytes, signingKey, options.signOptions) { module ->
+            require(module.hasTableBlock()) { "APK does not contain resources.arsc" }
+            val root = options.rootDir.trim('/').ifBlank { "r" }; val resFiles = module.listResFiles()
+            val used = module.zipEntryMap.listInputSources().mapTo(hashSetOf()) { it.alias }
+            val toObf = ArrayList<ResFile>(resFiles.size); var skipped = 0
+            for (rf in resFiles) {
+                val keep = rf.entryList.any { e ->
+                    e.typeName?.lowercase(Locale.ROOT) in options.keepTypes || options.keepNamePrefixes.any { p -> p.isNotBlank() && e.name.orEmpty().startsWith(p, true) }
                 }
-
-                val minSdk = ApkSigningAndOptimizeEngine.detectMinSdkSafe(workTemp)
-                ApkSigningAndOptimizeEngine.runApkSigner(workTemp, signedTemp, signingKey, signOptions, minSdk)
-                ApkSigningAndOptimizeEngine.atomicMove(signedTemp, outputApk)
-
-                ApkToolOutcome(
-                    outputFile = outputApk,
-                    originalBytes = originalBytes,
-                    outputBytes = outputApk.length(),
-                    primaryCount = mergedFiles,
-                    secondaryCount = mergedGroups,
-                )
-            } finally {
-                workTemp.delete()
-                signedTemp.delete()
+                if (keep) { used += rf.filePath; skipped++ } else toObf += rf
             }
+            val dirs = linkedMapOf<String, String>(); val counters = linkedMapOf<String, Int>(); var obf = 0
+            for (rf in toObf) {
+                val old = rf.filePath; val entry = rf.pickOne(); val ext = extractNormalizedExtension(old)
+                val key = entry?.typeBlock?.buildUniqueDirectoryName() ?: entry?.typeName?.lowercase(Locale.ROOT)?.ifBlank { "d" } ?: "d"
+                val shortDir = dirs.getOrPut(key) { encodeShortAlpha(dirs.size) }
+                var candidate: String
+                do { val idx = counters[shortDir] ?: 0; counters[shortDir] = idx + 1; candidate = "$root/$shortDir/${encodeShortAlpha(idx)}$ext" } while (candidate != old && candidate in used)
+                used += candidate; if (candidate != old) { rf.setFilePath(candidate); obf++ }
+            }
+            module.tableBlock.refreshFull(); module.zipEntryMap.refresh()
+            ApkTransformPipeline.TransformStats(obf, skipped)
         }
-    }
+
+    /** Merges byte-identical resource files in `resources.arsc` and removes duplicate ZIP entries. */
+    suspend fun deduplicateResources(inputApk: File, outputApk: File, signingKey: LoadedSigningKey, signOptions: ApkSignOptions = ApkSignOptions()): Result<ApkToolOutcome> =
+        ApkSigningAndOptimizeEngine.runToOutputApk(inputApk, outputApk, "dedup", signOptions.pageAlignmentBytes, signingKey, signOptions) { module ->
+            require(module.hasTableBlock()) { "APK does not contain resources.arsc" }
+            var mergedFiles = 0; var mergedGroups = 0
+            for (dupGroup in findDuplicateResGroups(module.listResFiles())) {
+                val group = dupGroup.files.sortedBy { it.inputSource.method != ZipEntry.STORED }
+                val canon = group.first().filePath; var changed = false
+                for (i in 1 until group.size) {
+                    val dup = group[i]; if (dup.filePath == canon) continue
+                    dup.entryList.forEach { it.setValueAsString(canon) }; module.zipEntryMap.remove(dup.filePath)
+                    mergedFiles++; changed = true
+                }
+                if (changed) mergedGroups++
+            }
+            module.tableBlock.refreshFull(); module.zipEntryMap.refresh()
+            ApkTransformPipeline.TransformStats(mergedFiles, mergedGroups)
+        }
 
     internal fun extractLocaleKey(cfg: ResConfig): String? {
-        val loc = cfg.locale?.trim()?.removePrefix("-")
-        if (!loc.isNullOrBlank()) return loc
-        val lang = cfg.language?.trim()
-        if (lang.isNullOrBlank()) return null
-        val region = cfg.region?.trim()
-        return if (!region.isNullOrBlank()) "$lang-r$region" else lang
+        cfg.locale?.trim()?.removePrefix("-")?.takeIf(String::isNotBlank)?.let { return it }
+        val lang = cfg.language?.trim()?.takeIf(String::isNotBlank) ?: return null
+        return cfg.region?.trim()?.takeIf(String::isNotBlank)?.let { "$lang-r$it" } ?: lang
     }
-
-    internal fun extractFilterableDensityKey(cfg: ResConfig): String? {
-        val name = cfg.density?.toString()?.trim()?.lowercase(Locale.ROOT) ?: return null
-        return name.takeIf { it in FILTERABLE_DENSITIES }
+    internal fun extractFilterableDensityKey(cfg: ResConfig): String? = cfg.density?.toString()?.trim()?.lowercase(Locale.ROOT)?.takeIf { it in FILTERABLE_DENSITIES }
+    internal fun extractNormalizedExtension(path: String): String = path.substringAfterLast('/').let { f ->
+        if (f.endsWith(".9.png", true)) ".9.png" else f.lastIndexOf('.').let { if (it in 1 until f.lastIndex) f.substring(it) else "" }
     }
+    internal fun isLikelyObfuscatedResPath(path: String): Boolean =
+        !path.startsWith("res/") || !STANDARD_RES_PATH_REGEX.matches(path) || path.substringAfterLast('/').substringBefore('.').length <= 2
+    internal fun isSafeResEntryName(name: String): Boolean =
+        name.isNotBlank() && name.length <= 100 && !name.startsWith('.') && !name.contains("..") && name.all { it.isLetterOrDigit() || it == '_' || it == '.' || it == '-' }
+    internal fun encodeShortAlpha(index: Int): String = buildString {
+        var n = index; do { append(('a'.code + (n % 26)).toChar()); n = (n / 26) - 1 } while (n >= 0)
+    }.reversed()
 
-    internal fun extractNormalizedExtension(path: String): String {
-        val fileName = path.substringAfterLast('/')
-        if (fileName.endsWith(".9.png", ignoreCase = true)) return ".9.png"
-        val dot = fileName.lastIndexOf('.')
-        return if (dot > 0 && dot < fileName.lastIndex) fileName.substring(dot) else ""
-    }
+    private data class DuplicateResGroup(val byteSize: Long, val files: List<ResFile>)
 
-    internal fun isLikelyObfuscatedResPath(path: String): Boolean {
-        if (!path.startsWith("res/")) return true
-        if (!STANDARD_RES_PATH_REGEX.matches(path)) return true
-        val fileName = path.substringAfterLast('/').substringBefore('.')
-        return fileName.length <= 2
-    }
-
-    internal fun isSafeResEntryName(name: String): Boolean {
-        if (name.isBlank() || name.length > 100) return false
-        return name.all { it.isLetterOrDigit() || it == '_' || it == '.' || it == '-' } &&
-            !name.startsWith('.') && !name.contains("..")
-    }
-
-    internal fun encodeShortAlpha(index: Int): String {
-        val alphabet = "abcdefghijklmnopqrstuvwxyz"
-        var n = index
-        val sb = StringBuilder()
-        do {
-            sb.append(alphabet[n % 26])
-            n = (n / 26) - 1
-        } while (n >= 0)
-        return sb.reverse().toString()
-    }
-
-    private data class DuplicateResGroup(
-        val byteSize: Long,
-        val files: List<ResFile>,
-    )
-
-    /**
-     * Two-phase streaming duplicate finder:
-     * 1. Buckets `res/` files by `(extension, uncompressedLength, crc32)` straight from ZIP
-     *    central-directory metadata (O(1), zero decompression).
-     * 2. Verifies only candidate multi-file buckets via streaming SHA-256 with a reusable 16 KB
-     *    buffer, avoiding multi-hundred-MB `readBytes()` heap allocations on large APKs.
-     */
+    /** Two-phase streaming duplicate finder: bucket by `(ext, len, crc32)`, then verify via streaming SHA-256. */
     private fun findDuplicateResGroups(resFiles: List<ResFile>): List<DuplicateResGroup> {
         if (resFiles.size < 2) return emptyList()
         data class QuickKey(val ext: String, val length: Long, val crc: Long)
-        val quickBuckets = linkedMapOf<QuickKey, MutableList<ResFile>>()
-        val fallbackByExt = linkedMapOf<String, MutableList<ResFile>>()
-
+        val quick = linkedMapOf<QuickKey, MutableList<ResFile>>(); val fallback = linkedMapOf<String, MutableList<ResFile>>()
         for (rf in resFiles) {
             val ext = extractNormalizedExtension(rf.filePath)
-            val meta = runCatching {
-                val src = rf.inputSource
-                src.length to src.crc
-            }.getOrNull()
-            if (meta != null && meta.first >= 0L) {
-                quickBuckets.getOrPut(QuickKey(ext, meta.first, meta.second)) { mutableListOf() }.add(rf)
-            } else {
-                fallbackByExt.getOrPut(ext) { mutableListOf() }.add(rf)
-            }
+            val meta = runCatching { rf.inputSource.let { it.length to it.crc } }.getOrNull()
+            if (meta != null && meta.first >= 0L) quick.getOrPut(QuickKey(ext, meta.first, meta.second)) { mutableListOf() }.add(rf)
+            else fallback.getOrPut(ext) { mutableListOf() }.add(rf)
         }
-
-        val candidateBuckets = buildList {
-            for ((key, list) in quickBuckets) {
-                if (list.size > 1) add(key.ext to list)
-            }
-            for ((ext, list) in fallbackByExt) {
-                if (list.size > 1) add(ext to list)
-            }
-        }
-        if (candidateBuckets.isEmpty()) return emptyList()
-
-        val md = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(16 * 1024)
-        val result = mutableListOf<DuplicateResGroup>()
-
-        for ((ext, bucket) in candidateBuckets) {
-            val exactGroups = linkedMapOf<String, Pair<Long, MutableList<ResFile>>>()
+        val candidates = buildList { quick.forEach { (k, v) -> if (v.size > 1) add(k.ext to v) }; fallback.forEach { (k, v) -> if (v.size > 1) add(k to v) } }
+        if (candidates.isEmpty()) return emptyList()
+        val md = MessageDigest.getInstance("SHA-256"); val buf = ByteArray(16 * 1024); val out = mutableListOf<DuplicateResGroup>()
+        for ((ext, bucket) in candidates) {
+            val exact = linkedMapOf<String, Pair<Long, MutableList<ResFile>>>()
             for (rf in bucket) {
-                val hashed = runCatching { streamSha256AndSize(rf, md, buffer) }.getOrNull() ?: continue
-                val (size, hex) = hashed
-                val key = "$size|$ext|$hex"
-                exactGroups.getOrPut(key) { size to mutableListOf() }.second.add(rf)
+                val (size, hex) = runCatching { streamSha256AndSize(rf, md, buf) }.getOrNull() ?: continue
+                exact.getOrPut("$size|$ext|$hex") { size to mutableListOf() }.second.add(rf)
             }
-            for ((size, group) in exactGroups.values) {
-                if (group.size > 1) {
-                    result += DuplicateResGroup(byteSize = size, files = group)
-                }
-            }
+            exact.values.forEach { (size, group) -> if (group.size > 1) out += DuplicateResGroup(size, group) }
         }
-        return result
+        return out
     }
 
     private fun streamSha256AndSize(rf: ResFile, md: MessageDigest, buffer: ByteArray): Pair<Long, String> {
-        md.reset()
-        var total = 0L
-        rf.inputSource.openStream().use { input ->
-            while (true) {
-                val n = input.read(buffer)
-                if (n <= 0) break
-                md.update(buffer, 0, n)
-                total += n
-            }
-        }
-        val digest = md.digest()
-        val sb = StringBuilder(digest.size * 2)
-        for (b in digest) sb.append(String.format(Locale.ROOT, "%02x", b.toInt() and 0xFF))
-        return total to sb.toString()
+        md.reset(); var total = 0L
+        rf.inputSource.openStream().use { input -> while (true) { val n = input.read(buffer); if (n <= 0) break; md.update(buffer, 0, n); total += n } }
+        return total to md.digest().joinToString("") { "%02x".format(Locale.ROOT, it.toInt() and 0xFF) }
     }
 }

@@ -1,31 +1,22 @@
 package com.origami.files.data
 
 import com.origami.files.BuildConfig
-import okhttp3.OkHttpClient
-import okhttp3.Request
 import java.io.File
 import java.net.URLEncoder
 import java.util.Locale
+import okhttp3.OkHttpClient
+import okhttp3.Request
 
 internal data class LrcShareCatalogSnapshot(
     val fetchedAtMs: Long,
     val sessionToken: String,
     val normalizedText: String,
 ) {
-    fun isFresh(nowMs: Long): Boolean =
-        sessionToken.isNotBlank() && nowMs - fetchedAtMs in 0L until CATALOG_TTL_MS
-
-    companion object {
-        const val CATALOG_TTL_MS = 23L * 60L * 60L * 1000L // Refresh slightly before 24h session expiry
-    }
+    fun isFresh(nowMs: Long): Boolean = sessionToken.isNotBlank() && nowMs - fetchedAtMs in 0L until CATALOG_TTL_MS
+    companion object { const val CATALOG_TTL_MS = 23L * 60L * 60L * 1000L }
 }
 
-internal data class LrcShareSongSummary(
-    val id: String,
-    val title: String,
-    val artist: String,
-    val album: String,
-)
+internal data class LrcShareSongSummary(val id: String, val title: String, val artist: String, val album: String)
 
 internal data class LrcShareLyricBundle(
     val wordLyrics: String?,
@@ -34,17 +25,10 @@ internal data class LrcShareLyricBundle(
     val hasTranslation: Boolean,
 )
 
-/**
- * Pure-Kotlin parsing & Catalog-First negative pre-filter helpers for the LrcShare V3 API
- * (`https://api.lrcshare.com`, `X2ISPANDA/lrcshare-v3`).
- */
 internal object LrcShareProtocol {
     const val BASE_URL = "https://api.lrcshare.com"
     const val HEADER_API_KEY = "X-API-Key"
     const val HEADER_SESSION = "X-LrcShare-Session"
-
-    // LrcShare appends out-of-bounds sentinel attribution timestamps (`[419:19.999]` / `06:59:19.999`
-    // = 25,159,999 ms) meant for taggers, not player display.
     const val SENTINEL_TIMESTAMP_MIN_MS = 24_000_000L
 
     private val WHITESPACE_RUN = Regex("""[\s\u00A0]+""")
@@ -54,212 +38,118 @@ internal object LrcShareProtocol {
     private val LRC_TIME_LINE = Regex("""^\[(\d{1,3}:\d{2}(?:[.:]\d{1,3})?)]""")
     private val ARTIST_SPLIT = Regex("""\s*(?:/|;|、|,|\s+&\s+|\s+feat\.?\s+|\s+ft\.?\s+)\s*""", RegexOption.IGNORE_CASE)
 
-    fun normalizeCatalogText(raw: String): String =
-        raw.lowercase(Locale.ROOT).replace(WHITESPACE_RUN, " ")
+    fun normalizeCatalogText(raw: String): String = raw.lowercase(Locale.ROOT).replace(WHITESPACE_RUN, " ")
 
     fun extractTitleCandidates(rawTitle: String): List<String> {
-        val cleaned = LyricsMatchScorer.cleanTrackTitle(rawTitle).trim()
         val rawTrim = rawTitle.trim()
-        val out = linkedSetOf<String>()
-        if (cleaned.isNotEmpty()) out.add(cleaned)
-        if (rawTrim.isNotEmpty()) out.add(rawTrim)
-
-        val baseWithoutParens = PAREN_SEGMENT.replace(rawTrim, " ")
-            .replace(WHITESPACE_RUN, " ")
-            .trim()
-        if (baseWithoutParens.length >= 2) out.add(baseWithoutParens)
-
-        for (m in PAREN_SEGMENT.findAll(rawTrim)) {
-            val inner = m.groupValues[1].trim()
-            if (inner.length >= 2) out.add(inner)
-        }
-        return out.toList()
+        return buildSet {
+            LyricsMatchScorer.cleanTrackTitle(rawTitle).trim().takeIf { it.isNotEmpty() }?.let(::add)
+            rawTrim.takeIf { it.isNotEmpty() }?.let(::add)
+            PAREN_SEGMENT.replace(rawTrim, " ").replace(WHITESPACE_RUN, " ").trim().takeIf { it.length >= 2 }?.let(::add)
+            PAREN_SEGMENT.findAll(rawTrim).forEach { m -> m.groupValues[1].trim().takeIf { it.length >= 2 }?.let(::add) }
+        }.toList()
     }
 
-    /**
-     * Local negative pre-filter for automatic track matching against the 24h `/v1/catalog` snapshot.
-     * Returns the first title variant present in the catalog, or `null` if the song cannot exist
-     * in LrcShare (saving a wasted `/v1/search` request).
-     */
-    fun findMatchingTitleInCatalog(catalogText: String, targetTitle: String): String? {
-        if (catalogText.isBlank()) return null
-        for (candidate in extractTitleCandidates(targetTitle)) {
-            val probe = normalizeCatalogText(candidate).trim()
-            if (probe.isEmpty()) continue
-            if (catalogText.contains(probe)) return candidate
+    fun findMatchingTitleInCatalog(catalogText: String, targetTitle: String): String? =
+        if (catalogText.isBlank()) null else extractTitleCandidates(targetTitle).firstOrNull {
+            val probe = normalizeCatalogText(it).trim()
+            probe.isNotEmpty() && catalogText.contains(probe)
         }
-        return null
-    }
 
     fun catalogContainsArtist(catalogText: String, targetArtist: String?): String? {
         val raw = targetArtist?.trim()?.takeIf { it.isNotBlank() } ?: return null
-        val normFull = normalizeCatalogText(raw).trim()
-        if (normFull.isNotEmpty() && catalogText.contains(normFull)) return raw
-        for (part in raw.split(ARTIST_SPLIT)) {
-            val clean = part.trim()
-            val norm = normalizeCatalogText(clean).trim()
-            if (norm.length >= 2 && catalogText.contains(norm)) return clean
+        normalizeCatalogText(raw).trim().takeIf { it.isNotEmpty() && catalogText.contains(it) }?.let { return raw }
+        return raw.split(ARTIST_SPLIT).map { it.trim() }.firstOrNull {
+            val norm = normalizeCatalogText(it).trim()
+            norm.length >= 2 && catalogText.contains(norm)
         }
-        return null
     }
 
-    /**
-     * Local negative pre-filter for manual user keyword search.
-     * Matches if the full query OR any meaningful whitespace token exists in `/v1/catalog`.
-     */
     fun manualQueryMatchesCatalog(catalogText: String, query: String): Boolean {
         if (catalogText.isBlank()) return false
-        val norm = normalizeCatalogText(query).trim()
-        if (norm.isEmpty()) return false
+        val norm = normalizeCatalogText(query).trim().ifEmpty { return false }
         if (catalogText.contains(norm)) return true
-        val tokens = norm.split(' ').filter { it.isNotBlank() }
-        return tokens.any { tok ->
-            val meaningful = tok.length >= 2 || tok.any { ch -> ch.code > 0x2E80 }
-            meaningful && catalogText.contains(tok)
+        return norm.split(' ').any { tok ->
+            tok.isNotBlank() && (tok.length >= 2 || tok.any { it.code > 0x2E80 }) && catalogText.contains(tok)
         }
     }
 
-    private fun parseJsonEnvelopeData(body: String): Map<*, *>? {
+    private fun parseEnvelopeData(body: String): Map<*, *>? {
         if (!body.trimStart().startsWith("{")) return null
         val root = runCatching { SimpleJson.parse(body) as? Map<*, *> }.getOrNull() ?: return null
-        val code = (root["code"] as? Number)?.toInt() ?: -1
-        if (code != 200) return null
-        return root["data"] as? Map<*, *>
+        return if ((root["code"] as? Number)?.toInt() == 200) root["data"] as? Map<*, *> else null
     }
 
     fun parseCatalogResponse(body: String, fetchedAtMs: Long): LrcShareCatalogSnapshot? {
-        val data = parseJsonEnvelopeData(body) ?: return null
-        val token = (data["session_token"] as? String).orEmpty().trim()
-        val rawText = (data["text"] as? String).orEmpty()
-        if (token.isEmpty()) return null
-        return LrcShareCatalogSnapshot(
-            fetchedAtMs = fetchedAtMs,
-            sessionToken = token,
-            normalizedText = normalizeCatalogText(rawText),
-        )
+        val data = parseEnvelopeData(body) ?: return null
+        val token = (data["session_token"] as? String).orEmpty().trim().ifEmpty { return null }
+        return LrcShareCatalogSnapshot(fetchedAtMs, token, normalizeCatalogText((data["text"] as? String).orEmpty()))
     }
 
     fun parseSearchResponse(body: String): List<LrcShareSongSummary> {
-        val data = parseJsonEnvelopeData(body) ?: return emptyList()
-        val items = data["items"] as? List<*> ?: return emptyList()
-        val out = mutableListOf<LrcShareSongSummary>()
-        for (raw in items) {
-            val obj = raw as? Map<*, *> ?: continue
-            val id = (obj["id"] as? String).orEmpty().trim()
-            val title = (obj["title"] as? String).orEmpty().trim()
-            if (id.isEmpty() || title.isEmpty()) continue
-            val artistsList = obj["artists"] as? List<*>
-            val artists = buildList {
-                artistsList?.forEach { rawArtist ->
-                    val name = ((rawArtist as? Map<*, *>)?.get("name") as? String)?.trim()
-                    if (!name.isNullOrEmpty()) add(name)
-                }
-            }.joinToString(" / ")
+        val items = parseEnvelopeData(body)?.get("items") as? List<*> ?: return emptyList()
+        return items.mapNotNull { raw ->
+            val obj = raw as? Map<*, *> ?: return@mapNotNull null
+            val id = (obj["id"] as? String).orEmpty().trim().ifEmpty { return@mapNotNull null }
+            val title = (obj["title"] as? String).orEmpty().trim().ifEmpty { return@mapNotNull null }
+            val artists = (obj["artists"] as? List<*>)?.mapNotNull {
+                ((it as? Map<*, *>)?.get("name") as? String)?.trim()?.takeIf { n -> n.isNotEmpty() }
+            }?.joinToString(" / ").orEmpty()
             val album = ((obj["album"] as? Map<*, *>)?.get("name") as? String)?.trim().orEmpty()
-            out.add(LrcShareSongSummary(id = id, title = title, artist = artists, album = album))
+            LrcShareSongSummary(id, title, artists, album)
         }
-        return out
     }
 
     fun parseLyricResponse(body: String): LrcShareLyricBundle? {
-        val data = parseJsonEnvelopeData(body) ?: return null
-        val versions = data["lyric_versions"] as? List<*> ?: return null
-
-        var ttmlText: String? = null
-        var ttmlLangCount = 0
-        var enhancedLrc: String? = null
-        var primaryLrc: String? = null
-        var fallbackLrc: String? = null
-        var maxLangCount = 0
+        val versions = parseEnvelopeData(body)?.get("lyric_versions") as? List<*> ?: return null
+        var ttmlText: String? = null; var ttmlLangs = 0
+        var enhancedLrc: String? = null; var primaryLrc: String? = null; var maxLangs = 0
 
         for (raw in versions) {
             val v = raw as? Map<*, *> ?: continue
-            val fmt = (v["format"] as? String).orEmpty().lowercase(Locale.ROOT)
             val isPrimary = v["is_primary"] as? Boolean ?: false
             val langCount = (v["langs"] as? List<*>)?.size ?: 0
-            if (langCount > maxLangCount) maxLangCount = langCount
-
-            when (fmt) {
-                "ttml" -> {
-                    val rawTtml = (v["ttml_text"] as? String)?.takeIf { it.isNotBlank() }
-                    if (rawTtml != null && TtmlLyrics.hasTimedParagraph(rawTtml)) {
-                        if (ttmlText == null || isPrimary || langCount > ttmlLangCount) {
-                            ttmlText = rawTtml
-                            ttmlLangCount = langCount
-                        }
-                    }
+            if (langCount > maxLangs) maxLangs = langCount
+            when ((v["format"] as? String).orEmpty().lowercase(Locale.ROOT)) {
+                "ttml" -> (v["ttml_text"] as? String)?.takeIf { it.isNotBlank() && TtmlLyrics.hasTimedParagraph(it) }?.let {
+                    if (ttmlText == null || isPrimary || langCount > ttmlLangs) { ttmlText = it; ttmlLangs = langCount }
                 }
-                "enhanced" -> {
-                    val rawLrc = (v["lrc"] as? String)?.takeIf { it.isNotBlank() && ENHANCED_WORD_TAG.containsMatchIn(it) }
-                    if (rawLrc != null && (enhancedLrc == null || isPrimary)) {
-                        enhancedLrc = rawLrc
-                    }
+                "enhanced" -> (v["lrc"] as? String)?.takeIf { it.isNotBlank() && ENHANCED_WORD_TAG.containsMatchIn(it) }?.let {
+                    if (enhancedLrc == null || isPrimary) enhancedLrc = it
                 }
-                "lrc", "line" -> {
-                    val rawLrc = (v["lrc"] as? String)?.takeIf { it.isNotBlank() }
-                    if (rawLrc != null) {
-                        if (isPrimary || primaryLrc == null) primaryLrc = rawLrc
-                        if (fallbackLrc == null) fallbackLrc = rawLrc
-                    }
+                "lrc", "line" -> (v["lrc"] as? String)?.takeIf { it.isNotBlank() }?.let {
+                    if (isPrimary || primaryLrc == null) primaryLrc = it
                 }
             }
         }
-
         val chosenWord = ttmlText ?: enhancedLrc
-        val chosenSynced = primaryLrc ?: fallbackLrc ?: enhancedLrc
+        val chosenSynced = primaryLrc ?: enhancedLrc
         if (chosenWord == null && chosenSynced == null) return null
-
-        val durationSec = chosenSynced?.let(::extractLrcLengthSeconds)
-        val hasTrans = (ttmlText != null && TtmlLyrics.hasTranslationTrack(ttmlText)) ||
-            maxLangCount > 1 ||
+        val hasTrans = (ttmlText != null && TtmlLyrics.hasTranslationTrack(ttmlText)) || maxLangs > 1 ||
             (chosenSynced != null && hasPairedTranslationTimestamps(chosenSynced))
-
-        return LrcShareLyricBundle(
-            wordLyrics = chosenWord,
-            syncedLyrics = chosenSynced,
-            durationSec = durationSec,
-            hasTranslation = hasTrans,
-        )
+        return LrcShareLyricBundle(chosenWord, chosenSynced, chosenSynced?.let(::extractLrcLengthSeconds), hasTrans)
     }
 
     fun extractLrcLengthSeconds(lrc: String): Int? {
         val m = LRC_LENGTH_TAG.find(lrc) ?: return null
-        val mins = m.groupValues[1].toIntOrNull() ?: return null
-        val secs = m.groupValues[2].toIntOrNull() ?: return null
-        val total = mins * 60 + secs
-        return total.takeIf { it > 0 }
+        return ((m.groupValues[1].toIntOrNull() ?: return null) * 60 + (m.groupValues[2].toIntOrNull() ?: return null)).takeIf { it > 0 }
     }
 
     private fun hasPairedTranslationTimestamps(lrc: String): Boolean {
-        var prevTs: String? = null
-        var pairs = 0
+        var prevTs: String? = null; var pairs = 0
         for (line in lrc.lineSequence()) {
-            val m = LRC_TIME_LINE.find(line.trim()) ?: continue
-            val ts = m.groupValues[1]
-            if (ts == prevTs) {
-                pairs++
-                if (pairs >= 2) return true
-            }
+            val ts = LRC_TIME_LINE.find(line.trim())?.groupValues?.get(1) ?: continue
+            if (ts == prevTs && ++pairs >= 2) return true
             prevTs = ts
         }
         return false
     }
 
-    fun stripOutOfBoundsAttributionLines(parsed: ParsedLyrics): ParsedLyrics {
-        if (!parsed.isSynced || parsed.lines.none { (it.timeMs ?: 0L) >= SENTINEL_TIMESTAMP_MIN_MS }) {
-            return parsed
-        }
-        return parsed.copy(lines = parsed.lines.filter { (it.timeMs ?: 0L) < SENTINEL_TIMESTAMP_MIN_MS })
-    }
+    fun stripOutOfBoundsAttributionLines(parsed: ParsedLyrics): ParsedLyrics =
+        if (!parsed.isSynced || parsed.lines.none { (it.timeMs ?: 0L) >= SENTINEL_TIMESTAMP_MIN_MS }) parsed
+        else parsed.copy(lines = parsed.lines.filter { (it.timeMs ?: 0L) < SENTINEL_TIMESTAMP_MIN_MS })
 }
 
-/**
- * Stateful Catalog-First client for LrcShare (`api.lrcshare.com`):
- * - Caches `/v1/catalog` (`text` + 24h `session_token`) on disk & in memory.
- * - Filters out non-existent tracks locally with 0 search HTTP requests.
- * - Transparently refreshes expired sessions on HTTP 419 and backs off on 403/429.
- * - Never appends cache-busting query params so Cloudflare edge cache works optimally.
- */
 internal class LrcShareClient(
     private val httpClient: OkHttpClient,
     private val cacheDir: File,
@@ -276,10 +166,8 @@ internal class LrcShareClient(
     }
 
     private val catalogLock = Any()
-    @Volatile
-    private var memoryCatalog: LrcShareCatalogSnapshot? = null
-    @Volatile
-    private var cooldownUntilMs: Long = 0L
+    @Volatile private var memoryCatalog: LrcShareCatalogSnapshot? = null
+    @Volatile private var cooldownUntilMs = 0L
 
     fun search(
         query: String,
@@ -289,202 +177,95 @@ internal class LrcShareClient(
         targetDurationSec: Int?,
         isManualSearch: Boolean,
     ): List<OnlineLyricCandidate> {
-        if (apiKey.isBlank()) return emptyList()
-        val now = System.currentTimeMillis()
-        if (now < cooldownUntilMs) return emptyList()
-
-        val catalog = ensureCatalog(forceRefresh = false) ?: return emptyList()
-
-        // 1. Local Catalog-First negative pre-filter (zero network requests on misses!)
+        if (apiKey.isBlank() || System.currentTimeMillis() < cooldownUntilMs) return emptyList()
+        val catalog = ensureCatalog(false) ?: return emptyList()
         val songs = if (!isManualSearch) {
-            val matchedTitle = LrcShareProtocol.findMatchingTitleInCatalog(catalog.normalizedText, targetTitle)
-                ?: return emptyList()
+            val matchedTitle = LrcShareProtocol.findMatchingTitleInCatalog(catalog.normalizedText, targetTitle) ?: return emptyList()
             val matchedArtist = LrcShareProtocol.catalogContainsArtist(catalog.normalizedText, targetArtist)
-            val structured = searchSongsStructured(matchedTitle, matchedArtist)
-            if (structured.isEmpty() && matchedArtist != null) {
-                // Retry with title only in case tag artist differs from LrcShare credited artist
-                searchSongsStructured(matchedTitle, null)
-            } else {
-                structured
-            }
+            searchSongs("title=${URLEncoder.encode(matchedTitle.trim(), "UTF-8")}" +
+                if (!matchedArtist.isNullOrBlank()) "&artist=${URLEncoder.encode(matchedArtist.trim(), "UTF-8")}" else "")
+                .ifEmpty { if (matchedArtist != null) searchSongs("title=${URLEncoder.encode(matchedTitle.trim(), "UTF-8")}") else emptyList() }
         } else {
-            if (!LrcShareProtocol.manualQueryMatchesCatalog(catalog.normalizedText, query)) {
-                return emptyList()
-            }
-            searchSongsKeyword(query)
+            if (!LrcShareProtocol.manualQueryMatchesCatalog(catalog.normalizedText, query)) return emptyList()
+            searchSongs("keyword=${URLEncoder.encode(query.trim(), "UTF-8")}")
         }
-
         if (songs.isEmpty()) return emptyList()
 
-        // 2. Pre-rank lightweight summaries locally and fetch full lyrics sequentially (max 3)
-        val topHits = songs.sortedByDescending { s ->
-            LyricsMatchScorer.scoreCandidate(
-                targetTitle = targetTitle,
-                targetArtist = targetArtist,
-                targetAlbum = targetAlbum,
-                targetDurationSec = targetDurationSec,
-                candidateTitle = s.title,
-                candidateArtist = s.artist,
-                candidateAlbum = s.album,
-                candidateDurationSec = null,
-                hasSynced = true,
-                hasTranslation = false,
-            )
+        val topHits = songs.sortedByDescending {
+            LyricsMatchScorer.scoreCandidate(targetTitle, targetArtist, targetAlbum, targetDurationSec, it.title, it.artist, it.album, null, true, false)
         }.take(MAX_DETAIL_FETCHES)
 
-        val candidates = mutableListOf<OnlineLyricCandidate>()
-        for (song in topHits) {
-            if (System.currentTimeMillis() < cooldownUntilMs) break
-            val bundle = fetchLyricsForSong(song.id) ?: continue
-            val hasWord = !bundle.wordLyrics.isNullOrBlank()
-            val hasSynced = hasWord || !bundle.syncedLyrics.isNullOrBlank()
-            val score = LyricsMatchScorer.scoreCandidate(
-                targetTitle = targetTitle,
-                targetArtist = targetArtist,
-                targetAlbum = targetAlbum,
-                targetDurationSec = targetDurationSec,
-                candidateTitle = song.title,
-                candidateArtist = song.artist,
-                candidateAlbum = song.album,
-                candidateDurationSec = bundle.durationSec,
-                hasSynced = hasSynced,
-                hasTranslation = bundle.hasTranslation,
-                hasWordTiming = hasWord,
-            ) + if (hasWord) 3 else 0
-
-            candidates.add(
-                OnlineLyricCandidate(
-                    id = "lrcshare_${song.id}",
-                    provider = OnlineLyricProvider.LRCSHARE,
-                    title = song.title,
-                    artist = song.artist,
-                    album = song.album,
-                    durationSec = bundle.durationSec,
-                    syncedLyrics = bundle.syncedLyrics,
-                    plainLyrics = null,
-                    translationLyrics = null,
-                    wordLyrics = bundle.wordLyrics,
-                    romanLyrics = null,
-                    score = score,
-                ),
-            )
+        return buildList {
+            for (song in topHits) {
+                if (System.currentTimeMillis() < cooldownUntilMs) break
+                val body = executeWithSession("$baseUrl/v1/lyric/${URLEncoder.encode(song.id, "UTF-8")}") ?: continue
+                val bundle = LrcShareProtocol.parseLyricResponse(body) ?: continue
+                val hasWord = !bundle.wordLyrics.isNullOrBlank()
+                val score = LyricsMatchScorer.scoreCandidate(
+                    targetTitle, targetArtist, targetAlbum, targetDurationSec,
+                    song.title, song.artist, song.album, bundle.durationSec,
+                    hasWord || !bundle.syncedLyrics.isNullOrBlank(), bundle.hasTranslation, hasWord,
+                ) + if (hasWord) 3 else 0
+                add(OnlineLyricCandidate(
+                    id = "lrcshare_${song.id}", provider = OnlineLyricProvider.LRCSHARE,
+                    title = song.title, artist = song.artist, album = song.album,
+                    durationSec = bundle.durationSec, syncedLyrics = bundle.syncedLyrics,
+                    wordLyrics = bundle.wordLyrics, score = score,
+                ))
+            }
         }
-        return candidates
     }
 
-    private fun searchSongsStructured(title: String, artist: String?): List<LrcShareSongSummary> {
-        val sb = StringBuilder("$baseUrl/v1/search?type=song&limit=6&title=")
-        sb.append(URLEncoder.encode(title.trim(), "UTF-8"))
-        if (!artist.isNullOrBlank()) {
-            sb.append("&artist=").append(URLEncoder.encode(artist.trim(), "UTF-8"))
-        }
-        val body = executeWithSession(sb.toString()) ?: return emptyList()
-        return LrcShareProtocol.parseSearchResponse(body)
-    }
-
-    private fun searchSongsKeyword(keyword: String): List<LrcShareSongSummary> {
-        val encoded = URLEncoder.encode(keyword.trim(), "UTF-8")
-        val url = "$baseUrl/v1/search?type=song&limit=6&keyword=$encoded"
-        val body = executeWithSession(url) ?: return emptyList()
-        return LrcShareProtocol.parseSearchResponse(body)
-    }
-
-    private fun fetchLyricsForSong(songId: String): LrcShareLyricBundle? {
-        val encodedId = URLEncoder.encode(songId, "UTF-8")
-        val body = executeWithSession("$baseUrl/v1/lyric/$encodedId") ?: return null
-        return LrcShareProtocol.parseLyricResponse(body)
-    }
+    private fun searchSongs(params: String): List<LrcShareSongSummary> =
+        executeWithSession("$baseUrl/v1/search?type=song&limit=6&$params")?.let(LrcShareProtocol::parseSearchResponse).orEmpty()
 
     private fun executeWithSession(url: String): String? {
-        val catalog = ensureCatalog(forceRefresh = false) ?: return null
-        val first = rawGet(url, catalog.sessionToken)
-        if (first.code == 419) {
-            val refreshed = ensureCatalog(forceRefresh = true) ?: return null
-            val retry = rawGet(url, refreshed.sessionToken)
-            return handleStatusAndBody(retry)
-        }
-        return handleStatusAndBody(first)
+        val first = rawGet(url, (ensureCatalog(false) ?: return null).sessionToken)
+        return handleStatus(if (first.first == 419) rawGet(url, (ensureCatalog(true) ?: return null).sessionToken) else first)
     }
 
-    private fun handleStatusAndBody(resp: RawHttpResponse): String? {
-        when (resp.code) {
-            200 -> return resp.body
-            429 -> cooldownUntilMs = System.currentTimeMillis() + BACKOFF_429_MS
-            403 -> cooldownUntilMs = System.currentTimeMillis() + BACKOFF_403_MS
-        }
-        return null
+    private fun handleStatus(resp: Pair<Int, String>): String? = when (resp.first) {
+        200 -> resp.second
+        429 -> { cooldownUntilMs = System.currentTimeMillis() + BACKOFF_429_MS; null }
+        403 -> { cooldownUntilMs = System.currentTimeMillis() + BACKOFF_403_MS; null }
+        else -> null
     }
 
     private fun ensureCatalog(forceRefresh: Boolean): LrcShareCatalogSnapshot? {
         val now = System.currentTimeMillis()
-        if (!forceRefresh) {
-            memoryCatalog?.takeIf { it.isFresh(now) }?.let { return it }
-        }
+        if (!forceRefresh) memoryCatalog?.takeIf { it.isFresh(now) }?.let { return it }
         synchronized(catalogLock) {
             val syncedNow = System.currentTimeMillis()
             if (!forceRefresh) {
                 memoryCatalog?.takeIf { it.isFresh(syncedNow) }?.let { return it }
-                loadDiskCatalog()?.takeIf { it.isFresh(syncedNow) }?.let {
-                    memoryCatalog = it
-                    return it
-                }
+                loadDiskCatalog()?.takeIf { it.isFresh(syncedNow) }?.let { memoryCatalog = it; return it }
             }
             if (syncedNow < cooldownUntilMs) return null
-            val resp = rawGet("$baseUrl/v1/catalog", sessionToken = null)
-            val body = handleStatusAndBody(resp) ?: return null
-            val parsed = LrcShareProtocol.parseCatalogResponse(body, syncedNow) ?: return null
-            memoryCatalog = parsed
-            saveDiskCatalog(parsed)
-            return parsed
+            val body = handleStatus(rawGet("$baseUrl/v1/catalog", null)) ?: return null
+            return LrcShareProtocol.parseCatalogResponse(body, syncedNow)?.also {
+                memoryCatalog = it
+                runCatching { AtomicPersistence.writeTextAtomic(catalogFile(), "${it.fetchedAtMs}\n${it.sessionToken}\n${it.normalizedText}") }
+            }
         }
     }
 
-    private data class RawHttpResponse(val code: Int, val body: String)
-
-    private fun rawGet(url: String, sessionToken: String?): RawHttpResponse {
-        val builder = Request.Builder()
-            .url(url)
+    private fun rawGet(url: String, sessionToken: String?): Pair<Int, String> {
+        val b = Request.Builder().url(url)
             .header(LrcShareProtocol.HEADER_API_KEY, apiKey)
             .header("Accept", "application/json")
             .header("User-Agent", USER_AGENT)
-        if (!sessionToken.isNullOrBlank()) {
-            builder.header(LrcShareProtocol.HEADER_SESSION, sessionToken)
-        }
-        return runCatching {
-            httpClient.newCall(builder.build()).execute().use { resp ->
-                RawHttpResponse(resp.code, resp.body?.string().orEmpty())
-            }
-        }.getOrDefault(RawHttpResponse(-1, ""))
+        if (!sessionToken.isNullOrBlank()) b.header(LrcShareProtocol.HEADER_SESSION, sessionToken)
+        return runCatching { httpClient.newCall(b.build()).execute().use { it.code to it.body?.string().orEmpty() } }.getOrDefault(-1 to "")
     }
 
     private fun catalogFile(): File = File(cacheDir, CATALOG_CACHE_FILE)
 
     private fun loadDiskCatalog(): LrcShareCatalogSnapshot? = runCatching {
-        val f = catalogFile()
-        if (!f.isFile) return null
-        val content = f.readText(Charsets.UTF_8)
-        val nl1 = content.indexOf('\n')
-        if (nl1 <= 0) return null
-        val nl2 = content.indexOf('\n', nl1 + 1)
-        if (nl2 <= nl1) return null
-        val fetched = content.substring(0, nl1).trim().toLongOrNull() ?: return null
-        val token = content.substring(nl1 + 1, nl2).trim()
-        val text = content.substring(nl2 + 1)
-        if (fetched <= 0L || token.isEmpty()) return null
-        LrcShareCatalogSnapshot(fetched, token, text)
+        val content = catalogFile().takeIf { it.isFile }?.readText(Charsets.UTF_8) ?: return null
+        val nl1 = content.indexOf('\n').takeIf { it > 0 } ?: return null
+        val nl2 = content.indexOf('\n', nl1 + 1).takeIf { it > nl1 } ?: return null
+        val fetched = content.substring(0, nl1).trim().toLongOrNull()?.takeIf { it > 0L } ?: return null
+        val token = content.substring(nl1 + 1, nl2).trim().ifEmpty { return null }
+        LrcShareCatalogSnapshot(fetched, token, content.substring(nl2 + 1))
     }.getOrNull()
-
-    private fun saveDiskCatalog(snapshot: LrcShareCatalogSnapshot) {
-        runCatching {
-            cacheDir.mkdirs()
-            val payload = "${snapshot.fetchedAtMs}\n${snapshot.sessionToken}\n${snapshot.normalizedText}"
-            val tmp = File(cacheDir, "$CATALOG_CACHE_FILE.tmp")
-            tmp.writeText(payload, Charsets.UTF_8)
-            val dst = catalogFile()
-            if (!tmp.renameTo(dst)) {
-                dst.writeText(payload, Charsets.UTF_8)
-                tmp.delete()
-            }
-        }
-    }
 }

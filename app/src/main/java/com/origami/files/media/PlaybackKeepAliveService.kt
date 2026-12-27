@@ -6,13 +6,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
-import androidx.annotation.StringRes
-import com.origami.files.R
-import com.origami.files.i18n.AppStrings
-import com.origami.files.i18n.LocaleHelper
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Bitmap
+import android.graphics.drawable.Icon
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
@@ -21,7 +18,11 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.util.Rational
+import androidx.annotation.StringRes
 import com.origami.files.MainActivity
+import com.origami.files.R
+import com.origami.files.i18n.AppStrings
+import com.origami.files.i18n.LocaleHelper
 import kotlin.math.abs
 import kotlin.math.roundToLong
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -70,31 +71,12 @@ enum class VideoAspectMode(
     val description: String get() = AppStrings.get(descriptionRes)
 }
 
-/**
- * Portrait video player height bounds (dp):
- * - [expandedDp]: full adaptive portrait height for the video's aspect ratio.
- * - [minPlayingDp]: compact pinned height reached when scrolling up while playing.
- * - [minimizedDp]: collapsed top-bar height reached when scrolling up while paused.
- */
-data class PortraitPlayerHeightBounds(
-    val expandedDp: Float,
-    val minPlayingDp: Float,
-    val minimizedDp: Float,
-)
+data class PortraitPlayerHeightBounds(val expandedDp: Float, val minPlayingDp: Float, val minimizedDp: Float)
+data class PortraitCollapseScrollStep(val nextHeightPx: Float, val consumedY: Float)
 
-/** Result of consuming a vertical scroll delta against portrait player height. */
-data class PortraitCollapseScrollStep(
-    val nextHeightPx: Float,
-    val consumedY: Float,
-)
-
-/**
- * Pure helper functions for PiP aspect clamping, adaptive sizing, speed boost, horizontal gesture
- * seeking, portrait scroll-collapse physics, and video error gating (unit-tested on JVM).
- */
 object PlaybackDisplayPolicy {
-    private const val MIN_PIP_RATIO = 0.42f // Android enforces >= 1/2.39 (~0.4184)
-    private const val MAX_PIP_RATIO = 2.38f // Android enforces <= 2.39
+    private const val MIN_PIP_RATIO = 0.42f
+    private const val MAX_PIP_RATIO = 2.38f
     const val PORTRAIT_MINIMIZED_HEIGHT_DP = 56f
     private const val PORTRAIT_MIN_PLAYING_FLOOR_DP = 156f
     private const val SETTLE_FLING_VELOCITY_PX = 350f
@@ -102,23 +84,11 @@ object PlaybackDisplayPolicy {
     fun clampPipAspectPair(width: Int, height: Int): Pair<Int, Int> {
         if (width <= 0 || height <= 0) return 16 to 9
         val ratio = width.toFloat() / height.toFloat()
-        return when {
-            ratio < MIN_PIP_RATIO -> 42 to 100
-            ratio > MAX_PIP_RATIO -> 238 to 100
-            else -> width to height
-        }
+        return when { ratio < MIN_PIP_RATIO -> 42 to 100; ratio > MAX_PIP_RATIO -> 238 to 100; else -> width to height }
     }
 
-    fun clampPipRational(width: Int, height: Int): Rational {
-        val (w, h) = clampPipAspectPair(width, height)
-        return Rational(w, h)
-    }
+    fun clampPipRational(width: Int, height: Int): Rational = clampPipAspectPair(width, height).let { (w, h) -> Rational(w, h) }
 
-    /**
-     * Prevents false-positive "视频编码不受支持" banners when a Dolby Vision Profile 7 or
-     * high-profile HEVC stream reports FORMAT_EXCEEDS_CAPABILITIES on the enhancement layer
-     * while Media3 successfully falls back and renders the base video layer.
-     */
     fun shouldShowUnsupportedVideoOverlay(
         hasVideoTrackGroups: Boolean,
         anyVideoGroupSupported: Boolean,
@@ -131,312 +101,131 @@ object PlaybackDisplayPolicy {
         explicitError: String?,
     ): Boolean {
         if (explicitError != null) return true
-        if (!hasVideoTrackGroups) return false
-        val hasVideoOutput = firstFrameRendered ||
-            !videoDecoderName.isNullOrBlank() ||
-            (videoWidth > 0 && videoHeight > 0)
-        if (hasVideoOutput) return false
-        if (isBuffering) return false
+        if (!hasVideoTrackGroups || isBuffering || firstFrameRendered || !videoDecoderName.isNullOrBlank() || (videoWidth > 0 && videoHeight > 0)) return false
         return !anyVideoGroupSupported && !anyVideoGroupSelected
     }
 
-    /**
-     * Computes portrait player container height (dp) following mainstream video platforms (Bilibili / YouTube):
-     * - Fixed 16:9 / 4:3 modes use the chosen ratio clamped to max 52% screen height.
-     * - ADAPTIVE smoothly fits landscape ratios (1.33..2.15) to avoid wasted letterbox bars, and expands
-     *   vertical videos slightly taller (up to 60% height) while keeping episode/track details visible.
-     */
-    fun computeAdaptivePlayerHeightDp(
-        containerWidthDp: Float,
-        containerHeightDp: Float,
-        videoWidth: Int,
-        videoHeight: Int,
-        mode: VideoAspectMode,
-    ): Float {
+    fun computeAdaptivePlayerHeightDp(containerWidthDp: Float, containerHeightDp: Float, videoWidth: Int, videoHeight: Int, mode: VideoAspectMode): Float {
         if (containerWidthDp <= 0f || containerHeightDp <= 0f) return 220f
         val default16x9 = minOf(containerWidthDp * 9f / 16f, containerHeightDp * 0.52f)
         return when (mode) {
-            VideoAspectMode.RATIO_16_9 -> minOf(containerWidthDp * 9f / 16f, containerHeightDp * 0.52f)
+            VideoAspectMode.RATIO_16_9, VideoAspectMode.FILL_CROP, VideoAspectMode.STRETCH -> default16x9
             VideoAspectMode.RATIO_4_3 -> minOf(containerWidthDp * 3f / 4f, containerHeightDp * 0.56f)
-            VideoAspectMode.FILL_CROP, VideoAspectMode.STRETCH -> default16x9
-            VideoAspectMode.ORIGINAL -> {
-                if (videoWidth <= 0 || videoHeight <= 0) default16x9
+            VideoAspectMode.ORIGINAL -> if (videoWidth <= 0 || videoHeight <= 0) default16x9
                 else minOf(containerWidthDp * videoHeight.toFloat() / videoWidth.toFloat(), containerHeightDp * 0.56f)
-            }
             VideoAspectMode.ADAPTIVE -> {
                 if (videoWidth <= 0 || videoHeight <= 0) return default16x9
                 val ratio = videoWidth.toFloat() / videoHeight.toFloat()
-                if (ratio < 1f) {
-                    val targetRatio = ratio.coerceAtLeast(0.68f)
-                    val desired = containerWidthDp / targetRatio
-                    minOf(desired, containerHeightDp * 0.60f).coerceAtLeast(default16x9)
-                } else {
-                    val targetRatio = ratio.coerceIn(1.33f, 2.15f)
-                    val desired = containerWidthDp / targetRatio
-                    val minHeight = containerWidthDp / 2.15f
-                    val maxHeight = minOf(containerHeightDp * 0.50f, 360f)
-                    desired.coerceIn(minOf(minHeight, maxHeight), maxHeight)
+                if (ratio < 1f) minOf(containerWidthDp / ratio.coerceAtLeast(0.68f), containerHeightDp * 0.60f).coerceAtLeast(default16x9)
+                else {
+                    val maxH = minOf(containerHeightDp * 0.50f, 360f)
+                    (containerWidthDp / ratio.coerceIn(1.33f, 2.15f)).coerceIn(minOf(containerWidthDp / 2.15f, maxH), maxH)
                 }
             }
         }
     }
 
-    /**
-     * Resolves the temporary speed when long-pressing the video surface.
-     * Boosts to [preferredBoost] (default 2×), or steps up to 3× if already at or above [preferredBoost].
-     */
-    fun resolveLongPressBoostSpeed(
-        currentSpeed: Float,
-        preferredBoost: Float = 2f,
-    ): Float = when {
+    fun resolveLongPressBoostSpeed(currentSpeed: Float, preferredBoost: Float = 2f): Float = when {
         currentSpeed < preferredBoost - 0.01f -> preferredBoost
         currentSpeed < 2.99f -> 3f
         else -> currentSpeed
     }
 
-    /**
-     * Full-width horizontal swipe seek span (ms) scaled to video duration so short clips feel
-     * precise and long movies scrub comfortably without huge jumps.
-     */
-    fun computeHorizontalSeekSpanMs(durationMs: Long): Long {
-        if (durationMs <= 0L) return 0L
-        return when {
-            durationMs <= 90_000L -> durationMs
-            durationMs <= 600_000L -> 90_000L
-            else -> (durationMs * 0.15).roundToLong().coerceIn(90_000L, 180_000L)
-        }
+    fun computeHorizontalSeekSpanMs(durationMs: Long): Long = when {
+        durationMs <= 0L -> 0L
+        durationMs <= 90_000L -> durationMs
+        durationMs <= 600_000L -> 90_000L
+        else -> (durationMs * 0.15).roundToLong().coerceIn(90_000L, 180_000L)
     }
 
-    /** Computes the target playback position (ms) for a horizontal swipe across [containerWidthPx]. */
-    fun computeHorizontalSeekTargetMs(
-        startPositionMs: Long,
-        durationMs: Long,
-        dragDeltaPx: Float,
-        containerWidthPx: Float,
-    ): Long {
-        if (durationMs <= 0L || containerWidthPx <= 0f) return startPositionMs.coerceAtLeast(0L)
-        val spanMs = computeHorizontalSeekSpanMs(durationMs)
-        val deltaMs = ((dragDeltaPx / containerWidthPx) * spanMs).roundToLong()
-        return (startPositionMs + deltaMs).coerceIn(0L, durationMs)
-    }
+    fun computeHorizontalSeekTargetMs(startPositionMs: Long, durationMs: Long, dragDeltaPx: Float, containerWidthPx: Float): Long =
+        if (durationMs <= 0L || containerWidthPx <= 0f) startPositionMs.coerceAtLeast(0L)
+        else (startPositionMs + ((dragDeltaPx / containerWidthPx) * computeHorizontalSeekSpanMs(durationMs)).roundToLong()).coerceIn(0L, durationMs)
 
-    /** Formats a signed horizontal-seek offset for the center HUD (e.g. "+12s", "-1m 05s", "0s"). */
     fun formatSeekDelta(deltaMs: Long): String {
-        val totalSeconds = (deltaMs / 1000L)
-        if (totalSeconds == 0L) return "0s"
-        val sign = if (totalSeconds > 0L) "+" else "-"
-        val absSec = abs(totalSeconds)
-        val minutes = absSec / 60L
-        val seconds = absSec % 60L
-        return if (minutes > 0L) {
-            if (seconds == 0L) "$sign${minutes}m"
-            else "$sign${minutes}m ${seconds.toString().padStart(2, '0')}s"
-        } else {
-            "$sign${absSec}s"
-        }
+        val total = deltaMs / 1000L
+        if (total == 0L) return "0s"
+        val sign = if (total > 0L) "+" else "-"
+        val absSec = abs(total); val m = absSec / 60L; val s = absSec % 60L
+        return if (m > 0L) (if (s == 0L) "$sign${m}m" else "$sign${m}m ${s.toString().padStart(2, '0')}s") else "$sign${absSec}s"
     }
 
-    /**
-     * Computes portrait expanded, compact-playing, and paused-minimized heights (dp).
-     * - Tall/square/4:3/vertical videos shrink to standard 16:9 while playing.
-     * - Standard 16:9 / ultrawide videos shrink gently (~72%, floored at 156dp) while playing so
-     *   scroll-up shrink remains responsive across every aspect ratio.
-     * - While paused, all videos collapse down to a 56dp top bar.
-     */
-    fun computePortraitPlayerHeightBounds(
-        containerWidthDp: Float,
-        containerHeightDp: Float,
-        videoWidth: Int,
-        videoHeight: Int,
-        mode: VideoAspectMode,
-    ): PortraitPlayerHeightBounds {
-        val expanded = computeAdaptivePlayerHeightDp(
-            containerWidthDp = containerWidthDp,
-            containerHeightDp = containerHeightDp,
-            videoWidth = videoWidth,
-            videoHeight = videoHeight,
-            mode = mode,
-        )
-        val standard16x9 = if (containerWidthDp > 0f && containerHeightDp > 0f) {
-            minOf(containerWidthDp * 9f / 16f, containerHeightDp * 0.52f)
-        } else {
-            expanded
-        }
-        val minPlaying = if (expanded > standard16x9 + 32f) {
-            standard16x9.coerceIn(minOf(PORTRAIT_MIN_PLAYING_FLOOR_DP, expanded), expanded)
-        } else {
-            minOf(expanded, maxOf(PORTRAIT_MIN_PLAYING_FLOOR_DP, expanded * 0.72f))
-        }
-        val minimized = minOf(PORTRAIT_MINIMIZED_HEIGHT_DP, minPlaying)
-        return PortraitPlayerHeightBounds(
-            expandedDp = expanded,
-            minPlayingDp = minPlaying,
-            minimizedDp = minimized,
-        )
+    fun computePortraitPlayerHeightBounds(containerWidthDp: Float, containerHeightDp: Float, videoWidth: Int, videoHeight: Int, mode: VideoAspectMode): PortraitPlayerHeightBounds {
+        val expanded = computeAdaptivePlayerHeightDp(containerWidthDp, containerHeightDp, videoWidth, videoHeight, mode)
+        val std16x9 = if (containerWidthDp > 0f && containerHeightDp > 0f) minOf(containerWidthDp * 9f / 16f, containerHeightDp * 0.52f) else expanded
+        val minPlaying = if (expanded > std16x9 + 32f) std16x9.coerceIn(minOf(PORTRAIT_MIN_PLAYING_FLOOR_DP, expanded), expanded)
+            else minOf(expanded, maxOf(PORTRAIT_MIN_PLAYING_FLOOR_DP, expanded * 0.72f))
+        return PortraitPlayerHeightBounds(expanded, minPlaying, minOf(PORTRAIT_MINIMIZED_HEIGHT_DP, minPlaying))
     }
 
-    /**
-     * Returns 0f when height is at or above [minPlayingHeightPx], ramping smoothly to 1f as the
-     * player collapses from [minPlayingHeightPx] down to [minimizedHeightPx].
-     */
-    fun computeMinimizedFraction(
-        currentHeightPx: Float,
-        minPlayingHeightPx: Float,
-        minimizedHeightPx: Float,
-    ): Float {
-        val span = minPlayingHeightPx - minimizedHeightPx
-        if (span <= 1f) return 0f
-        return ((minPlayingHeightPx - currentHeightPx) / span).coerceIn(0f, 1f)
+    fun computeMinimizedFraction(currentHeightPx: Float, minPlayingHeightPx: Float, minimizedHeightPx: Float): Float =
+        (minPlayingHeightPx - minimizedHeightPx).let { span -> if (span <= 1f) 0f else ((minPlayingHeightPx - currentHeightPx) / span).coerceIn(0f, 1f) }
+
+    fun consumePortraitPreScroll(deltaY: Float, currentHeightPx: Float, minAllowedHeightPx: Float, expandedHeightPx: Float, listAtTop: Boolean, allowDownwardFlingExpand: Boolean = true): PortraitCollapseScrollStep = when {
+        deltaY < 0f && currentHeightPx > minAllowedHeightPx -> (currentHeightPx + deltaY).coerceAtLeast(minAllowedHeightPx).let { PortraitCollapseScrollStep(it, it - currentHeightPx) }
+        deltaY > 0f && listAtTop && allowDownwardFlingExpand && currentHeightPx < expandedHeightPx -> (currentHeightPx + deltaY).coerceAtMost(expandedHeightPx).let { PortraitCollapseScrollStep(it, it - currentHeightPx) }
+        else -> PortraitCollapseScrollStep(currentHeightPx, 0f)
     }
 
-    /**
-     * Consumes vertical pre-scroll deltas before the details list scrolls:
-     * - Upward scroll (`deltaY < 0`) shrinks the player down to [minAllowedHeightPx] first.
-     * - Downward scroll (`deltaY > 0`) expands the player back toward [expandedHeightPx] when the
-     *   list is already at the top (avoiding top stretch-overscroll swallowing the expand drag).
-     */
-    fun consumePortraitPreScroll(
-        deltaY: Float,
-        currentHeightPx: Float,
-        minAllowedHeightPx: Float,
-        expandedHeightPx: Float,
-        listAtTop: Boolean,
-        allowDownwardFlingExpand: Boolean = true,
-    ): PortraitCollapseScrollStep {
-        if (deltaY < 0f && currentHeightPx > minAllowedHeightPx) {
-            val next = (currentHeightPx + deltaY).coerceAtLeast(minAllowedHeightPx)
-            return PortraitCollapseScrollStep(nextHeightPx = next, consumedY = next - currentHeightPx)
-        }
-        if (deltaY > 0f && listAtTop && allowDownwardFlingExpand && currentHeightPx < expandedHeightPx) {
-            val next = (currentHeightPx + deltaY).coerceAtMost(expandedHeightPx)
-            return PortraitCollapseScrollStep(nextHeightPx = next, consumedY = next - currentHeightPx)
-        }
-        return PortraitCollapseScrollStep(nextHeightPx = currentHeightPx, consumedY = 0f)
-    }
+    fun consumePortraitPostScroll(availableY: Float, currentHeightPx: Float, expandedHeightPx: Float): PortraitCollapseScrollStep =
+        if (availableY > 0f && currentHeightPx < expandedHeightPx) (currentHeightPx + availableY).coerceAtMost(expandedHeightPx).let { PortraitCollapseScrollStep(it, it - currentHeightPx) }
+        else PortraitCollapseScrollStep(currentHeightPx, 0f)
 
-    /**
-     * Consumes leftover downward scroll (`availableY > 0`) after the details list reaches index 0
-     * during a continuous drag, seamlessly expanding the video viewport back open.
-     */
-    fun consumePortraitPostScroll(
-        availableY: Float,
-        currentHeightPx: Float,
-        expandedHeightPx: Float,
-    ): PortraitCollapseScrollStep {
-        if (availableY > 0f && currentHeightPx < expandedHeightPx) {
-            val next = (currentHeightPx + availableY).coerceAtMost(expandedHeightPx)
-            return PortraitCollapseScrollStep(nextHeightPx = next, consumedY = next - currentHeightPx)
-        }
-        return PortraitCollapseScrollStep(nextHeightPx = currentHeightPx, consumedY = 0f)
-    }
-
-    /**
-     * Computes the magnetic settle target height (px) when a drag/fling finishes.
-     */
     fun computePortraitSettleTargetPx(
-        currentHeightPx: Float,
-        velocityY: Float,
-        isPlaying: Boolean,
-        listAtTop: Boolean,
-        expandedHeightPx: Float,
-        minPlayingHeightPx: Float,
-        minimizedHeightPx: Float,
+        currentHeightPx: Float, velocityY: Float, isPlaying: Boolean, listAtTop: Boolean,
+        expandedHeightPx: Float, minPlayingHeightPx: Float, minimizedHeightPx: Float,
     ): Float {
         if (isPlaying) {
             if (expandedHeightPx - minPlayingHeightPx <= 1f) return expandedHeightPx
-            if (!listAtTop) return minPlayingHeightPx
-            if (velocityY < -SETTLE_FLING_VELOCITY_PX) return minPlayingHeightPx
+            if (!listAtTop || velocityY < -SETTLE_FLING_VELOCITY_PX) return minPlayingHeightPx
             if (velocityY > SETTLE_FLING_VELOCITY_PX) return expandedHeightPx
-            val frac = (currentHeightPx - minPlayingHeightPx) / (expandedHeightPx - minPlayingHeightPx)
-            return if (frac < 0.5f) minPlayingHeightPx else expandedHeightPx
+            return if ((currentHeightPx - minPlayingHeightPx) / (expandedHeightPx - minPlayingHeightPx) < 0.5f) minPlayingHeightPx else expandedHeightPx
         }
-        // Paused / ended: can collapse all the way to minimizedHeightPx
-        if (!listAtTop) {
+        val (low, high) = if (!listAtTop) {
             if (currentHeightPx <= minimizedHeightPx + 1f) return minimizedHeightPx
-            if (currentHeightPx >= minPlayingHeightPx - 1f) {
-                return if (velocityY < -SETTLE_FLING_VELOCITY_PX) minimizedHeightPx else minPlayingHeightPx
-            }
-            if (velocityY < -SETTLE_FLING_VELOCITY_PX) return minimizedHeightPx
-            if (velocityY > SETTLE_FLING_VELOCITY_PX) return minPlayingHeightPx
-            val span = (minPlayingHeightPx - minimizedHeightPx).coerceAtLeast(1f)
-            return if ((currentHeightPx - minimizedHeightPx) / span < 0.55f) minimizedHeightPx else minPlayingHeightPx
+            if (currentHeightPx >= minPlayingHeightPx - 1f) return if (velocityY < -SETTLE_FLING_VELOCITY_PX) minimizedHeightPx else minPlayingHeightPx
+            minimizedHeightPx to minPlayingHeightPx
+        } else {
+            minimizedHeightPx to expandedHeightPx
         }
-        // Paused at top of list
-        if (velocityY < -SETTLE_FLING_VELOCITY_PX) return minimizedHeightPx
-        if (velocityY > SETTLE_FLING_VELOCITY_PX) return expandedHeightPx
-        if (currentHeightPx <= minimizedHeightPx + 1f) return minimizedHeightPx
-        if (currentHeightPx >= expandedHeightPx - 1f) return expandedHeightPx
-        val totalSpan = (expandedHeightPx - minimizedHeightPx).coerceAtLeast(1f)
-        return if ((currentHeightPx - minimizedHeightPx) / totalSpan < 0.55f) minimizedHeightPx else expandedHeightPx
+        if (velocityY < -SETTLE_FLING_VELOCITY_PX) return low
+        if (velocityY > SETTLE_FLING_VELOCITY_PX) return high
+        if (currentHeightPx <= low + 1f) return low
+        if (currentHeightPx >= high - 1f) return high
+        return if ((currentHeightPx - low) / (high - low).coerceAtLeast(1f) < 0.55f) low else high
     }
 }
 
-/**
- * Lightweight in-process bridge connecting active MediaPreviewScreen / VideoPreviewScreen
- * with MainActivity (PiP) and PlaybackKeepAliveService (background media notification).
- */
 object PlaybackBridge {
     private val _isInPipMode = MutableStateFlow(false)
     val isInPipMode: StateFlow<Boolean> = _isInPipMode.asStateFlow()
-
     private val _pipSpec = MutableStateFlow(PipSpec())
     val pipSpec: StateFlow<PipSpec> = _pipSpec.asStateFlow()
 
-    @Volatile
-    var activeNotification: ActivePlaybackNotification? = null
+    @Volatile var activeNotification: ActivePlaybackNotification? = null
         private set
+    @Volatile internal var awaitingStart = false
+    @Volatile internal var foregroundService: PlaybackKeepAliveService? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
-
-    @Volatile
-    private var toggleAction: (() -> Unit)? = null
-
-    @Volatile
-    private var playAction: (() -> Unit)? = null
-
-    @Volatile
-    private var pauseAction: (() -> Unit)? = null
-
-    @Volatile
-    private var prevAction: (() -> Unit)? = null
-
-    @Volatile
-    private var nextAction: (() -> Unit)? = null
-
-    @Volatile
-    private var seekToAction: ((Long) -> Unit)? = null
-
-    @Volatile
-    private var stopAction: (() -> Unit)? = null
-
-    @Volatile
-    private var enterPipAction: (() -> Boolean)? = null
+    @Volatile private var toggleAction: (() -> Unit)? = null
+    @Volatile private var playAction: (() -> Unit)? = null
+    @Volatile private var pauseAction: (() -> Unit)? = null
+    @Volatile private var prevAction: (() -> Unit)? = null
+    @Volatile private var nextAction: (() -> Unit)? = null
+    @Volatile private var seekToAction: ((Long) -> Unit)? = null
+    @Volatile private var stopAction: (() -> Unit)? = null
+    @Volatile private var enterPipAction: (() -> Boolean)? = null
 
     private fun runOnMain(block: () -> Unit) {
-        if (Looper.myLooper() == Looper.getMainLooper()) {
-            block()
-        } else {
-            mainHandler.post(block)
-        }
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
     }
 
-    fun setInPipMode(inPip: Boolean) {
-        _isInPipMode.value = inPip
-    }
-
-    fun bindPipRequester(requester: (() -> Boolean)?) {
-        enterPipAction = requester
-    }
-
+    fun setInPipMode(inPip: Boolean) { _isInPipMode.value = inPip }
+    fun bindPipRequester(requester: (() -> Boolean)?) { enterPipAction = requester }
     fun requestEnterPip(): Boolean = enterPipAction?.invoke() ?: false
-
-    fun updatePipSpec(spec: PipSpec) {
-        _pipSpec.value = spec
-    }
-
-    fun clearPipSpec() {
-        _pipSpec.value = PipSpec()
-    }
+    fun updatePipSpec(spec: PipSpec) { _pipSpec.value = spec }
+    fun clearPipSpec() { _pipSpec.value = PipSpec() }
 
     fun registerControls(
         onToggle: () -> Unit,
@@ -447,78 +236,43 @@ object PlaybackBridge {
         onSeekTo: ((Long) -> Unit)? = null,
         onStop: () -> Unit,
     ) {
-        toggleAction = onToggle
-        playAction = onPlay
-        pauseAction = onPause
-        prevAction = onPrev
-        nextAction = onNext
-        seekToAction = onSeekTo
-        stopAction = onStop
+        toggleAction = onToggle; playAction = onPlay; pauseAction = onPause
+        prevAction = onPrev; nextAction = onNext; seekToAction = onSeekTo; stopAction = onStop
     }
 
     fun clearControls() {
-        toggleAction = null
-        playAction = null
-        pauseAction = null
-        prevAction = null
-        nextAction = null
-        seekToAction = null
-        stopAction = null
-        activeNotification = null
-        _pipSpec.value = PipSpec()
+        toggleAction = null; playAction = null; pauseAction = null
+        prevAction = null; nextAction = null; seekToAction = null; stopAction = null
+        activeNotification = null; _pipSpec.value = PipSpec()
     }
 
     fun dispatchToggle() { runOnMain { toggleAction?.invoke() } }
-    fun dispatchPlay() {
-        runOnMain {
-            val action = playAction
-            if (action != null) action.invoke() else toggleAction?.invoke()
-        }
-    }
-    fun dispatchPause() {
-        runOnMain {
-            val action = pauseAction
-            if (action != null) action.invoke() else toggleAction?.invoke()
-        }
-    }
+    fun dispatchPlay() { runOnMain { (playAction ?: toggleAction)?.invoke() } }
+    fun dispatchPause() { runOnMain { (pauseAction ?: toggleAction)?.invoke() } }
     fun dispatchPrev() { runOnMain { prevAction?.invoke() } }
     fun dispatchNext() { runOnMain { nextAction?.invoke() } }
     fun dispatchSeekTo(positionMs: Long) { runOnMain { seekToAction?.invoke(positionMs) } }
     fun dispatchStop() { runOnMain { stopAction?.invoke() } }
 
-    @Volatile internal var awaitingStart = false
-    @Volatile internal var foregroundService: PlaybackKeepAliveService? = null
-
     fun syncBackgroundService(context: Context, state: ActivePlaybackNotification?) {
         val appCtx = context.applicationContext
         runOnMain {
             activeNotification = state
-            // The pending command will observe the latest state, including a stop.
             if (awaitingStart) return@runOnMain
             if (state == null) {
                 foregroundService = null
                 runCatching { appCtx.stopService(Intent(appCtx, PlaybackKeepAliveService::class.java)) }
                 return@runOnMain
             }
-            foregroundService?.let {
-                it.refreshPlayback(state)
-                return@runOnMain
-            }
-            val intent = Intent(appCtx, PlaybackKeepAliveService::class.java).apply {
-                action = PlaybackKeepAliveService.ACTION_START_OR_UPDATE
-            }
+            foregroundService?.let { it.refreshPlayback(state); return@runOnMain }
+            val intent = Intent(appCtx, PlaybackKeepAliveService::class.java).setAction(PlaybackKeepAliveService.ACTION_START_OR_UPDATE)
             awaitingStart = true
-            try {
-                if (appCtx.startForegroundService(intent) == null) awaitingStart = false
-            } catch (_: RuntimeException) {
-                awaitingStart = false
-            }
+            try { if (appCtx.startForegroundService(intent) == null) awaitingStart = false } catch (_: RuntimeException) { awaitingStart = false }
         }
     }
 }
 
 class PlaybackKeepAliveService : Service() {
-
     companion object {
         const val CHANNEL_ID = "origami_media_playback"
         const val NOTIF_ID = 7680
@@ -530,95 +284,61 @@ class PlaybackKeepAliveService : Service() {
     }
 
     private var mediaSession: MediaSession? = null
-
     override fun onBind(intent: Intent?): IBinder? = null
+    override fun attachBaseContext(base: Context) { super.attachBaseContext(LocaleHelper.wrapContext(base)) }
 
     override fun onCreate() {
         super.onCreate()
-        ensureChannel()
-        initMediaSession()
-    }
-
-    private fun initMediaSession() {
-        if (mediaSession != null) return
-        val session = MediaSession(this, "OrigamiFilesPlayback").apply {
-            setCallback(object : MediaSession.Callback() {
-                override fun onPlay() {
-                    PlaybackBridge.dispatchPlay()
-                }
-
-                override fun onPause() {
-                    PlaybackBridge.dispatchPause()
-                }
-
-                override fun onSkipToPrevious() {
-                    PlaybackBridge.dispatchPrev()
-                }
-
-                override fun onSkipToNext() {
-                    PlaybackBridge.dispatchNext()
-                }
-
-                override fun onSeekTo(pos: Long) {
-                    PlaybackBridge.dispatchSeekTo(pos)
-                }
-
-                override fun onStop() {
-                    PlaybackBridge.dispatchStop()
-                    stopForegroundCompat()
-                    stopSelf()
-                }
-            })
-            val openIntent = Intent(this@PlaybackKeepAliveService, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        getSystemService(NotificationManager::class.java)?.let { nm ->
+            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+                nm.createNotificationChannel(NotificationChannel(CHANNEL_ID, AppStrings.get(R.string.media_channel_name), NotificationManager.IMPORTANCE_LOW).apply {
+                    description = AppStrings.get(R.string.media_channel_desc); setShowBadge(false); setSound(null, null)
+                })
             }
-            val sessionPi = PendingIntent.getActivity(
-                this@PlaybackKeepAliveService,
-                105,
-                openIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            setSessionActivity(sessionPi)
-            isActive = true
         }
-        mediaSession = session
+        if (mediaSession == null) {
+            mediaSession = MediaSession(this, "OrigamiFilesPlayback").apply {
+                setCallback(object : MediaSession.Callback() {
+                    override fun onPlay() = PlaybackBridge.dispatchPlay()
+                    override fun onPause() = PlaybackBridge.dispatchPause()
+                    override fun onSkipToPrevious() = PlaybackBridge.dispatchPrev()
+                    override fun onSkipToNext() = PlaybackBridge.dispatchNext()
+                    override fun onSeekTo(pos: Long) = PlaybackBridge.dispatchSeekTo(pos)
+                    override fun onStop() { PlaybackBridge.dispatchStop(); stopForegroundCompat(); stopSelf() }
+                })
+                setSessionActivity(openActivityPi(105))
+                isActive = true
+            }
+        }
     }
+
+    private fun openActivityPi(reqCode: Int): PendingIntent = PendingIntent.getActivity(
+        this, reqCode,
+        Intent(this, MainActivity::class.java).apply { flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP },
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
 
     private fun updateMediaSession(info: ActivePlaybackNotification) {
         val session = mediaSession ?: return
-        val metadataBuilder = MediaMetadata.Builder()
+        val meta = MediaMetadata.Builder()
             .putString(MediaMetadata.METADATA_KEY_TITLE, info.title)
-            .putString(
-                MediaMetadata.METADATA_KEY_ARTIST,
-                info.artist?.takeIf { it.isNotBlank() } ?: info.subtitle,
-            )
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, info.artist?.takeIf { it.isNotBlank() } ?: info.subtitle)
             .putString(MediaMetadata.METADATA_KEY_ALBUM, info.album.orEmpty())
-        if (info.durationMs > 0L) {
-            metadataBuilder.putLong(MediaMetadata.METADATA_KEY_DURATION, info.durationMs)
-        }
-        if (info.artwork != null) {
-            metadataBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, info.artwork)
-        }
-        session.setMetadata(metadataBuilder.build())
+            .apply {
+                if (info.durationMs > 0L) putLong(MediaMetadata.METADATA_KEY_DURATION, info.durationMs)
+                info.artwork?.let { putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, it) }
+            }.build()
+        session.setMetadata(meta)
 
-        var actions = PlaybackState.ACTION_PLAY or
-            PlaybackState.ACTION_PAUSE or
-            PlaybackState.ACTION_PLAY_PAUSE or
-            PlaybackState.ACTION_STOP
+        var actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP
         if (info.hasPrev) actions = actions or PlaybackState.ACTION_SKIP_TO_PREVIOUS
         if (info.hasNext) actions = actions or PlaybackState.ACTION_SKIP_TO_NEXT
         if (info.durationMs > 0L) actions = actions or PlaybackState.ACTION_SEEK_TO
-
-        val speed = if (info.isPlaying) info.playbackSpeed.coerceAtLeast(0.25f) else 0f
-        val playbackState = PlaybackState.Builder()
-            .setActions(actions)
-            .setState(
-                if (info.isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
-                info.positionMs.coerceAtLeast(0L),
-                speed,
-            )
-            .build()
-        session.setPlaybackState(playbackState)
+        session.setPlaybackState(
+            PlaybackState.Builder().setActions(actions)
+                .setState(if (info.isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED, info.positionMs.coerceAtLeast(0L), if (info.isPlaying) info.playbackSpeed.coerceAtLeast(0.25f) else 0f)
+                .build(),
+        )
         session.isActive = true
     }
 
@@ -626,41 +346,20 @@ class PlaybackKeepAliveService : Service() {
         if (PlaybackBridge.awaitingStart || intent?.action == ACTION_START_OR_UPDATE) {
             PlaybackBridge.awaitingStart = false
             val placeholder = Notification.Builder(this, CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_media_play)
-                .setContentTitle(AppStrings.get(R.string.media_channel_name))
-                .setOnlyAlertOnce(true)
-                .build()
+                .setSmallIcon(android.R.drawable.ic_media_play).setContentTitle(AppStrings.get(R.string.media_channel_name)).setOnlyAlertOnce(true).build()
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    startForeground(NOTIF_ID, placeholder, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-                } else {
-                    startForeground(NOTIF_ID, placeholder)
-                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) startForeground(NOTIF_ID, placeholder, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                else startForeground(NOTIF_ID, placeholder)
                 PlaybackBridge.foregroundService = this
-            } catch (_: RuntimeException) {
-                stopSelfResult(startId)
-                return START_NOT_STICKY
-            }
+            } catch (_: RuntimeException) { stopSelfResult(startId); return START_NOT_STICKY }
         }
         when (intent?.action) {
             ACTION_TOGGLE -> PlaybackBridge.dispatchToggle()
             ACTION_PREV -> PlaybackBridge.dispatchPrev()
             ACTION_NEXT -> PlaybackBridge.dispatchNext()
-            ACTION_STOP -> {
-                PlaybackBridge.dispatchStop()
-                stopForegroundCompat()
-                stopSelf()
-                return START_NOT_STICKY
-            }
+            ACTION_STOP -> { PlaybackBridge.dispatchStop(); stopForegroundCompat(); stopSelf(); return START_NOT_STICKY }
         }
-
-        val info = PlaybackBridge.activeNotification
-        if (info == null) {
-            stopForegroundCompat()
-            stopSelf()
-            return START_NOT_STICKY
-        }
-
+        val info = PlaybackBridge.activeNotification ?: run { stopForegroundCompat(); stopSelf(); return START_NOT_STICKY }
         refreshPlayback(info)
         return START_NOT_STICKY
     }
@@ -671,130 +370,43 @@ class PlaybackKeepAliveService : Service() {
     }
 
     override fun onDestroy() {
-        runCatching {
-            mediaSession?.isActive = false
-            mediaSession?.release()
-        }
-        mediaSession = null
-        stopForegroundCompat()
-        super.onDestroy()
+        runCatching { mediaSession?.isActive = false; mediaSession?.release() }
+        mediaSession = null; stopForegroundCompat(); super.onDestroy()
     }
 
     private fun stopForegroundCompat() {
         if (PlaybackBridge.foregroundService === this) PlaybackBridge.foregroundService = null
-        runCatching {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        }
-    }
-
-    override fun attachBaseContext(base: Context) {
-        super.attachBaseContext(LocaleHelper.wrapContext(base))
-    }
-
-    private fun ensureChannel() {
-        val nm = getSystemService(NotificationManager::class.java) ?: return
-        if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-            val channel = NotificationChannel(
-                CHANNEL_ID,
-                AppStrings.get(R.string.media_channel_name),
-                NotificationManager.IMPORTANCE_LOW,
-            ).apply {
-                description = AppStrings.get(R.string.media_channel_desc)
-                setShowBadge(false)
-                setSound(null, null)
-            }
-            nm.createNotificationChannel(channel)
-        }
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
     }
 
     private fun buildNotification(info: ActivePlaybackNotification): Notification {
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val contentPi = PendingIntent.getActivity(
-            this,
-            100,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
+        val stateText = AppStrings.get(if (info.isPlaying) (if (info.isVideo) R.string.media_video_bg_playing else R.string.media_playing) else R.string.media_paused)
         val builder = Notification.Builder(this, CHANNEL_ID)
-
-        val stateText = if (info.isPlaying) {
-            AppStrings.get(if (info.isVideo) R.string.media_video_bg_playing else R.string.media_playing)
-        } else {
-            AppStrings.get(R.string.media_paused)
-        }
-        val sub = listOfNotNull(stateText, info.subtitle.takeIf { it.isNotBlank() }).joinToString(" · ")
-
-        builder
-            .setSmallIcon(
-                if (info.isVideo) android.R.drawable.ic_media_play
-                else android.R.drawable.ic_lock_silent_mode_off,
-            )
+            .setSmallIcon(if (info.isVideo) android.R.drawable.ic_media_play else android.R.drawable.ic_lock_silent_mode_off)
             .setContentTitle(info.title)
-            .setContentText(sub)
-            .setContentIntent(contentPi)
-            .setOngoing(info.isPlaying)
-            .setOnlyAlertOnce(true)
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setContentText(listOfNotNull(stateText, info.subtitle.takeIf { it.isNotBlank() }).joinToString(" · "))
+            .setContentIntent(openActivityPi(100))
+            .setOngoing(info.isPlaying).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PUBLIC)
+        info.artwork?.let(builder::setLargeIcon)
 
-        info.artwork?.let { builder.setLargeIcon(it) }
-
-        val compactIndices = mutableListOf<Int>()
-        var actionIndex = 0
-        if (info.hasPrev) {
-            builder.addAction(
-                serviceAction(android.R.drawable.ic_media_previous, AppStrings.get(R.string.media_prev), ACTION_PREV, 101),
-            )
-            compactIndices.add(actionIndex)
-            actionIndex++
-        }
-        builder.addAction(
-            serviceAction(
-                if (info.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
-                AppStrings.get(if (info.isPlaying) R.string.media_pause else R.string.media_play),
-                ACTION_TOGGLE,
-                102,
-            ),
-        )
-        compactIndices.add(actionIndex)
-        actionIndex++
-        if (info.hasNext) {
-            builder.addAction(
-                serviceAction(android.R.drawable.ic_media_next, AppStrings.get(R.string.media_next), ACTION_NEXT, 103),
-            )
-            compactIndices.add(actionIndex)
-            actionIndex++
-        }
-        builder.addAction(
-            serviceAction(android.R.drawable.ic_menu_close_clear_cancel, AppStrings.get(R.string.common_close), ACTION_STOP, 104),
-        )
-
+        val compact = mutableListOf<Int>()
+        var idx = 0
+        if (info.hasPrev) { builder.addAction(serviceAction(android.R.drawable.ic_media_previous, AppStrings.get(R.string.media_prev), ACTION_PREV, 101)); compact.add(idx++) }
+        builder.addAction(serviceAction(if (info.isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play, AppStrings.get(if (info.isPlaying) R.string.media_pause else R.string.media_play), ACTION_TOGGLE, 102))
+        compact.add(idx++)
+        if (info.hasNext) { builder.addAction(serviceAction(android.R.drawable.ic_media_next, AppStrings.get(R.string.media_next), ACTION_NEXT, 103)); compact.add(idx++) }
+        builder.addAction(serviceAction(android.R.drawable.ic_menu_close_clear_cancel, AppStrings.get(R.string.common_close), ACTION_STOP, 104))
         mediaSession?.sessionToken?.let { token ->
-            val mediaStyle = Notification.MediaStyle()
-                .setMediaSession(token)
-            if (compactIndices.isNotEmpty()) {
-                mediaStyle.setShowActionsInCompactView(*compactIndices.take(3).toIntArray())
-            }
-            builder.setStyle(mediaStyle)
+            builder.setStyle(Notification.MediaStyle().setMediaSession(token).apply {
+                if (compact.isNotEmpty()) setShowActionsInCompactView(*compact.take(3).toIntArray())
+            })
         }
-
         return builder.build()
     }
 
-    private fun serviceAction(iconRes: Int, title: String, action: String, reqCode: Int): Notification.Action {
-        val intent = Intent(this, PlaybackKeepAliveService::class.java).apply { this.action = action }
-        val pi = PendingIntent.getService(
-            this,
-            reqCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        return Notification.Action.Builder(
-            android.graphics.drawable.Icon.createWithResource(this, iconRes),
-            title,
-            pi,
+    private fun serviceAction(iconRes: Int, title: String, action: String, reqCode: Int): Notification.Action =
+        Notification.Action.Builder(
+            Icon.createWithResource(this, iconRes), title,
+            PendingIntent.getService(this, reqCode, Intent(this, PlaybackKeepAliveService::class.java).setAction(action), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
         ).build()
-    }
 }

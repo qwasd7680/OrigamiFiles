@@ -1,8 +1,5 @@
 package com.origami.files.data
 
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flatMapLatest
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -26,12 +23,16 @@ import com.origami.files.ui.theme.PlayerHomeCardId
 import com.origami.files.ui.theme.TabAnimation
 import com.origami.files.ui.theme.ThemeMode
 import com.origami.files.ui.theme.ThemeSettings
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -80,7 +81,6 @@ class PreferencesRepository(private val context: Context) {
         val FILLED_PREFIX_ICONS = booleanPreferencesKey("filled_prefix_icons")
         val FONT_FAMILY = stringPreferencesKey("font_family")
         val TEXT_SCALE = floatPreferencesKey("text_scale")
-
         val SHOW_HIDDEN = booleanPreferencesKey("show_hidden")
         val GRID_VIEW = booleanPreferencesKey("grid_view")
         val SORT_FIELD = stringPreferencesKey("sort_field")
@@ -114,51 +114,48 @@ class PreferencesRepository(private val context: Context) {
         val SMB_CONNECTIONS = stringPreferencesKey("smb_connections_json")
     }
 
-    private val settings = context.dataStore.data.map { prefs ->
-        val useDynamic = prefs[Keys.USE_DYNAMIC_COLOR] ?: true
-        val seedColor = if (useDynamic) null else prefs[Keys.SEED_COLOR]
-        val theme = ThemeSettings(
-            themeMode = prefs[Keys.THEME_MODE].toEnumOrDefault(ThemeMode.SYSTEM),
-            pureBlack = prefs[Keys.PURE_BLACK] ?: false,
-            seedColorArgb = seedColor,
-            colorStyle = prefs[Keys.COLOR_STYLE].toEnumOrDefault(ColorStyle.VIVID),
-            navBarStyle = prefs[Keys.NAV_BAR_STYLE].toEnumOrDefault(NavBarStyle.FLOATING),
-            tabAnimation = prefs[Keys.TAB_ANIMATION].toEnumOrDefault(TabAnimation.SLIDE),
-            liquidGlass = prefs[Keys.LIQUID_GLASS].toEnumOrDefault(LiquidGlassMode.STANDARD),
-            listIconStyle = prefs.resolveListIconStyle(),
-            fontFamily = prefs[Keys.FONT_FAMILY].toEnumOrDefault(AppFontFamily.SYSTEM),
-            textScale = (prefs[Keys.TEXT_SCALE] ?: 1.0f).coerceIn(0.8f, 1.4f),
-        )
-        val rawOrder = prefs[Keys.DASHBOARD_ORDER]
-            ?.split(",")
-            ?.mapNotNull { name -> DashboardCardId.entries.firstOrNull { it.name == name } }
-            ?.takeIf { it.isNotEmpty() }
-            ?: DefaultDashboardCardOrder
-        val missing = DefaultDashboardCardOrder.filterNot { it in rawOrder }
-        val hiddenCards = prefs[Keys.HIDDEN_CARDS]
-            ?.mapNotNull { name -> DashboardCardId.entries.firstOrNull { it.name == name } }
-            ?.toSet()
-            ?: emptySet()
-        val rawPlayerOrder = prefs[Keys.PLAYER_HOME_ORDER]
-            ?.split(",")
-            ?.mapNotNull { name -> PlayerHomeCardId.entries.firstOrNull { it.name == name } }
-            ?.takeIf { it.isNotEmpty() }
-            ?: DefaultPlayerHomeCardOrder
-        val missingPlayer = DefaultPlayerHomeCardOrder.filterNot { it in rawPlayerOrder }
-        val playerHiddenCards = prefs[Keys.PLAYER_HIDDEN_CARDS]
-            ?.mapNotNull { name -> PlayerHomeCardId.entries.firstOrNull { it.name == name } }
-            ?.toSet()
-            ?: emptySet()
+    private fun readTheme(prefs: Preferences): ThemeSettings = ThemeSettings(
+        themeMode = prefs[Keys.THEME_MODE].toEnumOrDefault(ThemeMode.SYSTEM),
+        pureBlack = prefs[Keys.PURE_BLACK] ?: false,
+        seedColorArgb = if (prefs[Keys.USE_DYNAMIC_COLOR] ?: true) null else prefs[Keys.SEED_COLOR],
+        colorStyle = prefs[Keys.COLOR_STYLE].toEnumOrDefault(ColorStyle.VIVID),
+        navBarStyle = prefs[Keys.NAV_BAR_STYLE].toEnumOrDefault(NavBarStyle.FLOATING),
+        tabAnimation = prefs[Keys.TAB_ANIMATION].toEnumOrDefault(TabAnimation.SLIDE),
+        liquidGlass = prefs[Keys.LIQUID_GLASS].toEnumOrDefault(LiquidGlassMode.STANDARD),
+        listIconStyle = prefs[Keys.LIST_ICON_STYLE]?.let { it.toEnumOrDefault(ListIconStyle.SOLID) }
+            ?: if (prefs[Keys.FILLED_PREFIX_ICONS] == false) ListIconStyle.LINEAR else ListIconStyle.SOLID,
+        fontFamily = prefs[Keys.FONT_FAMILY].toEnumOrDefault(AppFontFamily.SYSTEM),
+        textScale = (prefs[Keys.TEXT_SCALE] ?: 1.0f).coerceIn(0.8f, 1.4f),
+    )
 
+    private inline fun <reified T : Enum<T>> Preferences.enumOrder(key: Preferences.Key<String>, default: List<T>): List<T> {
+        val raw = this[key]?.split(',')?.mapNotNull { n -> enumValues<T>().firstOrNull { it.name == n } }?.takeIf { it.isNotEmpty() } ?: default
+        return raw + default.filterNot { it in raw }
+    }
+
+    private inline fun <reified T : Enum<T>> Preferences.enumSet(key: Preferences.Key<Set<String>>): Set<T> =
+        this[key]?.mapNotNull { n -> enumValues<T>().firstOrNull { it.name == n } }?.toSet().orEmpty()
+
+    private suspend fun <T> setPref(key: Preferences.Key<T>, value: T) { context.dataStore.edit { it[key] = value } }
+
+    private suspend fun toggleSet(key: Preferences.Key<Set<String>>, name: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[key]?.toMutableSet() ?: mutableSetOf()
+            if (!current.remove(name)) current.add(name)
+            prefs[key] = current
+        }
+    }
+
+    private val settings = context.dataStore.data.map { prefs ->
         AppPreferences(
-            themeSettings = theme,
+            themeSettings = readTheme(prefs),
             showHiddenFiles = prefs[Keys.SHOW_HIDDEN] ?: false,
             gridViewEnabled = prefs[Keys.GRID_VIEW] ?: false,
             sortField = prefs[Keys.SORT_FIELD].toEnumOrDefault(SortField.NAME),
             sortAscending = prefs[Keys.SORT_ASC] ?: true,
             smartNumericSort = prefs[Keys.SMART_NUMERIC_SORT] ?: true,
-            dashboardOrder = rawOrder + missing,
-            hiddenCards = hiddenCards,
+            dashboardOrder = prefs.enumOrder(Keys.DASHBOARD_ORDER, DefaultDashboardCardOrder),
+            hiddenCards = prefs.enumSet(Keys.HIDDEN_CARDS),
             ftpQuickToggle = prefs[Keys.FTP_TOGGLE] ?: false,
             rootModeEnabled = prefs[Keys.ROOT_MODE] ?: false,
             playbackHistoryEnabled = prefs[Keys.PLAYBACK_HISTORY_ENABLED] ?: true,
@@ -183,8 +180,8 @@ class PreferencesRepository(private val context: Context) {
                 language = prefs[Keys.VIDEO_SCRAPE_LANGUAGE] ?: "auto",
             ),
             mediaLibraryFolders = MediaLibraryFolderStore.decode(prefs[Keys.MEDIA_LIBRARY_FOLDERS]),
-            playerHomeCardOrder = rawPlayerOrder + missingPlayer,
-            playerHiddenCards = playerHiddenCards,
+            playerHomeCardOrder = prefs.enumOrder(Keys.PLAYER_HOME_ORDER, DefaultPlayerHomeCardOrder),
+            playerHiddenCards = prefs.enumSet(Keys.PLAYER_HIDDEN_CARDS),
         )
     }
 
@@ -192,28 +189,11 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun updateTheme(transform: (ThemeSettings) -> ThemeSettings) {
         context.dataStore.edit { prefs ->
-            val currentDynamic = prefs[Keys.USE_DYNAMIC_COLOR] ?: true
-            val current = ThemeSettings(
-                themeMode = prefs[Keys.THEME_MODE].toEnumOrDefault(ThemeMode.SYSTEM),
-                pureBlack = prefs[Keys.PURE_BLACK] ?: false,
-                seedColorArgb = if (currentDynamic) null else prefs[Keys.SEED_COLOR],
-                colorStyle = prefs[Keys.COLOR_STYLE].toEnumOrDefault(ColorStyle.VIVID),
-                navBarStyle = prefs[Keys.NAV_BAR_STYLE].toEnumOrDefault(NavBarStyle.FLOATING),
-                tabAnimation = prefs[Keys.TAB_ANIMATION].toEnumOrDefault(TabAnimation.SLIDE),
-                liquidGlass = prefs[Keys.LIQUID_GLASS].toEnumOrDefault(LiquidGlassMode.STANDARD),
-                listIconStyle = prefs.resolveListIconStyle(),
-                fontFamily = prefs[Keys.FONT_FAMILY].toEnumOrDefault(AppFontFamily.SYSTEM),
-                textScale = prefs[Keys.TEXT_SCALE] ?: 1.0f,
-            )
-            val next = transform(current)
+            val next = transform(readTheme(prefs))
             prefs[Keys.THEME_MODE] = next.themeMode.name
             prefs[Keys.PURE_BLACK] = next.pureBlack
-            if (next.seedColorArgb == null) {
-                prefs[Keys.USE_DYNAMIC_COLOR] = true
-            } else {
-                prefs[Keys.USE_DYNAMIC_COLOR] = false
-                prefs[Keys.SEED_COLOR] = next.seedColorArgb
-            }
+            if (next.seedColorArgb == null) prefs[Keys.USE_DYNAMIC_COLOR] = true
+            else { prefs[Keys.USE_DYNAMIC_COLOR] = false; prefs[Keys.SEED_COLOR] = next.seedColorArgb }
             prefs[Keys.COLOR_STYLE] = next.colorStyle.name
             prefs[Keys.NAV_BAR_STYLE] = next.navBarStyle.name
             prefs[Keys.TAB_ANIMATION] = next.tabAnimation.name
@@ -225,86 +205,30 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun setShowHiddenFiles(show: Boolean) {
-        context.dataStore.edit { it[Keys.SHOW_HIDDEN] = show }
-    }
-
-    suspend fun setGridViewEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.GRID_VIEW] = enabled }
-    }
-
-    suspend fun setSort(field: SortField, ascending: Boolean) {
-        context.dataStore.edit {
-            it[Keys.SORT_FIELD] = field.name
-            it[Keys.SORT_ASC] = ascending
-        }
-    }
-
-    suspend fun setSmartNumericSort(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.SMART_NUMERIC_SORT] = enabled }
-    }
-
-    suspend fun setDashboardOrder(order: List<DashboardCardId>) {
-        context.dataStore.edit { it[Keys.DASHBOARD_ORDER] = order.joinToString(",") { c -> c.name } }
-    }
-
-    suspend fun toggleCardVisibility(id: DashboardCardId) {
-        context.dataStore.edit { prefs ->
-            val current = prefs[Keys.HIDDEN_CARDS]?.toMutableSet() ?: mutableSetOf()
-            if (id.name in current) current.remove(id.name) else current.add(id.name)
-            prefs[Keys.HIDDEN_CARDS] = current
-        }
-    }
-
-    suspend fun setFtpQuickToggle(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.FTP_TOGGLE] = enabled }
-    }
-
-    suspend fun setRootModeEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.ROOT_MODE] = enabled }
-    }
-
-    suspend fun setPlaybackHistoryEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.PLAYBACK_HISTORY_ENABLED] = enabled }
-    }
-
-    suspend fun setPlaybackHistoryRetentionDays(days: Int) {
-        context.dataStore.edit { it[Keys.PLAYBACK_HISTORY_RETENTION_DAYS] = days }
-    }
-
-    suspend fun setPinnedFolders(folders: List<PinnedFolder>) {
-        context.dataStore.edit { it[Keys.PINNED_FOLDERS] = PinnedFolderStore.encode(folders) }
-    }
-
-    suspend fun setPlayerModeEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.PLAYER_MODE] = enabled }
-    }
-
-    suspend fun setPlayerFilterShortAudio(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.PLAYER_FILTER_SHORT_AUDIO] = enabled }
-    }
-
-    suspend fun setLyricTranslation(language: String) {
-        context.dataStore.edit { it[Keys.LYRIC_TRANSLATION] = language }
-    }
-
-    suspend fun setOnlineLyricsEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.ONLINE_LYRICS_ENABLED] = enabled }
-    }
-
-    suspend fun setStrictRubyRomanization(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.STRICT_RUBY_ROMANIZATION] = enabled }
-    }
-
+    suspend fun setShowHiddenFiles(show: Boolean) = setPref(Keys.SHOW_HIDDEN, show)
+    suspend fun setGridViewEnabled(enabled: Boolean) = setPref(Keys.GRID_VIEW, enabled)
+    suspend fun setSort(field: SortField, ascending: Boolean) { context.dataStore.edit { it[Keys.SORT_FIELD] = field.name; it[Keys.SORT_ASC] = ascending } }
+    suspend fun setSmartNumericSort(enabled: Boolean) = setPref(Keys.SMART_NUMERIC_SORT, enabled)
+    suspend fun setDashboardOrder(order: List<DashboardCardId>) = setPref(Keys.DASHBOARD_ORDER, order.joinToString(",") { it.name })
+    suspend fun toggleCardVisibility(id: DashboardCardId) = toggleSet(Keys.HIDDEN_CARDS, id.name)
+    suspend fun setFtpQuickToggle(enabled: Boolean) = setPref(Keys.FTP_TOGGLE, enabled)
+    suspend fun setRootModeEnabled(enabled: Boolean) = setPref(Keys.ROOT_MODE, enabled)
+    suspend fun setPlaybackHistoryEnabled(enabled: Boolean) = setPref(Keys.PLAYBACK_HISTORY_ENABLED, enabled)
+    suspend fun setPlaybackHistoryRetentionDays(days: Int) = setPref(Keys.PLAYBACK_HISTORY_RETENTION_DAYS, days)
+    suspend fun setPinnedFolders(folders: List<PinnedFolder>) = setPref(Keys.PINNED_FOLDERS, PinnedFolderStore.encode(folders))
+    suspend fun setPlayerModeEnabled(enabled: Boolean) = setPref(Keys.PLAYER_MODE, enabled)
+    suspend fun setPlayerFilterShortAudio(enabled: Boolean) = setPref(Keys.PLAYER_FILTER_SHORT_AUDIO, enabled)
+    suspend fun setLyricTranslation(language: String) = setPref(Keys.LYRIC_TRANSLATION, language)
+    suspend fun setOnlineLyricsEnabled(enabled: Boolean) = setPref(Keys.ONLINE_LYRICS_ENABLED, enabled)
+    suspend fun setStrictRubyRomanization(enabled: Boolean) = setPref(Keys.STRICT_RUBY_ROMANIZATION, enabled)
     suspend fun setAutoLyricTiming(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.AUTO_LYRIC_TIMING] = enabled }
-        context.getSharedPreferences("lyric_timing", Context.MODE_PRIVATE)
-            .edit().putBoolean("auto", enabled).apply()
+        setPref(Keys.AUTO_LYRIC_TIMING, enabled)
+        context.getSharedPreferences("lyric_timing", Context.MODE_PRIVATE).edit().putBoolean("auto", enabled).apply()
     }
-
-    suspend fun setAutoCheckUpdates(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
-    }
+    suspend fun setAutoCheckUpdates(enabled: Boolean) = setPref(Keys.AUTO_CHECK_UPDATES, enabled)
+    suspend fun setMediaLibraryFolders(folders: List<MediaLibraryFolder>) = setPref(Keys.MEDIA_LIBRARY_FOLDERS, MediaLibraryFolderStore.encode(folders))
+    suspend fun setPlayerHomeCardOrder(order: List<PlayerHomeCardId>) = setPref(Keys.PLAYER_HOME_ORDER, order.joinToString(",") { it.name })
+    suspend fun togglePlayerHomeCardVisibility(id: PlayerHomeCardId) = toggleSet(Keys.PLAYER_HIDDEN_CARDS, id.name)
 
     suspend fun setVideoScrapeConfig(config: VideoScrapeConfig) {
         context.dataStore.edit {
@@ -319,45 +243,20 @@ class PreferencesRepository(private val context: Context) {
         }
     }
 
-    suspend fun setMediaLibraryFolders(folders: List<MediaLibraryFolder>) {
-        context.dataStore.edit { it[Keys.MEDIA_LIBRARY_FOLDERS] = MediaLibraryFolderStore.encode(folders) }
-    }
-
-    suspend fun setPlayerHomeCardOrder(order: List<PlayerHomeCardId>) {
-        context.dataStore.edit { it[Keys.PLAYER_HOME_ORDER] = order.joinToString(",") { c -> c.name } }
-    }
-
-    suspend fun togglePlayerHomeCardVisibility(id: PlayerHomeCardId) {
-        context.dataStore.edit { prefs ->
-            val current = prefs[Keys.PLAYER_HIDDEN_CARDS]?.toMutableSet() ?: mutableSetOf()
-            if (id.name in current) current.remove(id.name) else current.add(id.name)
-            prefs[Keys.PLAYER_HIDDEN_CARDS] = current
-        }
-    }
-
     private val vault = ConnectionVault(context.noBackupFilesDir)
     private val migrationMutex = Mutex()
     private var migrated = false
+    private val reloadVault = MutableStateFlow(0)
 
     private suspend fun migrateConnectionsLocked() {
         if (migrated) return
-        context.dataStore.edit { prefs ->
-            prefs[Keys.SMB_CONNECTIONS]?.let {
-                vault.migrate(it)
-                prefs.remove(Keys.SMB_CONNECTIONS)
-            }
-        }
+        context.dataStore.edit { prefs -> prefs[Keys.SMB_CONNECTIONS]?.let { vault.migrate(it); prefs.remove(Keys.SMB_CONNECTIONS) } }
         migrated = true
     }
 
-    private val reloadVault = MutableStateFlow(0)
-
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @OptIn(ExperimentalCoroutinesApi::class)
     private val connections = reloadVault.flatMapLatest {
-        vault.connections()
-            .onStart { migrationMutex.withLock { migrateConnectionsLocked() } }
-            .map { Result.success(it) }
-            .catch { emit(Result.failure(it)) }
+        vault.connections().onStart { migrationMutex.withLock { migrateConnectionsLocked() } }.map { Result.success(it) }.catch { emit(Result.failure(it)) }
     }
 
     fun retryConnections() = reloadVault.update { it + 1 }
@@ -374,22 +273,9 @@ class PreferencesRepository(private val context: Context) {
     }
 
     suspend fun updateConnections(transform: (List<SmbConnectionConfig>) -> List<SmbConnectionConfig>) {
-        migrationMutex.withLock {
-            migrateConnectionsLocked()
-            vault.update(transform)
-        }
+        migrationMutex.withLock { migrateConnectionsLocked(); vault.update(transform) }
     }
 
-    private fun Preferences.resolveListIconStyle(): ListIconStyle {
-        val raw = this[Keys.LIST_ICON_STYLE]
-        if (raw != null) {
-            return ListIconStyle.entries.firstOrNull { it.name == raw } ?: ListIconStyle.SOLID
-        }
-        return if (this[Keys.FILLED_PREFIX_ICONS] == false) ListIconStyle.LINEAR else ListIconStyle.SOLID
-    }
-
-    private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T {
-        if (this == null) return default
-        return enumValues<T>().firstOrNull { it.name == this } ?: default
-    }
+    private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T =
+        this?.let { v -> enumValues<T>().firstOrNull { it.name == v } } ?: default
 }

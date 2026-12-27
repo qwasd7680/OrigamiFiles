@@ -36,6 +36,7 @@ internal object RemoteProtocolCommon {
             lastModifiedMs = lastModifiedMs.coerceAtLeast(0L),
             category = FileCategory.fromFileName(cleanName, isDirectory),
             mimeType = mime,
+            isRemoteSmb = true,
             smbConnectionId = config.id,
             smbRelativePath = relativePath,
             remoteProtocol = config.protocol,
