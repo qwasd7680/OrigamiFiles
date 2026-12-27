@@ -4,6 +4,7 @@ import com.origami.files.R
 import com.origami.files.i18n.AppStrings
 import java.io.File
 import java.nio.file.Files
+import java.nio.file.Path
 import java.security.MessageDigest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -17,10 +18,14 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
     private val locks = Array(32) { Mutex() }
     private val maintenance = Mutex()
     private val activeLock = Any()
-    private val activePaths = HashMap<String, Int>()
+    private val activePaths = HashMap<Path, Int>()
 
-    fun contains(file: File): Boolean =
-        file.absoluteFile.toPath().normalize().startsWith(root.absoluteFile.toPath().normalize())
+    // A load through "dir/./file" and an eviction of "dir/file" must use the same lock and pin.
+    private fun pathKey(file: File): Path = file.absoluteFile.toPath().normalize()
+
+    private fun lock(key: Path) = locks[key.hashCode().and(Int.MAX_VALUE) % locks.size]
+
+    fun contains(file: File): Boolean = pathKey(file).startsWith(pathKey(root))
 
     fun target(source: String, path: String, name: String, size: Long, modified: Long): File {
         val payload = "${source.length}:$source${path.length}:$path:$size:$modified".toByteArray()
@@ -63,8 +68,6 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
         }
     }
 
-    private fun lock(file: File) = locks[file.hashCode().and(Int.MAX_VALUE) % locks.size]
-
     private fun lookup(file: File, size: Long): File? =
         if (!file.isFile || (size > 0L && file.length() != size)) {
             null
@@ -73,10 +76,8 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
         }
 
     suspend fun find(file: File, size: Long): File? = withContext(Dispatchers.IO) {
-        lock(file).withLock { lookup(file, size) }
+        lock(pathKey(file)).withLock { lookup(file, size) }
     }
-
-    private fun pathKey(file: File): String = file.absoluteFile.toPath().normalize().toString()
 
     private fun trackActive(file: File, delta: Int) = synchronized(activeLock) {
         val key = pathKey(file)
@@ -90,7 +91,7 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
         protect: File? = null,
         write: suspend (File) -> Unit,
     ): File = withContext(Dispatchers.IO) {
-        val result = lock(destination).withLock {
+        val result = lock(pathKey(destination)).withLock {
             lookup(destination, size)?.let { return@withLock it.also { f -> trackActive(f, 1) } }
             StagedOutput(destination).use { stage ->
                 write(stage.file)
@@ -119,15 +120,17 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
             val files = collectFiles(root)
             var total = files.sumOf { it.length() }
             if (total <= maxBytes) return@withLock
+            val protectedPaths = protected.mapTo(mutableSetOf(), ::pathKey)
             for (file in files.sortedBy { it.lastModified() }) {
                 currentCoroutineContext().ensureActive()
-                if (file in protected) continue
-                val guard = lock(file)
+                val key = pathKey(file)
+                if (key in protectedPaths) continue
+                val guard = lock(key)
                 if (!guard.tryLock()) continue
                 try {
                     // A cache hit may have pinned this path since the directory scan.
                     // Check under the same file lock that load() holds while pinning it.
-                    if (synchronized(activeLock) { pathKey(file) in activePaths }) continue
+                    if (synchronized(activeLock) { key in activePaths }) continue
                     val len = file.length()
                     if (file.delete()) {
                         total -= len

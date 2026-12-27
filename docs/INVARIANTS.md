@@ -206,8 +206,8 @@ This document catalogs **36 implicit invariants** across ordering/search, path &
 - **Formal statement**: A file returned by `PreviewCache.load` cannot be deleted by a concurrent `trim()` before `load` finishes trimming.
 - **Scope**: `PreviewCache.kt`
 - **Verdict**: **REFUTED (Counterexample)**: `load` released the destination lock before calling `trim(setOfNotNull(result, protect))`.
-- `load()` registers the path under the file lock and keeps it active through its own trim. The eviction pass checks the active paths after acquiring that same file lock, immediately before deletion.
-- `PreviewCacheTest.trimRechecksPinsAfterAcquiringTheFileLock` reproduces the race between lookup and eviction.
+- `load()` registers the path under the file lock and keeps it active through its own trim. Lock selection, active paths, and explicit protection use the same normalized absolute path. The eviction pass checks active paths under the lock immediately before deletion.
+- `PreviewCacheTest.trimRechecksPinsAfterAcquiringTheFileLock` covers an eviction scan that overlaps a cache hit. `unnormalizedPathStillPinsActiveFileDuringTrim` covers a hit through a path alias before the pin is registered.
 
 ### INV-23: `AlignmentCache.write` vs `OnDeviceAlignment.clearCache` & `OnlineLyricsMatcher.saveCached`
 - **Formal statement**: Cache writes are atomic (`temp` + `ATOMIC_MOVE` + `REPLACE_EXISTING`) and serialized against `clearCache()`.

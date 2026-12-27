@@ -22,17 +22,17 @@ class PreviewCacheTest {
         val beforeLock = CompletableDeferred<Unit>()
         val touched = CompletableDeferred<Unit>()
         val resume = CountDownLatch(1)
-        val target = object : File(tmp.root, "cached") {
+        val target = object : File(tmp.root, "./cached") {
             override fun setLastModified(time: Long): Boolean =
                 super.setLastModified(time).also { touched.complete(Unit) }
         }
         target.writeText("abc")
-        val candidate = object : File(target.path) {
-            // Pause the trimmer at lock selection, after it has scanned the directory.
-            override fun hashCode(): Int {
+        val candidate = object : File(tmp.root, "cached") {
+            // Pause during the size scan, before the eviction pass takes any file lock.
+            override fun length(): Long {
                 beforeLock.complete(Unit)
                 check(resume.await(10, TimeUnit.SECONDS))
-                return super.hashCode()
+                return super.length()
             }
         }
         val root = object : File(tmp.root.path) {
@@ -59,40 +59,42 @@ class PreviewCacheTest {
     }
 
     @Test fun unnormalizedPathStillPinsActiveFileDuringTrim() = runBlocking {
-        val beforeLock = CompletableDeferred<Unit>()
         val touched = CompletableDeferred<Unit>()
         val resume = CountDownLatch(1)
         val canonical = File(tmp.root, "cached")
         canonical.writeText("abc")
         val unnormalized = object : File(tmp.root, "./cached") {
-            override fun setLastModified(time: Long): Boolean =
-                super.setLastModified(time).also { touched.complete(Unit) }
-        }
-        val candidate = object : File(canonical.path) {
-            override fun hashCode(): Int {
-                beforeLock.complete(Unit)
+            override fun setLastModified(time: Long): Boolean {
+                // The hit owns the alias lock but has not registered the active path yet.
+                val result = super.setLastModified(time)
+                touched.complete(Unit)
                 check(resume.await(10, TimeUnit.SECONDS))
-                return super.hashCode()
+                return result
             }
         }
-        val root = object : File(tmp.root.path) {
-            override fun listFiles(): Array<File> = if (canonical.exists()) arrayOf(candidate) else emptyArray()
-        }
-        val cache = PreviewCache(root, maxBytes = 2)
+        val cache = PreviewCache(tmp.root, maxBytes = 2)
         withTimeout(10_000) {
-            val trim = async { cache.trim() }
+            val hit = async { cache.load(unnormalized, 3) { error("Expected a cache hit") } }
             try {
-                beforeLock.await()
-                val hit = async { cache.load(unnormalized, 3) { error("Expected a cache hit") } }
                 touched.await()
-                assertNotNull(cache.find(unnormalized, 3))
-                resume.countDown()
-                trim.await()
-                assertEquals("abc", hit.await().readText())
+                cache.trim()
+                assertTrue(canonical.exists())
             } finally {
                 resume.countDown()
             }
+            assertEquals("abc", hit.await().readText())
         }
+        cache.trim()
+        assertFalse(canonical.exists())
+    }
+
+    @Test fun explicitProtectionAcceptsAnAliasOfTheScannedPath() = runBlocking {
+        val cache = PreviewCache(tmp.root, maxBytes = 2)
+        val file = tmp.newFile("cached").apply { writeText("abc") }
+        cache.trim(setOf(File(tmp.root, "./cached")))
+        assertTrue(file.exists())
+        cache.trim()
+        assertFalse(file.exists())
     }
 
     @Test fun simultaneousReadersShareOneCompleteDownload() = runBlocking {

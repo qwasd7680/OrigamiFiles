@@ -813,10 +813,8 @@ internal fun OrigamiSlider(
     }
     Slider(
         state = sliderState,
-        onValueChange = { next ->
-            sliderState.value = next
-            latestOnValueChange(next)
-        },
+        // Only the caller's accepted value should move the thumb (e.g. a whole page).
+        onValueChange = { next -> latestOnValueChange(next) },
         modifier = modifier,
         enabled = enabled,
         onValueChangeFinished = if (onValueChangeFinished != null) {
@@ -836,13 +834,18 @@ internal fun rememberSyncedTextFieldState(
     val state = rememberTextFieldState(initialText = value)
     val latestValue by rememberUpdatedState(value)
     val latestOnValueChange by rememberUpdatedState(onValueChange)
-    LaunchedEffect(value) {
-        if (state.text.toString() != value) {
+    // A parent can normalize an edit back to the previous value (e.g. pasting a server URI).
+    // Reconcile that edit too, but never overwrite newer input that hasn't been submitted.
+    var lastEdit by remember(state) { mutableStateOf(state.text.toString()) }
+    val submitted = lastEdit
+    LaunchedEffect(value, submitted) {
+        if (submitted != value && state.text.toString() == submitted) {
             state.setTextAndPlaceCursorAtEnd(value)
         }
     }
     LaunchedEffect(state) {
         snapshotFlow { state.text.toString() }.collect { current ->
+            lastEdit = current
             if (current != latestValue) {
                 latestOnValueChange(current)
             }

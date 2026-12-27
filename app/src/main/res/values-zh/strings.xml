@@ -474,6 +474,7 @@
     <string name="browser_menu_sort">排序方式</string>
     <string name="browser_switch_source_cd">切换存储来源</string>
     <string name="remote_err_host_required">请输入主机地址或 IP</string>
+    <string name="remote_err_port_range">端口号应为 1 到 65535，留空则使用默认端口。</string>
     <string name="remote_err_share_required">SMB 协议需要填写共享名</string>
     <string name="remote_err_user_required">SFTP 协议需要填写用户名</string>
     <string name="state_show_details">查看详情</string>

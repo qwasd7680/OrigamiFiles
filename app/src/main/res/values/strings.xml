@@ -475,6 +475,7 @@
     <string name="browser_menu_sort">Sort by</string>
     <string name="browser_switch_source_cd">Switch storage source</string>
     <string name="remote_err_host_required">Please enter a host address or IP</string>
+    <string name="remote_err_port_range">Enter a port from 1 to 65535 or leave it blank for the default.</string>
     <string name="remote_err_share_required">SMB requires a share name</string>
     <string name="remote_err_user_required">SFTP requires a username</string>
     <string name="state_show_details">View details</string>

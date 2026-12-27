@@ -474,6 +474,7 @@
     <string name="browser_menu_sort">並び替え</string>
     <string name="browser_switch_source_cd">ストレージを切り替え</string>
     <string name="remote_err_host_required">ホスト名または IP を入力してください</string>
+    <string name="remote_err_port_range">ポート番号は 1～65535 で入力してください。空欄の場合は既定のポートを使用します。</string>
     <string name="remote_err_share_required">SMB には共有名が必要です</string>
     <string name="remote_err_user_required">SFTP にはユーザー名が必要です</string>
     <string name="state_show_details">詳細を表示</string>

@@ -26,8 +26,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.byValue
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.NetworkCheck
@@ -78,6 +80,10 @@ import com.origami.files.ui.theme.AppTheme
 import java.util.UUID
 import kotlinx.coroutines.launch
 
+private val PortInput = InputTransformation.byValue { _, text ->
+    text.filter(Char::isDigit).take(5)
+}
+
 /** Modal editor for remote server connections (SMB / FTP / SFTP / WebDAV). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -121,13 +127,26 @@ fun SmbConnectionSheet(
         testStatus = null
     }
 
-    fun buildConfig(): SmbConnectionConfig {
+    fun resolvedPort(): Int? = if (port.isEmpty()) {
+        defPort(protocol, useHttps)
+    } else {
+        port.toIntOrNull()?.takeIf { it in 1..65535 }
+    }
+
+    fun validatedConfig(): SmbConnectionConfig? {
+        val number = resolvedPort()
+        val serverError = host.isBlank() || (protocol == RemoteProtocol.SMB && shareName.isBlank())
+        if (number == null || serverError || (protocol == RemoteProtocol.SFTP && username.isBlank())) {
+            showErrors = true
+            scope.launch { listState.animateScrollToItem(if (number == null || serverError) 1 else 2) }
+            return null
+        }
         val effectiveAnonymous = anonymous && protocol != RemoteProtocol.SFTP
         return SmbConnectionConfig(
             id = initial?.id ?: UUID.randomUUID().toString(),
             name = name.trim(),
             host = host.trim().removeSurrounding("[", "]"),
-            port = port.toIntOrNull()?.takeIf { it in 1..65535 } ?: defPort(protocol, useHttps),
+            port = number,
             shareName = shareName.trim().trim('/', '\\'),
             domain = if (protocol == RemoteProtocol.SMB) domain.trim() else "",
             username = if (effectiveAnonymous) "" else username.trim(),
@@ -137,16 +156,6 @@ fun SmbConnectionSheet(
             passiveMode = passiveMode,
             useHttps = protocol == RemoteProtocol.WEBDAV && useHttps,
         )
-    }
-
-    fun validate(): Boolean {
-        val srvErr = host.isBlank() || (protocol == RemoteProtocol.SMB && shareName.isBlank())
-        if (!srvErr && !(protocol == RemoteProtocol.SFTP && username.isBlank())) return true
-        showErrors = true
-        scope.launch {
-            listState.animateScrollToItem(if (srvErr) 1 else 2)
-        }
-        return false
     }
 
     if (confirmDelete && initial != null && onDelete != null) {
@@ -314,11 +323,17 @@ fun SmbConnectionSheet(
                         FormInputRow(
                             label = labels[2],
                             value = port,
-                            onValueChange = { port = it.filter(Char::isDigit).take(5) },
+                            onValueChange = { port = it },
+                            inputTransformation = PortInput,
                             placeholder = defPort(protocol, useHttps).toString(),
                             labelWidth = lw,
                             stackVertically = stack,
                             keyboardType = KeyboardType.Number,
+                            errorText = if (showErrors && resolvedPort() == null) {
+                                stringResource(R.string.remote_err_port_range)
+                            } else {
+                                null
+                            },
                         )
                         ListRowDivider()
                         FormInputRow(
@@ -473,11 +488,11 @@ fun SmbConnectionSheet(
                     ) {
                         FilledTonalButton(
                             onClick = {
-                                if (validate()) {
+                                validatedConfig()?.let { config ->
                                     scope.launch {
                                         testing = true
                                         testStatus = null
-                                        testStatus = onTest(buildConfig())
+                                        testStatus = onTest(config)
                                         testing = false
                                     }
                                 }
@@ -502,8 +517,8 @@ fun SmbConnectionSheet(
                         }
                         Button(
                             onClick = {
-                                if (validate()) {
-                                    onSave(buildConfig(), true)
+                                validatedConfig()?.let { config ->
+                                    onSave(config, true)
                                     onDismiss()
                                 }
                             },
@@ -517,8 +532,8 @@ fun SmbConnectionSheet(
                     }
                     TextButton(
                         onClick = {
-                            if (validate()) {
-                                onSave(buildConfig(), false)
+                            validatedConfig()?.let { config ->
+                                onSave(config, false)
                                 onDismiss()
                             }
                         },
@@ -559,6 +574,7 @@ private fun FormInputRow(
     stackVertically: Boolean,
     errorText: String? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
+    inputTransformation: InputTransformation? = null,
     isPassword: Boolean = false,
     passwordVisible: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
@@ -598,6 +614,7 @@ private fun FormInputRow(
             } else {
                 BasicTextField(
                     state = fieldState,
+                    inputTransformation = inputTransformation,
                     modifier = Modifier.fillMaxWidth(),
                     lineLimits = TextFieldLineLimits.SingleLine,
                     textStyle = style,
