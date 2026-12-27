@@ -10,6 +10,20 @@ import org.junit.Test
 
 class MediaLibraryFolderTest {
 
+    @Test fun remotePathsKeepSignificantSpacesAfterReload() {
+        val names = listOf("Music", " Music", "Music ")
+        val folders = names.map { MediaLibraryFolder("sftp://id/$it", it, connectionId = "id", remotePath = it) }
+        val pins = folders.map { PinnedFolder(it.path, it.label, it.connectionId, it.remotePath) }
+        assertEquals(folders, MediaLibraryFolderStore.decode(MediaLibraryFolderStore.encode(folders)))
+        assertEquals(pins, PinnedFolderStore.decode(PinnedFolderStore.encode(pins)))
+
+        val index = folders.associate { folder ->
+            folder.path to listOf(FileItem(folder.path + "/ 1.mp3", " 1.mp3", false, 4, 0,
+                isRemoteSmb = true, smbConnectionId = "id", smbRelativePath = folder.remotePath + "/ 1.mp3"))
+        }
+        assertEquals(index, MediaLibraryIndexCodec.decode(MediaLibraryIndexCodec.encode(index)))
+    }
+
     @Test
     fun encodesAndDecodesLocalAndRemoteMediaFolders() {
         val original = listOf(

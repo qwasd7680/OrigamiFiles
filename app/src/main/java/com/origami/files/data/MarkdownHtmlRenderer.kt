@@ -161,7 +161,7 @@ object MarkdownHtmlRenderer {
     }
 
     private fun renderBlocks(lines: List<String>, ctx: RenderContext, out: StringBuilder, depth: Int = 0) {
-        if (depth > MAX_RECURSION_DEPTH) { lines.forEach { out.append("<p>${escapeHtml(it)}</p>") }; return }
+        if (depth >= MAX_RECURSION_DEPTH) { lines.forEach { out.append("<p>${escapeHtml(it)}</p>") }; return }
         var i = 0; val n = lines.size
         while (i < n) {
             val line = lines[i]
@@ -202,7 +202,7 @@ object MarkdownHtmlRenderer {
                     appendTable(headers, alignments, bodyRows, ctx, out); continue
                 }
             }
-            if (isListStart(line)) { i = renderList(lines, i, ctx, out); continue }
+            if (isListStart(line)) { i = renderList(lines, i, ctx, out, depth); continue }
             if (line.startsWith("    ") || line.startsWith("\t")) {
                 val codeLines = mutableListOf<String>()
                 while (i < n) {
@@ -243,7 +243,7 @@ object MarkdownHtmlRenderer {
         UNORDERED_LIST_REGEX.matchEntire(line)?.let { ListItemInfo(indentWidth(it.groupValues[1]), false, 1, it.groupValues[3]) }
             ?: ORDERED_LIST_REGEX.matchEntire(line)?.let { ListItemInfo(indentWidth(it.groupValues[1]), true, it.groupValues[2].toIntOrNull() ?: 1, it.groupValues[4]) }
 
-    private fun renderList(lines: List<String>, startIndex: Int, ctx: RenderContext, out: StringBuilder): Int {
+    private fun renderList(lines: List<String>, startIndex: Int, ctx: RenderContext, out: StringBuilder, depth: Int): Int {
         val first = matchListItem(lines[startIndex]) ?: return startIndex + 1
         val (baseIndent, ordered) = first.indent to first.ordered
         val tag = if (ordered) "ol" else "ul"
@@ -290,11 +290,11 @@ object MarkdownHtmlRenderer {
                 val checked = task.groupValues[1].equals("x", true)
                 out.append("<li class=\"task-item\"><span class=\"task-box${if (checked) " checked\">&#10003;" else "\">" }</span><div class=\"task-body\">")
                     .append(renderParagraphLines(itemLines, ctx))
-                if (dedented.isNotEmpty()) renderBlocks(dedented, ctx, out)
+                if (dedented.isNotEmpty()) renderBlocks(dedented, ctx, out, depth + 1)
                 out.append("</div></li>")
             } else {
                 out.append("<li>").append(renderParagraphLines(itemLines, ctx))
-                if (dedented.isNotEmpty()) renderBlocks(dedented, ctx, out)
+                if (dedented.isNotEmpty()) renderBlocks(dedented, ctx, out, depth + 1)
                 out.append("</li>")
             }
         }
@@ -407,7 +407,7 @@ object MarkdownHtmlRenderer {
     }
 
     private fun renderInline(text: String, ctx: RenderContext, depth: Int = 0): String {
-        if (depth > MAX_RECURSION_DEPTH) return escapeHtml(text)
+        if (depth >= MAX_RECURSION_DEPTH) return escapeHtml(text)
         val n = text.length; val sb = StringBuilder(n + 32); var i = 0
         // High-water marks: [0]=`, [1..3]=*..***, [4..6]=_..___, [7]=~~, [8]=[
         val no = IntArray(9) { n + 1 }

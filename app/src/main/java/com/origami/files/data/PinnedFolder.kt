@@ -14,7 +14,7 @@ data class PinnedFolder(
 
 object PinnedFolderStore {
     fun normalizeKey(path: String): String =
-        if (SmbPathUtils.isRemoteUri(path)) path.trim().trimEnd('/') else StorageScanPruner.normalizePath(path)
+        if (SmbPathUtils.isRemoteUri(path)) path.trimEnd('/') else StorageScanPruner.normalizePath(path)
 
     fun isPinned(list: List<PinnedFolder>, path: String): Boolean =
         normalizeKey(path).let { target -> list.any { normalizeKey(it.path) == target } }
@@ -47,9 +47,8 @@ object PinnedFolderStore {
         return raw.split('\n').mapNotNull { line ->
             val p = line.takeIf { it.isNotBlank() }?.split('\t') ?: return@mapNotNull null
             if (p.size < 2) return@mapNotNull null
-            val path = TsvCodec.unescape(p[0]).trim().ifEmpty { return@mapNotNull null }
-            val label = TsvCodec.unescape(p[1]).trim().ifEmpty { return@mapNotNull null }
-            val key = normalizeKey(path).takeIf(seen::add) ?: return@mapNotNull null
+            val label = TsvCodec.unescape(p[1]).ifBlank { return@mapNotNull null }
+            val key = normalizeKey(TsvCodec.unescape(p[0])).takeIf { it.isNotEmpty() && seen.add(it) } ?: return@mapNotNull null
             PinnedFolder(
                 path = key, label = label,
                 connectionId = p.getOrNull(2)?.let(TsvCodec::unescape)?.takeIf { it.isNotBlank() },

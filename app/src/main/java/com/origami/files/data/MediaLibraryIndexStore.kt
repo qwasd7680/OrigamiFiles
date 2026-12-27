@@ -48,8 +48,8 @@ object MediaLibraryIndexCodec {
             val p = lines[i].takeIf { it.isNotBlank() }?.split('\t') ?: continue
             if (p.size < 12) continue
             val folderKey = MediaLibraryFolderStore.normalizeKey(TsvCodec.unescape(p[0])).ifEmpty { continue }
-            val path = TsvCodec.unescape(p[1]).trim().ifEmpty { continue }
-            val name = TsvCodec.unescape(p[2]).trim().ifEmpty { continue }
+            val path = TsvCodec.unescape(p[1]).ifBlank { continue }
+            val name = TsvCodec.unescape(p[2]).ifBlank { continue }
             if (!seenPerFolder.getOrPut(folderKey) { mutableSetOf() }.add(path)) continue
             out.getOrPut(folderKey) { mutableListOf() }.add(
                 FileItem(

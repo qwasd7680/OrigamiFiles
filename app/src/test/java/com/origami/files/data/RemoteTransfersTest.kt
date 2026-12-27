@@ -98,6 +98,20 @@ class RemoteTransfersTest {
     private fun transfer(from: RemoteEndpoint?, to: RemoteEndpoint?, progress: (Long) -> Unit = {}) =
         RemoteTransfers(from, to, {}, {}, progress)
 
+    @Test fun roundTripPreservesDistinctDirectoryAndFileNamesWithLeadingSpaces() = runBlocking {
+        val source = local.resolve("source").apply { mkdir() }
+        for (name in listOf("Music", " Music")) {
+            val dir = source.resolve(name).apply { mkdir() }
+            dir.resolve(" track.txt").writeText(name)
+        }
+        transfer(null, endpoint).paste(listOf(source.item()), "", false)
+        assertEquals(setOf("Music", " Music"), endpoint.children("source").map { it.name }.toSet())
+        val output = temp.resolve("output").apply { mkdir() }
+        transfer(endpoint, null).paste(endpoint.children(""), output.path, false)
+        assertEquals("Music", output.resolve("source/Music/ track.txt").readText())
+        assertEquals(" Music", output.resolve("source/ Music/ track.txt").readText())
+    }
+
     @Test fun uploadQueuesMultipleItemsAndPreservesHiddenAndEmptyChildren() = runBlocking {
         val dir = local.resolve("备份 #1").apply { mkdir() }
         val bytes = ByteArray(600_001) { it.toByte() }

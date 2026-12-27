@@ -501,8 +501,8 @@ class SmbRepository : RemoteFileRepository {
     override suspend fun createFolder(config: SmbConnectionConfig, parentRelativePath: String, name: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             catchingUnlessCancelled {
-                val clean = name.trim(); require(validLeaf(clean)) { AppStrings.get(R.string.err_invalid_filename) }
-                withFreshShareRetry(config) { it.mkdir(SmbPathUtils.toSmbPath(SmbPathUtils.childPath(parentRelativePath, clean))) }
+                require(validLeaf(name)) { AppStrings.get(R.string.err_invalid_filename) }
+                withFreshShareRetry(config) { it.mkdir(SmbPathUtils.toSmbPath(SmbPathUtils.childPath(parentRelativePath, name))) }
             }
         }
 

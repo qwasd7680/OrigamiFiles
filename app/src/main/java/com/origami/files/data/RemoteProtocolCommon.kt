@@ -26,15 +26,14 @@ internal object RemoteProtocolCommon {
         lastModifiedMs: Long,
         isSymbolicLink: Boolean = false,
     ): FileItem {
-        val cleanName = name.trim()
-        val mime = if (isDirectory) null else StorageRepository.guessCanonicalMimeType(cleanName)
+        val mime = if (isDirectory) null else StorageRepository.guessCanonicalMimeType(name)
         return FileItem(
             path = SmbPathUtils.displayUri(config.protocol, config.id, relativePath),
-            name = cleanName,
+            name = name,
             isDirectory = isDirectory,
             sizeBytes = if (isDirectory) 0L else sizeBytes.coerceAtLeast(0L),
             lastModifiedMs = lastModifiedMs.coerceAtLeast(0L),
-            category = FileCategory.fromFileName(cleanName, isDirectory),
+            category = FileCategory.fromFileName(name, isDirectory),
             mimeType = mime,
             isRemoteSmb = true,
             smbConnectionId = config.id,

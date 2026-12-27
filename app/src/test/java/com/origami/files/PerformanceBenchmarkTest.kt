@@ -94,7 +94,7 @@ class PerformanceBenchmarkTest {
             val ms = measureNanoTime {
                 repeat(3) { XlsxParser.parse(xlsx) }
             } / 3_000_000.0
-            println("BENCH XLSX streaming 6000x12 custom-date sheet (stops at 2000): %.2f ms".format(ms))
+            println("BENCH XLSX streaming 6000x12 custom-date sheet (previews 2000 rows): %.2f ms".format(ms))
             assertTrue("Expected < 1500 ms, got $ms ms", ms < 1500.0)
         } finally {
             dir.deleteRecursively()

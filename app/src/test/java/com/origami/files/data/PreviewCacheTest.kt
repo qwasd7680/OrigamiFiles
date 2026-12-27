@@ -1,6 +1,8 @@
 package com.origami.files.data
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -9,10 +11,52 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 class PreviewCacheTest {
     @get:Rule val tmp = TemporaryFolder()
+
+    @Test fun trimRechecksPinsAfterAcquiringTheFileLock() = runBlocking {
+        val beforeLock = CompletableDeferred<Unit>()
+        val touched = CompletableDeferred<Unit>()
+        val resume = CountDownLatch(1)
+        val target = object : File(tmp.root, "cached") {
+            override fun setLastModified(time: Long): Boolean =
+                super.setLastModified(time).also { touched.complete(Unit) }
+        }
+        target.writeText("abc")
+        val candidate = object : File(target.path) {
+            // Pause the trimmer at lock selection, after it has scanned the directory.
+            override fun hashCode(): Int {
+                beforeLock.complete(Unit)
+                check(resume.await(10, TimeUnit.SECONDS))
+                return super.hashCode()
+            }
+        }
+        val root = object : File(tmp.root.path) {
+            override fun listFiles(): Array<File> = if (target.exists()) arrayOf(candidate) else emptyArray()
+        }
+        val cache = PreviewCache(root, maxBytes = 2)
+        withTimeout(10_000) {
+            val trim = async { cache.trim() }
+            try {
+                beforeLock.await()
+                val hit = async { cache.load(target, 3) { error("Expected a cache hit") } }
+                touched.await()
+                // find() takes the same lock, so load() has now registered its pin.
+                assertNotNull(cache.find(target, 3))
+                resume.countDown()
+                trim.await()
+                assertEquals("abc", hit.await().readText())
+            } finally {
+                resume.countDown()
+            }
+        }
+        cache.trim()
+        assertFalse(target.exists())
+    }
 
     @Test fun simultaneousReadersShareOneCompleteDownload() = runBlocking {
         val cache = PreviewCache(tmp.root)

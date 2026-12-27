@@ -82,10 +82,13 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
             if (total <= maxBytes) return@withLock
             for (file in files.sortedBy { it.lastModified() }) {
                 currentCoroutineContext().ensureActive()
-                if (file in protected || synchronized(activeLock) { file.path in activePaths }) continue
+                if (file in protected) continue
                 val guard = lock(file)
                 if (!guard.tryLock()) continue
                 try {
+                    // A cache hit may have pinned this path since the directory scan.
+                    // Check under the same file lock that load() holds while pinning it.
+                    if (synchronized(activeLock) { file.path in activePaths }) continue
                     val len = file.length()
                     if (file.delete()) { total -= len; file.parentFile?.takeIf { it != root }?.delete() }
                 } finally { guard.unlock() }

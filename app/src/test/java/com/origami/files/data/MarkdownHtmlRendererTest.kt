@@ -11,6 +11,16 @@ import java.io.File
 
 class MarkdownHtmlRendererTest {
 
+    @Test fun nestedListsShareTheBlockDepthLimit() {
+        for (marker in listOf("- ", "- [ ] ")) {
+            val markdown = (0 until 70).joinToString("\n") { "  ".repeat(it) + marker + "item $it" }
+            val html = MarkdownHtmlRenderer.render(markdown)
+            assertEquals(64, Regex("<ul>").findAll(html).count())
+            assertEquals(64, Regex("</ul>").findAll(html).count())
+            assertTrue(html.contains("item 69"))
+        }
+    }
+
     @get:Rule
     val tempFolder = TemporaryFolder()
 

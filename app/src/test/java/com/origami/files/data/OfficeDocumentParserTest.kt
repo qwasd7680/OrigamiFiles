@@ -29,6 +29,59 @@ class OfficeDocumentParserTest {
         return file
     }
 
+    private fun workbook(sheet: String) = writeZip("preview.xlsx", mapOf(
+        "xl/workbook.xml" to """<workbook><sheets><sheet name="Test"/></sheets></workbook>""".toByteArray(),
+        "xl/worksheets/sheet1.xml" to sheet.toByteArray(),
+    ))
+
+    @Test fun truncatedWorksheetKeepsMergeRecordsAfterSheetData() {
+        val file = workbook("""
+            <worksheet><sheetData>
+              <row r="1"><c r="A1"><v>1</v></c></row>
+              <row r="2"><c r="B2"><v>2</v></c></row>
+              <row r="2001"><c r="A2001"><v>3</v></c></row>
+            </sheetData><mergeCells count="1"><mergeCell ref="A1:B1"/></mergeCells></worksheet>
+        """.trimIndent())
+        val sheet = XlsxParser.parse(file).sheets.single()
+        assertTrue(sheet.truncated)
+        assertEquals(2, sheet.rows.size)
+        assertEquals(listOf(MergedCellRange(0, 0, 0, 1)), sheet.mergedCells)
+    }
+
+    @Test fun oversizedWorksheetIsRejectedEvenWhenOnlyTheFirstRowsAreVisible() {
+        val file = tempFolder.newFile("large.xlsx")
+        ZipOutputStream(file.outputStream()).use { zip ->
+            zip.putNextEntry(ZipEntry("xl/workbook.xml"))
+            zip.write("""<workbook><sheets><sheet name="Large"/></sheets></workbook>""".toByteArray())
+            zip.putNextEntry(ZipEntry("xl/worksheets/sheet1.xml"))
+            zip.write("""<worksheet><sheetData><row r="2001"/></sheetData>""".toByteArray())
+            val padding = ByteArray(8192) { 32 }
+            repeat(OfficeXmlUtils.MAX_XML_BYTES / padding.size) { zip.write(padding) }
+            zip.write("</worksheet>".toByteArray())
+        }
+        assertTrue(OfficeDocumentParser.parse(file).exceptionOrNull() is IllegalStateException)
+    }
+
+    @Test fun oversizedSharedStringIsRejected() {
+        val value = "x".repeat(32_768)
+        val file = writeZip("shared.xlsx", mapOf(
+            "xl/workbook.xml" to """<workbook><sheets><sheet name="Test"/></sheets></workbook>""".toByteArray(),
+            "xl/sharedStrings.xml" to "<sst><si><t>$value</t></si></sst>".toByteArray(),
+            "xl/worksheets/sheet1.xml" to """<worksheet><sheetData><row><c t="s"><v>0</v></c></row></sheetData></worksheet>""".toByteArray(),
+        ))
+        assertTrue(OfficeDocumentParser.parse(file).exceptionOrNull() is IllegalStateException)
+    }
+
+    @Test fun inlineTextLimitAppliesAcrossRichTextRuns() {
+        val run = "x".repeat(16_384)
+        val file = workbook("""
+            <worksheet><sheetData><row r="1"><c r="A1" t="inlineStr">
+              <is><r><t>$run</t></r><r><t>$run</t></r></is>
+            </c></row></sheetData></worksheet>
+        """.trimIndent())
+        assertTrue(OfficeDocumentParser.parse(file).exceptionOrNull() is IllegalStateException)
+    }
+
     @Test
     fun parsesXlsxWithSharedStringsFormulasDatesStylesAndMergedCells() {
         val file = writeZip(

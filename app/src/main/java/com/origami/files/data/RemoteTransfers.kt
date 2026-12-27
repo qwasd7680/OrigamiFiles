@@ -64,7 +64,7 @@ internal class RemoteTransfers(
     private suspend fun plan(item: FileItem, suffix: String, entries: MutableList<Entry>, native: Boolean, depth: Int) {
         checkpoint()
         require(depth <= 128) { AppStrings.get(R.string.err_transfer_depth) }
-        require(validLeaf(item.name) && item.name == item.name.trim()) { AppStrings.get(R.string.err_invalid_filename) }
+        require(validLeaf(item.name)) { AppStrings.get(R.string.err_invalid_filename) }
         require(!item.isSymbolicLink) { AppStrings.get(R.string.err_no_symlink_recurse) }
         when {
             openDocument != null -> require(!item.isRemoteSmb && item.sizeBytes >= 0)

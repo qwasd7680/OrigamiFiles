@@ -228,9 +228,13 @@ fun PlayerMusicScreen(
     pickingTracksForPlaylist?.let { pl -> PlaylistTracksPickerSheet(pl, allMusicTracks, { if (it.isNotEmpty()) onAddTracksToPlaylist(pl.id, it); pickingTracksForPlaylist = null }, { pickingTracksForPlaylist = null }) }
 }
 
-private fun buildAlbumBuckets(tracks: List<FileItem>, unknownAlbum: String, unknownArtist: String) =
+internal fun buildAlbumBuckets(tracks: List<FileItem>, unknownAlbum: String, unknownArtist: String) =
     tracks.groupBy { it.mediaAlbum?.trim()?.takeIf(String::isNotBlank) ?: "" }.map { (raw, list) ->
-        val sorted = list.sortedWith(compareBy<FileItem>({ it.discNumber ?: Int.MAX_VALUE }, { it.trackNumber ?: Int.MAX_VALUE }).thenBy { it.name.lowercase() })
+        val sorted = list.sortedWith(
+            compareBy<FileItem> { it.discNumber ?: Int.MAX_VALUE }
+                .thenBy { it.trackNumber ?: Int.MAX_VALUE }
+                .thenComparator { a, b -> FileSorter.compareFileNamesNaturally(a.name, b.name) },
+        )
         MusicGroupBucket("alb:$raw", raw.ifEmpty { unknownAlbum }, sorted.firstNotNullOfOrNull { it.mediaArtist?.takeIf(String::isNotBlank) } ?: unknownArtist, sorted.first(), sorted, raw.isEmpty())
     }.sortedWith(compareBy<MusicGroupBucket> { it.isUnknown }.thenBy { it.title.lowercase() })
 

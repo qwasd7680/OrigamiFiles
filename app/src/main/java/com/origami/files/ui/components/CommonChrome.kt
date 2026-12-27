@@ -24,7 +24,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.origami.files.R
+import com.origami.files.data.office.SpreadsheetLayout
 import com.origami.files.ui.theme.*
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -234,14 +236,40 @@ fun EditModeCardOverlay(onMoveUp: (() -> Unit)?, onMoveDown: (() -> Unit)?, onRe
     }
 }
 
+internal enum class ZoomMode {
+    TEXT, SPREADSHEET;
+
+    fun adjust(scale: Float, increase: Boolean): Float {
+        val direction = if (increase) 1 else -1
+        return when (this) {
+            TEXT -> (scale + direction * 0.1f).coerceIn(0.75f, 1.7f)
+            SPREADSHEET -> SpreadsheetLayout.clampZoom(scale + direction * 0.2f)
+        }
+    }
+}
+
 @Composable
-fun FloatingZoomPill(fontScale: Float, onFontScaleChange: (Float) -> Unit, modifier: Modifier = Modifier) {
+internal fun FloatingZoomPill(
+    scale: Float,
+    onScaleChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    mode: ZoomMode = ZoomMode.TEXT,
+) {
     val scheme = AppTheme.colorScheme
+    val sheet = mode == ZoomMode.SPREADSHEET
     GlassSurface(modifier = modifier, shape = AppShapes.Full, preset = GlassPreset.PILL) {
         Row(Modifier.padding(horizontal = AppSpace.space4, vertical = AppSpace.space2), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSpace.space2)) {
-            IconButton({ onFontScaleChange((fontScale - 0.1f).coerceAtLeast(0.75f)) }, Modifier.size(AppSpace.space34)) { Icon(Icons.Rounded.TextDecrease, stringResource(R.string.office_font_smaller), tint = scheme.onSurface, modifier = Modifier.size(AppSpace.space18)) }
-            Text("${(fontScale * 100).toInt()}%", style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily).toTabular(), color = scheme.onSurfaceVariant, modifier = Modifier.clickable { onFontScaleChange(1.0f) }.padding(AppSpace.space4))
-            IconButton({ onFontScaleChange((fontScale + 0.1f).coerceAtMost(1.7f)) }, Modifier.size(AppSpace.space34)) { Icon(Icons.Rounded.TextIncrease, stringResource(R.string.office_font_larger), tint = scheme.onSurface, modifier = Modifier.size(AppSpace.space18)) }
+            IconButton({ onScaleChange(mode.adjust(scale, increase = false)) }, Modifier.size(AppSpace.space34)) {
+                Icon(if (sheet) Icons.Rounded.Remove else Icons.Rounded.TextDecrease,
+                    stringResource(if (sheet) R.string.office_zoom_out else R.string.office_font_smaller),
+                    tint = scheme.onSurface, modifier = Modifier.size(AppSpace.space18))
+            }
+            Text("${(scale * 100).roundToInt()}%", style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily).toTabular(), color = scheme.onSurfaceVariant, modifier = Modifier.clickable { onScaleChange(1.0f) }.padding(AppSpace.space4))
+            IconButton({ onScaleChange(mode.adjust(scale, increase = true)) }, Modifier.size(AppSpace.space34)) {
+                Icon(if (sheet) Icons.Rounded.Add else Icons.Rounded.TextIncrease,
+                    stringResource(if (sheet) R.string.office_zoom_in else R.string.office_font_larger),
+                    tint = scheme.onSurface, modifier = Modifier.size(AppSpace.space18))
+            }
         }
     }
 }

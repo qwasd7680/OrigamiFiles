@@ -147,8 +147,8 @@ This document catalogs **36 implicit invariants** across ordering/search, path &
   - 5,000 nested `[` in `SimpleJson.parse` → `StackOverflowError`.
   - `"\u-123"` in `SimpleJson.parse` passed `hex.toInt(16)` (accepts leading `-`!).
   - Deeply nested `<grpSp>` / `<tbl>` in PPTX/DOCX → `StackOverflowError`.
-- **Fix**: Enforce `MAX_DEPTH = 64` in `MarkdownHtmlRenderer`, `SimpleJson`, `PptxParser`, and `WordParser`. Require all 4 chars of `\uXXXX` to satisfy hex digit range `[0-9a-fA-F]`.
-- **Regression test**: `InvariantVerificationTest.parsers_handleDeepNestingWithoutStackOverflow`
+- `MarkdownHtmlRenderer`, `SimpleJson`, `PptxParser`, and `WordParser` limit recursion to 64 levels. Markdown lists and blockquotes share a block depth counter. Require all 4 chars of `\uXXXX` to satisfy hex digit range `[0-9a-fA-F]`.
+- **Regression tests** include `InvariantVerificationTest.parsers_handleDeepNestingWithoutStackOverflow` for JSON and `MarkdownHtmlRendererTest.nestedListsShareTheBlockDepthLimit` for ordinary lists and task lists.
 
 ### INV-16: `ApkXmlEditorEngine.applyBatchReplace` Cancellation
 - **Formal statement**: Long batch regex replacement responds promptly to coroutine cancellation.
@@ -206,7 +206,8 @@ This document catalogs **36 implicit invariants** across ordering/search, path &
 - **Formal statement**: A file returned by `PreviewCache.load` cannot be deleted by a concurrent `trim()` before `load` finishes trimming.
 - **Scope**: `PreviewCache.kt`
 - **Verdict**: **REFUTED (Counterexample)**: `load` released the destination lock before calling `trim(setOfNotNull(result, protect))`.
-- **Fix**: Track in-flight active file paths inside `synchronized(activePaths)` across the lock release and `trim()` call so `trim()` never evicts an actively returned file.
+- `load()` registers the path under the file lock and keeps it active through its own trim. The eviction pass checks the active paths after acquiring that same file lock, immediately before deletion.
+- `PreviewCacheTest.trimRechecksPinsAfterAcquiringTheFileLock` reproduces the race between lookup and eviction.
 
 ### INV-23: `AlignmentCache.write` vs `OnDeviceAlignment.clearCache` & `OnlineLyricsMatcher.saveCached`
 - **Formal statement**: Cache writes are atomic (`temp` + `ATOMIC_MOVE` + `REPLACE_EXISTING`) and serialized against `clearCache()`.

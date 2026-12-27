@@ -154,11 +154,11 @@ class WebDavRepository : RemoteFileRepository {
                         }
                         prop.firstChildByLocalName("getcontentlength")?.textContent?.trim()?.toLongOrNull()?.takeIf { it >= 0L }?.let { size = it }
                         prop.firstChildByLocalName("getlastmodified")?.textContent?.let { parseHttpDate(it).takeIf { ms -> ms > 0L }?.let { ms -> lastModified = ms } }
-                        prop.firstChildByLocalName("displayname")?.textContent?.trim()?.takeIf { it.isNotEmpty() && displayName.isEmpty() }?.let { displayName = it }
+                        prop.firstChildByLocalName("displayname")?.textContent?.takeIf { it.isNotEmpty() && displayName.isEmpty() }?.let { displayName = it }
                     }
                     val finalIsDir = isDir ?: endsWithSlash
-                    val name = normHref.substringAfterLast('/', normHref).trim().ifEmpty { displayName }.trim()
-                    if (name.isEmpty() || name == "." || name == ".." || !seen.add(name)) continue
+                    val name = normHref.substringAfterLast('/').ifEmpty { displayName }
+                    if (!validLeaf(name) || !seen.add(name)) continue
                     add(WebDavEntry(name, finalIsDir, if (finalIsDir) 0L else size.coerceAtLeast(0L), lastModified.coerceAtLeast(0L), normHref))
                 }
             }
@@ -564,8 +564,8 @@ class WebDavRepository : RemoteFileRepository {
     }
 
     override suspend fun createFolder(config: SmbConnectionConfig, parentRelativePath: String, name: String): Result<Unit> {
-        val clean = name.trim(); if (!validLeaf(clean)) return Result.failure(IllegalArgumentException(AppStrings.get(R.string.err_invalid_filename)))
-        return executeDavWrite(config, requestBuilder(config, buildUrl(config, SmbPathUtils.childPath(parentRelativePath, clean), true)).method("MKCOL", EMPTY_BODY).build())
+        if (!validLeaf(name)) return Result.failure(IllegalArgumentException(AppStrings.get(R.string.err_invalid_filename)))
+        return executeDavWrite(config, requestBuilder(config, buildUrl(config, SmbPathUtils.childPath(parentRelativePath, name), true)).method("MKCOL", EMPTY_BODY).build())
     }
 
     override suspend fun createTextFile(config: SmbConnectionConfig, parentRelativePath: String, name: String): Result<Unit> {

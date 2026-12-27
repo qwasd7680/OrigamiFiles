@@ -255,7 +255,7 @@ private fun SpreadsheetContent(doc: ParsedDocument.Spreadsheet, showSearch: Bool
                     }
                 }
             }
-            FloatingZoomPill(zoom, { zoom = SpreadsheetLayout.clampZoom(it) }, Modifier.align(Alignment.BottomEnd).padding(12.dp))
+            FloatingZoomPill(zoom, { zoom = it }, Modifier.align(Alignment.BottomEnd).padding(12.dp), mode = ZoomMode.SPREADSHEET)
         }
         selectedCell?.let { (r, c) ->
             sheet.rows.getOrNull(r)?.getOrNull(c)?.takeIf { it.text.isNotEmpty() || it.formula != null }?.let { cell ->

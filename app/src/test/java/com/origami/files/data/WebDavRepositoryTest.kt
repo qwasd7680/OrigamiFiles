@@ -19,6 +19,18 @@ import java.util.concurrent.atomic.AtomicReference
 
 class WebDavRepositoryTest {
 
+    @Test fun encodedSpacesRemainPartOfTheResourceName() {
+        val xml = """
+            <multistatus xmlns="DAV:">
+              <response><href>/dav/Music/</href></response>
+              <response><href>/dav/%20Music/</href></response>
+              <response><href>/dav/Music%20/</href></response>
+            </multistatus>
+        """.trimIndent()
+        val entries = WebDavRepository.parsePropfindXml(xml.toByteArray(), setOf("/dav/"))
+        assertEquals(listOf("Music", " Music", "Music "), entries.map { it.name })
+    }
+
     @Test
     fun buildsEncodedUrlsForFilesDirectoriesAndSpecialCharacters() {
         val httpCfg = SmbConnectionConfig(

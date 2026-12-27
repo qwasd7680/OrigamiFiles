@@ -27,7 +27,7 @@ data class MediaLibraryFolder(
 
 object MediaLibraryFolderStore {
     fun normalizeKey(path: String): String =
-        if (SmbPathUtils.isRemoteUri(path)) path.trim().trimEnd('/') else StorageScanPruner.normalizePath(path)
+        if (SmbPathUtils.isRemoteUri(path)) path.trimEnd('/') else StorageScanPruner.normalizePath(path)
 
     fun addOrUpdate(list: List<MediaLibraryFolder>, candidate: MediaLibraryFolder): List<MediaLibraryFolder> {
         val key = normalizeKey(candidate.path).ifEmpty { return list }
@@ -52,9 +52,8 @@ object MediaLibraryFolderStore {
         return raw.split('\n').mapNotNull { line ->
             val p = line.takeIf { it.isNotBlank() }?.split('\t') ?: return@mapNotNull null
             if (p.size < 2) return@mapNotNull null
-            val path = TsvCodec.unescape(p[0]).trim().ifEmpty { return@mapNotNull null }
-            val label = TsvCodec.unescape(p[1]).trim().ifEmpty { return@mapNotNull null }
-            val key = normalizeKey(path).takeIf(seen::add) ?: return@mapNotNull null
+            val label = TsvCodec.unescape(p[1]).ifBlank { return@mapNotNull null }
+            val key = normalizeKey(TsvCodec.unescape(p[0])).takeIf { it.isNotEmpty() && seen.add(it) } ?: return@mapNotNull null
             MediaLibraryFolder(
                 path = key, label = label, kind = MediaFolderKind.fromNameOrDefault(p.getOrNull(2)),
                 connectionId = p.getOrNull(3)?.let(TsvCodec::unescape)?.takeIf { it.isNotBlank() },

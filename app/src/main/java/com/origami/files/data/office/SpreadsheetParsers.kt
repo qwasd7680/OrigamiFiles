@@ -13,12 +13,14 @@ import com.origami.files.data.office.OfficeXmlUtils.relAttr
 import com.origami.files.i18n.AppStrings
 import org.w3c.dom.Element
 import org.xml.sax.Attributes
-import org.xml.sax.SAXException
 import org.xml.sax.helpers.DefaultHandler
 import java.io.File
+import java.io.InputStream
 import java.util.zip.ZipFile
 
 internal object XlsxParser {
+    private const val MAX_CELL_CHARS = 32_767
+
     private data class CellStyleInfo(
         val numFmtId: Int = 0, val formatCode: String? = null, val isDate: Boolean = false,
         val bold: Boolean = false, val textColorArgb: Int? = null, val fillColorArgb: Int? = null,
@@ -55,7 +57,14 @@ internal object XlsxParser {
 
     private fun parseSharedStrings(zip: ZipFile): List<String> = OfficeXmlUtils.parseXmlEntry(zip, "xl/sharedStrings.xml")
         ?.documentElement?.childElements("si")?.map { si ->
-            buildString { si.descendantElements("t").forEach { if ((it.parentNode as? Element)?.localNameCompat() != "rPh") append(it.textContent ?: "") } }
+            buildString {
+                for (run in si.descendantElements("t")) {
+                    if ((run.parentNode as? Element)?.localNameCompat() == "rPh") continue
+                    val text = run.textContent.orEmpty()
+                    check(text.length <= MAX_CELL_CHARS - length) { AppStrings.get(R.string.err_office_too_large) }
+                    append(text)
+                }
+            }
         }.orEmpty()
 
     private fun parseStyles(zip: ZipFile, themeColors: List<Int>): List<CellStyleInfo> {
@@ -78,16 +87,30 @@ internal object XlsxParser {
         }
     }
 
-    private class StopParsingException : SAXException()
+    // Count decompressed bytes, including rows outside the preview. Never trust ZIP metadata alone.
+    private class WorksheetInput(private val source: InputStream) : InputStream() {
+        private var remaining = OfficeXmlUtils.MAX_XML_BYTES
+
+        private fun consume(count: Int) {
+            check(count <= remaining) { AppStrings.get(R.string.err_office_too_large) }
+            remaining -= count
+        }
+
+        override fun read(): Int = source.read().also { if (it >= 0) consume(1) }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+            source.read(buffer, offset, minOf(length, remaining + 1)).also { if (it > 0) consume(it) }
+    }
 
     private fun parseWorksheetStreaming(zip: ZipFile, entryPath: String, name: String, sharedStrings: List<String>, styles: List<CellStyleInfo>): SheetData? {
         val entry = zip.getEntry(entryPath) ?: zip.entries().asSequence().firstOrNull { it.name.equals(entryPath, true) } ?: return null
+        check(entry.size <= OfficeXmlUtils.MAX_XML_BYTES) { AppStrings.get(R.string.err_office_too_large) }
         val sparse = linkedMapOf<Int, MutableMap<Int, SheetCell>>()
         val widthByCol = mutableMapOf<Int, Float>(); val merged = mutableListOf<MergedCellRange>()
         var maxCol = 0; var maxRow = 0; var truncated = false
 
         val handler = object : DefaultHandler() {
-            var inRow = false; var skipRow = false; var rowIdx = -1; var nextRow = 0; var rowMap: MutableMap<Int, SheetCell>? = null
+            var rowIdx = -1; var nextRow = 0; var rowMap: MutableMap<Int, SheetCell>? = null
             var inCell = false; var nextCol = 0; var colIdx = 0; var cellType = ""; var styleIdx = -1
             var inInline = false; var inPhonetic = false; var capture: StringBuilder? = null
             val fBuf = StringBuilder(); val vBuf = StringBuilder(); val iBuf = StringBuilder()
@@ -103,13 +126,24 @@ internal object XlsxParser {
                         for (c in (first - 1)..minOf(maxC, MAX_SHEET_COLS - 1)) widthByCol[c] = wDp
                     }
                     "row" -> {
-                        rowIdx = (attrs.getValue("r")?.toIntOrNull()?.minus(1)) ?: nextRow; nextRow = rowIdx + 1; inRow = true; nextCol = 0
-                        if (rowIdx !in 0 until MAX_SHEET_ROWS) { truncated = true; skipRow = true; rowMap = null; throw StopParsingException() }
-                        skipRow = false; rowMap = sparse.getOrPut(rowIdx) { mutableMapOf() }
+                        rowIdx = attrs.getValue("r")?.toIntOrNull()?.minus(1) ?: nextRow
+                        nextRow = rowIdx + 1
+                        nextCol = 0
+                        // mergeCells follows sheetData, so skip excess rows without stopping SAX.
+                        rowMap = if (rowIdx in 0 until MAX_SHEET_ROWS) {
+                            sparse.getOrPut(rowIdx) { mutableMapOf() }
+                        } else {
+                            truncated = true
+                            null
+                        }
                     }
-                    "c" -> if (inRow && !skipRow) {
+                    "c" -> if (rowMap != null) {
                         inCell = true; colIdx = attrs.getValue("r")?.let(OfficeXmlUtils::parseCellRef)?.second ?: nextCol; nextCol = colIdx + 1
-                        if (colIdx >= MAX_SHEET_COLS) truncated = true
+                        if (colIdx >= MAX_SHEET_COLS) {
+                            truncated = true
+                            inCell = false
+                            return
+                        }
                         cellType = attrs.getValue("t") ?: ""; styleIdx = attrs.getValue("s")?.toIntOrNull() ?: -1
                         fBuf.setLength(0); vBuf.setLength(0); iBuf.setLength(0)
                     }
@@ -125,13 +159,17 @@ internal object XlsxParser {
                     }
                 }
             }
-            override fun characters(ch: CharArray, start: Int, length: Int) { capture?.append(ch, start, length) }
+            override fun characters(ch: CharArray, start: Int, length: Int) {
+                val buffer = capture ?: return
+                check(length <= MAX_CELL_CHARS - buffer.length) { AppStrings.get(R.string.err_office_too_large) }
+                buffer.append(ch, start, length)
+            }
             override fun endElement(uri: String?, localName: String?, qName: String) {
                 when (qName.substringAfter(':')) {
                     "f", "v", "t" -> capture = null; "rPh" -> inPhonetic = false; "is" -> inInline = false
-                    "row" -> { inRow = false; skipRow = false; rowMap = null }
+                    "row" -> rowMap = null
                     "c" -> if (inCell) {
-                        inCell = false; if (colIdx >= MAX_SHEET_COLS) return
+                        inCell = false
                         val st = styles.getOrNull(styleIdx); val formula = if (fBuf.isNotBlank()) "=$fBuf" else null
                         val raw = vBuf.toString(); var isNum = false
                         val text = when (cellType) {
@@ -148,7 +186,9 @@ internal object XlsxParser {
                 }
             }
         }
-        try { zip.getInputStream(entry).buffered(32 * 1024).use { OfficeXmlUtils.hardenSaxFactory().newSAXParser().parse(it, handler) } } catch (_: StopParsingException) {}
+        zip.getInputStream(entry).use { input ->
+            OfficeXmlUtils.hardenSaxFactory().newSAXParser().parse(WorksheetInput(input).buffered(32 * 1024), handler)
+        }
         val cols = maxCol.coerceAtLeast(1).coerceAtMost(MAX_SHEET_COLS)
         val dense = OfficeXmlUtils.buildDenseRows(sparse, maxRow.coerceAtMost(MAX_SHEET_ROWS), cols)
         return SheetData(name, dense, cols, merged, OfficeXmlUtils.estimateColumnWidths(dense, cols, overrides = widthByCol, round = true), truncated)
