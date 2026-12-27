@@ -2,131 +2,49 @@ package com.origami.files.ui.screens
 
 import androidx.compose.runtime.Immutable
 import com.origami.files.R
-import com.origami.files.data.AppPreferences
-import com.origami.files.data.AudioMetadataLoader
-import com.origami.files.data.BannerTone
-import com.origami.files.data.FileItem
-import com.origami.files.data.FileSorter
-import com.origami.files.data.MediaFolderKind
-import com.origami.files.data.MediaLibraryFolder
-import com.origami.files.data.MediaLibraryFolderStore
-import com.origami.files.data.MediaLibraryIndexCodec
-import com.origami.files.data.MediaLibraryIndexStore
-import com.origami.files.data.PlaybackHistoryEntry
-import com.origami.files.data.PlaybackHistoryStore
-import com.origami.files.data.PlayerMediaRules
-import com.origami.files.data.RemoteFiles
-import com.origami.files.data.RemoteMediaThumbFetcher
-import com.origami.files.data.SmbConnectionConfig
-import com.origami.files.data.SmbPathUtils
-import com.origami.files.data.SmbRepository
-import com.origami.files.data.SortField
-import com.origami.files.data.StorageRepository
-import com.origami.files.data.UserPlaylist
-import com.origami.files.data.UserPlaylistCodec
-import com.origami.files.data.UserPlaylistStore
-import com.origami.files.data.VideoCatalog
+import com.origami.files.data.*
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.FileCategory
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.conflate
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
 
-@Immutable
-data class PlayerHistoryItem(
-    val entry: PlaybackHistoryEntry,
-    val item: FileItem,
-) {
-    val progress: Float
-        get() = if (entry.durationMs > 0L) {
-            (entry.positionMs.toFloat() / entry.durationMs.toFloat()).coerceIn(0f, 1f)
-        } else 0f
-
-    val remainingMs: Long
-        get() = (entry.durationMs - entry.positionMs).coerceAtLeast(0L)
+@Immutable data class PlayerHistoryItem(val entry: PlaybackHistoryEntry, val item: FileItem) {
+    val progress: Float get() = if (entry.durationMs > 0L) (entry.positionMs.toFloat() / entry.durationMs).coerceIn(0f, 1f) else 0f
+    val remainingMs: Long get() = (entry.durationMs - entry.positionMs).coerceAtLeast(0L)
 }
 
-@Immutable
-data class PlayerScanProgress(
-    val isScanning: Boolean = false,
-    val folderLabel: String? = null,
-    val scannedDirs: Int = 0,
-    val discoveredMedia: Int = 0,
-    val isReadingTags: Boolean = false,
-    val taggedCount: Int = 0,
-    val tagTotalCount: Int = 0,
+@Immutable data class PlayerScanProgress(
+    val isScanning: Boolean = false, val folderLabel: String? = null, val scannedDirs: Int = 0,
+    val discoveredMedia: Int = 0, val isReadingTags: Boolean = false, val taggedCount: Int = 0, val tagTotalCount: Int = 0,
 )
 
-@Immutable
-data class PlayerBrowseState(
-    val selectedSourceKey: String = SOURCE_ALL,
-    val visibleItems: List<FileItem> = emptyList(),
-    val searchQuery: String = "",
-) {
-    companion object {
-        const val SOURCE_ALL = "__all__"
-        const val SOURCE_LOCAL = "__local__"
-    }
+@Immutable data class PlayerBrowseState(val selectedSourceKey: String = SOURCE_ALL, val visibleItems: List<FileItem> = emptyList(), val searchQuery: String = "") {
+    companion object { const val SOURCE_ALL = "__all__"; const val SOURCE_LOCAL = "__local__" }
 }
 
-@Immutable
-data class FolderPickerState(
-    val isOpen: Boolean = false,
-    val isRemote: Boolean = true,
-    val selectedServer: SmbConnectionConfig? = null,
-    val currentLocalPath: String = "",
-    val currentRemotePath: String = "",
-    val folders: List<FileItem> = emptyList(),
-    val quickLocalFolders: List<FileItem> = emptyList(),
-    val isLoading: Boolean = false,
-    val error: String? = null,
+@Immutable data class FolderPickerState(
+    val isOpen: Boolean = false, val isRemote: Boolean = true, val selectedServer: SmbConnectionConfig? = null,
+    val currentLocalPath: String = "", val currentRemotePath: String = "", val folders: List<FileItem> = emptyList(),
+    val quickLocalFolders: List<FileItem> = emptyList(), val isLoading: Boolean = false, val error: String? = null,
     val defaultKind: MediaFolderKind = MediaFolderKind.BOTH,
 )
 
-@Immutable
-data class PlayerLibraryUiState(
-    val history: List<PlayerHistoryItem> = emptyList(),
-    val allVideos: List<FileItem> = emptyList(),
-    val videoSidecars: List<FileItem> = emptyList(),
-    val allMusic: List<FileItem> = emptyList(),
-    val folderCounts: Map<String, Pair<Int, Int>> = emptyMap(),
-    val offlineServerIds: Set<String> = emptySet(),
-    val scanProgress: PlayerScanProgress = PlayerScanProgress(),
-    val videoBrowse: PlayerBrowseState = PlayerBrowseState(),
-    val musicBrowse: PlayerBrowseState = PlayerBrowseState(),
-    val playlists: List<UserPlaylist> = emptyList(),
+@Immutable data class PlayerLibraryUiState(
+    val history: List<PlayerHistoryItem> = emptyList(), val allVideos: List<FileItem> = emptyList(),
+    val videoSidecars: List<FileItem> = emptyList(), val allMusic: List<FileItem> = emptyList(),
+    val folderCounts: Map<String, Pair<Int, Int>> = emptyMap(), val offlineServerIds: Set<String> = emptySet(),
+    val scanProgress: PlayerScanProgress = PlayerScanProgress(), val videoBrowse: PlayerBrowseState = PlayerBrowseState(),
+    val musicBrowse: PlayerBrowseState = PlayerBrowseState(), val playlists: List<UserPlaylist> = emptyList(),
     val folderPicker: FolderPickerState = FolderPickerState(),
 )
 
-/**
- * Whitelist-based media library controller for Origami Player mode:
- * - Only loads local & remote media from user-added [MediaLibraryFolder] entries.
- * - Recursively scans added folders (local & SMB/FTP/SFTP/WebDAV) and persists the scanned index
- *   to disk via [MediaLibraryIndexStore] so all songs and videos display directly without nested
- *   folder drilling.
- */
+/** Whitelist-based media library controller. All access to [indexByFolder] is guarded by [indexLock]. */
 internal class PlayerLibraryController(
     private val scope: CoroutineScope,
     private val storageRepository: StorageRepository,
@@ -142,33 +60,28 @@ internal class PlayerLibraryController(
         private const val MAX_SCAN_DIRS_PER_FOLDER = 400
         private const val MAX_SCAN_FILES_PER_FOLDER = 10_000
         private const val REMOTE_CONCURRENCY = 4
+        private val SPECIAL_SOURCES = setOf(PlayerBrowseState.SOURCE_ALL, PlayerBrowseState.SOURCE_LOCAL)
     }
 
     private val _state = MutableStateFlow(PlayerLibraryUiState())
     val state: StateFlow<PlayerLibraryUiState> = _state.asStateFlow()
-
-    val videoCatalog = state.map { it.allVideos to it.videoSidecars }
-        .distinctUntilChanged()
-        .conflate()
-        .map { (videos, sidecars) ->
-            withContext(Dispatchers.Default) { VideoCatalog(videos, sidecars) }
-        }
+    val videoCatalog = state.map { it.allVideos to it.videoSidecars }.distinctUntilChanged().conflate()
+        .map { (v, s) -> withContext(Dispatchers.Default) { VideoCatalog(v, s) } }
         .stateIn(scope, SharingStarted.Eagerly, VideoCatalog.EMPTY)
 
     private var scanJob: Job? = null
-    private val queuedFolders = linkedMapOf<String, MediaLibraryFolder>()
     private var rebuildJob: Job? = null
     private var tagBackfillJob: Job? = null
     private var connectivityJob: Job? = null
     private var networkDebounceJob: Job? = null
     private var pickerJob: Job? = null
-    private var indexLoadedFromDisk = false
-    private var playlistsLoadedFromDisk = false
+    private val queuedFolders = ConcurrentHashMap<String, MediaLibraryFolder>()
     private val tagAttemptedPaths = ConcurrentHashMap.newKeySet<String>()
     private val offlineServers = ConcurrentHashMap.newKeySet<String>()
-
-    private fun isServerOffline(connectionId: String?): Boolean =
-        connectionId != null && offlineServers.contains(connectionId)
+    private val indexLock = Any()
+    private val indexByFolder = linkedMapOf<String, List<FileItem>>()
+    @Volatile private var indexLoadedFromDisk = false
+    @Volatile private var playlistsLoadedFromDisk = false
 
     private sealed interface FolderScanOutcome {
         data class Success(val items: List<FileItem>) : FolderScanOutcome
@@ -176,356 +89,179 @@ internal class PlayerLibraryController(
         data object Skipped : FolderScanOutcome
     }
 
-    // Normalized folderKey -> all recursively discovered indexable items (media + sidecars)
-    private val indexByFolder = linkedMapOf<String, List<FileItem>>()
-
     init {
         scope.launch {
             combine(
                 playbackHistoryStore.entryCount,
                 preferences.map { Triple(it.playbackHistoryRetentionDays, it.smbConnections, it.playerModeEnabled) }.distinctUntilChanged(),
-            ) { _, (retention, connections, playerMode) ->
-                Triple(retention, connections, playerMode)
-            }.collect { (retention, connections, playerMode) ->
-                if (playerMode) {
-                    reloadHistory(retention, connections)
-                }
-            }
+            ) { _, t -> t }.collect { (retention, conns, enabled) -> if (enabled) reloadHistory(retention, conns) }
         }
-
         scope.launch {
-            preferences
-                .map { Triple(it.playerModeEnabled, it.mediaLibraryFolders, it.playerFilterShortAudio) }
-                .distinctUntilChanged()
-                .collect { (playerMode, folders, _) ->
-                    if (!playerMode) return@collect
-                    ensureDiskIndexLoaded()
-                    reconcileFoldersAndRefresh(folders)
-                }
+            preferences.map { Triple(it.playerModeEnabled, it.mediaLibraryFolders, it.playerFilterShortAudio) }.distinctUntilChanged()
+                .collect { (enabled, folders, _) -> if (enabled) { ensureDiskIndexLoaded(); reconcileFoldersAndRefresh(folders) } }
+        }
+    }
+
+    private fun folderKey(f: MediaLibraryFolder) = MediaLibraryFolderStore.normalizeKey(f.path)
+    private fun snapshotIndex() = synchronized(indexLock) { LinkedHashMap(indexByFolder) }
+    private fun getFolderIndex(key: String) = synchronized(indexLock) { indexByFolder[key].orEmpty() }
+    private fun hasFolderIndex(key: String) = synchronized(indexLock) { key in indexByFolder }
+    private fun setFolderIndex(key: String, items: List<FileItem>) = synchronized(indexLock) { indexByFolder[key] = items }
+    private fun persistIndex() { val snap = snapshotIndex(); scope.launch(Dispatchers.IO) { indexStore.save(snap) } }
+    private fun isServerOffline(id: String?) = id != null && id in offlineServers
+    private fun updateScan(block: (PlayerScanProgress) -> PlayerScanProgress) = _state.update { it.copy(scanProgress = block(it.scanProgress)) }
+    private fun updatePicker(block: (FolderPickerState) -> FolderPickerState) = _state.update { it.copy(folderPicker = block(it.folderPicker)) }
+
+    private fun snapshotOnlineItems(predicate: (FileItem) -> Boolean): List<FileItem> {
+        val offline = offlineServers.toSet()
+        return synchronized(indexLock) {
+            indexByFolder.values.asSequence().flatten()
+                .filter { !it.isDirectory && (!it.isRemoteSmb || it.smbConnectionId !in offline) && predicate(it) }
+                .distinctBy { it.path }.toList()
         }
     }
 
     private suspend fun ensureDiskIndexLoaded() {
         if (!playlistsLoadedFromDisk) {
-            val loadedPlaylists = withContext(Dispatchers.IO) { playlistStore.load() }
-            _state.update { it.copy(playlists = loadedPlaylists) }
-            playlistsLoadedFromDisk = true
+            val loaded = withContext(Dispatchers.IO) { playlistStore.load() }
+            _state.update { it.copy(playlists = loaded) }; playlistsLoadedFromDisk = true
         }
         if (indexLoadedFromDisk) return
         val loaded = withContext(Dispatchers.IO) { indexStore.load() }
-        indexByFolder.clear()
-        indexByFolder.putAll(loaded)
-        indexLoadedFromDisk = true
+        synchronized(indexLock) {
+            if (!indexLoadedFromDisk) { indexByFolder.clear(); indexByFolder.putAll(loaded); indexLoadedFromDisk = true }
+        }
     }
 
     private fun reconcileFoldersAndRefresh(folders: List<MediaLibraryFolder>) {
-        val activeKeys = folders.map { MediaLibraryFolderStore.normalizeKey(it.path) }.toSet()
-        val removedKeys = indexByFolder.keys.filterNot { it in activeKeys }
-        if (removedKeys.isNotEmpty()) {
-            removedKeys.forEach { indexByFolder.remove(it) }
-            val snapshot = LinkedHashMap(indexByFolder)
-            scope.launch(Dispatchers.IO) { indexStore.save(snapshot) }
-        }
-
-        // Prune offline flags for deleted connections
-        val configuredServerIds = preferences.value.smbConnections.mapTo(mutableSetOf()) { it.id }
-        offlineServers.retainAll(configuredServerIds)
-
-        // Reset selected source chip if its folder was removed
+        val activeKeys = folders.map(::folderKey).toSet()
+        val removed = synchronized(indexLock) { indexByFolder.keys.filterNot { it in activeKeys }.also { it.forEach(indexByFolder::remove) }.isNotEmpty() }
+        if (removed) persistIndex()
+        offlineServers.retainAll(preferences.value.smbConnections.mapTo(mutableSetOf()) { it.id })
         _state.update { cur ->
-            val vKey = cur.videoBrowse.selectedSourceKey
-            val mKey = cur.musicBrowse.selectedSourceKey
-            val validSpecial = setOf(PlayerBrowseState.SOURCE_ALL, PlayerBrowseState.SOURCE_LOCAL)
+            val v = cur.videoBrowse.selectedSourceKey; val m = cur.musicBrowse.selectedSourceKey
             cur.copy(
                 offlineServerIds = offlineServers.toSet(),
-                videoBrowse = if (vKey !in validSpecial && vKey !in activeKeys) {
-                    cur.videoBrowse.copy(selectedSourceKey = PlayerBrowseState.SOURCE_ALL)
-                } else cur.videoBrowse,
-                musicBrowse = if (mKey !in validSpecial && mKey !in activeKeys) {
-                    cur.musicBrowse.copy(selectedSourceKey = PlayerBrowseState.SOURCE_ALL)
-                } else cur.musicBrowse,
+                videoBrowse = if (v !in SPECIAL_SOURCES && v !in activeKeys) cur.videoBrowse.copy(selectedSourceKey = PlayerBrowseState.SOURCE_ALL) else cur.videoBrowse,
+                musicBrowse = if (m !in SPECIAL_SOURCES && m !in activeKeys) cur.musicBrowse.copy(selectedSourceKey = PlayerBrowseState.SOURCE_ALL) else cur.musicBrowse,
             )
         }
-
         rebuildUiFromIndex()
+        if (folders.any { it.isRemote }) verifyRemoteConnections(autoRescanRecovered = false, autoScanUnindexedOnline = true, announceOffline = false)
+        else folders.filterNot { hasFolderIndex(folderKey(it)) }.let { if (it.isNotEmpty()) scanFolders(it, true) else scheduleTagBackfillIfNeeded(folders) }
+    }
 
-        // Verify remote server reachability first so disconnected SMB media is pruned immediately
-        // and unreachable folders never trigger stuck auto-scans or 1/1 tag backfills.
-        val hasRemoteFolders = folders.any { it.isRemote }
-        if (hasRemoteFolders) {
-            verifyRemoteConnections(
-                autoRescanRecovered = false,
-                autoScanUnindexedOnline = true,
-                announceOffline = false,
-            )
-        } else {
-            val unindexed = folders.filter { MediaLibraryFolderStore.normalizeKey(it.path) !in indexByFolder }
-            if (unindexed.isNotEmpty()) {
-                scanFolders(unindexed, showCompletionBanner = true)
-            } else {
-                scheduleTagBackfillIfNeeded(folders)
-            }
+    private suspend fun probeRemoteServers(ids: List<String>, cfgMap: Map<String, SmbConnectionConfig>, resetStale: Boolean, timeoutMs: Int = 2_500) = withContext(Dispatchers.IO) {
+        coroutineScope {
+            ids.distinct().map { id ->
+                async {
+                    val cfg = cfgMap[id] ?: return@async id to false
+                    val repo = remoteFiles[cfg.protocol]
+                    val wasOffline = id in offlineServers
+                    if (resetStale) { repo.clearUnreachable(id); if (wasOffline) remoteFiles.close(id) }
+                    val ok = repo.isServerReachable(cfg, timeoutMs)
+                    if (ok) { if (wasOffline && !resetStale) remoteFiles.close(id); repo.clearUnreachable(id); if (resetStale || wasOffline) RemoteMediaThumbFetcher.clearNegativeCache(id) }
+                    else repo.markUnreachable(id)
+                    id to ok
+                }
+            }.awaitAll()
         }
     }
 
     fun onNetworkChanged() {
         networkDebounceJob?.cancel()
-        networkDebounceJob = scope.launch {
-            kotlinx.coroutines.delay(900L)
-            verifyRemoteConnections(
-                autoRescanRecovered = true,
-                autoScanUnindexedOnline = false,
-                announceOffline = true,
-                forceResetSessions = true,
-            )
-        }
+        networkDebounceJob = scope.launch { delay(900L); verifyRemoteConnections(true, false, true, true) }
     }
 
-    /**
-     * Checks TCP reachability of all remote servers referenced by whitelisted media folders.
-     * - Unreachable servers are marked offline immediately and their media is removed from lists.
-     * - Previously offline servers that become reachable again are cleanly re-scanned once.
-     */
-    fun verifyRemoteConnections(
-        autoRescanRecovered: Boolean = true,
-        autoScanUnindexedOnline: Boolean = false,
-        announceOffline: Boolean = true,
-        forceResetSessions: Boolean = false,
-    ) {
+    fun verifyRemoteConnections(autoRescanRecovered: Boolean = true, autoScanUnindexedOnline: Boolean = false, announceOffline: Boolean = true, forceResetSessions: Boolean = false) {
         if (!preferences.value.playerModeEnabled) return
         if (!forceResetSessions && scanJob?.isActive == true) {
-            if (autoScanUnindexedOnline) {
-                preferences.value.mediaLibraryFolders.forEach { folder ->
-                    val key = MediaLibraryFolderStore.normalizeKey(folder.path)
-                    if (key !in indexByFolder) queuedFolders[key] = folder
-                }
-            }
+            if (autoScanUnindexedOnline) preferences.value.mediaLibraryFolders.forEach { if (!hasFolderIndex(folderKey(it))) queuedFolders[folderKey(it)] = it }
             return
         }
         val folders = preferences.value.mediaLibraryFolders
-        val remoteFolders = folders.filter { it.isRemote && it.connectionId != null }
-        if (remoteFolders.isEmpty()) return
-
-        if (forceResetSessions) {
-            scanJob?.cancel()
-            scanJob = null
-            tagBackfillJob?.cancel()
-            tagBackfillJob = null
-            _state.update { it.copy(scanProgress = PlayerScanProgress()) }
-        }
+        val remoteIds = folders.mapNotNull { if (it.isRemote) it.connectionId else null }.distinct()
+        if (remoteIds.isEmpty()) return
+        if (forceResetSessions) { scanJob?.cancel(); scanJob = null; tagBackfillJob?.cancel(); tagBackfillJob = null; updateScan { PlayerScanProgress() } }
         connectivityJob?.cancel()
         connectivityJob = scope.launch {
             ensureDiskIndexLoaded()
-            if (forceResetSessions) {
-                withContext(Dispatchers.IO) { remoteFiles.resetAllForNetworkChange() }
+            if (forceResetSessions) withContext(Dispatchers.IO) { remoteFiles.resetAllForNetworkChange() }
+            val prefs = preferences.value; val cfgMap = prefs.smbConnections.associateBy { it.id }
+            val newlyOffline = mutableListOf<String>(); val recovered = mutableSetOf<String>(); var changed = false
+            for ((id, ok) in probeRemoteServers(remoteIds, cfgMap, false)) {
+                if (!ok && offlineServers.add(id)) { changed = true; cfgMap[id]?.displayLabel?.let(newlyOffline::add) }
+                else if (ok && offlineServers.remove(id)) { changed = true; recovered.add(id) }
             }
-            val prefs = preferences.value
-            val cfgMap = prefs.smbConnections.associateBy { it.id }
-            val distinctConnIds = remoteFolders.mapNotNull { it.connectionId }.distinct()
-
-            val probeResults = withContext(Dispatchers.IO) {
-                coroutineScope {
-                    distinctConnIds.map { connId ->
-                        async {
-                            val cfg = cfgMap[connId] ?: return@async connId to false
-                            val repo = remoteFiles[cfg.protocol]
-                            val reachable = repo.isServerReachable(cfg, timeoutMs = 2_500)
-                            connId to reachable
-                        }
-                    }.awaitAll()
-                }
+            if (newlyOffline.isNotEmpty()) { tagBackfillJob?.cancel(); tagBackfillJob = null; if (scanJob?.isActive != true) updateScan { PlayerScanProgress() } }
+            if (changed) {
+                reloadHistory(prefs.playbackHistoryRetentionDays, prefs.smbConnections); rebuildUiFromIndex()
+                if (announceOffline && newlyOffline.isNotEmpty()) showBanner(AppStrings.get(R.string.player_remote_offline_hidden, newlyOffline.joinToString("、")), BannerTone.WARNING)
             }
-
-            val newlyOfflineNames = mutableListOf<String>()
-            val recoveredIds = mutableSetOf<String>()
-            var stateChanged = false
-
-            for ((connId, reachable) in probeResults) {
-                val cfg = cfgMap[connId]
-                if (!reachable) {
-                    if (offlineServers.add(connId)) {
-                        stateChanged = true
-                        cfg?.let { newlyOfflineNames.add(it.displayLabel) }
-                    }
-                    if (cfg != null) {
-                        withContext(Dispatchers.IO) { remoteFiles[cfg.protocol].markUnreachable(connId) }
-                    }
-                } else {
-                    if (offlineServers.remove(connId)) {
-                        stateChanged = true
-                        recoveredIds.add(connId)
-                        if (cfg != null) {
-                            withContext(Dispatchers.IO) {
-                                remoteFiles.close(connId)
-                                remoteFiles[cfg.protocol].clearUnreachable(connId)
-                            }
-                        }
-                        RemoteMediaThumbFetcher.clearNegativeCache(connId)
-                    } else if (cfg != null) {
-                        remoteFiles[cfg.protocol].clearUnreachable(connId)
-                    }
-                }
-            }
-
-            if (newlyOfflineNames.isNotEmpty()) {
-                // Cancel any background tag backfill so it never lingers on a dead server
-                tagBackfillJob?.cancel()
-                tagBackfillJob = null
-                if (scanJob?.isActive != true) {
-                    _state.update { it.copy(scanProgress = PlayerScanProgress()) }
-                }
-            }
-
-            if (stateChanged) {
-                reloadHistory(prefs.playbackHistoryRetentionDays, prefs.smbConnections)
-                rebuildUiFromIndex()
-                if (announceOffline && newlyOfflineNames.isNotEmpty()) {
-                    showBanner(
-                        AppStrings.get(R.string.player_remote_offline_hidden, newlyOfflineNames.joinToString("、")),
-                        BannerTone.WARNING,
-                    )
-                }
-            }
-
-            // Decide cleanly whether any folders need a single fresh scan (never trigger 1/1 backfill first)
-            val foldersToScan = buildList {
-                if (autoRescanRecovered && recoveredIds.isNotEmpty()) {
-                    addAll(folders.filter { it.isRemote && it.connectionId in recoveredIds })
-                }
-                if (autoScanUnindexedOnline) {
-                    addAll(
-                        folders.filter { folder ->
-                            val key = MediaLibraryFolderStore.normalizeKey(folder.path)
-                            val online = !folder.isRemote || !isServerOffline(folder.connectionId)
-                            online && key !in indexByFolder
-                        },
-                    )
-                }
-            }.distinctBy { MediaLibraryFolderStore.normalizeKey(it.path) }
-
-            if (foldersToScan.isNotEmpty()) {
-                scanFolders(foldersToScan, showCompletionBanner = true)
-            } else if (autoScanUnindexedOnline) {
-                scheduleTagBackfillIfNeeded(folders)
-            }
+            val toScan = buildList {
+                if (autoRescanRecovered && recovered.isNotEmpty()) addAll(folders.filter { it.isRemote && it.connectionId in recovered })
+                if (autoScanUnindexedOnline) addAll(folders.filter { (!it.isRemote || !isServerOffline(it.connectionId)) && !hasFolderIndex(folderKey(it)) })
+            }.distinctBy(::folderKey)
+            if (toScan.isNotEmpty()) scanFolders(toScan, true) else if (autoScanUnindexedOnline) scheduleTagBackfillIfNeeded(folders)
         }
     }
 
-    /**
-     * Called when playback, browsing, or thumbnail loading detects a transport error on [connectionId].
-     * Confirms reachability via a fast TCP probe before hiding that server's media from lists.
-     */
     fun reportRemoteError(connectionId: String) {
-        if (!preferences.value.playerModeEnabled) return
+        if (!preferences.value.playerModeEnabled || connectionId in offlineServers) return
         val cfg = preferences.value.smbConnections.firstOrNull { it.id == connectionId } ?: return
-        val usedByLibrary = preferences.value.mediaLibraryFolders.any { it.isRemote && it.connectionId == connectionId }
-        if (!usedByLibrary) return
-        if (connectionId in offlineServers) return
+        if (preferences.value.mediaLibraryFolders.none { it.isRemote && it.connectionId == connectionId }) return
         scope.launch {
-            val reachable = withContext(Dispatchers.IO) {
-                remoteFiles[cfg.protocol].isServerReachable(cfg, timeoutMs = 2_000)
-            }
-            if (!reachable) {
-                markServerOffline(connectionId, cfg.displayLabel, announce = true)
+            if (!probeRemoteServers(listOf(connectionId), mapOf(connectionId to cfg), false, 2_000).first().second) {
+                markServerOffline(connectionId, cfg.displayLabel, true)
             }
         }
     }
 
     fun reportRemoteSuccess(connectionId: String) {
-        if (connectionId !in offlineServers) return
-        offlineServers.remove(connectionId)
+        if (!offlineServers.remove(connectionId)) return
         RemoteMediaThumbFetcher.clearNegativeCache(connectionId)
-        val recoveredFolders = preferences.value.mediaLibraryFolders.filter { it.isRemote && it.connectionId == connectionId }
+        val recovered = preferences.value.mediaLibraryFolders.filter { it.isRemote && it.connectionId == connectionId }
         rebuildUiFromIndex()
-        if (recoveredFolders.isNotEmpty() && preferences.value.playerModeEnabled && scanJob?.isActive != true) {
-            scanFolders(recoveredFolders, showCompletionBanner = true)
-        }
+        if (recovered.isNotEmpty() && preferences.value.playerModeEnabled && scanJob?.isActive != true) scanFolders(recovered, true)
     }
 
     private fun markServerOffline(connectionId: String, serverLabel: String?, announce: Boolean) {
         val added = offlineServers.add(connectionId)
         val cfg = preferences.value.smbConnections.firstOrNull { it.id == connectionId }
-        scope.launch(Dispatchers.IO) {
-            if (cfg != null) {
-                remoteFiles[cfg.protocol].markUnreachable(connectionId)
-            } else {
-                remoteFiles.close(connectionId)
-            }
-        }
+        scope.launch(Dispatchers.IO) { if (cfg != null) remoteFiles[cfg.protocol].markUnreachable(connectionId) else remoteFiles.close(connectionId) }
         if (added) {
-            scope.launch {
-                reloadHistory(preferences.value.playbackHistoryRetentionDays, preferences.value.smbConnections)
-            }
+            scope.launch { reloadHistory(preferences.value.playbackHistoryRetentionDays, preferences.value.smbConnections) }
             rebuildUiFromIndex()
-            if (announce && !serverLabel.isNullOrBlank()) {
-                showBanner(
-                    AppStrings.get(R.string.player_remote_offline_hidden, serverLabel),
-                    BannerTone.WARNING,
-                )
-            }
+            if (announce && !serverLabel.isNullOrBlank()) showBanner(AppStrings.get(R.string.player_remote_offline_hidden, serverLabel), BannerTone.WARNING)
         }
     }
 
     private fun scheduleTagBackfillIfNeeded(folders: List<MediaLibraryFolder>) {
         if (scanJob?.isActive == true || tagBackfillJob?.isActive == true) return
-        val eligibleFolders = folders.filter { folder ->
-            folder.matchesMusic() && (!folder.isRemote || !isServerOffline(folder.connectionId))
-        }
-        val hasUntaggedAudio = eligibleFolders.any { folder ->
-            val key = MediaLibraryFolderStore.normalizeKey(folder.path)
-            indexByFolder[key].orEmpty().any { item ->
-                // Only backfill truly untagged legacy cache entries (never loop forever on singles without trackNumber)
-                item.category == FileCategory.AUDIO &&
-                    item.mediaTitle == null && item.mediaArtist == null && item.mediaAlbum == null &&
-                    item.durationMs == null &&
-                    item.path !in tagAttemptedPaths
-            }
-        }
-        if (!hasUntaggedAudio) return
+        val eligible = folders.filter { it.matchesMusic() && (!it.isRemote || !isServerOffline(it.connectionId)) }
+        if (eligible.none { f -> getFolderIndex(folderKey(f)).any { it.category == FileCategory.AUDIO && it.mediaTitle == null && it.mediaArtist == null && it.mediaAlbum == null && it.durationMs == null && it.path !in tagAttemptedPaths } }) return
         tagBackfillJob = scope.launch {
             try {
-                var anyUpdated = false
-                for (folder in eligibleFolders) {
-                    ensureActive()
-                    if (folder.isRemote && isServerOffline(folder.connectionId)) continue
-                    val key = MediaLibraryFolderStore.normalizeKey(folder.path)
-                    val existing = indexByFolder[key].orEmpty()
-                    if (existing.isEmpty()) continue
-                    val enriched = enrichAudioMetadata(existing, folder, reportProgress = true)
-                    if (enriched != null && enriched != existing) {
-                        indexByFolder[key] = enriched
-                        anyUpdated = true
-                        rebuildUiFromIndex()
-                    }
+                var dirty = false
+                for (f in eligible) {
+                    ensureActive(); if (f.isRemote && isServerOffline(f.connectionId)) continue
+                    val key = folderKey(f); val existing = getFolderIndex(key).ifEmpty { continue }
+                    val enriched = enrichAudioMetadata(existing, f, true)
+                    if (enriched != null && enriched != existing) { setFolderIndex(key, enriched); dirty = true; rebuildUiFromIndex() }
                 }
-                if (anyUpdated) {
-                    val snapshot = LinkedHashMap(indexByFolder)
-                    withContext(Dispatchers.IO) { indexStore.save(snapshot) }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                // Keep existing index intact on transient failure
-            } finally {
-                _state.update { it.copy(scanProgress = PlayerScanProgress()) }
-            }
+                if (dirty) persistIndex()
+            } catch (e: CancellationException) { throw e } catch (_: Throwable) {} finally { updateScan { PlayerScanProgress() } }
         }
     }
 
     private suspend fun reloadHistory(retentionDays: Int, connections: List<SmbConnectionConfig>) {
-        val cfgMap = connections.associateBy { it.id }
-        val offlineSnapshot = offlineServers.toSet()
+        val cfgMap = connections.associateBy { it.id }; val offline = offlineServers.toSet()
         val items = withContext(Dispatchers.IO) {
-            playbackHistoryStore.listEntries(retentionDays)
-                .asSequence()
-                .filter { it.isVideo } // Songs do not carry playback history in Origami Player mode
-                .mapNotNull { entry ->
-                    val item = PlayerMediaRules.toFileItemOrNull(entry, cfgMap) ?: return@mapNotNull null
-                    if (item.isRemoteSmb && item.smbConnectionId in offlineSnapshot) return@mapNotNull null
-                    if (!item.isRemoteSmb && !File(item.path).exists()) return@mapNotNull null
-                    PlayerHistoryItem(entry = entry, item = item)
-                }
-                .toList()
+            playbackHistoryStore.listEntries(retentionDays).asSequence().filter { it.isVideo }.mapNotNull { entry ->
+                val item = PlayerMediaRules.toFileItemOrNull(entry, cfgMap) ?: return@mapNotNull null
+                if ((item.isRemoteSmb && item.smbConnectionId in offline) || (!item.isRemoteSmb && !File(item.path).exists())) return@mapNotNull null
+                PlayerHistoryItem(entry, item)
+            }.toList()
         }
         _state.update { it.copy(history = items) }
     }
@@ -533,921 +269,296 @@ internal class PlayerLibraryController(
     fun scanAllFolders() {
         tagAttemptedPaths.clear()
         val folders = preferences.value.mediaLibraryFolders
-        if (folders.isEmpty()) {
-            scope.launch {
-                reloadHistory(preferences.value.playbackHistoryRetentionDays, preferences.value.smbConnections)
-            }
-            rebuildUiFromIndex()
-            return
-        }
-        scanFolders(folders, showCompletionBanner = true)
+        if (folders.isEmpty()) { scope.launch { reloadHistory(preferences.value.playbackHistoryRetentionDays, preferences.value.smbConnections) }; rebuildUiFromIndex() }
+        else scanFolders(folders, true)
     }
 
-    fun scanSingleFolder(folder: MediaLibraryFolder) {
-        val key = MediaLibraryFolderStore.normalizeKey(folder.path)
-        indexByFolder[key]?.forEach { tagAttemptedPaths.remove(it.path) }
-        scanFolders(listOf(folder), showCompletionBanner = true)
-    }
+    fun scanSingleFolder(folder: MediaLibraryFolder) { getFolderIndex(folderKey(folder)).forEach { tagAttemptedPaths.remove(it.path) }; scanFolders(listOf(folder), true) }
 
     fun cancelScan() {
-        queuedFolders.clear()
-        connectivityJob?.cancel()
-        connectivityJob = null
-        scanJob?.cancel()
-        scanJob = null
-        tagBackfillJob?.cancel()
-        tagBackfillJob = null
-        _state.update { it.copy(scanProgress = PlayerScanProgress()) }
+        queuedFolders.clear(); connectivityJob?.cancel(); connectivityJob = null
+        scanJob?.cancel(); scanJob = null; tagBackfillJob?.cancel(); tagBackfillJob = null
+        updateScan { PlayerScanProgress() }
     }
 
     private fun scanFolders(targets: List<MediaLibraryFolder>, showCompletionBanner: Boolean) {
         if (targets.isEmpty()) return
-        if (scanJob?.isActive == true) {
-            targets.forEach { queuedFolders[MediaLibraryFolderStore.normalizeKey(it.path)] = it }
-            return
-        }
-        connectivityJob?.cancel()
-        tagBackfillJob?.cancel()
+        if (scanJob?.isActive == true) { targets.forEach { queuedFolders[folderKey(it)] = it }; return }
+        connectivityJob?.cancel(); tagBackfillJob?.cancel()
         scanJob = scope.launch {
             ensureDiskIndexLoaded()
-            val prefs = preferences.value
-            val cfgMap = prefs.smbConnections.associateBy { it.id }
-            val dirCounter = AtomicInteger(0)
-            val mediaCounter = AtomicInteger(0)
-            val serverReachableCache = mutableMapOf<String, Boolean>()
-            val offlineLabelsInScan = linkedSetOf<String>()
-            var anyScannedOk = false
-
-            _state.update {
-                it.copy(
-                    scanProgress = PlayerScanProgress(
-                        isScanning = true,
-                        folderLabel = targets.first().label,
-                        scannedDirs = 0,
-                        discoveredMedia = 0,
-                        isReadingTags = false,
-                        taggedCount = 0,
-                        tagTotalCount = 0,
-                    ),
-                )
-            }
-
+            val prefs = preferences.value; val cfgMap = prefs.smbConnections.associateBy { it.id }
+            val dirs = AtomicInteger(0); val media = AtomicInteger(0)
+            val reachable = mutableMapOf<String, Boolean>(); val offlineLabels = linkedSetOf<String>(); var anyOk = false
+            updateScan { PlayerScanProgress(isScanning = true, folderLabel = targets.first().label) }
             try {
-                // Pre-check each target remote server once in parallel (<= 2.5s TCP check):
-                // - Clears stale sockets for previously offline servers so reconnect succeeds in 1 pass
-                // - Fails fast for dead servers instead of hanging 16s+ per folder/file
-                val remoteIds = targets.mapNotNull { if (it.isRemote) it.connectionId else null }.distinct()
-                if (remoteIds.isNotEmpty()) {
-                    val checks = withContext(Dispatchers.IO) {
-                        coroutineScope {
-                            remoteIds.map { connId ->
-                                async {
-                                    val cfg = cfgMap[connId] ?: return@async connId to false
-                                    val repo = remoteFiles[cfg.protocol]
-                                    val wasOffline = connId in offlineServers
-                                    repo.clearUnreachable(connId)
-                                    if (wasOffline) {
-                                        remoteFiles.close(connId)
-                                    }
-                                    val ok = repo.isServerReachable(cfg, timeoutMs = 2_500)
-                                    if (ok) {
-                                        if (wasOffline) {
-                                            RemoteMediaThumbFetcher.clearNegativeCache(connId)
-                                        }
-                                    } else {
-                                        repo.markUnreachable(connId)
-                                    }
-                                    connId to ok
-                                }
-                            }.awaitAll()
-                        }
-                    }
-                    for ((connId, ok) in checks) {
-                        serverReachableCache[connId] = ok
-                        if (ok) {
-                            offlineServers.remove(connId)
-                        } else {
-                            offlineServers.add(connId)
-                            cfgMap[connId]?.displayLabel?.let { offlineLabelsInScan.add(it) }
-                        }
+                val rIds = targets.mapNotNull { if (it.isRemote) it.connectionId else null }.distinct()
+                if (rIds.isNotEmpty()) {
+                    probeRemoteServers(rIds, cfgMap, true).forEach { (id, ok) ->
+                        reachable[id] = ok; if (ok) offlineServers.remove(id) else { offlineServers.add(id); cfgMap[id]?.displayLabel?.let(offlineLabels::add) }
                     }
                     rebuildUiFromIndex()
                 }
-
                 reloadHistory(prefs.playbackHistoryRetentionDays, prefs.smbConnections)
-
                 for (folder in targets) {
                     ensureActive()
-                    if (folder.isRemote) {
-                        val connId = folder.connectionId
-                        if (connId == null || serverReachableCache[connId] == false || connId in offlineServers) {
-                            continue
+                    if (folder.isRemote && (folder.connectionId == null || reachable[folder.connectionId] == false || folder.connectionId in offlineServers)) continue
+                    updateScan { it.copy(isScanning = true, folderLabel = folder.label, isReadingTags = false, taggedCount = 0, tagTotalCount = 0) }
+                    val onProg: (Int, Int) -> Unit = { a, b ->
+                        val td = dirs.addAndGet(a); val tm = media.addAndGet(b)
+                        updateScan { it.copy(isScanning = true, isReadingTags = false, scannedDirs = td, discoveredMedia = tm) }
+                    }
+                    val outcome = withContext(Dispatchers.IO) {
+                        if (!folder.isRemote) {
+                            val d = File(folder.path)
+                            if (!d.exists() || !d.isDirectory) FolderScanOutcome.Success(emptyList()) else scanTree(d.absolutePath, false, null, prefs.smartNumericSort, onProg)
+                        } else {
+                            val cfg = folder.connectionId?.let(cfgMap::get) ?: return@withContext FolderScanOutcome.Skipped
+                            scanTree(SmbPathUtils.normalize(folder.remotePath.orEmpty()), true, cfg, prefs.smartNumericSort, onProg)
                         }
                     }
-                    // Always reset isReadingTags between folders so Folder 2 never stays frozen on Folder 1's 1/1 tag status
-                    _state.update {
-                        it.copy(
-                            scanProgress = it.scanProgress.copy(
-                                isScanning = true,
-                                folderLabel = folder.label,
-                                isReadingTags = false,
-                                taggedCount = 0,
-                                tagTotalCount = 0,
-                            ),
-                        )
-                    }
-                    val outcome = scanFolderRecursive(
-                        folder = folder,
-                        cfgMap = cfgMap,
-                        smartNumericSort = prefs.smartNumericSort,
-                        onProgress = { dInc, mInc ->
-                            val totalDirs = dirCounter.addAndGet(dInc)
-                            val totalMedia = mediaCounter.addAndGet(mInc)
-                            _state.update {
-                                it.copy(
-                                    scanProgress = it.scanProgress.copy(
-                                        isScanning = true,
-                                        isReadingTags = false,
-                                        scannedDirs = totalDirs,
-                                        discoveredMedia = totalMedia,
-                                    ),
-                                )
-                            }
-                        },
-                    )
-                    val key = MediaLibraryFolderStore.normalizeKey(folder.path)
+                    val key = folderKey(folder)
                     when (outcome) {
                         is FolderScanOutcome.Success -> {
-                            anyScannedOk = true
-                            val merged = carryForwardCachedTags(previous = indexByFolder[key].orEmpty(), fresh = outcome.items)
-                            indexByFolder[key] = merged
-                            rebuildUiFromIndex()
+                            anyOk = true
+                            val merged = carryForwardCachedTags(getFolderIndex(key), outcome.items)
+                            setFolderIndex(key, merged); rebuildUiFromIndex()
                             if (folder.matchesMusic()) {
-                                val enriched = enrichAudioMetadata(merged, folder, reportProgress = true)
-                                if (enriched != null) {
-                                    indexByFolder[key] = enriched
-                                    rebuildUiFromIndex()
-                                } else if (folder.isRemote && folder.connectionId != null) {
-                                    serverReachableCache[folder.connectionId] = false
-                                    cfgMap[folder.connectionId]?.displayLabel?.let { offlineLabelsInScan.add(it) }
-                                }
+                                val enriched = enrichAudioMetadata(merged, folder, true)
+                                if (enriched != null) { setFolderIndex(key, enriched); rebuildUiFromIndex() }
+                                else if (folder.isRemote && folder.connectionId != null) { reachable[folder.connectionId] = false; cfgMap[folder.connectionId]?.displayLabel?.let(offlineLabels::add) }
                             }
                         }
-                        is FolderScanOutcome.ServerOffline -> {
-                            serverReachableCache[outcome.connectionId] = false
-                            offlineLabelsInScan.add(outcome.serverLabel)
-                            markServerOffline(outcome.connectionId, outcome.serverLabel, announce = false)
-                        }
+                        is FolderScanOutcome.ServerOffline -> { reachable[outcome.connectionId] = false; offlineLabels.add(outcome.serverLabel); markServerOffline(outcome.connectionId, outcome.serverLabel, false) }
                         FolderScanOutcome.Skipped -> Unit
                     }
                 }
-
-                val snapshot = LinkedHashMap(indexByFolder)
-                withContext(Dispatchers.IO) { indexStore.save(snapshot) }
-                reloadHistory(prefs.playbackHistoryRetentionDays, prefs.smbConnections)
-                rebuildUiFromIndex()
-
+                persistIndex(); reloadHistory(prefs.playbackHistoryRetentionDays, prefs.smbConnections); rebuildUiFromIndex()
                 if (showCompletionBanner) {
                     val cur = _state.value
-                    when {
-                        offlineLabelsInScan.isNotEmpty() && !anyScannedOk -> {
-                            showBanner(
-                                AppStrings.get(R.string.player_remote_offline_hidden, offlineLabelsInScan.joinToString("、")),
-                                BannerTone.WARNING,
-                            )
-                        }
-                        offlineLabelsInScan.isNotEmpty() -> {
-                            showBanner(
-                                AppStrings.get(
-                                    R.string.player_scan_done_partial_offline,
-                                    cur.allVideos.size,
-                                    cur.allMusic.size,
-                                    offlineLabelsInScan.joinToString("、"),
-                                ),
-                                BannerTone.WARNING,
-                            )
-                        }
-                        else -> {
-                            showBanner(
-                                AppStrings.get(R.string.player_scan_done, cur.allVideos.size, cur.allMusic.size),
-                                BannerTone.SUCCESS,
-                            )
-                        }
+            val (msg, tone) = when {
+                        offlineLabels.isNotEmpty() && !anyOk -> AppStrings.get(R.string.player_remote_offline_hidden, offlineLabels.joinToString("、")) to BannerTone.WARNING
+                        offlineLabels.isNotEmpty() -> AppStrings.get(R.string.player_scan_done_partial_offline, cur.allVideos.size, cur.allMusic.size, offlineLabels.joinToString("、")) to BannerTone.WARNING
+                        else -> AppStrings.get(R.string.player_scan_done, cur.allVideos.size, cur.allMusic.size) to BannerTone.SUCCESS
                     }
+                    showBanner(msg, tone)
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (err: Throwable) {
-                showBanner(
-                    err.message ?: AppStrings.get(R.string.player_load_failed),
-                    BannerTone.ERROR,
-                )
-            } finally {
+            } catch (e: CancellationException) { throw e } catch (err: Throwable) { showBanner(err.message ?: AppStrings.get(R.string.player_load_failed), BannerTone.ERROR) }
+            finally {
                 if (scanJob == coroutineContext[Job]) {
-                    scanJob = null
-                    _state.update { it.copy(scanProgress = PlayerScanProgress()) }
-                    val pending = queuedFolders.values.filter { it in preferences.value.mediaLibraryFolders }
-                    queuedFolders.clear()
-                    if (pending.isNotEmpty()) scanFolders(pending, showCompletionBanner = true)
+                    scanJob = null; updateScan { PlayerScanProgress() }
+                    val pending = queuedFolders.values.filter { it in preferences.value.mediaLibraryFolders }; queuedFolders.clear()
+                    if (pending.isNotEmpty()) scanFolders(pending, true)
                 }
             }
         }
     }
 
-    private suspend fun scanFolderRecursive(
-        folder: MediaLibraryFolder,
-        cfgMap: Map<String, SmbConnectionConfig>,
-        smartNumericSort: Boolean,
-        onProgress: (dirsDelta: Int, mediaDelta: Int) -> Unit,
-    ): FolderScanOutcome = withContext(Dispatchers.IO) {
-        if (folder.isRemote) {
-            val connId = folder.connectionId ?: return@withContext FolderScanOutcome.Skipped
-            val cfg = cfgMap[connId] ?: return@withContext FolderScanOutcome.Skipped
-            val rootRel = SmbPathUtils.normalize(folder.remotePath.orEmpty())
-            scanRemoteRecursive(cfg, rootRel, smartNumericSort, onProgress)
-        } else {
-            val rootDir = File(folder.path)
-            if (!rootDir.exists() || !rootDir.isDirectory) return@withContext FolderScanOutcome.Success(emptyList())
-            FolderScanOutcome.Success(scanLocalRecursive(rootDir, smartNumericSort, onProgress))
-        }
-    }
-
-    private suspend fun scanRemoteRecursive(
-        cfg: SmbConnectionConfig,
-        rootRel: String,
-        smartNumericSort: Boolean,
-        onProgress: (Int, Int) -> Unit,
-    ): FolderScanOutcome {
-        val repo = remoteFiles[cfg.protocol]
-        val results = mutableListOf<FileItem>()
-        val visited = mutableSetOf<String>()
-        var currentFrontier = listOf(rootRel)
-        var depth = 0
-        var totalDirs = 0
-        val semaphore = Semaphore(REMOTE_CONCURRENCY)
-
-        while (currentFrontier.isNotEmpty() && depth <= MAX_SCAN_DEPTH && totalDirs < MAX_SCAN_DIRS_PER_FOLDER && results.size < MAX_SCAN_FILES_PER_FOLDER) {
-            val nextFrontier = mutableListOf<String>()
-            val batch = currentFrontier
-                .filter { visited.add(it) }
-                .take(MAX_SCAN_DIRS_PER_FOLDER - totalDirs)
+    private suspend fun scanTree(rootKey: String, isRemote: Boolean, cfg: SmbConnectionConfig?, smartSort: Boolean, onProgress: (Int, Int) -> Unit): FolderScanOutcome {
+        val results = mutableListOf<FileItem>(); val visited = mutableSetOf<String>()
+        val sem = Semaphore(if (isRemote) REMOTE_CONCURRENCY else 1)
+        var frontier = listOf(rootKey); var depth = 0; var totalDirs = 0
+        while (frontier.isNotEmpty() && depth <= MAX_SCAN_DEPTH && totalDirs < MAX_SCAN_DIRS_PER_FOLDER && results.size < MAX_SCAN_FILES_PER_FOLDER) {
+            val batch = frontier.filter { p -> visited.add(if (isRemote) p else runCatching { File(p).canonicalPath }.getOrDefault(p)) }.take(MAX_SCAN_DIRS_PER_FOLDER - totalDirs)
             if (batch.isEmpty()) break
-
             val listed = coroutineScope {
-                batch.map { rel ->
+                batch.map { dir ->
                     async {
-                        semaphore.withPermit {
+                        sem.withPermit {
                             ensureActive()
-                            rel to repo.listDirectory(
-                                config = cfg,
-                                remotePath = rel,
-                                showHidden = false,
-                                sortField = SortField.NAME,
-                                sortAscending = true,
-                                smartNumericSort = smartNumericSort,
-                            )
+                            if (isRemote && cfg != null) remoteFiles[cfg.protocol].listDirectory(cfg, dir, false, SortField.NAME, true, smartSort)
+                            else storageRepository.listDirectory(dir, false, SortField.NAME, true, smartSort)
                         }
                     }
                 }.awaitAll()
             }
-
-            for ((rel, result) in listed) {
-                val err = result.exceptionOrNull()
+            val next = mutableListOf<String>()
+            for (res in listed) {
+                val err = res.exceptionOrNull()
                 if (err != null) {
-                    val isConnectionDrop = SmbRepository.isConnectOrUnreachableError(err) ||
-                        SmbRepository.isStaleTransportError(err)
-                    // Abort immediately on root failure or any server/transport disconnect instead of
-                    // returning emptyList() or looping over remaining folders on a dead socket.
-                    if (depth == 0 || isConnectionDrop) {
-                        return FolderScanOutcome.ServerOffline(
-                            connectionId = cfg.id,
-                            serverLabel = cfg.displayLabel,
-                            errorMessage = err.message,
-                        )
+                    if (isRemote && cfg != null && (depth == 0 || SmbRepository.isConnectOrUnreachableError(err) || SmbRepository.isStaleTransportError(err))) {
+                        return FolderScanOutcome.ServerOffline(cfg.id, cfg.displayLabel, err.message)
                     }
-                    // Subfolder-level permission / missing path error: skip only this subfolder
-                    totalDirs++
-                    onProgress(1, 0)
-                    continue
+                    totalDirs++; onProgress(1, 0); continue
                 }
-                val entries = result.getOrNull().orEmpty()
-                totalDirs++
-                var mediaInDir = 0
-                for (entry in entries) {
+                totalDirs++; var media = 0
+                for (entry in res.getOrNull().orEmpty()) {
                     if (entry.isDirectory) {
                         if (depth < MAX_SCAN_DEPTH && !MediaLibraryIndexCodec.shouldSkipDirectoryName(entry.name)) {
-                            entry.smbRelativePath?.let { nextFrontier.add(SmbPathUtils.normalize(it)) }
+                            if (isRemote) entry.smbRelativePath?.let { next.add(SmbPathUtils.normalize(it)) } else next.add(entry.path)
                         }
-                    } else if (MediaLibraryIndexCodec.isIndexableFile(entry)) {
-                        if (results.size < MAX_SCAN_FILES_PER_FOLDER) {
-                            results.add(entry)
-                            if (entry.category == FileCategory.VIDEO || entry.category == FileCategory.AUDIO) {
-                                mediaInDir++
-                            }
-                        }
+                    } else if (MediaLibraryIndexCodec.isIndexableFile(entry) && results.size < MAX_SCAN_FILES_PER_FOLDER) {
+                        results.add(entry); if (entry.category == FileCategory.VIDEO || entry.category == FileCategory.AUDIO) media++
                     }
                 }
-                onProgress(1, mediaInDir)
+                onProgress(1, media)
             }
-            currentFrontier = nextFrontier
-            depth++
+            frontier = next; depth++
         }
         return FolderScanOutcome.Success(results)
     }
 
-    private suspend fun scanLocalRecursive(
-        rootDir: File,
-        smartNumericSort: Boolean,
-        onProgress: (Int, Int) -> Unit,
-    ): List<FileItem> {
-        val results = mutableListOf<FileItem>()
-        val queue = ArrayDeque<Pair<File, Int>>()
-        val visited = mutableSetOf<String>()
-        queue.add(rootDir to 0)
-        var totalDirs = 0
-
-        while (queue.isNotEmpty() && totalDirs < MAX_SCAN_DIRS_PER_FOLDER && results.size < MAX_SCAN_FILES_PER_FOLDER) {
-            coroutineScope { ensureActive() }
-            val (dir, depth) = queue.removeFirst()
-            val canonical = runCatching { dir.canonicalPath }.getOrDefault(dir.absolutePath)
-            if (!visited.add(canonical)) continue
-            totalDirs++
-
-            val entries = storageRepository.listDirectory(
-                path = dir.absolutePath,
-                showHidden = false,
-                sortField = SortField.NAME,
-                sortAscending = true,
-                smartNumericSort = smartNumericSort,
-            ).getOrNull()
-
-            if (entries == null) {
-                onProgress(1, 0)
-                continue
-            }
-            var mediaInDir = 0
-            for (entry in entries) {
-                if (entry.isDirectory) {
-                    if (depth < MAX_SCAN_DEPTH && !MediaLibraryIndexCodec.shouldSkipDirectoryName(entry.name)) {
-                        queue.add(File(entry.path) to (depth + 1))
-                    }
-                } else if (MediaLibraryIndexCodec.isIndexableFile(entry)) {
-                    if (results.size < MAX_SCAN_FILES_PER_FOLDER) {
-                        results.add(entry)
-                        if (entry.category == FileCategory.VIDEO || entry.category == FileCategory.AUDIO) {
-                            mediaInDir++
-                        }
-                    }
-                }
-            }
-            onProgress(1, mediaInDir)
-        }
-        return results
-    }
-
-    private fun carryForwardCachedTags(
-        previous: List<FileItem>,
-        fresh: List<FileItem>,
-    ): List<FileItem> {
+    private fun carryForwardCachedTags(previous: List<FileItem>, fresh: List<FileItem>): List<FileItem> {
         if (previous.isEmpty()) return fresh
         val prevMap = previous.associateBy { it.path }
         return fresh.map { item ->
             val old = prevMap[item.path]
             if (old != null && old.sizeBytes == item.sizeBytes && old.lastModifiedMs == item.lastModifiedMs &&
                 (old.mediaTitle != null || old.mediaArtist != null || old.mediaAlbum != null || old.trackNumber != null || old.discNumber != null)
-            ) {
-                item.copy(
-                    mediaTitle = old.mediaTitle,
-                    mediaArtist = old.mediaArtist,
-                    mediaAlbum = old.mediaAlbum,
-                    trackNumber = old.trackNumber,
-                    discNumber = old.discNumber,
-                    year = old.year,
-                    copyright = old.copyright,
-                    durationMs = item.durationMs ?: old.durationMs,
-                )
-            } else {
-                item
-            }
+            ) item.copy(mediaTitle = old.mediaTitle, mediaArtist = old.mediaArtist, mediaAlbum = old.mediaAlbum, trackNumber = old.trackNumber, discNumber = old.discNumber, year = old.year, copyright = old.copyright, durationMs = item.durationMs ?: old.durationMs)
+            else item
         }
     }
 
-    private suspend fun enrichAudioMetadata(
-        items: List<FileItem>,
-        folder: MediaLibraryFolder,
-        reportProgress: Boolean,
-    ): List<FileItem>? {
-        val pendingIndices = items.indices.filter { idx ->
-            val it = items[idx]
-            !it.isDirectory && it.category == FileCategory.AUDIO &&
-                ((it.mediaTitle == null && it.mediaArtist == null && it.mediaAlbum == null) ||
-                    it.durationMs == null) &&
-                it.path !in tagAttemptedPaths
-        }
-        if (pendingIndices.isEmpty()) return items
-
-        val updated = items.toMutableList()
-        val doneCounter = AtomicInteger(0)
-        val total = pendingIndices.size
-        val folderLabel = folder.label
-        val connId = folder.connectionId
-        val abortedByDisconnect = java.util.concurrent.atomic.AtomicBoolean(false)
-        if (reportProgress) {
-            _state.update {
-                it.copy(
-                    scanProgress = it.scanProgress.copy(
-                        isScanning = true,
-                        folderLabel = folderLabel,
-                        isReadingTags = true,
-                        taggedCount = 0,
-                        tagTotalCount = total,
-                    ),
-                )
-            }
-        }
-
-        val isRemoteBatch = items[pendingIndices.first()].isRemoteSmb
-        val semaphore = Semaphore(if (isRemoteBatch) 3 else 8)
-
+    private suspend fun enrichAudioMetadata(items: List<FileItem>, folder: MediaLibraryFolder, reportProgress: Boolean): List<FileItem>? {
+        val pending = items.indices.filter { idx -> items[idx].let { !it.isDirectory && it.category == FileCategory.AUDIO && ((it.mediaTitle == null && it.mediaArtist == null && it.mediaAlbum == null) || it.durationMs == null) && it.path !in tagAttemptedPaths } }
+        if (pending.isEmpty()) return items
+        val updated = items.toMutableList(); val done = AtomicInteger(0); val aborted = AtomicBoolean(false)
+        val total = pending.size; val isRemote = items[pending.first()].isRemoteSmb; val sem = Semaphore(if (isRemote) 3 else 8)
+        if (reportProgress) updateScan { it.copy(isScanning = true, folderLabel = folder.label, isReadingTags = true, taggedCount = 0, tagTotalCount = total) }
         withContext(Dispatchers.IO) {
             coroutineScope {
-                pendingIndices.map { idx ->
+                pending.map { idx ->
                     async {
-                        semaphore.withPermit {
-                            ensureActive()
-                            if (abortedByDisconnect.get()) return@withPermit
-                            val track = items[idx]
-                            val tags = try {
-                                AudioMetadataLoader.loadBasicTags(
-                                    item = track,
-                                    remoteFiles = remoteFiles,
-                                    throwOnTransportError = isRemoteBatch,
-                                )
-                            } catch (e: CancellationException) {
-                                throw e
-                            } catch (_: Throwable) {
-                                // Server disconnected mid-tag-read: abort immediately without poisoning tagAttemptedPaths
-                                if (abortedByDisconnect.compareAndSet(false, true) && connId != null) {
-                                    val label = preferences.value.smbConnections.firstOrNull { it.id == connId }?.displayLabel
-                                    markServerOffline(connId, label, announce = false)
-                                }
+                        sem.withPermit {
+                            ensureActive(); if (aborted.get()) return@withPermit
+                            val t = items[idx]
+                            val tags = try { AudioMetadataLoader.loadBasicTags(t, remoteFiles, isRemote) } catch (e: CancellationException) { throw e } catch (_: Throwable) {
+                                if (aborted.compareAndSet(false, true) && folder.connectionId != null) markServerOffline(folder.connectionId, preferences.value.smbConnections.firstOrNull { it.id == folder.connectionId }?.displayLabel, false)
                                 return@withPermit
                             }
-                            tagAttemptedPaths.add(track.path)
-                            if (tags.title != null || tags.artist != null || tags.album != null ||
-                                tags.trackNumber != null || tags.discNumber != null || tags.year != null ||
-                                tags.copyright != null || tags.durationMs != null
-                            ) {
-                                synchronized(updated) {
-                                    updated[idx] = track.copy(
-                                        mediaTitle = tags.title ?: track.mediaTitle,
-                                        mediaArtist = tags.artist ?: track.mediaArtist,
-                                        mediaAlbum = tags.album ?: track.mediaAlbum,
-                                        trackNumber = tags.trackNumber ?: track.trackNumber,
-                                        discNumber = tags.discNumber ?: track.discNumber,
-                                        year = tags.year ?: track.year,
-                                        copyright = tags.copyright ?: track.copyright,
-                                        durationMs = track.durationMs ?: tags.durationMs,
-                                    )
-                                }
+                            tagAttemptedPaths.add(t.path)
+                            if (tags.title != null || tags.artist != null || tags.album != null || tags.trackNumber != null || tags.discNumber != null || tags.year != null || tags.copyright != null || tags.durationMs != null) {
+                                synchronized(updated) { updated[idx] = t.copy(mediaTitle = tags.title ?: t.mediaTitle, mediaArtist = tags.artist ?: t.mediaArtist, mediaAlbum = tags.album ?: t.mediaAlbum, trackNumber = tags.trackNumber ?: t.trackNumber, discNumber = tags.discNumber ?: t.discNumber, year = tags.year ?: t.year, copyright = tags.copyright ?: t.copyright, durationMs = t.durationMs ?: tags.durationMs) }
                             }
-                            val finished = doneCounter.incrementAndGet()
-                            if (reportProgress && !abortedByDisconnect.get() && (finished == total || finished % 4 == 0)) {
-                                _state.update {
-                                    it.copy(
-                                        scanProgress = it.scanProgress.copy(
-                                            isScanning = true,
-                                            folderLabel = folderLabel,
-                                            isReadingTags = true,
-                                            taggedCount = finished,
-                                            tagTotalCount = total,
-                                        ),
-                                    )
-                                }
-                            }
+                            val fin = done.incrementAndGet()
+                            if (reportProgress && !aborted.get() && (fin == total || fin % 4 == 0)) updateScan { it.copy(isScanning = true, folderLabel = folder.label, isReadingTags = true, taggedCount = fin, tagTotalCount = total) }
                         }
                     }
                 }.awaitAll()
             }
         }
-        return if (abortedByDisconnect.get()) null else updated
+        return if (aborted.get()) null else updated
     }
 
     private fun rebuildUiFromIndex() {
-        val prefs = preferences.value
-        val folders = prefs.mediaLibraryFolders
-        val filterShort = prefs.playerFilterShortAudio
-        val smartNumeric = prefs.smartNumericSort
-        val offlineSnapshot = offlineServers.toSet()
-
-        val snapshot = LinkedHashMap(indexByFolder)
+        val prefs = preferences.value; val snap = snapshotIndex(); val offline = offlineServers.toSet()
         rebuildJob?.cancel()
         rebuildJob = scope.launch(Dispatchers.Default) {
-            val allVideos = mutableListOf<FileItem>()
-            val allMusic = mutableListOf<FileItem>()
-            val localVideos = mutableListOf<FileItem>()
-            val localMusic = mutableListOf<FileItem>()
-            val videoSidecars = mutableListOf<FileItem>()
-            val videosByFolder = mutableMapOf<String, List<FileItem>>()
-            val musicByFolder = mutableMapOf<String, List<FileItem>>()
-            val counts = mutableMapOf<String, Pair<Int, Int>>()
-            val offlineFolderKeys = mutableSetOf<String>()
-
-            for (folder in folders) {
-                val key = MediaLibraryFolderStore.normalizeKey(folder.path)
-                if (folder.isRemote && folder.connectionId in offlineSnapshot) {
-                    // Hide all videos and songs from disconnected SMB/remote servers immediately
-                    offlineFolderKeys.add(key)
-                    videosByFolder[key] = emptyList()
-                    musicByFolder[key] = emptyList()
-                    counts[key] = 0 to 0
-                    continue
-                }
-                val raw = snapshot[key].orEmpty()
-
-                val vids = if (folder.matchesVideo()) {
-                    raw.filterTo(videoSidecars) { !it.isDirectory && it.category != FileCategory.VIDEO && it.category != FileCategory.AUDIO }
-                    FileSorter.sort(
-                        raw.filter { !it.isDirectory && it.category == FileCategory.VIDEO },
-                        SortField.NAME,
-                        ascending = true,
-                        smartNumericSort = smartNumeric,
-                    ).items
-                } else emptyList()
-
-                val auds = if (folder.matchesMusic()) {
-                    val baseAuds = raw.filter { item ->
-                        !item.isDirectory && item.category == FileCategory.AUDIO &&
-                            (folder.isRemote || !filterShort || !PlayerMediaRules.isLikelyJunkLocalAudio(item))
-                    }
-                    FileSorter.sort(
-                        baseAuds,
-                        SortField.NAME,
-                        ascending = true,
-                        smartNumericSort = smartNumeric,
-                    ).items
-                } else emptyList()
-
-                videosByFolder[key] = vids
-                musicByFolder[key] = auds
-                counts[key] = vids.size to auds.size
-                allVideos += vids
-                allMusic += auds
-                if (!folder.isRemote) {
-                    localVideos += vids
-                    localMusic += auds
-                }
+            val allV = mutableListOf<FileItem>(); val allM = mutableListOf<FileItem>()
+            val locV = mutableListOf<FileItem>(); val locM = mutableListOf<FileItem>()
+            val sidecars = mutableListOf<FileItem>(); val vByF = mutableMapOf<String, List<FileItem>>(); val mByF = mutableMapOf<String, List<FileItem>>()
+            val counts = mutableMapOf<String, Pair<Int, Int>>(); val offKeys = mutableSetOf<String>()
+            for (f in prefs.mediaLibraryFolders) {
+                val key = folderKey(f)
+                if (f.isRemote && f.connectionId in offline) { offKeys += key; vByF[key] = emptyList(); mByF[key] = emptyList(); counts[key] = 0 to 0; continue }
+                val raw = snap[key].orEmpty()
+                val vids = if (f.matchesVideo()) { raw.filterTo(sidecars) { !it.isDirectory && it.category != FileCategory.VIDEO && it.category != FileCategory.AUDIO }; FileSorter.sort(raw.filter { !it.isDirectory && it.category == FileCategory.VIDEO }, SortField.NAME, true, prefs.smartNumericSort).items } else emptyList()
+                val auds = if (f.matchesMusic()) FileSorter.sort(raw.filter { !it.isDirectory && it.category == FileCategory.AUDIO && (f.isRemote || !prefs.playerFilterShortAudio || !PlayerMediaRules.isLikelyJunkLocalAudio(it)) }, SortField.NAME, true, prefs.smartNumericSort).items else emptyList()
+                vByF[key] = vids; mByF[key] = auds; counts[key] = vids.size to auds.size; allV += vids; allM += auds
+                if (!f.isRemote) { locV += vids; locM += auds }
             }
-
-            val dedupVideos = allVideos.distinctBy { it.path }
-            val dedupMusic = allMusic.distinctBy { it.path }
-            val dedupLocalVideos = localVideos.distinctBy { it.path }
-            val dedupLocalMusic = localMusic.distinctBy { it.path }
-
+            val dv = allV.distinctBy { it.path }; val dm = allM.distinctBy { it.path }; val dlv = locV.distinctBy { it.path }; val dlm = locM.distinctBy { it.path }
             ensureActive()
             _state.update { cur ->
-                ensureActive()
-                val vSource = if (cur.videoBrowse.selectedSourceKey in offlineFolderKeys) {
-                    PlayerBrowseState.SOURCE_ALL
-                } else {
-                    cur.videoBrowse.selectedSourceKey
-                }
-                val mSource = if (cur.musicBrowse.selectedSourceKey in offlineFolderKeys) {
-                    PlayerBrowseState.SOURCE_ALL
-                } else {
-                    cur.musicBrowse.selectedSourceKey
-                }
-                val visibleVideos = when (vSource) {
-                    PlayerBrowseState.SOURCE_ALL -> dedupVideos
-                    PlayerBrowseState.SOURCE_LOCAL -> dedupLocalVideos
-                    else -> videosByFolder[vSource].orEmpty()
-                }
-                val visibleMusic = when (mSource) {
-                    PlayerBrowseState.SOURCE_ALL -> dedupMusic
-                    PlayerBrowseState.SOURCE_LOCAL -> dedupLocalMusic
-                    else -> musicByFolder[mSource].orEmpty()
-                }
+                val vs = if (cur.videoBrowse.selectedSourceKey in offKeys) PlayerBrowseState.SOURCE_ALL else cur.videoBrowse.selectedSourceKey
+                val ms = if (cur.musicBrowse.selectedSourceKey in offKeys) PlayerBrowseState.SOURCE_ALL else cur.musicBrowse.selectedSourceKey
                 cur.copy(
-                    allVideos = dedupVideos,
-                    videoSidecars = videoSidecars.distinctBy { it.path },
-                    allMusic = dedupMusic,
-                    folderCounts = counts,
-                    offlineServerIds = offlineSnapshot,
-                    videoBrowse = cur.videoBrowse.copy(selectedSourceKey = vSource, visibleItems = visibleVideos),
-                    musicBrowse = cur.musicBrowse.copy(selectedSourceKey = mSource, visibleItems = visibleMusic),
+                    allVideos = dv, videoSidecars = sidecars.distinctBy { it.path }, allMusic = dm, folderCounts = counts, offlineServerIds = offline,
+                    videoBrowse = cur.videoBrowse.copy(selectedSourceKey = vs, visibleItems = selectItems(vs, dv, dlv, vByF)),
+                    musicBrowse = cur.musicBrowse.copy(selectedSourceKey = ms, visibleItems = selectItems(ms, dm, dlm, mByF)),
                 )
             }
         }
     }
 
+    private fun selectItems(k: String, all: List<FileItem>, loc: List<FileItem>, byF: Map<String, List<FileItem>>) = when (k) { PlayerBrowseState.SOURCE_ALL -> all; PlayerBrowseState.SOURCE_LOCAL -> loc; else -> byF[k].orEmpty() }
     fun selectVideoSource(sourceKey: String) {
         if (sourceKey == _state.value.videoBrowse.selectedSourceKey) return
-        if (sourceKey == PlayerBrowseState.SOURCE_ALL) {
-            _state.update {
-                it.copy(videoBrowse = it.videoBrowse.copy(selectedSourceKey = sourceKey, visibleItems = it.allVideos))
-            }
-            return
-        }
-        _state.update { it.copy(videoBrowse = it.videoBrowse.copy(selectedSourceKey = sourceKey)) }
-        rebuildUiFromIndex()
+        if (sourceKey == PlayerBrowseState.SOURCE_ALL) { _state.update { it.copy(videoBrowse = it.videoBrowse.copy(selectedSourceKey = sourceKey, visibleItems = it.allVideos)) }; return }
+        _state.update { it.copy(videoBrowse = it.videoBrowse.copy(selectedSourceKey = sourceKey)) }; rebuildUiFromIndex()
     }
-
-    fun setVideoSearchQuery(query: String) {
-        _state.update { it.copy(videoBrowse = it.videoBrowse.copy(searchQuery = query)) }
-    }
-
-    fun selectMusicSource(sourceKey: String) {
-        _state.update { it.copy(musicBrowse = it.musicBrowse.copy(selectedSourceKey = sourceKey)) }
-        rebuildUiFromIndex()
-    }
-
-    fun setMusicSearchQuery(query: String) {
-        _state.update { it.copy(musicBrowse = it.musicBrowse.copy(searchQuery = query)) }
-    }
-
-    // ─── User-Created Playlists CRUD ───
-
-    private fun persistPlaylists(updated: List<UserPlaylist>) {
-        _state.update { it.copy(playlists = updated) }
-        val snapshot = updated.toList()
-        scope.launch(Dispatchers.IO) { playlistStore.save(snapshot) }
-    }
-
+    fun setVideoSearchQuery(query: String) = _state.update { it.copy(videoBrowse = it.videoBrowse.copy(searchQuery = query)) }
+    fun selectMusicSource(sourceKey: String) { _state.update { it.copy(musicBrowse = it.musicBrowse.copy(selectedSourceKey = sourceKey)) }; rebuildUiFromIndex() }
+    fun setMusicSearchQuery(query: String) = _state.update { it.copy(musicBrowse = it.musicBrowse.copy(searchQuery = query)) }
+    private fun persistPlaylists(updated: List<UserPlaylist>) { _state.update { it.copy(playlists = updated) }; val s = updated.toList(); scope.launch(Dispatchers.IO) { playlistStore.save(s) } }
     fun createPlaylist(name: String, initialTrackPaths: List<String> = emptyList()): UserPlaylist? {
-        val clean = name.trim()
-        if (clean.isEmpty()) return null
-        val now = System.currentTimeMillis()
-        val created = UserPlaylist(
-            id = UserPlaylistCodec.newId(),
-            name = clean,
-            trackPaths = initialTrackPaths.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
-            createdAtMs = now,
-            updatedAtMs = now,
-        )
-        persistPlaylists(_state.value.playlists + created)
-        showBanner(AppStrings.get(R.string.player_playlist_created, clean), BannerTone.SUCCESS)
-        return created
+        val clean = name.trim().ifEmpty { return null }; val now = System.currentTimeMillis()
+        val created = UserPlaylist(UserPlaylistCodec.newId(), clean, initialTrackPaths.map(String::trim).filter(String::isNotEmpty).distinct(), now, now)
+        persistPlaylists(_state.value.playlists + created); showBanner(AppStrings.get(R.string.player_playlist_created, clean), BannerTone.SUCCESS); return created
     }
-
     fun renamePlaylist(playlistId: String, newName: String) {
-        val clean = newName.trim()
-        if (clean.isEmpty()) return
-        val updated = UserPlaylistCodec.rename(_state.value.playlists, playlistId, clean)
-        if (updated != _state.value.playlists) {
-            persistPlaylists(updated)
-        }
+        val clean = newName.trim().ifEmpty { return }; val updated = UserPlaylistCodec.rename(_state.value.playlists, playlistId, clean)
+        if (updated != _state.value.playlists) persistPlaylists(updated)
     }
-
     fun deletePlaylist(playlistId: String) {
-        val target = _state.value.playlists.firstOrNull { it.id == playlistId } ?: return
-        val updated = _state.value.playlists.filterNot { it.id == playlistId }
-        persistPlaylists(updated)
-        showBanner(AppStrings.get(R.string.player_playlist_deleted, target.name), BannerTone.INFO)
+        val t = _state.value.playlists.firstOrNull { it.id == playlistId } ?: return
+        persistPlaylists(_state.value.playlists.filterNot { it.id == playlistId }); showBanner(AppStrings.get(R.string.player_playlist_deleted, t.name), BannerTone.INFO)
     }
-
-    fun addTrackToPlaylist(playlistId: String, trackPath: String) {
-        addTracksToPlaylist(playlistId, listOf(trackPath))
-    }
-
+    fun addTrackToPlaylist(playlistId: String, trackPath: String) = addTracksToPlaylist(playlistId, listOf(trackPath))
     fun addTracksToPlaylist(playlistId: String, trackPaths: List<String>) {
-        val target = _state.value.playlists.firstOrNull { it.id == playlistId } ?: return
+        val t = _state.value.playlists.firstOrNull { it.id == playlistId } ?: return
         val updated = UserPlaylistCodec.addTracks(_state.value.playlists, playlistId, trackPaths)
-        val after = updated.firstOrNull { it.id == playlistId } ?: return
-        val addedCount = (after.trackPaths.size - target.trackPaths.size).coerceAtLeast(0)
+        val added = ((updated.firstOrNull { it.id == playlistId }?.trackPaths?.size ?: 0) - t.trackPaths.size).coerceAtLeast(0)
         persistPlaylists(updated)
-        if (addedCount > 0) {
-            showBanner(AppStrings.get(R.string.player_playlist_added, addedCount, target.name), BannerTone.SUCCESS)
-        } else {
-            showBanner(AppStrings.get(R.string.player_playlist_already_exists, target.name), BannerTone.INFO)
-        }
+        showBanner(if (added > 0) AppStrings.get(R.string.player_playlist_added, added, t.name) else AppStrings.get(R.string.player_playlist_already_exists, t.name), if (added > 0) BannerTone.SUCCESS else BannerTone.INFO)
     }
-
     fun removeTrackFromPlaylist(playlistId: String, trackPath: String) {
         val updated = UserPlaylistCodec.removeTrack(_state.value.playlists, playlistId, trackPath)
-        if (updated != _state.value.playlists) {
-            persistPlaylists(updated)
-        }
+        if (updated != _state.value.playlists) persistPlaylists(updated)
     }
-
-    /** Returns all indexed sidecar files (lyrics, covers, subtitles) across configured online folders. */
-    fun allIndexedSidecars(): List<FileItem> {
-        val offlineSnapshot = offlineServers.toSet()
-        return indexByFolder.values.asSequence()
-            .flatten()
-            .filter {
-                !it.isDirectory &&
-                    (!it.isRemoteSmb || it.smbConnectionId !in offlineSnapshot) &&
-                    it.category != FileCategory.VIDEO && it.category != FileCategory.AUDIO
-            }
-            .distinctBy { it.path }
-            .toList()
-    }
-
-    /** Returns all indexed files sharing the exact same parent directory as [item] (for episode lists & subtitles). */
-    fun sameDirectorySiblingsFor(item: FileItem): List<FileItem> {
-        val targetParent = item.parentDirKey()
-        val offlineSnapshot = offlineServers.toSet()
-        val matched = indexByFolder.values.asSequence()
-            .flatten()
-            .filter {
-                !it.isDirectory &&
-                    (!it.isRemoteSmb || it.smbConnectionId !in offlineSnapshot) &&
-                    it.parentDirKey() == targetParent
-            }
-            .distinctBy { it.path }
-            .toList()
-        return matched.ifEmpty { listOf(item) }
-    }
-
-    private fun FileItem.parentDirKey(): String = if (isRemoteSmb) {
-        "${smbConnectionId.orEmpty()}|${remoteProtocol?.name.orEmpty()}|${smbRelativePath?.let(SmbPathUtils::parentPath).orEmpty()}"
-    } else {
-        File(path).parent.orEmpty()
-    }
-
-    // ─── Remote & Local Folder Picker for Adding Whitelist Media Library Sources ───
+    fun allIndexedSidecars(): List<FileItem> = snapshotOnlineItems { it.category != FileCategory.VIDEO && it.category != FileCategory.AUDIO }
+    fun sameDirectorySiblingsFor(item: FileItem): List<FileItem> { val p = item.parentDirKey(); return snapshotOnlineItems { it.parentDirKey() == p }.ifEmpty { listOf(item) } }
+    private fun FileItem.parentDirKey() = if (isRemoteSmb) "${smbConnectionId.orEmpty()}|${remoteProtocol?.name.orEmpty()}|${smbRelativePath?.let(SmbPathUtils::parentPath).orEmpty()}" else File(path).parent.orEmpty()
 
     fun openFolderPicker(defaultKind: MediaFolderKind = MediaFolderKind.BOTH) {
-        val servers = preferences.value.smbConnections
-        val initialServer = servers.firstOrNull()
-        val rootPath = storageRepository.primaryRootPath()
-        val quickLocal = buildQuickLocalFolders(rootPath)
-        _state.update {
-            it.copy(
-                folderPicker = FolderPickerState(
-                    isOpen = true,
-                    isRemote = initialServer != null,
-                    selectedServer = initialServer,
-                    currentLocalPath = rootPath,
-                    currentRemotePath = "",
-                    folders = emptyList(),
-                    quickLocalFolders = quickLocal,
-                    isLoading = false,
-                    error = null,
-                    defaultKind = defaultKind,
-                ),
-            )
-        }
+        val srv = preferences.value.smbConnections.firstOrNull(); val root = storageRepository.primaryRootPath()
+        updatePicker { FolderPickerState(true, srv != null, srv, root, "", emptyList(), buildQuickLocalFolders(root), false, null, defaultKind) }
         loadPickerFolders()
     }
-
-    fun closeFolderPicker() {
-        pickerJob?.cancel()
-        _state.update { it.copy(folderPicker = it.folderPicker.copy(isOpen = false)) }
-    }
-
+    fun closeFolderPicker() { pickerJob?.cancel(); updatePicker { it.copy(isOpen = false) } }
     fun switchPickerMode(remote: Boolean) {
-        val servers = preferences.value.smbConnections
-        val rootPath = storageRepository.primaryRootPath()
-        _state.update {
-            val cur = it.folderPicker
-            it.copy(
-                folderPicker = cur.copy(
-                    isRemote = remote,
-                    selectedServer = if (remote) (cur.selectedServer ?: servers.firstOrNull()) else cur.selectedServer,
-                    currentLocalPath = cur.currentLocalPath.ifBlank { rootPath },
-                    currentRemotePath = if (remote) "" else cur.currentRemotePath,
-                    folders = emptyList(),
-                    quickLocalFolders = buildQuickLocalFolders(rootPath),
-                    error = null,
-                ),
-            )
-        }
+        val root = storageRepository.primaryRootPath(); val first = preferences.value.smbConnections.firstOrNull()
+        updatePicker { it.copy(isRemote = remote, selectedServer = if (remote) (it.selectedServer ?: first) else it.selectedServer, currentLocalPath = it.currentLocalPath.ifBlank { root }, currentRemotePath = if (remote) "" else it.currentRemotePath, folders = emptyList(), quickLocalFolders = buildQuickLocalFolders(root), error = null) }
         loadPickerFolders()
     }
-
-    fun selectPickerServer(server: SmbConnectionConfig) {
-        _state.update {
-            it.copy(
-                folderPicker = it.folderPicker.copy(
-                    isRemote = true,
-                    selectedServer = server,
-                    currentRemotePath = "",
-                    folders = emptyList(),
-                    error = null,
-                ),
-            )
-        }
-        loadPickerFolders()
-    }
-
+    fun selectPickerServer(server: SmbConnectionConfig) { updatePicker { it.copy(isRemote = true, selectedServer = server, currentRemotePath = "", folders = emptyList(), error = null) }; loadPickerFolders() }
     fun enterPickerFolder(dirItem: FileItem) {
-        val cur = _state.value.folderPicker
-        if (cur.isRemote) {
-            val nextRel = dirItem.smbRelativePath ?: SmbPathUtils.childPath(cur.currentRemotePath, dirItem.name)
-            _state.update { it.copy(folderPicker = cur.copy(currentRemotePath = nextRel, error = null)) }
-        } else {
-            _state.update { it.copy(folderPicker = cur.copy(currentLocalPath = dirItem.path, error = null)) }
-        }
+        updatePicker { if (it.isRemote) it.copy(currentRemotePath = dirItem.smbRelativePath ?: SmbPathUtils.childPath(it.currentRemotePath, dirItem.name), error = null) else it.copy(currentLocalPath = dirItem.path, error = null) }
         loadPickerFolders()
     }
-
     fun navigateUpPickerFolder() {
         val cur = _state.value.folderPicker
-        if (cur.isRemote) {
-            if (cur.currentRemotePath.isEmpty()) return
-            val parent = SmbPathUtils.parentPath(cur.currentRemotePath)
-            _state.update { it.copy(folderPicker = cur.copy(currentRemotePath = parent, error = null)) }
-        } else {
-            val root = storageRepository.primaryRootPath().trimEnd('/')
-            val currentNorm = cur.currentLocalPath.trimEnd('/')
-            if (currentNorm == root || currentNorm.isEmpty()) return
-            val parent = File(currentNorm).parent ?: root
-            _state.update { it.copy(folderPicker = cur.copy(currentLocalPath = parent, error = null)) }
-        }
+        if (cur.isRemote) { if (cur.currentRemotePath.isEmpty()) return; updatePicker { it.copy(currentRemotePath = SmbPathUtils.parentPath(it.currentRemotePath), error = null) } }
+        else { val root = storageRepository.primaryRootPath().trimEnd('/'); val norm = cur.currentLocalPath.trimEnd('/'); if (norm == root || norm.isEmpty()) return; updatePicker { it.copy(currentLocalPath = File(norm).parent ?: root, error = null) } }
         loadPickerFolders()
     }
-
     fun loadPickerFolders() {
-        pickerJob?.cancel()
-        val cur = _state.value.folderPicker
-        if (!cur.isOpen) return
-        if (cur.isRemote && cur.selectedServer == null) {
-            _state.update { it.copy(folderPicker = it.folderPicker.copy(folders = emptyList(), isLoading = false, error = null)) }
-            return
-        }
+        pickerJob?.cancel(); val cur = _state.value.folderPicker; if (!cur.isOpen) return
+        if (cur.isRemote && cur.selectedServer == null) { updatePicker { it.copy(folders = emptyList(), isLoading = false, error = null) }; return }
         pickerJob = scope.launch {
-            _state.update { it.copy(folderPicker = it.folderPicker.copy(isLoading = true, error = null)) }
-            val result = if (cur.isRemote) {
-                val cfg = cur.selectedServer!!
-                remoteFiles[cfg.protocol].listDirectory(
-                    config = cfg,
-                    remotePath = cur.currentRemotePath,
-                    showHidden = false,
-                    sortField = SortField.NAME,
-                    sortAscending = true,
-                    smartNumericSort = true,
-                ).map { list -> list.filter { it.isDirectory } }
-            } else {
-                withContext(Dispatchers.IO) {
-                    storageRepository.listDirectory(
-                        path = cur.currentLocalPath,
-                        showHidden = false,
-                        sortField = SortField.NAME,
-                        sortAscending = true,
-                        smartNumericSort = true,
-                    ).map { list -> list.filter { it.isDirectory } }
-                }
+            updatePicker { it.copy(isLoading = true, error = null) }
+            val result = withContext(Dispatchers.IO) {
+                (if (cur.isRemote) { val cfg = cur.selectedServer!!; remoteFiles[cfg.protocol].listDirectory(cfg, cur.currentRemotePath, false, SortField.NAME, true, true) }
+                else storageRepository.listDirectory(cur.currentLocalPath, false, SortField.NAME, true, true)).map { list -> list.filter { it.isDirectory } }
             }
             ensureActive()
-            result.onSuccess { dirs ->
-                if (cur.isRemote) {
-                    cur.selectedServer?.id?.let { reportRemoteSuccess(it) }
-                }
-                _state.update {
-                    it.copy(folderPicker = it.folderPicker.copy(folders = dirs, isLoading = false, error = null))
-                }
-            }.onFailure { err ->
-                if (cur.isRemote && (SmbRepository.isConnectOrUnreachableError(err) || SmbRepository.isStaleTransportError(err))) {
-                    cur.selectedServer?.id?.let { reportRemoteError(it) }
-                }
-                _state.update {
-                    it.copy(folderPicker = it.folderPicker.copy(folders = emptyList(), isLoading = false, error = err.message ?: "Load failed"))
-                }
-            }
+            result.onSuccess { dirs -> if (cur.isRemote) cur.selectedServer?.id?.let(::reportRemoteSuccess); updatePicker { it.copy(folders = dirs, isLoading = false, error = null) } }
+                .onFailure { err -> if (cur.isRemote && (SmbRepository.isConnectOrUnreachableError(err) || SmbRepository.isStaleTransportError(err))) cur.selectedServer?.id?.let(::reportRemoteError); updatePicker { it.copy(folders = emptyList(), isLoading = false, error = err.message ?: "Load failed") } }
         }
     }
-
     fun buildCurrentPickerFolder(kind: MediaFolderKind): MediaLibraryFolder? {
         val cur = _state.value.folderPicker
         return if (cur.isRemote) {
-            val cfg = cur.selectedServer ?: return null
-            val rel = SmbPathUtils.normalize(cur.currentRemotePath)
-            val label = rel.substringAfterLast('/').ifBlank { cfg.displayLabel }
-            MediaLibraryFolder(
-                path = SmbPathUtils.displayUri(cfg.protocol, cfg.id, rel),
-                label = label,
-                kind = kind,
-                connectionId = cfg.id,
-                remotePath = rel,
-                protocol = cfg.protocol,
-            )
+            val cfg = cur.selectedServer ?: return null; val rel = SmbPathUtils.normalize(cur.currentRemotePath)
+            MediaLibraryFolder(SmbPathUtils.displayUri(cfg.protocol, cfg.id, rel), rel.substringAfterLast('/').ifBlank { cfg.displayLabel }, kind, cfg.id, rel, cfg.protocol)
         } else {
-            val clean = cur.currentLocalPath.trimEnd('/')
-            if (clean.isEmpty()) return null
-            val label = File(clean).name.ifBlank { clean }
-            MediaLibraryFolder(
-                path = clean,
-                label = label,
-                kind = kind,
-            )
+            val clean = cur.currentLocalPath.trimEnd('/').ifEmpty { return null }
+            MediaLibraryFolder(clean, File(clean).name.ifBlank { clean }, kind)
         }
     }
-
-    private fun buildQuickLocalFolders(rootPath: String): List<FileItem> {
-        val candidates = listOf("Music", "Movies", "Download", "DCIM", "Audiobooks", "Podcasts")
-        return candidates.mapNotNull { name ->
-            val dir = File(rootPath, name)
-            if (dir.exists() && dir.isDirectory) {
-                FileItem(
-                    path = dir.absolutePath,
-                    name = name,
-                    isDirectory = true,
-                    sizeBytes = 0L,
-                    lastModifiedMs = dir.lastModified(),
-                    category = FileCategory.FOLDER,
-                )
-            } else null
+    private fun buildQuickLocalFolders(root: String): List<FileItem> =
+        listOf("Music", "Movies", "Download", "DCIM", "Audiobooks", "Podcasts").mapNotNull { name ->
+            File(root, name).takeIf { it.exists() && it.isDirectory }?.let { FileItem(it.absolutePath, name, true, 0L, it.lastModified(), FileCategory.FOLDER) }
         }
-    }
 }

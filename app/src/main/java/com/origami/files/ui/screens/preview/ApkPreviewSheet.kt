@@ -1,63 +1,26 @@
 package com.origami.files.ui.screens.preview
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Analytics
-import androidx.compose.material.icons.rounded.Android
-import androidx.compose.material.icons.rounded.Build
-import androidx.compose.material.icons.rounded.FolderZip
-import androidx.compose.material.icons.rounded.InstallMobile
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.origami.files.R
-import com.origami.files.data.ApkArchiveInspector
-import com.origami.files.data.ApkInstallRelation
-import com.origami.files.data.ApkMetadata
-import com.origami.files.data.FileFormatters
-import com.origami.files.data.FileItem
-import com.origami.files.ui.components.FileThumbnail
-import com.origami.files.ui.components.GroupedListSection
-import com.origami.files.ui.components.ListRowDivider
-import com.origami.files.ui.components.ListSectionHeader
-import com.origami.files.ui.components.PrismListRow
-import com.origami.files.ui.theme.AppAccents
-import com.origami.files.ui.theme.AppShapes
-import com.origami.files.ui.theme.AppSpace
-import com.origami.files.ui.theme.AppText
-import com.origami.files.ui.theme.AppTheme
-import com.origami.files.ui.theme.ElevatedSurfaceTheme
-import com.origami.files.ui.theme.SurfaceLevel
-import com.origami.files.ui.theme.currentSurfaceColor
+import com.origami.files.data.*
+import com.origami.files.ui.components.*
+import com.origami.files.ui.theme.*
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ApkPreviewSheet(
     item: FileItem,
@@ -69,177 +32,38 @@ fun ApkPreviewSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        shape = AppShapes.SheetTop,
-        containerColor = currentSurfaceColor(SurfaceLevel.PAGE),
-    ) {
-        ElevatedSurfaceTheme {
-            val scheme = AppTheme.colorScheme
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = AppSpace.space32),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                FileThumbnail(
-                    item = item,
-                    size = AppSpace.space76,
-                    shape = AppShapes.badge(AppSpace.space76),
-                )
-                Spacer(Modifier.height(AppSpace.space14))
-                Text(
-                    text = metadata?.appName ?: item.name,
-                    style = AppText.TITLE2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                    color = scheme.onSurface,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = AppSpace.space24),
-                )
-                Spacer(Modifier.height(AppSpace.space4))
-                Text(
-                    text = metadata?.packageName ?: stringResource(R.string.apk_default_sub),
-                    style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
-                    color = scheme.onSurfaceVariant,
-                )
-
-                // Installed version & signature status pills
-                if (metadata != null) {
-                    Spacer(Modifier.height(AppSpace.space10))
-                    FlowRow(
-                        modifier = Modifier.padding(horizontal = AppSpace.space20),
-                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space6, Alignment.CenterHorizontally),
-                        verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
-                    ) {
-                        val cmp = metadata.installedCompare
-                        val (relText, relTint) = when (cmp.relation) {
-                            ApkInstallRelation.UPGRADE -> stringResource(
-                                R.string.apk_install_upgrade,
-                                cmp.installedVersionName.orEmpty(),
-                                cmp.installedVersionCode ?: 0L,
-                            ) to AppTheme.status.success
-                            ApkInstallRelation.SAME_VERSION -> stringResource(R.string.apk_install_same) to AppAccents.blue
-                            ApkInstallRelation.DOWNGRADE -> stringResource(
-                                R.string.apk_install_downgrade,
-                                cmp.installedVersionName.orEmpty(),
-                                cmp.installedVersionCode ?: 0L,
-                            ) to AppTheme.status.warning
-                            ApkInstallRelation.UNKNOWN -> stringResource(R.string.apk_visibility_unknown) to scheme.onSurfaceVariant
-                            ApkInstallRelation.NOT_INSTALLED -> stringResource(R.string.apk_install_not_installed) to scheme.onSurfaceVariant
-                        }
-                        ApkSheetBadge(text = relText, tint = relTint)
-                        cmp.signatureMatches?.let { match ->
-                            ApkSheetBadge(
-                                text = stringResource(if (match) R.string.apk_sig_match else R.string.apk_sig_mismatch),
-                                tint = if (match) AppTheme.status.success else AppTheme.status.destructive,
-                            )
-                        }
-                    }
+    val infoRows = buildList {
+        add(Triple(stringResource(R.string.apk_version), metadata?.let { "${it.versionName} (${it.versionCode})" } ?: stringResource(R.string.common_unknown), null))
+        add(Triple(stringResource(R.string.apk_file_size), FileFormatters.formatBytes(item.sizeBytes), null))
+        add(Triple(stringResource(R.string.apk_min_sdk), metadata?.minSdk?.takeIf { it > 0 }?.let(ApkArchiveInspector::formatApiLabel) ?: stringResource(R.string.common_unknown), null))
+        if (metadata != null && metadata.targetSdk > 0) add(Triple(stringResource(R.string.apk_target_sdk), ApkArchiveInspector.formatApiLabel(metadata.targetSdk), null))
+        if (metadata != null) add(Triple(stringResource(R.string.apk_abi_label), metadata.abis.ifEmpty { listOf(stringResource(R.string.apk_abi_pure_java)) }.joinToString(" · "), null))
+    }
+    OrigamiBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+        ApkSheetHeader(
+            hero = { FileThumbnail(item = item, size = AppSpace.space76, shape = AppShapes.badge(AppSpace.space76)) },
+            title = metadata?.appName ?: item.name,
+            subtitle = metadata?.packageName ?: stringResource(R.string.apk_default_sub),
+            badge = metadata?.let { { ApkInstallCompareBadges(it.installedCompare, Modifier.padding(horizontal = AppSpace.space20), center = true) } },
+            primaryLabel = stringResource(R.string.apk_install_btn),
+            primaryIcon = Icons.Rounded.InstallMobile,
+            onPrimary = { onInstall(); onDismiss() },
+        ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = AppSpace.space20), horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
+                ApkPillAction(stringResource(R.string.apk_analyze_btn), Icons.Rounded.Analytics, onAnalyze, Modifier.weight(1f), tonal = true)
+                ApkPillAction(stringResource(R.string.apk_toolkit_btn), Icons.Rounded.Build, onOpenToolkit, Modifier.weight(1f), tonal = true)
+            }
+            Spacer(Modifier.height(AppSpace.space8))
+            ApkPillAction(stringResource(R.string.apk_browse_contents_btn), Icons.Rounded.FolderZip, onBrowseArchive, Modifier.fillMaxWidth().padding(horizontal = AppSpace.space20))
+            SheetInfoSection(R.string.apk_section_info, infoRows)
+            if (metadata != null && metadata.permissions.isNotEmpty()) {
+                val permRows = metadata.permissions.take(10).map { perm ->
+                    val desc = permissionDescriptionRes(ApkArchiveInspector.classifyPermission(perm).descriptionKey)
+                    Triple(if (desc != null) stringResource(desc) else perm, null, if (desc != null) perm else null)
                 }
-
-                Spacer(Modifier.height(AppSpace.space16))
-                Button(
-                    onClick = {
-                        onInstall()
-                        onDismiss()
-                    },
-                    shape = AppShapes.Full,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AppSpace.space20)
-                        .height(AppSpace.space52),
-                ) {
-                    Icon(Icons.Rounded.InstallMobile, null)
-                    Spacer(Modifier.width(AppSpace.space6))
-                    Text(stringResource(R.string.apk_install_btn))
-                }
-                Spacer(Modifier.height(AppSpace.space10))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AppSpace.space20),
-                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
-                ) {
-                    FilledTonalButton(
-                        onClick = onAnalyze,
-                        shape = AppShapes.Full,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Rounded.Analytics, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(AppSpace.space4))
-                        Text(stringResource(R.string.apk_analyze_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                    FilledTonalButton(
-                        onClick = onOpenToolkit,
-                        shape = AppShapes.Full,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Icon(Icons.Rounded.Build, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(AppSpace.space4))
-                        Text(stringResource(R.string.apk_toolkit_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-                Spacer(Modifier.height(AppSpace.space8))
-                OutlinedButton(
-                    onClick = onBrowseArchive,
-                    shape = AppShapes.Full,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AppSpace.space20),
-                ) {
-                    Icon(Icons.Rounded.FolderZip, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(AppSpace.space6))
-                    Text(stringResource(R.string.apk_browse_contents_btn), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-
-                ListSectionHeader(title = stringResource(R.string.apk_section_info), topPadding = AppSpace.space22)
+                ListSectionHeader(title = stringResource(R.string.apk_permissions, metadata.permissions.size), topPadding = AppSpace.space22)
                 GroupedListSection {
-                    PrismListRow(
-                        title = stringResource(R.string.apk_version),
-                        value = metadata?.let { "${it.versionName} (${it.versionCode})" } ?: stringResource(R.string.common_unknown),
-                    )
-                    ListRowDivider()
-                    PrismListRow(
-                        title = stringResource(R.string.apk_file_size),
-                        value = FileFormatters.formatBytes(item.sizeBytes),
-                    )
-                    ListRowDivider()
-                    PrismListRow(
-                        title = stringResource(R.string.apk_min_sdk),
-                        value = metadata?.minSdk?.takeIf { it > 0 }?.let(ApkArchiveInspector::formatApiLabel) ?: stringResource(R.string.common_unknown),
-                    )
-                    if (metadata != null && metadata.targetSdk > 0) {
-                        ListRowDivider()
-                        PrismListRow(
-                            title = stringResource(R.string.apk_target_sdk),
-                            value = ApkArchiveInspector.formatApiLabel(metadata.targetSdk),
-                        )
-                    }
-                    if (metadata != null) {
-                        ListRowDivider()
-                        PrismListRow(
-                            title = stringResource(R.string.apk_abi_label),
-                            value = if (metadata.abis.isEmpty()) stringResource(R.string.apk_abi_pure_java)
-                            else metadata.abis.joinToString(" · "),
-                        )
-                    }
-                }
-
-                if (metadata != null && metadata.permissions.isNotEmpty()) {
-                    ListSectionHeader(title = stringResource(R.string.apk_permissions, metadata.permissions.size), topPadding = AppSpace.space22)
-                    GroupedListSection {
-                        metadata.permissions.take(10).forEachIndexed { idx, perm ->
-                            val classified = ApkArchiveInspector.classifyPermission(perm)
-                            val descRes = permissionDescriptionRes(classified.descriptionKey)
-                            PrismListRow(
-                                title = if (descRes != null) stringResource(descRes) else perm,
-                                subtitle = if (descRes != null) perm else null,
-                                leadingIcon = Icons.Rounded.Android,
-                            )
-                            if (idx < minOf(metadata.permissions.lastIndex, 9)) ListRowDivider()
-                        }
-                    }
+                    permRows.forEachIndexed { idx, (t, _, s) -> PrismListRow(t, subtitle = s, leadingIcon = Icons.Rounded.Android); if (idx < permRows.lastIndex) ListRowDivider() }
                 }
             }
         }
@@ -247,22 +71,85 @@ fun ApkPreviewSheet(
 }
 
 @Composable
-private fun ApkSheetBadge(
-    text: String,
-    tint: Color,
+internal fun ApkSheetHeader(
+    hero: @Composable () -> Unit, title: String, subtitle: String, primaryLabel: String, primaryIcon: ImageVector,
+    onPrimary: () -> Unit, badge: (@Composable () -> Unit)? = null, body: @Composable ColumnScope.() -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .clip(AppShapes.Full)
-            .background(tint.copy(alpha = 0.14f))
-            .padding(horizontal = 9.dp, vertical = 3.dp),
-    ) {
-        Text(
-            text = text,
-            style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-            color = tint,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+    val scheme = AppTheme.colorScheme
+    Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = AppSpace.space32), horizontalAlignment = Alignment.CenterHorizontally) {
+        hero()
+        if (badge != null) { Spacer(Modifier.height(AppSpace.space10)); badge() }
+        Spacer(Modifier.height(AppSpace.space12))
+        Text(title, style = apkStyle(AppText.TITLE2, true), color = scheme.onSurface, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = AppSpace.space24))
+        Spacer(Modifier.height(AppSpace.space4))
+        Text(subtitle, style = apkStyle(AppText.FOOTNOTE), color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.MiddleEllipsis, modifier = Modifier.padding(horizontal = AppSpace.space24))
+        Spacer(Modifier.height(AppSpace.space16))
+        Button(onClick = onPrimary, shape = AppShapes.Full, modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpace.space20).height(AppSpace.space52)) {
+            Icon(primaryIcon, null, Modifier.size(AppSpace.space20)); Spacer(Modifier.width(AppSpace.space6))
+            Text(primaryLabel, style = apkStyle(AppText.CALLOUT, true))
+        }
+        Spacer(Modifier.height(AppSpace.space10)); body()
     }
 }
+
+@Composable
+internal fun SheetInfoSection(titleRes: Int, rows: List<Triple<String, String?, String?>>) {
+    ListSectionHeader(title = stringResource(titleRes), topPadding = AppSpace.space22)
+    GroupedListSection {
+        rows.forEachIndexed { i, (label, value, sub) -> PrismListRow(label, value = value, subtitle = sub); if (i < rows.lastIndex) ListRowDivider() }
+    }
+}
+
+@Composable
+internal fun ApkPillAction(label: String, icon: ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier, tonal: Boolean = false) {
+    val content: @Composable RowScope.() -> Unit = { Icon(icon, null, Modifier.size(AppSpace.space16)); Spacer(Modifier.width(AppSpace.space4)); Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+    if (tonal) FilledTonalButton(onClick = onClick, shape = AppShapes.Full, modifier = modifier, content = content)
+    else OutlinedButton(onClick = onClick, shape = AppShapes.Full, modifier = modifier, content = content)
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ApkInstallCompareBadges(cmp: ApkInstalledCompare, modifier: Modifier = Modifier, center: Boolean = false) {
+    val (relText, relTint) = when (cmp.relation) {
+        ApkInstallRelation.UPGRADE -> stringResource(R.string.apk_install_upgrade, cmp.installedVersionName.orEmpty(), cmp.installedVersionCode ?: 0L) to AppTheme.status.success
+        ApkInstallRelation.SAME_VERSION -> stringResource(R.string.apk_install_same) to AppAccents.blue
+        ApkInstallRelation.DOWNGRADE -> stringResource(R.string.apk_install_downgrade, cmp.installedVersionName.orEmpty(), cmp.installedVersionCode ?: 0L) to AppTheme.status.warning
+        ApkInstallRelation.UNKNOWN -> stringResource(R.string.apk_visibility_unknown) to AppTheme.colorScheme.onSurfaceVariant
+        ApkInstallRelation.NOT_INSTALLED -> stringResource(R.string.apk_install_not_installed) to AppTheme.colorScheme.onSurfaceVariant
+    }
+    ApkBadgeFlow(modifier = modifier, center = center) {
+        ApkTintedBadge(relText, relTint)
+        cmp.signatureMatches?.let { ApkTintedBadge(stringResource(if (it) R.string.apk_sig_match else R.string.apk_sig_mismatch), if (it) AppTheme.status.success else AppTheme.status.destructive) }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun ApkBadgeFlow(modifier: Modifier = Modifier, center: Boolean = false, spacing: Dp = AppSpace.space6, content: @Composable FlowRowScope.() -> Unit) =
+    FlowRow(modifier, if (center) Arrangement.spacedBy(spacing, Alignment.CenterHorizontally) else Arrangement.spacedBy(spacing), Arrangement.spacedBy(spacing), content = content)
+
+@Composable
+internal fun ApkTintedBadge(text: String, tint: Color, modifier: Modifier = Modifier) =
+    TagBadge(text = text, containerColor = tint.copy(alpha = 0.14f), contentColor = tint, modifier = modifier)
+
+@Composable
+internal fun ApkCard(padding: Dp = AppSpace.space16, onClick: (() -> Unit)? = null, content: @Composable () -> Unit) =
+    DashboardCard(padding = PaddingValues(padding), onClick = onClick, content = content)
+
+@Composable
+internal fun ApkStatusPanel(loading: Boolean, message: String) {
+    Box(Modifier.fillMaxSize().padding(AppSpace.space24), contentAlignment = Alignment.Center) {
+        if (loading) Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(AppSpace.space12)) {
+            LoadingIndicator(Modifier.size(38.dp)); Text(message, style = apkStyle(AppText.SUBHEADLINE), color = AppTheme.colorScheme.onSurfaceVariant)
+        } else ApkCard(AppSpace.space20) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(AppSpace.space10)) {
+                Icon(Icons.Rounded.WarningAmber, null, tint = AppTheme.status.warning, modifier = Modifier.size(36.dp))
+                Text(message, style = apkStyle(AppText.BODY), color = AppTheme.colorScheme.onSurface)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun apkStyle(token: AppText, emphasized: Boolean = false, mono: Boolean = false) =
+    token.style(emphasized = emphasized, fontFamily = if (mono) FontFamily.Monospace else AppTheme.fontFamily)
