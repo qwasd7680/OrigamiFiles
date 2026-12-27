@@ -1,13 +1,22 @@
 package com.origami.files.ui.screens.preview
 
 import android.util.Log
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.origami.files.R
-import com.origami.files.data.*
-import com.origami.files.media.alignment.*
-import kotlinx.coroutines.*
+import com.origami.files.data.FileItem
+import com.origami.files.data.ParsedLyrics
+import com.origami.files.media.alignment.AlignmentStage
+import com.origami.files.media.alignment.OnDeviceAlignment
+import com.origami.files.media.alignment.RemoteAlignmentAudio
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import java.io.File
 
 internal data class LyricTimingState(val lyrics: ParsedLyrics, val statusLabel: String?)
@@ -22,8 +31,12 @@ internal fun rememberLyricTiming(
 ): LyricTimingState {
     val context = LocalContext.current.applicationContext
     val readable = if (track.isRemoteSmb) remote != null else track.path.startsWith('/')
-    val eligible = readable && !track.isVirtualZipEntry && !track.isRootProtected &&
-        durationMs <= OnDeviceAlignment.MAX_DURATION_MS && !source.hasWordTiming && source.lines.size in 2..2000
+    val eligible = readable &&
+        !track.isVirtualZipEntry &&
+        !track.isRootProtected &&
+        durationMs <= OnDeviceAlignment.MAX_DURATION_MS &&
+        !source.hasWordTiming &&
+        source.lines.size in 2..2000
     val capture = enabled && durationMs <= OnDeviceAlignment.MAX_DURATION_MS && !source.hasWordTiming
     LaunchedEffect(remote, capture) { remote?.collecting = capture }
 
@@ -35,21 +48,36 @@ internal fun rememberLyricTiming(
         stage = if (remote != null) AlignmentStage.WAITING else AlignmentStage.ANALYZING
         delay(650)
         try {
-            val result = if (remote != null) OnDeviceAlignment.alignRemote(context, remote, source) { stage = it }
-            else OnDeviceAlignment.align(context, File(track.path), source) { stage = it }
+            val result = if (remote != null) {
+                OnDeviceAlignment.alignRemote(context, remote, source) { stage = it }
+            } else {
+                OnDeviceAlignment.align(context, File(track.path), source) { stage = it }
+            }
             aligned = result
-            if (stage != AlignmentStage.UNSUPPORTED) stage = if (result == null) AlignmentStage.UNMATCHED else AlignmentStage.ALIGNED
-        } catch (c: CancellationException) { throw c }
-        catch (e: Exception) { Log.w("LyricAlignment", "Could not align track", e); stage = AlignmentStage.FAILED }
-        catch (e: LinkageError) { Log.w("LyricAlignment", "Runtime unavailable", e); stage = AlignmentStage.UNSUPPORTED }
+            if (stage != AlignmentStage.UNSUPPORTED) {
+                stage = if (result == null) AlignmentStage.UNMATCHED else AlignmentStage.ALIGNED
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (e: Exception) {
+            Log.w("LyricAlignment", "Could not align track", e)
+            stage = AlignmentStage.FAILED
+        } catch (e: LinkageError) {
+            Log.w("LyricAlignment", "Runtime unavailable", e)
+            stage = AlignmentStage.UNSUPPORTED
+        }
     }
 
-    val statusRes = if (!enabled || !eligible) null else when (stage) {
-        AlignmentStage.WAITING -> R.string.timing_waiting
-        AlignmentStage.INSTALLING -> R.string.timing_installing
-        AlignmentStage.ANALYZING -> R.string.timing_analyzing
-        AlignmentStage.FAILED -> R.string.timing_failed
-        else -> null
+    val statusRes = if (!enabled || !eligible) {
+        null
+    } else {
+        when (stage) {
+            AlignmentStage.WAITING -> R.string.timing_waiting
+            AlignmentStage.INSTALLING -> R.string.timing_installing
+            AlignmentStage.ANALYZING -> R.string.timing_analyzing
+            AlignmentStage.FAILED -> R.string.timing_failed
+            else -> null
+        }
     }
     val statusLabel = statusRes?.let { stringResource(it) }
     return remember(aligned, source, statusLabel) { LyricTimingState(aligned ?: source, statusLabel) }

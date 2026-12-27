@@ -1,16 +1,20 @@
 package com.origami.files.ui.theme
 
 import androidx.compose.material3.Typography
-import androidx.compose.ui.text.*
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
-import androidx.compose.ui.unit.*
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.sp
 import com.origami.files.i18n.AppStrings
 import java.util.Locale
 import kotlin.math.round
 
-private val EvenLineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
+private val EvenLineHeightStyle = LineHeightStyle(
+    alignment = LineHeightStyle.Alignment.Center,
+    trim = LineHeightStyle.Trim.None,
+)
 
 enum class AppText(
     val size: TextUnit,
@@ -42,30 +46,46 @@ enum class AppText(
         fontFamily: FontFamily = FontFamily.Default,
         isCjk: Boolean = isCjkLocale(AppStrings.activeLocale()),
     ): TextStyle = TextStyle(
-        fontFamily = fontFamily, fontSize = size, lineHeight = lineHeightFor(isCjk),
+        fontFamily = fontFamily,
+        fontSize = size,
+        lineHeight = lineHeightFor(isCjk),
         fontWeight = if (emphasized) emphasizedWeight else weight,
-        letterSpacing = 0.sp, lineHeightStyle = EvenLineHeightStyle,
+        letterSpacing = 0.sp,
+        lineHeightStyle = EvenLineHeightStyle,
     )
 
     companion object {
-        fun isCjkLocale(locale: Locale): Boolean = locale.language.lowercase(Locale.US) in setOf("zh", "ja")
+        fun isCjkLocale(locale: Locale): Boolean =
+            locale.language.lowercase(Locale.US) in setOf("zh", "ja")
+
         fun resolveFontFamily(family: AppFontFamily): FontFamily = when (family) {
             AppFontFamily.SYSTEM -> FontFamily.Default
             AppFontFamily.SANS_SERIF -> FontFamily.SansSerif
             AppFontFamily.SERIF -> FontFamily.Serif
             AppFontFamily.MONOSPACE -> FontFamily.Monospace
         }
-        fun toTypography(family: AppFontFamily, isCjk: Boolean = isCjkLocale(AppStrings.activeLocale())): Typography {
+
+        fun toTypography(
+            family: AppFontFamily,
+            isCjk: Boolean = isCjkLocale(AppStrings.activeLocale()),
+        ): Typography {
             val ff = resolveFontFamily(family)
             return Typography(
-                displayLarge = DISPLAY.style(true, ff, isCjk), displayMedium = LARGE_TITLE.style(true, ff, isCjk),
-                displaySmall = DISPLAY.style(false, ff, isCjk), headlineLarge = LARGE_TITLE.style(true, ff, isCjk),
-                headlineMedium = TITLE1.style(false, ff, isCjk), headlineSmall = PAGE_TITLE.style(false, ff, isCjk),
-                titleLarge = TITLE2.style(false, ff, isCjk), titleMedium = HEADLINE.style(false, ff, isCjk),
-                titleSmall = SUBHEADLINE.style(true, ff, isCjk), bodyLarge = BODY.style(false, ff, isCjk),
-                bodyMedium = SUBHEADLINE.style(false, ff, isCjk), bodySmall = FOOTNOTE.style(false, ff, isCjk),
-                labelLarge = CALLOUT.style(true, ff, isCjk), labelMedium = CAPTION1.style(false, ff, isCjk),
-                labelSmall = CAPTION2.style(false, ff, isCjk),
+                displayLarge = DISPLAY.style(emphasized = true, fontFamily = ff, isCjk = isCjk),
+                displayMedium = LARGE_TITLE.style(emphasized = true, fontFamily = ff, isCjk = isCjk),
+                displaySmall = DISPLAY.style(emphasized = false, fontFamily = ff, isCjk = isCjk),
+                headlineLarge = LARGE_TITLE.style(emphasized = true, fontFamily = ff, isCjk = isCjk),
+                headlineMedium = TITLE1.style(emphasized = false, fontFamily = ff, isCjk = isCjk),
+                headlineSmall = PAGE_TITLE.style(emphasized = false, fontFamily = ff, isCjk = isCjk),
+                titleLarge = TITLE2.style(emphasized = false, fontFamily = ff, isCjk = isCjk),
+                titleMedium = HEADLINE.style(emphasized = false, fontFamily = ff, isCjk = isCjk),
+                titleSmall = SUBHEADLINE.style(emphasized = true, fontFamily = ff, isCjk = isCjk),
+                bodyLarge = BODY.style(emphasized = false, fontFamily = ff, isCjk = isCjk),
+                bodyMedium = SUBHEADLINE.style(emphasized = false, fontFamily = ff, isCjk = isCjk),
+                bodySmall = FOOTNOTE.style(emphasized = false, fontFamily = ff, isCjk = isCjk),
+                labelLarge = CALLOUT.style(emphasized = true, fontFamily = ff, isCjk = isCjk),
+                labelMedium = CAPTION1.style(emphasized = false, fontFamily = ff, isCjk = isCjk),
+                labelSmall = CAPTION2.style(emphasized = false, fontFamily = ff, isCjk = isCjk),
             )
         }
     }
@@ -74,16 +94,37 @@ enum class AppText(
 fun TextStyle.toTabular(): TextStyle = copy(fontFeatureSettings = "tnum")
 
 object DashboardText {
-    fun cardTitle(fontFamily: FontFamily = FontFamily.Default, isCjk: Boolean = AppText.isCjkLocale(AppStrings.activeLocale())) =
-        AppText.FOOTNOTE.style(true, fontFamily, isCjk)
-    fun mobileCardTitle(fontFamily: FontFamily = FontFamily.Default, isCjk: Boolean = AppText.isCjkLocale(AppStrings.activeLocale())) =
-        AppText.SUBHEADLINE.style(true, fontFamily, isCjk)
-    fun figure(token: AppText, fontFamily: FontFamily = FontFamily.Default, isCjk: Boolean = AppText.isCjkLocale(AppStrings.activeLocale())) =
-        token.style(true, fontFamily, isCjk).toTabular().copy(letterSpacing = (-0.02f * token.size.value).sp)
-    fun unit(token: AppText = AppText.SUBHEADLINE, fontFamily: FontFamily = FontFamily.Default, isCjk: Boolean = AppText.isCjkLocale(AppStrings.activeLocale())) =
-        token.style(true, fontFamily, isCjk)
-    fun label(fontFamily: FontFamily = FontFamily.Default, isCjk: Boolean = AppText.isCjkLocale(AppStrings.activeLocale())) =
-        AppText.CAPTION1.style(false, fontFamily, isCjk).toTabular()
-    fun rowTitle(fontFamily: FontFamily = FontFamily.Default, isCjk: Boolean = AppText.isCjkLocale(AppStrings.activeLocale())) =
-        AppText.SUBHEADLINE.style(true, fontFamily, isCjk)
+    fun cardTitle(
+        fontFamily: FontFamily = FontFamily.Default,
+        isCjk: Boolean = AppText.isCjkLocale(AppStrings.activeLocale()),
+    ): TextStyle = AppText.FOOTNOTE.style(emphasized = true, fontFamily = fontFamily, isCjk = isCjk)
+
+    fun mobileCardTitle(
+        fontFamily: FontFamily = FontFamily.Default,
+        isCjk: Boolean = AppText.isCjkLocale(AppStrings.activeLocale()),
+    ): TextStyle = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = fontFamily, isCjk = isCjk)
+
+    fun figure(
+        token: AppText,
+        fontFamily: FontFamily = FontFamily.Default,
+        isCjk: Boolean = AppText.isCjkLocale(AppStrings.activeLocale()),
+    ): TextStyle = token.style(emphasized = true, fontFamily = fontFamily, isCjk = isCjk)
+        .toTabular()
+        .copy(letterSpacing = (-0.02f * token.size.value).sp)
+
+    fun unit(
+        token: AppText = AppText.SUBHEADLINE,
+        fontFamily: FontFamily = FontFamily.Default,
+        isCjk: Boolean = AppText.isCjkLocale(AppStrings.activeLocale()),
+    ): TextStyle = token.style(emphasized = true, fontFamily = fontFamily, isCjk = isCjk)
+
+    fun label(
+        fontFamily: FontFamily = FontFamily.Default,
+        isCjk: Boolean = AppText.isCjkLocale(AppStrings.activeLocale()),
+    ): TextStyle = AppText.CAPTION1.style(emphasized = false, fontFamily = fontFamily, isCjk = isCjk).toTabular()
+
+    fun rowTitle(
+        fontFamily: FontFamily = FontFamily.Default,
+        isCjk: Boolean = AppText.isCjkLocale(AppStrings.activeLocale()),
+    ): TextStyle = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = fontFamily, isCjk = isCjk)
 }

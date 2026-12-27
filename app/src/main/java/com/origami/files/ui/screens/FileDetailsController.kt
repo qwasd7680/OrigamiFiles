@@ -4,8 +4,12 @@ import com.origami.files.data.ExifMetadata
 import com.origami.files.data.FileItem
 import com.origami.files.data.StorageRepository
 import com.origami.files.ui.theme.FileCategory
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 
 internal class FileDetailsController(
     private val scope: CoroutineScope,
@@ -28,8 +32,10 @@ internal class FileDetailsController(
         metadataJob = scope.launch {
             when (item.category) {
                 FileCategory.IMAGE -> _detailExif.value = storageRepository.readExif(item.path)
-                FileCategory.VIDEO, FileCategory.AUDIO -> _detailMediaMeta.value = storageRepository.readMediaMetadata(item.path)
-                else -> {}
+                FileCategory.VIDEO, FileCategory.AUDIO -> {
+                    _detailMediaMeta.value = storageRepository.readMediaMetadata(item.path)
+                }
+                else -> Unit
             }
         }
     }

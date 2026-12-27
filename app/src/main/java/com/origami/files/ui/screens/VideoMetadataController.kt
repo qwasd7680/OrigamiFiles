@@ -2,12 +2,39 @@ package com.origami.files.ui.screens
 
 import androidx.compose.runtime.Immutable
 import com.origami.files.R
-import com.origami.files.data.*
+import com.origami.files.data.AppPreferences
+import com.origami.files.data.BannerTone
+import com.origami.files.data.ScrapedVideoMetadata
+import com.origami.files.data.VideoArtworkRef
+import com.origami.files.data.VideoCatalog
+import com.origami.files.data.VideoLibraryGroup
+import com.origami.files.data.VideoMediaType
+import com.origami.files.data.VideoMetadataCacheStore
+import com.origami.files.data.VideoMetadataScraper
+import com.origami.files.data.VideoScrapeCandidate
+import com.origami.files.data.VideoScrapeConfig
+import com.origami.files.data.VideoScrapeOutcome
+import com.origami.files.data.scrapeOutcomes
+import com.origami.files.data.selectScrapeTargets
 import com.origami.files.i18n.AppStrings
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 @Immutable
 data class VideoMetadataSearchState(
@@ -55,10 +82,16 @@ internal class VideoMetadataController(
 
     init {
         scope.launch {
-            combine(catalog, preferences.map { it.playerModeEnabled to it.videoScrapeConfig }.distinctUntilChanged()) { idx, s -> idx to s }
+            val settingsFlow = preferences
+                .map { it.playerModeEnabled to it.videoScrapeConfig }
+                .distinctUntilChanged()
+            combine(catalog, settingsFlow) { idx, settings -> idx to settings }
                 .collect { (index, settings) ->
                     val (playerMode, config) = settings
-                    if (!playerMode) { cancelScrape(); return@collect }
+                    if (!playerMode) {
+                        cancelScrape()
+                        return@collect
+                    }
                     ensureCacheLoaded()
                     if (lastConfig != null && lastConfig != config) {
                         if (automaticBatch) cancelScrape()
@@ -84,23 +117,49 @@ internal class VideoMetadataController(
         if (!autoPending || batchScrapeJob != null) return
         autoPending = false
         val prefs = preferences.value
-        if (prefs.playerModeEnabled && prefs.videoScrapeConfig.enabled) startBatch(prefs.videoScrapeConfig, automatic = true)
+        if (prefs.playerModeEnabled && prefs.videoScrapeConfig.enabled) {
+            startBatch(prefs.videoScrapeConfig, automatic = true)
+        }
     }
 
-    fun scrapeAll(forceRefresh: Boolean = false, config: VideoScrapeConfig = preferences.value.videoScrapeConfig) = startBatch(config, forceRefresh = forceRefresh)
-    fun scrapeSingleGroup(group: VideoLibraryGroup) = startBatch(preferences.value.videoScrapeConfig, forceRefresh = true, single = group)
+    fun scrapeAll(
+        forceRefresh: Boolean = false,
+        config: VideoScrapeConfig = preferences.value.videoScrapeConfig,
+    ) = startBatch(config, forceRefresh = forceRefresh)
+
+    fun scrapeSingleGroup(group: VideoLibraryGroup) =
+        startBatch(preferences.value.videoScrapeConfig, forceRefresh = true, single = group)
+
     fun openSettingsSheet() = _state.update { it.copy(showSettingsSheet = true) }
+
     fun closeSettingsSheet() = _state.update { it.copy(showSettingsSheet = false) }
-    suspend fun testTmdbConfig(config: VideoScrapeConfig): Result<Unit> = scraper.providers.testTmdbConnection(config)
+
+    suspend fun testTmdbConfig(config: VideoScrapeConfig): Result<Unit> =
+        scraper.providers.testTmdbConnection(config)
 
     fun cancelScrape() {
-        autoPending = false; batchScrapeJob?.cancel(); batchScrapeJob = null; automaticBatch = false
+        autoPending = false
+        batchScrapeJob?.cancel()
+        batchScrapeJob = null
+        automaticBatch = false
         resetProgress()
     }
 
-    private fun resetProgress() = _state.update { it.copy(isScraping = false, scrapedDone = 0, scrapedTotal = 0, currentTitle = null) }
+    private fun resetProgress() = _state.update {
+        it.copy(
+            isScraping = false,
+            scrapedDone = 0,
+            scrapedTotal = 0,
+            currentTitle = null,
+        )
+    }
 
-    private fun startBatch(config: VideoScrapeConfig, automatic: Boolean = false, forceRefresh: Boolean = false, single: VideoLibraryGroup? = null) {
+    private fun startBatch(
+        config: VideoScrapeConfig,
+        automatic: Boolean = false,
+        forceRefresh: Boolean = false,
+        single: VideoLibraryGroup? = null,
+    ) {
         val previous = batchScrapeJob
         previous?.cancel()
         val job = scope.launch(start = CoroutineStart.LAZY) {
@@ -109,36 +168,78 @@ internal class VideoMetadataController(
                 ensureCacheLoaded()
                 val index = catalog.first { it.videos == playerState.value.allVideos }
                 val existing = _state.value.metadataByKey
-                if (single != null && existing[single.key]?.isManualMatch == true) { openManualMatch(single); return@launch }
+                if (single != null && existing[single.key]?.isManualMatch == true) {
+                    openManualMatch(single)
+                    return@launch
+                }
                 val targets = withContext(Dispatchers.IO) {
                     if (forceRefresh && single == null) cacheStore.clearMisses()
-                    selectScrapeTargets(single?.let(::listOf) ?: index.groups, existing, forceRefresh) { automatic && cacheStore.isRecentlyMissed(it) }
+                    selectScrapeTargets(
+                        groups = single?.let(::listOf) ?: index.groups,
+                        existing = existing,
+                        forceRefresh = forceRefresh,
+                        recentlyMissed = { automatic && cacheStore.isRecentlyMissed(it) },
+                    )
                 }
-                if (targets.isEmpty()) { if (!automatic) showBanner(AppStrings.get(R.string.video_scrape_no_videos), BannerTone.INFO); return@launch }
+                if (targets.isEmpty()) {
+                    if (!automatic) {
+                        showBanner(AppStrings.get(R.string.video_scrape_no_videos), BannerTone.INFO)
+                    }
+                    return@launch
+                }
                 runBatch(targets, index, config, automatic)
             } finally {
-                if (batchScrapeJob === coroutineContext[Job]) { batchScrapeJob = null; automaticBatch = false; resetProgress(); drainAutoRequests() }
+                if (batchScrapeJob === coroutineContext[Job]) {
+                    batchScrapeJob = null
+                    automaticBatch = false
+                    resetProgress()
+                    drainAutoRequests()
+                }
             }
         }
-        automaticBatch = automatic; batchScrapeJob = job; job.start()
+        automaticBatch = automatic
+        batchScrapeJob = job
+        job.start()
     }
 
-    private suspend fun runBatch(targets: List<VideoLibraryGroup>, index: VideoCatalog, config: VideoScrapeConfig, automatic: Boolean) {
+    private suspend fun runBatch(
+        targets: List<VideoLibraryGroup>,
+        index: VideoCatalog,
+        config: VideoScrapeConfig,
+        automatic: Boolean,
+    ) {
         val total = targets.size
-        _state.update { it.copy(isScraping = true, scrapedDone = 0, scrapedTotal = total, currentTitle = targets.first().displayName) }
-        var done = 0; var matched = 0; var lastFlush = System.nanoTime()
+        _state.update {
+            it.copy(
+                isScraping = true,
+                scrapedDone = 0,
+                scrapedTotal = total,
+                currentTitle = targets.first().displayName,
+            )
+        }
+        var done = 0
+        var matched = 0
+        var lastFlush = System.nanoTime()
         val buffer = ArrayList<VideoScrapeOutcome>(16)
         scrapeOutcomes(targets) { group ->
-            scraper.scrapeGroup(group, if (config.localNfoEnabled) index.sidecarsFor(group) else emptyList(), config)
+            val sidecars = if (config.localNfoEnabled) index.sidecarsFor(group) else emptyList()
+            scraper.scrapeGroup(group, sidecars, config)
         }.collect { result ->
-            buffer += result; done++
+            buffer += result
+            done++
             if (done == total || buffer.size >= 16 || System.nanoTime() - lastFlush >= 250_000_000L) {
-                matched += commitResults(buffer); buffer.clear()
+                matched += commitResults(buffer)
+                buffer.clear()
                 _state.update { it.copy(scrapedDone = done, currentTitle = result.group.displayName) }
                 lastFlush = System.nanoTime()
             }
         }
-        if (!automatic) showBanner(AppStrings.get(R.string.video_scrape_done, matched, total), if (matched > 0) BannerTone.SUCCESS else BannerTone.INFO)
+        if (!automatic) {
+            showBanner(
+                AppStrings.get(R.string.video_scrape_done, matched, total),
+                if (matched > 0) BannerTone.SUCCESS else BannerTone.INFO,
+            )
+        }
     }
 
     private suspend fun commitResults(buffer: List<VideoScrapeOutcome>): Int = cacheMutex.withLock {
@@ -152,23 +253,39 @@ internal class VideoMetadataController(
                 cacheStore.saveBatch(matches.values, misses)
                 if (matches.isEmpty()) existing else existing + matches
             }
-            if (updated !== existing) _state.update { it.copy(metadataByKey = updated) }
+            if (updated !== existing) {
+                _state.update { it.copy(metadataByKey = updated) }
+            }
         }
         matches.size
     }
 
     fun openManualMatch(group: VideoLibraryGroup) {
-        val initialQuery = _state.value.metadataByKey[group.key]?.title?.takeIf { it.isNotBlank() } ?: group.query.cleanTitle.ifBlank { group.displayName }
-        _state.update { it.copy(manualMatchTarget = group, searchState = VideoMetadataSearchState(query = initialQuery)) }
+        val initialQuery = _state.value.metadataByKey[group.key]?.title?.takeIf { it.isNotBlank() }
+            ?: group.query.cleanTitle.ifBlank { group.displayName }
+        _state.update {
+            it.copy(
+                manualMatchTarget = group,
+                searchState = VideoMetadataSearchState(query = initialQuery),
+            )
+        }
         if (initialQuery.isNotBlank()) searchCandidates(initialQuery, null)
     }
 
     fun closeManualMatch() {
-        searchJob?.cancel(); applyJob?.cancel()
-        _state.update { it.copy(manualMatchTarget = null, searchState = VideoMetadataSearchState()) }
+        searchJob?.cancel()
+        applyJob?.cancel()
+        _state.update {
+            it.copy(
+                manualMatchTarget = null,
+                searchState = VideoMetadataSearchState(),
+            )
+        }
     }
 
-    fun updateSearchQuery(query: String) = _state.update { it.copy(searchState = it.searchState.copy(query = query)) }
+    fun updateSearchQuery(query: String) = _state.update {
+        it.copy(searchState = it.searchState.copy(query = query))
+    }
 
     fun updateSearchMediaTypeFilter(filter: VideoMediaType?) {
         val q = _state.value.searchState.query
@@ -176,18 +293,44 @@ internal class VideoMetadataController(
         if (q.isNotBlank()) searchCandidates(q, filter)
     }
 
-    fun searchCandidates(query: String, mediaTypeFilter: VideoMediaType? = _state.value.searchState.mediaTypeFilter) {
-        val clean = query.trim(); if (clean.isEmpty()) return
+    fun searchCandidates(
+        query: String,
+        mediaTypeFilter: VideoMediaType? = _state.value.searchState.mediaTypeFilter,
+    ) {
+        val clean = query.trim()
+        if (clean.isEmpty()) return
         val target = _state.value.manualMatchTarget
         val config = preferences.value.videoScrapeConfig
         searchJob?.cancel()
         searchJob = scope.launch {
-            _state.update { it.copy(searchState = it.searchState.copy(query = query, mediaTypeFilter = mediaTypeFilter, isLoading = true)) }
+            _state.update {
+                it.copy(
+                    searchState = it.searchState.copy(
+                        query = query,
+                        mediaTypeFilter = mediaTypeFilter,
+                        isLoading = true,
+                    ),
+                )
+            }
             val results = runCatching {
-                scraper.providers.searchCandidates(clean, target?.query?.year, mediaTypeFilter, target?.query?.isAnimeHint ?: false, config)
+                scraper.providers.searchCandidates(
+                    query = clean,
+                    year = target?.query?.year,
+                    mediaTypeFilter = mediaTypeFilter,
+                    isAnimeHint = target?.query?.isAnimeHint ?: false,
+                    config = config,
+                )
             }.getOrDefault(emptyList())
             ensureActive()
-            _state.update { it.copy(searchState = it.searchState.copy(isLoading = false, searchedOnce = true, candidates = results)) }
+            _state.update {
+                it.copy(
+                    searchState = it.searchState.copy(
+                        isLoading = false,
+                        searchedOnce = true,
+                        candidates = results,
+                    ),
+                )
+            }
         }
     }
 
@@ -198,19 +341,38 @@ internal class VideoMetadataController(
         applyJob = scope.launch {
             _state.update { it.copy(searchState = it.searchState.copy(isApplying = true)) }
             ensureCacheLoaded()
-            val (sidecarPoster, sidecarBackdrop) = withContext(Dispatchers.Default) { VideoArtworkRef.findSidecarArtwork(target, catalog.value.sidecarsFor(target)) }
-            val detailed = runCatching { scraper.providers.fetchFullDetails(target.key, candidate, target.seasons, config, isManualMatch = true) }.getOrNull()
+            val (sidecarPoster, sidecarBackdrop) = withContext(Dispatchers.Default) {
+                VideoArtworkRef.findSidecarArtwork(target, catalog.value.sidecarsFor(target))
+            }
+            val detailed = runCatching {
+                scraper.providers.fetchFullDetails(
+                    targetKey = target.key,
+                    candidate = candidate,
+                    neededSeasons = target.seasons,
+                    config = config,
+                    isManualMatch = true,
+                )
+            }.getOrNull()
             ensureActive()
             if (detailed != null) {
-                val merged = detailed.copy(posterRef = detailed.posterRef ?: sidecarPoster, backdropRef = detailed.backdropRef ?: sidecarBackdrop)
+                val merged = detailed.copy(
+                    posterRef = detailed.posterRef ?: sidecarPoster,
+                    backdropRef = detailed.backdropRef ?: sidecarBackdrop,
+                )
                 cacheMutex.withLock {
                     withContext(NonCancellable) {
                         withContext(Dispatchers.IO) { cacheStore.save(merged) }
                         _state.update { it.copy(metadataByKey = it.metadataByKey + (target.key to merged)) }
                     }
                 }
-                ensureActive(); searchJob?.cancel()
-                _state.update { it.copy(manualMatchTarget = null, searchState = VideoMetadataSearchState()) }
+                ensureActive()
+                searchJob?.cancel()
+                _state.update {
+                    it.copy(
+                        manualMatchTarget = null,
+                        searchState = VideoMetadataSearchState(),
+                    )
+                }
                 showBanner(AppStrings.get(R.string.video_scrape_matched, merged.title), BannerTone.SUCCESS)
             } else {
                 _state.update { it.copy(searchState = it.searchState.copy(isApplying = false)) }
@@ -228,10 +390,14 @@ internal class VideoMetadataController(
     }
 
     fun clearAllCache() {
-        cancelScrape(); applyJob?.cancel()
+        cancelScrape()
+        applyJob?.cancel()
         scope.launch {
             cacheMutex.withLock {
-                withContext(Dispatchers.IO) { cacheStore.clearAll(); clearArtwork() }
+                withContext(Dispatchers.IO) {
+                    cacheStore.clearAll()
+                    clearArtwork()
+                }
                 _state.update { it.copy(metadataByKey = emptyMap()) }
             }
             showBanner(AppStrings.get(R.string.video_scrape_cache_cleared), BannerTone.SUCCESS)

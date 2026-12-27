@@ -1,14 +1,26 @@
 package com.origami.files.ui.theme
 
 import android.os.Build
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.graphics.*
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import com.materialkolor.PaletteStyle
 import com.materialkolor.material3.dynamicColorScheme
 import com.origami.files.data.AlbumPaletteExtractor
-import kotlin.math.*
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
 
 internal data class Lch(val l: Double, val c: Double, val h: Double)
 
@@ -16,10 +28,15 @@ private fun srgbToLinear(c: Double): Double =
     if (c <= 0.04045) c / 12.92 else ((c + 0.055) / 1.055).pow(2.4)
 
 private fun linearToSrgb(c: Double): Double =
-    c.coerceIn(0.0, 1.0).let { if (it <= 0.0031308) 12.92 * it else 1.055 * it.pow(1.0 / 2.4) - 0.055 }
+    c.coerceIn(0.0, 1.0).let {
+        if (it <= 0.0031308) 12.92 * it else 1.055 * it.pow(1.0 / 2.4) - 0.055
+    }
 
-private fun fLab(t: Double): Double = if (t > 0.008856) t.pow(1.0 / 3.0) else 7.787 * t + 16.0 / 116.0
-private fun fLabInv(t: Double): Double = (t * t * t).let { if (it > 0.008856) it else (t - 16.0 / 116.0) / 7.787 }
+private fun fLab(t: Double): Double =
+    if (t > 0.008856) t.pow(1.0 / 3.0) else 7.787 * t + 16.0 / 116.0
+
+private fun fLabInv(t: Double): Double =
+    (t * t * t).let { if (it > 0.008856) it else (t - 16.0 / 116.0) / 7.787 }
 
 internal fun argbToLch(argb: Int): Lch {
     val r = srgbToLinear(((argb shr 16) and 0xFF) / 255.0)
@@ -30,7 +47,11 @@ internal fun argbToLch(argb: Int): Lch {
     val fz = fLab((0.0193339 * r + 0.1191920 * g + 0.9503041 * b) / 1.08883)
     val a = 500.0 * (fx - fy)
     val bb = 200.0 * (fy - fz)
-    return Lch((116.0 * fy - 16.0).coerceIn(0.0, 100.0), hypot(a, bb), ((atan2(bb, a) * 180.0 / PI) + 360.0) % 360.0)
+    return Lch(
+        l = (116.0 * fy - 16.0).coerceIn(0.0, 100.0),
+        c = hypot(a, bb),
+        h = ((atan2(bb, a) * 180.0 / PI) + 360.0) % 360.0,
+    )
 }
 
 internal fun lchToColor(lch: Lch): Color {
@@ -50,21 +71,34 @@ internal fun lchToColor(lch: Lch): Color {
 }
 
 internal fun toneOf(color: Color): Double = argbToLch(color.toArgb()).l
+
 internal fun hueOf(color: Color): Double = argbToLch(color.toArgb()).h
 
 internal fun Color.shiftTone(delta: Double): Color =
     argbToLch(toArgb()).let { lchToColor(it.copy(l = (it.l + delta).coerceIn(0.0, 100.0))) }
 
 internal fun toneColorOf(argb: Int, tone: Double, maxChroma: Double = Double.MAX_VALUE): Color =
-    argbToLch(argb).let { lchToColor(it.copy(l = tone.coerceIn(0.0, 100.0), c = min(it.c, maxChroma))) }
+    argbToLch(argb).let {
+        lchToColor(it.copy(l = tone.coerceIn(0.0, 100.0), c = min(it.c, maxChroma)))
+    }
 
-fun buildAppColorScheme(seedColor: Color, isDark: Boolean, style: ColorStyle, pureBlack: Boolean = false): ColorScheme {
+fun buildAppColorScheme(
+    seedColor: Color,
+    isDark: Boolean,
+    style: ColorStyle,
+    pureBlack: Boolean = false,
+): ColorScheme {
     val paletteStyle = when (style) {
         ColorStyle.VIVID, ColorStyle.TINTED -> PaletteStyle.Content
         ColorStyle.SOFT -> PaletteStyle.TonalSpot
         ColorStyle.MONOCHROME -> PaletteStyle.Monochrome
     }
-    val base = dynamicColorScheme(seedColor = seedColor, isDark = isDark, isAmoled = false, style = paletteStyle)
+    val base = dynamicColorScheme(
+        seedColor = seedColor,
+        isDark = isDark,
+        isAmoled = false,
+        style = paletteStyle,
+    )
     val seedLch = argbToLch(seedColor.toArgb())
     val tintChroma = if (style == ColorStyle.TINTED) min(seedLch.c / 6.0, 10.0) else null
     val paperChroma = if (isDark) 3.0 else 1.5
@@ -73,34 +107,71 @@ fun buildAppColorScheme(seedColor: Color, isDark: Boolean, style: ColorStyle, pu
     fun neutral(color: Color, maxChroma: Double, darkTone: Double? = null): Color {
         val cur = argbToLch(color.toArgb())
         val tc = if (monoZero) 0.0 else tintChroma ?: min(cur.c, maxChroma)
-        return lchToColor(Lch(if (isDark && darkTone != null) darkTone else cur.l, tc, if (tintChroma != null) seedLch.h else cur.h))
+        return lchToColor(
+            Lch(
+                l = if (isDark && darkTone != null) darkTone else cur.l,
+                c = tc,
+                h = if (tintChroma != null) seedLch.h else cur.h,
+            ),
+        )
     }
 
     val (adjustedPrimary, adjustedOnPrimary) = if (style == ColorStyle.VIVID || style == ColorStyle.TINTED) {
-        val targetTone = if (isDark) (seedLch.l + 3.0).coerceIn(50.0, 75.0) else seedLch.l.coerceIn(35.0, 60.0)
-        val primary = if (abs(targetTone - seedLch.l) < 0.5) seedColor else lchToColor(seedLch.copy(l = targetTone))
+        val targetTone = if (isDark) {
+            (seedLch.l + 3.0).coerceIn(50.0, 75.0)
+        } else {
+            seedLch.l.coerceIn(35.0, 60.0)
+        }
+        val primary = if (abs(targetTone - seedLch.l) < 0.5) {
+            seedColor
+        } else {
+            lchToColor(seedLch.copy(l = targetTone))
+        }
         val argb = primary.toArgb()
         val dark = lchToColor(seedLch.copy(l = 10.0))
-        val onPrimary = if (AlbumPaletteExtractor.contrastRatio(0xFFFFFFFF.toInt(), argb) >=
+        val onPrimary = if (
+            AlbumPaletteExtractor.contrastRatio(0xFFFFFFFF.toInt(), argb) >=
             AlbumPaletteExtractor.contrastRatio(dark.toArgb(), argb)
-        ) Color.White else dark
+        ) {
+            Color.White
+        } else {
+            dark
+        }
         primary to onPrimary
-    } else base.primary to base.onPrimary
+    } else {
+        base.primary to base.onPrimary
+    }
 
     val containerChroma = if (monoZero) 0.0 else 48.0
     val tuned = base.copy(
         primary = adjustedPrimary,
         onPrimary = adjustedOnPrimary,
-        primaryContainer = toneColorOf(base.primaryContainer.toArgb(), if (isDark) 30.0 else 90.0, containerChroma),
-        onPrimaryContainer = toneColorOf(base.onPrimaryContainer.toArgb(), if (isDark) 90.0 else 30.0, containerChroma),
-        onSurface = if (isDark) toneColorOf(base.onSurface.toArgb(), 97.0, if (monoZero) 0.0 else 3.0) else base.onSurface,
+        primaryContainer = toneColorOf(
+            argb = base.primaryContainer.toArgb(),
+            tone = if (isDark) 30.0 else 90.0,
+            maxChroma = containerChroma,
+        ),
+        onPrimaryContainer = toneColorOf(
+            argb = base.onPrimaryContainer.toArgb(),
+            tone = if (isDark) 90.0 else 30.0,
+            maxChroma = containerChroma,
+        ),
+        onSurface = if (isDark) {
+            toneColorOf(
+                argb = base.onSurface.toArgb(),
+                tone = 97.0,
+                maxChroma = if (monoZero) 0.0 else 3.0,
+            )
+        } else {
+            base.onSurface
+        },
         surface = neutral(base.surface, paperChroma),
         surfaceBright = neutral(base.surfaceBright, paperChroma),
         surfaceContainerLowest = neutral(base.surfaceContainerLowest, 3.0),
         surfaceContainerLow = neutral(base.surfaceContainerLow, 3.0),
-        surfaceContainer = neutral(base.surfaceContainer, 3.0, 15.0),
-        surfaceContainerHigh = neutral(base.surfaceContainerHigh, 3.0, 21.0),
-        surfaceContainerHighest = neutral(base.surfaceContainerHighest, 3.0, 27.0),
+        surfaceContainer = neutral(base.surfaceContainer, 3.0, darkTone = 15.0),
+        surfaceContainerHigh = neutral(base.surfaceContainerHigh, 3.0, darkTone = 21.0),
+        surfaceContainerHighest = neutral(base.surfaceContainerHighest, 3.0, darkTone = 27.0),
         outlineVariant = neutral(base.outlineVariant, 4.0),
     )
     return if (pureBlack && isDark) tuned.toPureBlack() else tuned
@@ -109,7 +180,8 @@ fun buildAppColorScheme(seedColor: Color, isDark: Boolean, style: ColorStyle, pu
 fun ColorScheme.toPureBlack(): ColorScheme {
     val shift = toneOf(surface)
     return copy(
-        surface = Color.Black, surfaceContainerLowest = Color.Black,
+        surface = Color.Black,
+        surfaceContainerLowest = Color.Black,
         surfaceContainerLow = surfaceContainerLow.shiftTone(-shift),
         surfaceContainer = surfaceContainer.shiftTone(-shift),
         surfaceContainerHigh = surfaceContainerHigh.shiftTone(-shift),
@@ -140,7 +212,9 @@ fun resolveSeedColor(settings: ThemeSettings, isDark: Boolean): Color {
     return remember(isDark) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             (if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)).primary
-        } else DefaultBrandSeedColor
+        } else {
+            DefaultBrandSeedColor
+        }
     }
 }
 
@@ -148,6 +222,11 @@ fun resolveSeedColor(settings: ThemeSettings, isDark: Boolean): Color {
 fun rememberAppColorScheme(settings: ThemeSettings, isDark: Boolean): ColorScheme {
     val seed = resolveSeedColor(settings, isDark)
     return remember(seed, isDark, settings.colorStyle, settings.pureBlack) {
-        buildAppColorScheme(seedColor = seed, isDark = isDark, style = settings.colorStyle, pureBlack = settings.pureBlack)
+        buildAppColorScheme(
+            seedColor = seed,
+            isDark = isDark,
+            style = settings.colorStyle,
+            pureBlack = settings.pureBlack,
+        )
     }
 }

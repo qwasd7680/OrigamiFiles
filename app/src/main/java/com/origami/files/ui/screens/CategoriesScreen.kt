@@ -1,89 +1,267 @@
 package com.origami.files.ui.screens
 
-import androidx.compose.animation.*
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
-import androidx.compose.material.icons.rounded.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.origami.files.R
 import com.origami.files.data.FileItem
 import com.origami.files.data.SortField
-import com.origami.files.ui.components.*
-import com.origami.files.ui.theme.*
+import com.origami.files.ui.components.EmptyStateView
+import com.origami.files.ui.components.FileGridCell
+import com.origami.files.ui.components.FileRow
+import com.origami.files.ui.components.GlassCircleButton
+import com.origami.files.ui.components.LazyGroupedRowContainer
+import com.origami.files.ui.components.OrigamiSearchField
+import com.origami.files.ui.components.PageLoadingView
+import com.origami.files.ui.components.PillChip
+import com.origami.files.ui.theme.AppDurations
+import com.origami.files.ui.theme.AppShapes
+import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppSprings
+import com.origami.files.ui.theme.AppText
+import com.origami.files.ui.theme.AppTheme
+import com.origami.files.ui.theme.FileCategory
+import com.origami.files.ui.theme.SurfaceLevel
+import com.origami.files.ui.theme.currentSurfaceColor
 
 @Composable
 fun CategoriesScreen(
-    selectedCategory: FileCategory?, searchQuery: String, files: List<FileItem>, isLoading: Boolean,
-    gridView: Boolean, sortField: SortField, sortAscending: Boolean,
-    onSelectCategory: (FileCategory?) -> Unit, onSearchQueryChange: (String) -> Unit,
-    onToggleGridView: () -> Unit, onSetSort: (SortField, Boolean) -> Unit,
-    onOpenItem: (FileItem, List<FileItem>) -> Unit, onShowDetails: (FileItem) -> Unit,
-    bottomPadding: PaddingValues, listState: LazyListState = rememberLazyListState(), modifier: Modifier = Modifier,
+    selectedCategory: FileCategory?,
+    searchQuery: String,
+    files: List<FileItem>,
+    isLoading: Boolean,
+    gridView: Boolean,
+    sortField: SortField,
+    sortAscending: Boolean,
+    onSelectCategory: (FileCategory?) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onToggleGridView: () -> Unit,
+    onSetSort: (SortField, Boolean) -> Unit,
+    onOpenItem: (FileItem, List<FileItem>) -> Unit,
+    onShowDetails: (FileItem) -> Unit,
+    bottomPadding: PaddingValues,
+    listState: LazyListState = rememberLazyListState(),
+    modifier: Modifier = Modifier,
 ) {
     val spacing = AppTheme.spacing
     val scheme = AppTheme.colorScheme
     val margin = spacing.listInsets.margin
     var showSortMenu by remember { mutableStateOf(false) }
 
-    Column(modifier.fillMaxSize().background(currentSurfaceColor(SurfaceLevel.PAGE)).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = margin, vertical = AppSpace.space12), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-            Column(Modifier.weight(1f)) {
-                Text(selectedCategory?.displayName ?: stringResource(R.string.nav_categories), style = AppText.LARGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily), color = scheme.onSurface)
-                Text(stringResource(R.string.cat_summary_line, files.size, sortField.label, stringResource(if (sortAscending) R.string.common_ascending else R.string.common_descending)), style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily), color = scheme.onSurfaceVariant)
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(currentSurfaceColor(SurfaceLevel.PAGE))
+            .statusBarsPadding(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = margin, vertical = AppSpace.space12),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = selectedCategory?.displayName ?: stringResource(R.string.nav_categories),
+                    style = AppText.LARGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    color = scheme.onSurface,
+                )
+                val sortDirLabel = stringResource(
+                    if (sortAscending) R.string.common_ascending else R.string.common_descending,
+                )
+                Text(
+                    text = stringResource(R.string.cat_summary_line, files.size, sortField.label, sortDirLabel),
+                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                    color = scheme.onSurfaceVariant,
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
-                GlassCircleButton(if (gridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView, stringResource(R.string.common_switch_view), onToggleGridView)
+                GlassCircleButton(
+                    icon = if (gridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                    contentDescription = stringResource(R.string.common_switch_view),
+                    onClick = onToggleGridView,
+                )
                 Box {
-                    GlassCircleButton(Icons.AutoMirrored.Rounded.Sort, stringResource(R.string.common_sort), onClick = { showSortMenu = true })
-                    DropdownMenu(showSortMenu, { showSortMenu = false }, shape = AppShapes.Xl) {
+                    GlassCircleButton(
+                        icon = Icons.AutoMirrored.Rounded.Sort,
+                        contentDescription = stringResource(R.string.common_sort),
+                        onClick = { showSortMenu = true },
+                    )
+                    DropdownMenu(
+                        expanded = showSortMenu,
+                        onDismissRequest = { showSortMenu = false },
+                        shape = AppShapes.Xl,
+                    ) {
                         SortField.entries.forEach { field ->
                             val sel = sortField == field
+                            val dirLabel = stringResource(
+                                if (sortAscending) R.string.common_ascending else R.string.common_descending,
+                            )
+                            val itemText = if (sel) {
+                                stringResource(R.string.browser_sort_dir, field.label, dirLabel)
+                            } else {
+                                field.label
+                            }
                             DropdownMenuItem(
-                                text = { Text(if (sel) stringResource(R.string.browser_sort_dir, field.label, stringResource(if (sortAscending) R.string.common_ascending else R.string.common_descending)) else field.label) },
-                                leadingIcon = { if (sel) Icon(Icons.Rounded.Check, null) },
-                                onClick = { onSetSort(field, if (sel) !sortAscending else true); showSortMenu = false },
+                                text = { Text(itemText) },
+                                leadingIcon = { if (sel) Icon(Icons.Rounded.Check, contentDescription = null) },
+                                onClick = {
+                                    onSetSort(field, if (sel) !sortAscending else true)
+                                    showSortMenu = false
+                                },
                             )
                         }
                     }
                 }
             }
         }
-        OrigamiSearchField(searchQuery, onSearchQueryChange, stringResource(R.string.cat_search_placeholder), Modifier.padding(horizontal = margin))
+        OrigamiSearchField(
+            query = searchQuery,
+            onQueryChange = onSearchQueryChange,
+            placeholder = stringResource(R.string.cat_search_placeholder),
+            modifier = Modifier.padding(horizontal = margin),
+        )
         Spacer(Modifier.height(AppSpace.space10))
-        LazyRow(contentPadding = PaddingValues(horizontal = margin), horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
-            item(key = "all") { PillChip(stringResource(R.string.common_all), selectedCategory == null, { onSelectCategory(null) }) }
-            items(FileCategory.browseCategories, key = { it.name }) { cat -> PillChip(cat.displayName, selectedCategory == cat, { onSelectCategory(cat) }) }
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = margin),
+            horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+        ) {
+            item(key = "all") {
+                PillChip(
+                    label = stringResource(R.string.common_all),
+                    selected = selectedCategory == null,
+                    onClick = { onSelectCategory(null) },
+                )
+            }
+            items(FileCategory.browseCategories, key = { it.name }) { cat ->
+                PillChip(
+                    label = cat.displayName,
+                    selected = selectedCategory == cat,
+                    onClick = { onSelectCategory(cat) },
+                )
+            }
         }
         Spacer(Modifier.height(AppSpace.space8))
         when {
             isLoading -> PageLoadingView(Modifier.fillMaxSize())
-            files.isEmpty() -> EmptyStateView(selectedCategory?.icon ?: Icons.Rounded.FolderOpen, stringResource(R.string.cat_empty_title), stringResource(if (searchQuery.isNotBlank()) R.string.cat_empty_desc_search else R.string.cat_empty_desc_none))
-            else -> AnimatedContent(gridView, transitionSpec = { (fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)) + scaleIn(tween(AppDurations.OVERLAY_ENTER_MS), initialScale = 0.97f)) togetherWith fadeOut(tween(AppDurations.ICON_EXIT_MS)) }, label = "categoriesLayout") { isGrid ->
+            files.isEmpty() -> EmptyStateView(
+                icon = selectedCategory?.icon ?: Icons.Rounded.FolderOpen,
+                title = stringResource(R.string.cat_empty_title),
+                description = stringResource(
+                    if (searchQuery.isNotBlank()) R.string.cat_empty_desc_search else R.string.cat_empty_desc_none,
+                ),
+            )
+            else -> AnimatedContent(
+                targetState = gridView,
+                transitionSpec = {
+                    val enter = fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)) +
+                        scaleIn(tween(AppDurations.OVERLAY_ENTER_MS), initialScale = 0.97f)
+                    enter togetherWith fadeOut(tween(AppDurations.ICON_EXIT_MS))
+                },
+                label = "categoriesLayout",
+            ) { isGrid ->
                 if (isGrid) {
                     val cols = (spacing.screenWidth / spacing.gridMinCellWidth).toInt().coerceAtLeast(3)
                     LazyVerticalGrid(
-                        GridCells.Fixed(cols),
-                        contentPadding = PaddingValues(start = margin, end = margin, top = AppSpace.space4, bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance),
-                        verticalArrangement = Arrangement.spacedBy(AppSpace.space8), horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                        columns = GridCells.Fixed(cols),
+                        contentPadding = PaddingValues(
+                            start = margin,
+                            end = margin,
+                            top = AppSpace.space4,
+                            bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance,
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                     ) {
                         items(files, key = { it.path }) { item ->
-                            FileGridCell(item, false, false, onClick = { onOpenItem(item, files) }, onLongClick = { onShowDetails(item) }, modifier = Modifier.animateItem(tween(AppDurations.MID_MS), AppSprings.sortableMove(), tween(AppDurations.SHORT_MS)))
+                            FileGridCell(
+                                item = item,
+                                selectionMode = false,
+                                selected = false,
+                                onClick = { onOpenItem(item, files) },
+                                onLongClick = { onShowDetails(item) },
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = tween(AppDurations.MID_MS),
+                                    placementSpec = AppSprings.sortableMove(),
+                                    fadeOutSpec = tween(AppDurations.SHORT_MS),
+                                ),
+                            )
                         }
                     }
                 } else {
-                    LazyColumn(state = listState, contentPadding = PaddingValues(top = AppSpace.space4, bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance)) {
-                        itemsIndexed(files, key = { _, it -> it.path }, contentType = { _, _ -> "file" }) { idx, item ->
-                            LazyGroupedRowContainer(idx, files.size, Modifier.animateItem(tween(AppDurations.MID_MS), AppSprings.sortableMove(), tween(AppDurations.SHORT_MS)), spacing.fileRowDividerInset) {
-                                FileRow(item, false, false, onClick = { onOpenItem(item, files) }, onLongClick = { onShowDetails(item) }, onMoreClick = { onShowDetails(item) })
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(
+                            top = AppSpace.space4,
+                            bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance,
+                        ),
+                    ) {
+                        itemsIndexed(
+                            items = files,
+                            key = { _, it -> it.path },
+                            contentType = { _, _ -> "file" },
+                        ) { idx, item ->
+                            LazyGroupedRowContainer(
+                                index = idx,
+                                count = files.size,
+                                modifier = Modifier.animateItem(
+                                    fadeInSpec = tween(AppDurations.MID_MS),
+                                    placementSpec = AppSprings.sortableMove(),
+                                    fadeOutSpec = tween(AppDurations.SHORT_MS),
+                                ),
+                                dividerStartInset = spacing.fileRowDividerInset,
+                            ) {
+                                FileRow(
+                                    item = item,
+                                    selectionMode = false,
+                                    selected = false,
+                                    onClick = { onOpenItem(item, files) },
+                                    onLongClick = { onShowDetails(item) },
+                                    onMoreClick = { onShowDetails(item) },
+                                )
                             }
                         }
                     }

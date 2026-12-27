@@ -1,11 +1,26 @@
 package com.origami.files.ui.screens
 
 import com.origami.files.R
-import com.origami.files.data.*
+import com.origami.files.data.BannerTone
+import com.origami.files.data.FileItem
+import com.origami.files.data.FileSorter
+import com.origami.files.data.PreferencesRepository
+import com.origami.files.data.StorageRepository
+import com.origami.files.data.StorageScanPruner
+import com.origami.files.data.matchingNames
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.FileCategory
-import kotlinx.coroutines.*
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal class CategoryController(
     private val scope: CoroutineScope,
@@ -24,8 +39,15 @@ internal class CategoryController(
     private var categoryLoadJob: Job? = null
     private var snapshot: List<FileItem>? = null
 
-    fun select(category: FileCategory?) { _selectedCategory.value = category; reload() }
-    fun reload() { snapshot = null; loadCategoryFiles() }
+    fun select(category: FileCategory?) {
+        _selectedCategory.value = category
+        reload()
+    }
+
+    fun reload() {
+        snapshot = null
+        loadCategoryFiles()
+    }
 
     suspend fun prune(deleted: Set<String>) {
         categoryLoadJob?.cancel()
@@ -55,9 +77,15 @@ internal class CategoryController(
                 if (debounce) delay(250)
                 val sorted = snapshot ?: run {
                     val raw = storageRepository.loadFilesByCategory(category)
-                    val p = preferencesRepository.currentSettings()
-                    withContext(Dispatchers.Default) { FileSorter.sort(raw, p.sortField, p.sortAscending, p.smartNumericSort).items }
-                        .also { snapshot = it }
+                    val prefs = preferencesRepository.currentSettings()
+                    withContext(Dispatchers.Default) {
+                        FileSorter.sort(
+                            items = raw,
+                            field = prefs.sortField,
+                            ascending = prefs.sortAscending,
+                            smartNumericSort = prefs.smartNumericSort,
+                        ).items
+                    }.also { snapshot = it }
                 }
                 _categoryFiles.value = withContext(Dispatchers.Default) { sorted.matchingNames(query) }
             } catch (e: CancellationException) {
