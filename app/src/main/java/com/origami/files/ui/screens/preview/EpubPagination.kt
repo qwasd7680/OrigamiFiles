@@ -14,6 +14,8 @@ import com.origami.files.data.EpubBlock
 import com.origami.files.data.EpubPosition
 
 internal sealed class EpubPage(val offset: Int) {
+    class Styled(offset: Int) : EpubPage(offset)
+
     class Text(
         offset: Int,
         val layout: StaticLayout,

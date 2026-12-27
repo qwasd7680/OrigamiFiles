@@ -10,9 +10,17 @@ import org.jsoup.select.NodeVisitor
 import java.io.DataInputStream
 import java.io.File
 import java.net.URLDecoder
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 
 internal data class EpubChapter(val path: String, val label: String?, val image: Boolean)
+
+internal sealed interface EpubContent {
+    class Styled(val path: String, val html: String, val fixed: Boolean) : EpubContent
+    class Plain(val blocks: List<EpubBlock>) : EpubContent
+}
+
+internal data class EpubResource(val mime: String, val bytes: ByteArray)
 
 private val headingTags = setOf("h1", "h2", "h3", "h4", "h5", "h6")
 
@@ -26,6 +34,7 @@ internal class EpubBook private constructor(
     private val file: File,
     val title: String,
     val chapters: List<EpubChapter>,
+    private val resources: Map<String, String>,
 ) {
     companion object {
         fun open(file: File): EpubBook = ZipFile(file).use { zip ->
@@ -48,15 +57,24 @@ internal class EpubBook private constructor(
                 EpubChapter(path, labels[path], type.startsWith("image/") && type != "image/svg+xml")
             }
             require(chapters.isNotEmpty())
-            EpubBook(file, title, chapters)
+            val resources = buildMap {
+                for (item in manifest.values) {
+                    val path = resolve(opf, item.attr("href")) ?: continue
+                    resourceMime(path, item.attr("media-type"))?.let { put(path, it) }
+                }
+            }
+            EpubBook(file, title, chapters, resources)
         }
     }
 
-    fun readChapter(index: Int): List<EpubBlock> {
+    fun readChapter(index: Int, useStyles: Boolean): EpubContent {
         val chapter = chapters[index]
-        if (chapter.image) return listOf(EpubBlock.Image(chapter.path, chapter.label.orEmpty()))
+        if (chapter.image) return EpubContent.Plain(listOf(EpubBlock.Image(chapter.path, chapter.label.orEmpty())))
         return ZipFile(file).use { zip ->
             val doc = zip.document(chapter.path, html = true)
+            if (useStyles && doc.needsBookLayout()) {
+                return@use doc.readerHtml(chapter.path)
+            }
             doc.select("script, style, iframe, object, [hidden], rt, rp").remove()
             val blocks = mutableListOf<EpubBlock>()
             val text = StringBuilder()
@@ -108,11 +126,23 @@ internal class EpubBook private constructor(
                 }
             })
             flush()
-            blocks
+            EpubContent.Plain(blocks)
         }
     }
 
     fun image(path: String): ByteArray = ZipFile(file).use { it.bytes(path, 16 * 1024 * 1024) }
+
+    // WebView has already resolved relative references and decoded the URL path once.
+    fun resource(path: String): EpubResource? {
+        if ('\\' in path || '\u0000' in path || path.split('/').any { it.isEmpty() || it == "." || it == ".." }) return null
+        val mime = resources[path] ?: resourceMime(path, "") ?: return null
+        val limit = if (mime == "text/css") 2 * 1024 * 1024 else 16 * 1024 * 1024
+        return ZipFile(file).use { zip ->
+            val entry = zip.getEntry(path) ?: return@use null
+            if (entry.size !in 1..limit.toLong()) return@use null
+            EpubResource(mime, zip.bytes(entry, limit))
+        }
+    }
 }
 
 private fun Document.tags(name: String) = getAllElements().filter {
@@ -153,8 +183,9 @@ private fun ZipFile.document(path: String, html: Boolean = false): Document {
     return Jsoup.parse(bytes(path, 4 * 1024 * 1024).inputStream(), null, "", parser.setMaxDepth(128))
 }
 
-private fun ZipFile.bytes(path: String, limit: Int): ByteArray {
-    val entry = requireNotNull(getEntry(path))
+private fun ZipFile.bytes(path: String, limit: Int): ByteArray = bytes(requireNotNull(getEntry(path)), limit)
+
+private fun ZipFile.bytes(entry: ZipEntry, limit: Int): ByteArray {
     require(entry.size in 1..limit.toLong())
     val result = ByteArray(entry.size.toInt())
     DataInputStream(getInputStream(entry)).use { it.readFully(result) }

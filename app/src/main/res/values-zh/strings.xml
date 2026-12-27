@@ -1386,6 +1386,8 @@
     <string name="epub_load_error">无法载入此书，请检查文件位置和连接。</string>
     <string name="epub_chapter_error">此章节没有可显示的内容。</string>
     <string name="epub_contents">目录</string>
+    <string name="epub_plain_mode">切换到简洁排版</string>
+    <string name="epub_book_mode">使用原书排版</string>
     <string name="epub_chapter">第 %1$d 章</string>
     <string name="epub_progress">第 %1$d/%2$d 章 · %3$d/%4$d 页</string>
     <string name="epub_start">开始自动翻页</string>

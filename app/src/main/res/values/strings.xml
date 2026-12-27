@@ -1388,6 +1388,8 @@
     <string name="epub_load_error">Could not load this book. Check the file location and connection.</string>
     <string name="epub_chapter_error">Cannot display this section.</string>
     <string name="epub_contents">Contents</string>
+    <string name="epub_plain_mode">Switch to simple layout</string>
+    <string name="epub_book_mode">Use publisher layout</string>
     <string name="epub_chapter">Chapter %1$d</string>
     <string name="epub_progress">Ch. %1$d/%2$d · p. %3$d/%4$d</string>
     <string name="epub_start">Start auto page turn</string>

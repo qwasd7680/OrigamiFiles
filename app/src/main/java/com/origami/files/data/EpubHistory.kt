@@ -13,6 +13,7 @@ internal data class EpubRecord(
     val page: Int,
     val pageCount: Int,
     val updatedAt: Long = System.currentTimeMillis(),
+    val useStyles: Boolean = true,
 )
 
 // Original paths include the connection ID for remote books and the container for ZIP entries.
@@ -37,6 +38,7 @@ internal class EpubHistory(private val prefs: SharedPreferences) {
             .put("title", record.title).put("chapter", record.position.chapter)
             .put("offset", record.position.offset).put("chapters", record.chapterCount)
             .put("page", record.page).put("pages", record.pageCount).put("time", record.updatedAt)
+            .put("useStyles", record.useStyles)
         val edit = prefs.edit()
         if (!prefs.contains(item.path)) {
             recent().drop(99).forEach { edit.remove(it.item.path) }
@@ -62,6 +64,7 @@ internal class EpubHistory(private val prefs: SharedPreferences) {
             EpubRecord(
                 item, json.getString("title"), EpubPosition(json.getInt("chapter"), json.getInt("offset")),
                 json.getInt("chapters"), json.getInt("page"), json.getInt("pages"), json.getLong("time"),
+                useStyles = json.optBoolean("useStyles", true),
             )
         }.getOrNull()
     }

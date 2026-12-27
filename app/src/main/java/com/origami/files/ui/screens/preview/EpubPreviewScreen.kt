@@ -17,6 +17,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -42,6 +43,7 @@ import androidx.lifecycle.compose.currentStateAsState
 import coil3.compose.SubcomposeAsyncImage
 import com.origami.files.R
 import com.origami.files.data.EpubBook
+import com.origami.files.data.EpubContent
 import com.origami.files.data.EpubHistory
 import com.origami.files.data.EpubPosition
 import com.origami.files.data.EpubRecord
@@ -61,6 +63,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.DateFormat
 import java.util.Date
+import kotlin.math.roundToInt
 
 private enum class ReaderMenu { CONTENTS, HISTORY, INTERVAL }
 
@@ -78,6 +81,7 @@ internal fun EpubPreviewScreen(
     var error by remember { mutableIntStateOf(0) }
     var position by remember { mutableStateOf(EpubPosition()) }
     var menu by remember { mutableStateOf<ReaderMenu?>(null) }
+    var useStyles by remember { mutableStateOf(true) }
     val dismiss = { menu = null }
 
     LaunchedEffect(Unit) {
@@ -88,7 +92,10 @@ internal fun EpubPreviewScreen(
             val (opened, saved) = withContext(Dispatchers.IO) {
                 EpubBook.open(File(file.path)) to history.get(item)
             }
-            if (saved != null && saved.position.chapter in opened.chapters.indices) position = saved.position
+            if (saved != null && saved.position.chapter in opened.chapters.indices) {
+                position = saved.position
+                useStyles = saved.useStyles
+            }
             book = opened
         } catch (e: CancellationException) {
             throw e
@@ -124,6 +131,15 @@ internal fun EpubPreviewScreen(
                             style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily))
                     }
                 }
+                IconToggleButton(
+                    checked = useStyles,
+                    enabled = opened != null,
+                    onCheckedChange = { useStyles = it },
+                ) {
+                    Icon(Icons.Rounded.Style, stringResource(
+                        if (useStyles) R.string.epub_plain_mode else R.string.epub_book_mode,
+                    ))
+                }
                 IconButton(onClick = { menu = ReaderMenu.HISTORY }) {
                     Icon(Icons.Rounded.History, stringResource(R.string.epub_history))
                 }
@@ -142,9 +158,9 @@ internal fun EpubPreviewScreen(
                 }
                 opened == null -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { LoadingIndicator() }
                 else -> ReaderPages(
-                    opened, position, menu, onMenu = { menu = it }, onMove = { position = it },
+                    opened, position, menu, useStyles, onMenu = { menu = it }, onMove = { position = it },
                     onRead = { anchor, page, count ->
-                        history.save(EpubRecord(item, title, anchor, opened.chapters.size, page, count))
+                        history.save(EpubRecord(item, title, anchor, opened.chapters.size, page, count, useStyles = useStyles))
                     },
                 )
             }
@@ -177,19 +193,43 @@ private fun ColumnScope.ReaderPages(
     book: EpubBook,
     position: EpubPosition,
     menu: ReaderMenu?,
+    useStyles: Boolean,
     onMenu: (ReaderMenu?) -> Unit,
     onMove: (EpubPosition) -> Unit,
     onRead: (EpubPosition, Int, Int) -> Unit,
 ) {
     var viewport by remember { mutableStateOf(IntSize.Zero) }
+    val context = LocalContext.current
     val font = with(LocalDensity.current) { 18.sp.toPx() }
+    val zoom = (LocalDensity.current.fontScale * 100).roundToInt()
     val color = AppTheme.colorScheme.onSurface.toArgb()
-    var layout by remember(position.chapter, viewport, font, color) { mutableStateOf<List<EpubPage>?>(null) }
-    LaunchedEffect(position.chapter, viewport, font, color) {
-        if (viewport.width <= 0 || viewport.height <= 0) return@LaunchedEffect
+    var failed by remember(position.chapter, useStyles) { mutableStateOf(false) }
+    val styled = useStyles && !failed
+    var content by remember(position.chapter, styled) { mutableStateOf<EpubContent?>(null) }
+    var script by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(position.chapter, styled) {
+        try {
+            val chapter = withContext(Dispatchers.IO) { book.readChapter(position.chapter, styled) }
+            if (chapter is EpubContent.Styled && script == null) {
+                script = withContext(Dispatchers.IO) {
+                    context.assets.open("epub-pagination.js").bufferedReader().use { it.readText() }
+                }
+            }
+            content = chapter
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            if (styled) failed = true else content = EpubContent.Plain(emptyList())
+        }
+    }
+    val plain = content as? EpubContent.Plain
+    var layout by remember(content, viewport, zoom, if (plain != null) color else null) {
+        mutableStateOf<List<EpubPage>?>(null)
+    }
+    LaunchedEffect(plain, viewport, font, color) {
+        if (plain == null || viewport.width <= 0 || viewport.height <= 0) return@LaunchedEffect
         layout = try {
-            val blocks = withContext(Dispatchers.IO) { book.readChapter(position.chapter) }
-            withContext(Dispatchers.Default) { paginate(blocks, viewport, font, color) }
+            withContext(Dispatchers.Default) { paginate(plain.blocks, viewport, font, color) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -228,8 +268,26 @@ private fun ColumnScope.ReaderPages(
     }
     Box(
         Modifier.weight(1f).fillMaxWidth().padding(horizontal = 6.dp, vertical = 16.dp)
-            .onSizeChanged { viewport = it }
-            .pointerInput(previous, next) {
+            .onSizeChanged { viewport = it },
+        contentAlignment = Alignment.Center,
+    ) {
+        (content as? EpubContent.Styled)?.let { chapter ->
+            key(chapter, viewport, zoom) {
+                EpubWebView(
+                    book, chapter, checkNotNull(script), if (page == null) null else index, zoom,
+                    onReady = { layout = it },
+                    onFailure = { failed = true },
+                )
+            }
+        }
+        when (page) {
+            null -> if (layout == null) LoadingIndicator() else Text(stringResource(R.string.epub_chapter_error))
+            is EpubPage.Text -> TextPage(page)
+            is EpubPage.Image -> key(page) { ImagePage(book, page) }
+            is EpubPage.Styled -> Unit
+        }
+        Box(
+            Modifier.matchParentSize().pointerInput(previous, next) {
                 var distance = 0f
                 detectHorizontalDragGestures(
                     onDragStart = { distance = 0f },
@@ -240,13 +298,7 @@ private fun ColumnScope.ReaderPages(
                     },
                 )
             },
-        contentAlignment = Alignment.Center,
-    ) {
-        when (page) {
-            null -> if (layout == null) LoadingIndicator() else Text(stringResource(R.string.epub_chapter_error))
-            is EpubPage.Text -> TextPage(page)
-            is EpubPage.Image -> key(page) { ImagePage(book, page) }
-        }
+        )
     }
     GlassSurface(shape = AppShapes.Full, preset = GlassPreset.PILL, useLiveBlur = false) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
