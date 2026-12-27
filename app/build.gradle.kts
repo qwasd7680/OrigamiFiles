@@ -54,7 +54,7 @@ android {
             }
         }
         applicationId = "com.origami.files"
-        minSdk = 26
+        minSdk = 28
         targetSdk = 36
         versionCode = 13
         versionName = "1.5.0"
@@ -107,6 +107,10 @@ android {
     }
 
     packaging {
+        dex {
+            useLegacyPackaging = true
+        }
+
         resources {
             excludes += listOf(
                 "/META-INF/{AL2.0,LGPL2.1}",

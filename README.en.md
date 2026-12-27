@@ -57,7 +57,7 @@ Turn on **Player Mode** in Settings to switch to **Origami Player**. Choose fold
 
 ## Installation and updates
 
-Requires **Android 8.0 or later**. The interface is available in English, Simplified Chinese, and Japanese. Download the APK from [GitHub Releases](https://github.com/qwasd7680/OrigamiFiles/releases/latest). Choose `arm64-v8a` for most phones or `universal` if unsure. You can enable automatic update checks on startup under **Settings → About**.
+Requires **Android 9 (API 28) or later**. The interface is available in English, Simplified Chinese, and Japanese. Download the APK from [GitHub Releases](https://github.com/qwasd7680/OrigamiFiles/releases/latest). Choose `arm64-v8a` for most phones or `universal` if unsure. You can enable automatic update checks on startup under **Settings → About**.
 
 ---
 

@@ -57,7 +57,7 @@
 
 ## 安装与更新
 
-支持 **Android 8.0 及以上**，提供简体中文、英语和日语界面。从 [GitHub Releases](https://github.com/qwasd7680/OrigamiFiles/releases/latest) 下载 APK，大多数手机可选 `arm64-v8a`，不确定时选 `universal`。可在「设置 → 关于」开启启动时自动检查更新。
+支持 **Android 9 (API 28) 及以上**，提供简体中文、英语和日语界面。从 [GitHub Releases](https://github.com/qwasd7680/OrigamiFiles/releases/latest) 下载 APK，大多数手机可选 `arm64-v8a`，不确定时选 `universal`。可在「设置 → 关于」开启启动时自动检查更新。
 
 ---
 
