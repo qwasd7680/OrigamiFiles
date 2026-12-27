@@ -3,10 +3,7 @@ package com.origami.files.data.apk
 import com.reandroid.apk.ApkModule
 import com.reandroid.archive.ByteInputSource
 import com.reandroid.arsc.chunk.PackageBlock
-import com.reandroid.arsc.chunk.xml.ResXmlAttribute
 import com.reandroid.arsc.chunk.xml.ResXmlDocument
-import com.reandroid.arsc.chunk.xml.ResXmlElement
-import com.reandroid.arsc.chunk.xml.ResXmlTextNode
 import com.reandroid.arsc.value.Entry
 import com.reandroid.arsc.value.ResConfig
 import com.reandroid.arsc.value.ValueType
@@ -243,8 +240,8 @@ object ApkXmlEditorEngine {
                         }
                     }
                 }
-                if (options.includeManifest && module.hasAndroidManifestBlock()) {
-                    module.androidManifestBlock?.let { m ->
+                if (options.includeManifest && module.hasAndroidManifest()) {
+                    module.androidManifest?.let { m ->
                         scanXmlDocument(
                             doc = m,
                             skipPkgAttr = true,
@@ -331,9 +328,9 @@ object ApkXmlEditorEngine {
                     }
                 }
             }
-            if (options.includeManifest && module.hasAndroidManifestBlock()) {
+            if (options.includeManifest && module.hasAndroidManifest()) {
                 currentCoroutineContext().ensureActive()
-                module.androidManifestBlock?.let { m ->
+                module.androidManifest?.let { m ->
                     var changed = false
                     scanXmlDocument(
                         doc = m,
@@ -421,7 +418,7 @@ object ApkXmlEditorEngine {
     ) {
         val attrIt = doc.recursiveAttributes()
         while (attrIt.hasNext()) {
-            val a = attrIt.next() as? ResXmlAttribute ?: continue
+            val a = attrIt.next() ?: continue
             if (a.valueType != ValueType.STRING) continue
             val name = a.name.orEmpty()
             val tag = a.parentElement?.name.orEmpty()
@@ -435,10 +432,10 @@ object ApkXmlEditorEngine {
         }
         val elemIt = doc.recursiveElements()
         while (elemIt.hasNext()) {
-            val el = elemIt.next() as? ResXmlElement ?: continue
+            val el = elemIt.next() ?: continue
             val textIt = el.texts
             while (textIt.hasNext()) {
-                val tn = textIt.next() as? ResXmlTextNode ?: continue
+                val tn = textIt.next() ?: continue
                 val before = tn.text?.takeIf(String::isNotBlank) ?: continue
                 val after = replacer(before)
                 if (after != before) {

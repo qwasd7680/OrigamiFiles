@@ -33,7 +33,6 @@ import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -60,6 +59,7 @@ import com.origami.files.data.FileFormatters
 import com.origami.files.data.ParsedLyrics
 import com.origami.files.media.AudioLoopMode
 import com.origami.files.ui.components.FileTypeBadge
+import com.origami.files.ui.components.OrigamiSlider
 import com.origami.files.ui.theme.AppCorner
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSpace
@@ -206,7 +206,7 @@ internal fun PlayerSeekAndDock(
         } else {
             0f
         }
-        Slider(
+        OrigamiSlider(
             value = fraction,
             onValueChange = onScrubChange,
             modifier = Modifier.fillMaxWidth(),

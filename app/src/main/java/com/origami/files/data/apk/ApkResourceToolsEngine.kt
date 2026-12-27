@@ -260,7 +260,7 @@ object ApkResourceToolsEngine {
         val toObf = ArrayList<ResFile>(resFiles.size)
         var skipped = 0
         for (rf in resFiles) {
-            val keep = rf.entryList.any { e ->
+            val keep = rf.any { e ->
                 e.typeName?.lowercase(Locale.ROOT) in options.keepTypes ||
                     options.keepNamePrefixes.any { p -> p.isNotBlank() && e.name.orEmpty().startsWith(p, true) }
             }
@@ -323,7 +323,7 @@ object ApkResourceToolsEngine {
             for (i in 1 until group.size) {
                 val dup = group[i]
                 if (dup.filePath == canon) continue
-                dup.entryList.forEach { it.setValueAsString(canon) }
+                dup.forEach { it.setValueAsString(canon) }
                 module.zipEntryMap.remove(dup.filePath)
                 mergedFiles++
                 changed = true

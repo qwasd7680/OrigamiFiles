@@ -23,8 +23,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.NetworkCheck
@@ -50,8 +53,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -67,6 +68,7 @@ import com.origami.files.ui.components.OrigamiBottomSheet
 import com.origami.files.ui.components.PillChip
 import com.origami.files.ui.components.PrismSwitchRow
 import com.origami.files.ui.components.StatusPill
+import com.origami.files.ui.components.rememberSyncedTextFieldState
 import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSizes
@@ -432,11 +434,8 @@ fun SmbConnectionSheet(
                                 placeholder = stringResource(R.string.remote_ph_pass),
                                 labelWidth = lw,
                                 stackVertically = stack,
-                                visualTransformation = if (passwordVisible) {
-                                    VisualTransformation.None
-                                } else {
-                                    PasswordVisualTransformation()
-                                },
+                                isPassword = true,
+                                passwordVisible = passwordVisible,
                                 trailing = {
                                     IconButton(
                                         onClick = { passwordVisible = !passwordVisible },
@@ -560,7 +559,8 @@ private fun FormInputRow(
     stackVertically: Boolean,
     errorText: String? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
+    isPassword: Boolean = false,
+    passwordVisible: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val scheme = AppTheme.colorScheme
@@ -570,6 +570,7 @@ private fun FormInputRow(
         stackVertically -> scheme.onSurfaceVariant
         else -> scheme.onSurface
     }
+    val fieldState = rememberSyncedTextFieldState(value = value, onValueChange = onValueChange)
     val field: @Composable RowScope.() -> Unit = {
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) {
@@ -581,16 +582,29 @@ private fun FormInputRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                textStyle = style,
-                cursorBrush = SolidColor(scheme.primary),
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                visualTransformation = visualTransformation,
-            )
+            if (isPassword) {
+                BasicSecureTextField(
+                    state = fieldState,
+                    modifier = Modifier.fillMaxWidth(),
+                    textStyle = style,
+                    cursorBrush = SolidColor(scheme.primary),
+                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                    textObfuscationMode = if (passwordVisible) {
+                        TextObfuscationMode.Visible
+                    } else {
+                        TextObfuscationMode.Hidden
+                    },
+                )
+            } else {
+                BasicTextField(
+                    state = fieldState,
+                    modifier = Modifier.fillMaxWidth(),
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    textStyle = style,
+                    cursorBrush = SolidColor(scheme.primary),
+                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                )
+            }
         }
         trailing?.let {
             Spacer(Modifier.width(AppSpace.space4))

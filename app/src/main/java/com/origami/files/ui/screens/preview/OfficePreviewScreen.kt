@@ -57,7 +57,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -112,6 +111,7 @@ import com.origami.files.data.office.SpreadsheetLayout
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.components.EmptyStateView
 import com.origami.files.ui.components.FloatingZoomPill
+import com.origami.files.ui.components.OrigamiSlider
 import com.origami.files.ui.components.GlassCircleButton
 import com.origami.files.ui.components.GlassPreset
 import com.origami.files.ui.components.GlassSurface
@@ -695,7 +695,7 @@ private fun PresentationContent(doc: ParsedDocument.Presentation, showNotes: Boo
             ) { page ->
                 var scale by remember(page) { mutableFloatStateOf(1f) }
                 var offset by remember(page) { mutableStateOf(Offset.Zero) }
-                val ts = rememberTransformableState { z, pan, _ ->
+                val ts = rememberTransformableState { _, z, pan, _ ->
                     val next = (scale * z).coerceIn(1f, 3.5f)
                     scale = next
                     offset = if (next > 1.02f) offset + pan else Offset.Zero
@@ -784,7 +784,7 @@ private fun PresentationContent(doc: ParsedDocument.Presentation, showNotes: Boo
                     )
                 }
                 if (doc.slides.size > 1) {
-                    Slider(
+                    OrigamiSlider(
                         value = pager.currentPage.toFloat(),
                         onValueChange = {
                             scope.launch { pager.scrollToPage(it.roundToInt().coerceIn(0, doc.slides.lastIndex)) }

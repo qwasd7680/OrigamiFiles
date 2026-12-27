@@ -9,8 +9,8 @@ import java.io.File
  */
 internal object ApkTransformPipeline {
     fun readMinSdkFromModule(module: ApkModule): Int = runCatching {
-        if (module.hasAndroidManifestBlock()) {
-            module.androidManifestBlock?.minSdkVersion?.takeIf { it > 0 }
+        if (module.hasAndroidManifest()) {
+            module.androidManifest?.minSdkVersion?.takeIf { it > 0 }
         } else {
             null
         }

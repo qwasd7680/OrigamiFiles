@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -34,6 +35,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,8 +50,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.origami.files.R
@@ -59,6 +59,7 @@ import com.origami.files.data.apk.CreateKeystoreRequest
 import com.origami.files.data.apk.ImportKeystoreRequest
 import com.origami.files.ui.components.ConfirmDeleteDialog
 import com.origami.files.ui.components.OrigamiBottomSheet
+import com.origami.files.ui.components.rememberSyncedTextFieldState
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppSpace
@@ -487,14 +488,25 @@ private fun KeystoreField(
     labelRes: Int,
     modifier: Modifier = Modifier.fillMaxWidth(),
     password: Boolean = false,
-) = OutlinedTextField(
-    value = value,
-    onValueChange = onValueChange,
-    label = { Text(stringResource(labelRes)) },
-    singleLine = true,
-    visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-    modifier = modifier,
-)
+) {
+    if (password) {
+        val state = rememberSyncedTextFieldState(value = value, onValueChange = onValueChange)
+        OutlinedSecureTextField(
+            state = state,
+            label = { Text(stringResource(labelRes)) },
+            textObfuscationMode = TextObfuscationMode.Hidden,
+            modifier = modifier,
+        )
+    } else {
+        OutlinedTextField(
+            value = value,
+            onValueChange = onValueChange,
+            label = { Text(stringResource(labelRes)) },
+            singleLine = true,
+            modifier = modifier,
+        )
+    }
+}
 
 private fun queryDisplayName(context: Context, uri: Uri): String? = runCatching {
     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {

@@ -22,8 +22,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -50,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -68,8 +69,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.BitmapImage
@@ -92,6 +91,7 @@ import com.origami.files.ui.components.OrigamiSearchField
 import com.origami.files.ui.components.PillChip
 import com.origami.files.ui.components.PrismSwitchRow
 import com.origami.files.ui.components.TagBadge
+import com.origami.files.ui.components.rememberSyncedTextFieldState
 import com.origami.files.ui.theme.AppAccents
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSizes
@@ -649,20 +649,23 @@ internal fun VideoScrapeSettingsSheet(
                         color = scheme.onSurface,
                     )
                 }
-                OutlinedTextField(
-                    value = tmdbKey,
-                    onValueChange = {
-                        tmdbKey = it
-                        testResult = null
-                    },
+                val keyState = rememberSyncedTextFieldState(value = tmdbKey) {
+                    tmdbKey = it
+                    testResult = null
+                }
+                OutlinedSecureTextField(
+                    state = keyState,
                     label = { Text(stringResource(R.string.video_scrape_tmdb_key_label)) },
                     supportingText = { Text(stringResource(R.string.video_scrape_tmdb_key_hint)) },
-                    singleLine = true,
                     shape = AppShapes.Md,
                     modifier = Modifier.fillMaxWidth(),
-                    visualTransformation = if (showKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    textObfuscationMode = if (showKey) {
+                        TextObfuscationMode.Visible
+                    } else {
+                        TextObfuscationMode.Hidden
+                    },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { onSaveConfig(draft()) }),
+                    onKeyboardAction = { onSaveConfig(draft()) },
                     trailingIcon = {
                         Row {
                             IconButton(onClick = { showKey = !showKey }) {

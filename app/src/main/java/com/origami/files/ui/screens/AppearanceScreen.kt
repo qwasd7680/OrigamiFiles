@@ -31,7 +31,6 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -50,6 +49,7 @@ import com.origami.files.ui.components.InfoSectionHeader
 import com.origami.files.ui.components.ListRowDivider
 import com.origami.files.ui.components.MiniScreen
 import com.origami.files.ui.components.MiniSplitScreen
+import com.origami.files.ui.components.OrigamiSlider
 import com.origami.files.ui.components.PillChip
 import com.origami.files.ui.components.PreviewChoice
 import com.origami.files.ui.components.PreviewChoiceGroup
@@ -532,7 +532,7 @@ fun AppearanceScreen(
                             )
                         }
                         Spacer(Modifier.height(AppSpace.space8))
-                        Slider(
+                        OrigamiSlider(
                             value = settings.textScale,
                             onValueChange = { s -> onUpdateTheme { it.copy(textScale = s) } },
                             valueRange = 0.8f..1.4f,

@@ -32,7 +32,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -63,6 +62,7 @@ import com.origami.files.data.FileItem
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.components.EmptyStateView
 import com.origami.files.ui.components.GlassCircleButton
+import com.origami.files.ui.components.OrigamiSlider
 import com.origami.files.ui.components.GlassPreset
 import com.origami.files.ui.components.GlassSurface
 import com.origami.files.ui.theme.AppShapes
@@ -93,7 +93,7 @@ fun PdfPreviewScreen(
     var scale by remember(pageIndex) { mutableFloatStateOf(1f) }
     var offset by remember(pageIndex) { mutableStateOf(Offset.Zero) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
-    val transformState = rememberTransformableState { zoomChange, panChange, _ ->
+    val transformState = rememberTransformableState { _, zoomChange, panChange, _ ->
         val next = (scale * zoomChange).coerceIn(1f, 4f)
         scale = next
         pageBitmap?.let { bmp ->
@@ -307,7 +307,7 @@ fun PdfPreviewScreen(
                             contentDescription = stringResource(R.string.office_prev_page),
                         )
                     }
-                    Slider(
+                    OrigamiSlider(
                         value = pageIndex.toFloat(),
                         onValueChange = { pageIndex = it.roundToInt().coerceIn(0, pageCount - 1) },
                         modifier = Modifier.weight(1f),

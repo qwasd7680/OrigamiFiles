@@ -727,7 +727,7 @@ class StorageRepository(private val context: Context) {
                 tag(ExifInterface.TAG_MODEL, R.string.exif_model)
                 tag(ExifInterface.TAG_F_NUMBER, R.string.exif_aperture) { "f/$it" }
                 tag(ExifInterface.TAG_EXPOSURE_TIME, R.string.exif_exposure) { "${it}s" }
-                exif.getAttribute(ExifInterface.TAG_ISO_SPEED_RATINGS)?.let { add("ISO" to it) }
+                exif.getAttribute(ExifInterface.TAG_PHOTOGRAPHIC_SENSITIVITY)?.let { add("ISO" to it) }
                 tag(ExifInterface.TAG_FOCAL_LENGTH, R.string.exif_focal_length)
                 tag(ExifInterface.TAG_DATETIME_ORIGINAL, R.string.exif_date_taken)
             }

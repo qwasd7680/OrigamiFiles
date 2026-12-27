@@ -1,6 +1,7 @@
 package com.origami.files.data.apk
 
 import com.android.apksig.ApkSigner
+import com.android.apksig.KeyConfig
 import com.reandroid.apk.ApkModule
 import com.reandroid.archive.ArchiveFile
 import com.reandroid.archive.InputSource
@@ -258,7 +259,11 @@ object ApkSigningAndOptimizeEngine {
         options: ApkSignOptions,
         minSdkVersion: Int? = null,
     ) {
-        val cfg = ApkSigner.SignerConfig.Builder("CERT", signingKey.privateKey, signingKey.certificates).build()
+        val cfg = ApkSigner.SignerConfig.Builder(
+            "CERT",
+            KeyConfig.Jca(signingKey.privateKey),
+            signingKey.certificates,
+        ).build()
         val b = ApkSigner.Builder(listOf(cfg))
             .setInputApk(inputApk)
             .setOutputApk(outputApk)
