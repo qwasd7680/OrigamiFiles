@@ -1,32 +1,14 @@
 package com.origami.files.ui.screens
 
+import android.os.Environment
 import com.origami.files.R
-import com.origami.files.i18n.AppStrings
-import com.origami.files.data.ApkMetadata
-import com.origami.files.data.AudioLibrary
-import com.origami.files.data.BannerTone
-import com.origami.files.data.FileItem
-import com.origami.files.data.RemoteFiles
-import com.origami.files.data.RootModuleInspector
-import com.origami.files.data.RootRepository
-import com.origami.files.data.SmbConnectionConfig
-import com.origami.files.data.StorageRepository
-import com.origami.files.data.RootModuleInfo
-import com.origami.files.data.VideoLibrary
-import com.origami.files.data.PreferencesRepository
+import com.origami.files.data.*
 import com.origami.files.data.office.OfficeFormats
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.FileCategory
 import java.io.File
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
 
 sealed interface PreviewRequest {
     data class Image(val items: List<FileItem>, val initialIndex: Int) : PreviewRequest
@@ -36,14 +18,8 @@ sealed interface PreviewRequest {
     data class Office(val item: FileItem, val remoteLoader: (suspend () -> Result<FileItem>)? = null) : PreviewRequest
     data class TextCode(val item: FileItem, val forcePreview: Boolean = false) : PreviewRequest
     data class Apk(val item: FileItem, val metadata: ApkMetadata?) : PreviewRequest
-    data class ApkAnalysis(
-        val item: FileItem,
-        val loader: suspend () -> Result<Pair<FileItem, com.origami.files.data.ApkAnalysisReport>>,
-    ) : PreviewRequest
-    data class ApkToolkit(
-        val item: FileItem,
-        val loader: suspend () -> Result<Pair<FileItem, File>>,
-    ) : PreviewRequest
+    data class ApkAnalysis(val item: FileItem, val loader: suspend () -> Result<Pair<FileItem, ApkAnalysisReport>>) : PreviewRequest
+    data class ApkToolkit(val item: FileItem, val loader: suspend () -> Result<Pair<FileItem, File>>) : PreviewRequest
     data class RootModule(val item: FileItem, val info: RootModuleInfo) : PreviewRequest
 }
 
@@ -65,76 +41,58 @@ internal class PreviewController(
 ) {
     private val _activePreview = MutableStateFlow<PreviewRequest?>(null)
     val activePreview: StateFlow<PreviewRequest?> = _activePreview.asStateFlow()
-
     private var generation = 0L
     private var previewJob: Job? = null
 
-    fun invalidatePending() {
-        generation++
-        previewJob?.cancel()
+    fun invalidatePending() { generation++; previewJob?.cancel() }
+    fun closePreview() { invalidatePending(); _activePreview.value = null }
+    fun openZipDirect(item: FileItem) { closePreview(); openZipArchive(item.path, "") }
+
+    private fun setPreview(request: PreviewRequest) { closeInsight(); _activePreview.value = request }
+    private fun openExternalOrWarn(path: String, msgRes: Int = R.string.banner_no_app_open) {
+        if (!storageRepository.openWithExternalApp(path)) showBanner(AppStrings.get(msgRes), BannerTone.WARNING)
     }
 
-    /**
-     * Force-opens any file in the built-in text viewer/editor (zero TransferManager task).
-     */
+    private fun openStagedFile(item: FileItem, file: File, forceExternal: Boolean, fromRemote: Boolean) {
+        if (forceExternal) { openExternalOrWarn(file.absolutePath); return }
+        val local = item.copy(path = file.absolutePath, isRemoteSmb = if (fromRemote) false else item.isRemoteSmb, remoteProtocol = if (fromRemote) null else item.remoteProtocol, isRootProtected = if (!fromRemote) false else item.isRootProtected)
+        if (local.isArchive) openZipArchive(file.absolutePath, "") else launchPreviewForRealFile(local, listOf(local))
+    }
+
     fun openTextPreview(item: FileItem) {
-        if (item.isDirectory) {
-            openFileItem(item)
-            return
-        }
+        if (item.isDirectory) { openFileItem(item); return }
         invalidatePending()
         if (item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null) {
             previewJob = scope.launch {
                 storageRepository.extractZipEntryToTemp(item.zipContainerPath, item.zipEntryPath)
-                    .onSuccess { extracted ->
-                        val tempItem = item.copy(path = extracted.absolutePath, isVirtualZipEntry = false)
-                        closeInsight()
-                        _activePreview.value = PreviewRequest.TextCode(tempItem, forcePreview = true)
-                    }
+                    .onSuccess { setPreview(PreviewRequest.TextCode(item.copy(path = it.absolutePath, isVirtualZipEntry = false), forcePreview = true)) }
                     .onFailure { showBanner(AppStrings.get(R.string.banner_preview_zip_fail, it.message ?: ""), BannerTone.ERROR) }
             }
             return
         }
-        closeInsight()
-        _activePreview.value = PreviewRequest.TextCode(item, forcePreview = true)
+        setPreview(PreviewRequest.TextCode(item, forcePreview = true))
     }
 
-    /**
-     * Opens a file using another installed app (zero TransferManager task; remote/root files
-     * are staged silently into private preview cache only when needed).
-     */
     fun openExternally(item: FileItem) {
-        if (item.isDirectory) {
-            openFileItem(item)
-            return
-        }
+        if (item.isDirectory) { openFileItem(item); return }
         invalidatePending()
         when {
             item.isRemoteSmb -> openRemoteViaTempCache(item, forceExternal = true)
             item.isRootProtected -> openRootViaTempCache(item, forceExternal = true)
-            item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null -> {
-                previewJob = scope.launch {
-                    storageRepository.extractZipEntryToTemp(item.zipContainerPath, item.zipEntryPath)
-                        .onSuccess { extracted ->
-                            if (!storageRepository.openWithExternalApp(extracted.absolutePath)) {
-                                showBanner(AppStrings.get(R.string.banner_no_app_open), BannerTone.WARNING)
-                            }
-                        }
-                        .onFailure { showBanner(AppStrings.get(R.string.banner_prepare_ext_fail, it.message ?: ""), BannerTone.ERROR) }
-                }
+            item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null -> previewJob = scope.launch {
+                storageRepository.extractZipEntryToTemp(item.zipContainerPath, item.zipEntryPath)
+                    .onSuccess { openExternalOrWarn(it.absolutePath) }
+                    .onFailure { showBanner(AppStrings.get(R.string.banner_prepare_ext_fail, it.message ?: ""), BannerTone.ERROR) }
             }
-            else -> {
-                if (!storageRepository.openWithExternalApp(item.path)) {
-                    showBanner(AppStrings.get(R.string.banner_no_app_open), BannerTone.WARNING)
-                }
-            }
+            else -> openExternalOrWarn(item.path)
         }
     }
 
     private fun openRootViaTempCache(item: FileItem, forceExternal: Boolean = false) {
+        val request = generation
         previewJob = scope.launch {
             val cache = storageRepository.previewCache
-            val readyFile = runCatching {
+            val ready = runCatching {
                 val file = cache.target("root", item.path, item.name, item.sizeBytes, item.lastModifiedMs)
                 cache.load(file, item.sizeBytes) { temp ->
                     showBanner(AppStrings.get(R.string.banner_preparing_open, item.name), BannerTone.INFO)
@@ -142,241 +100,105 @@ internal class PreviewController(
                 }
             }
             ensureActive()
-            readyFile.onSuccess { file ->
-                if (forceExternal) {
-                    if (!storageRepository.openWithExternalApp(file.absolutePath)) {
-                        showBanner(AppStrings.get(R.string.banner_no_app_open), BannerTone.WARNING)
-                    }
-                    return@onSuccess
-                }
-                val localItem = item.copy(path = file.absolutePath, isRootProtected = false)
-                if (localItem.isArchive) {
-                    openZipArchive(file.absolutePath, "")
-                } else {
-                    launchPreviewForRealFile(localItem, listOf(localItem))
-                }
-            }.onFailure { err ->
-                showBanner(AppStrings.get(R.string.banner_read_protected_fail, err.message ?: AppStrings.get(R.string.common_unknown_error)), BannerTone.ERROR)
-            }
+            if (request != generation) return@launch
+            ready.onSuccess { openStagedFile(item, it, forceExternal, fromRemote = false) }
+                .onFailure { showBanner(AppStrings.get(R.string.banner_read_protected_fail, it.message ?: AppStrings.get(R.string.common_unknown_error)), BannerTone.ERROR) }
         }
     }
 
-    /**
-     * Stages a remote file silently into private preview cache (never creates a TransferManager
-     * task, download pill, or public Download/ copy).
-     */
-    fun openRemoteViaTempCache(
-        item: FileItem,
-        cfgOverride: SmbConnectionConfig? = null,
-        forceExternal: Boolean = false,
-    ) {
+    fun openRemoteViaTempCache(item: FileItem, cfgOverride: SmbConnectionConfig? = null, forceExternal: Boolean = false) {
         invalidatePending()
         val request = generation
         val cfg = remoteFiles.configFor(item, cfgOverride ?: browser.value.activeSmbConfig)
         val relPath = item.smbRelativePath
-        if (cfg == null || relPath == null) {
-            showBanner(AppStrings.get(R.string.banner_remote_expired), BannerTone.ERROR)
-            return
-        }
-
+        if (cfg == null || relPath == null) { showBanner(AppStrings.get(R.string.banner_remote_expired), BannerTone.ERROR); return }
         val cache = storageRepository.previewCache
         val cacheFile = cache.target(cfg.cacheSource, relPath, item.name, item.sizeBytes, item.lastModifiedMs)
-
-        fun openCachedFile(file: File) {
-            if (request != generation) return
-            if (forceExternal) {
-                if (!storageRepository.openWithExternalApp(file.absolutePath)) {
-                    showBanner(AppStrings.get(R.string.banner_no_app_open), BannerTone.WARNING)
-                }
-                return
-            }
-            val localItem = item.copy(
-                path = file.absolutePath,
-                isRemoteSmb = false,
-                remoteProtocol = null,
-            )
-            if (localItem.isArchive) {
-                openZipArchive(file.absolutePath, "")
-            } else {
-                launchPreviewForRealFile(localItem, listOf(localItem))
-            }
-        }
-
         previewJob = scope.launch {
             val cached = withContext(Dispatchers.IO) { cache.find(cacheFile, item.sizeBytes) }
-            if (cached != null) {
-                openCachedFile(cached)
-                return@launch
-            }
+            if (cached != null) { if (request == generation) openStagedFile(item, cached, forceExternal, fromRemote = true); return@launch }
             showBanner(AppStrings.get(R.string.banner_preparing_open, item.name), BannerTone.INFO)
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    cache.load(cacheFile, item.sizeBytes) { temp ->
-                        remoteFiles[cfg.protocol].downloadToLocal(cfg, relPath, temp).getOrThrow()
-                    }
-                }
+            val res = withContext(Dispatchers.IO) {
+                runCatching { cache.load(cacheFile, item.sizeBytes) { remoteFiles[cfg.protocol].downloadToLocal(cfg, relPath, it).getOrThrow() } }
             }
             ensureActive()
-            result.onSuccess(::openCachedFile).onFailure { err ->
-                showBanner(AppStrings.get(R.string.banner_prepare_fail, err.message ?: AppStrings.get(R.string.common_unknown_error)), BannerTone.ERROR)
-            }
+            if (request != generation) return@launch
+            res.onSuccess { openStagedFile(item, it, forceExternal, fromRemote = true) }
+                .onFailure { showBanner(AppStrings.get(R.string.banner_prepare_fail, it.message ?: AppStrings.get(R.string.common_unknown_error)), BannerTone.ERROR) }
         }
     }
 
-    /**
-     * Opens remote Office/PDF documents directly inside the built-in viewer using silent
-     * private cache loading (no TransferManager task, no download pill, no Download/ file).
-     */
-    private fun openRemoteDocumentForPreview(
-        item: FileItem,
-        cfgOverride: SmbConnectionConfig? = null,
-    ) {
+    private fun openRemoteDocumentForPreview(item: FileItem, cfgOverride: SmbConnectionConfig? = null) {
         val cfg = remoteFiles.configFor(item, cfgOverride ?: browser.value.activeSmbConfig)
         val relPath = item.smbRelativePath
-        if (cfg == null || relPath == null) {
-            showBanner(AppStrings.get(R.string.banner_remote_expired), BannerTone.ERROR)
-            return
-        }
+        if (cfg == null || relPath == null) { showBanner(AppStrings.get(R.string.banner_remote_expired), BannerTone.ERROR); return }
         val cache = storageRepository.previewCache
         val cacheFile = cache.target(cfg.cacheSource, relPath, item.name, item.sizeBytes, item.lastModifiedMs)
         val loader: suspend () -> Result<FileItem> = {
             withContext(Dispatchers.IO) {
                 runCatching {
-                    val file = cache.find(cacheFile, item.sizeBytes) ?: cache.load(cacheFile, item.sizeBytes) { temp ->
-                        remoteFiles[cfg.protocol].downloadToLocal(cfg, relPath, temp).getOrThrow()
-                    }
-                    item.copy(
-                        path = file.absolutePath,
-                        isRemoteSmb = false,
-                        remoteProtocol = null,
-                    )
+                    val file = cache.find(cacheFile, item.sizeBytes) ?: cache.load(cacheFile, item.sizeBytes) { remoteFiles[cfg.protocol].downloadToLocal(cfg, relPath, it).getOrThrow() }
+                    item.copy(path = file.absolutePath, isRemoteSmb = false, remoteProtocol = null)
                 }
             }
         }
-        closeInsight()
-        _activePreview.value = if (item.category == FileCategory.PDF) {
-            PreviewRequest.Pdf(item, remoteLoader = loader)
-        } else {
-            PreviewRequest.Office(item, remoteLoader = loader)
-        }
+        setPreview(if (item.category == FileCategory.PDF) PreviewRequest.Pdf(item, loader) else PreviewRequest.Office(item, loader))
+    }
+
+    private fun openImages(item: FileItem, siblings: List<FileItem>, filter: (FileItem) -> Boolean) {
+        val list = siblings.filter { it.category == FileCategory.IMAGE && filter(it) }.ifEmpty { listOf(item) }
+        setPreview(PreviewRequest.Image(list, list.indexOfFirst { it.path == item.path }.coerceAtLeast(0)))
     }
 
     fun openFileItem(item: FileItem, siblings: List<FileItem> = browser.value.items) {
         invalidatePending()
         if (item.isRemoteSmb) {
-            val smbCfg = remoteFiles.configFor(item, browser.value.activeSmbConfig)
-            if (item.isDirectory) {
-                if (smbCfg != null && item.smbRelativePath != null) {
-                    openSmbConnection(smbCfg, item.smbRelativePath)
-                }
-                return
-            }
+            val cfg = remoteFiles.configFor(item, browser.value.activeSmbConfig)
+            if (item.isDirectory) { if (cfg != null && item.smbRelativePath != null) openSmbConnection(cfg, item.smbRelativePath); return }
             when (item.category) {
-                FileCategory.IMAGE -> {
-                    val images = siblings.filter { it.category == FileCategory.IMAGE && it.isRemoteSmb }
-                    val list = images.ifEmpty { listOf(item) }
-                    val idx = list.indexOfFirst { it.path == item.path }.coerceAtLeast(0)
-                    closeInsight()
-                    _activePreview.value = PreviewRequest.Image(list, idx)
+                FileCategory.IMAGE -> openImages(item, siblings) { it.isRemoteSmb }
+                FileCategory.VIDEO -> openMedia(item, siblings, isVideo = true)
+                FileCategory.AUDIO -> openMedia(item, siblings, isVideo = false)
+                FileCategory.CODE -> setPreview(PreviewRequest.TextCode(item))
+                FileCategory.PDF -> openRemoteDocumentForPreview(item, cfg)
+                FileCategory.SPREADSHEET, FileCategory.PRESENTATION -> if (OfficeFormats.isPreviewable(item.extension)) openRemoteDocumentForPreview(item, cfg) else showDetails(item)
+                FileCategory.DOCUMENT -> when {
+                    OfficeFormats.isPreviewable(item.extension) -> openRemoteDocumentForPreview(item, cfg)
+                    item.extension == "pages" -> showDetails(item)
+                    else -> setPreview(PreviewRequest.TextCode(item))
                 }
-                FileCategory.VIDEO -> openVideo(item, siblings)
-                FileCategory.AUDIO -> openAudio(item, siblings)
-                FileCategory.CODE -> {
-                    closeInsight()
-                    _activePreview.value = PreviewRequest.TextCode(item)
-                }
-                FileCategory.PDF -> openRemoteDocumentForPreview(item, smbCfg)
-                FileCategory.SPREADSHEET, FileCategory.PRESENTATION -> {
-                    if (OfficeFormats.isPreviewable(item.extension)) {
-                        openRemoteDocumentForPreview(item, smbCfg)
-                    } else {
-                        showDetails(item)
-                    }
-                }
-                FileCategory.DOCUMENT -> {
-                    if (OfficeFormats.isPreviewable(item.extension)) {
-                        openRemoteDocumentForPreview(item, smbCfg)
-                    } else if (item.extension == "pages") {
-                        showDetails(item)
-                    } else {
-                        closeInsight()
-                        _activePreview.value = PreviewRequest.TextCode(item)
-                    }
-                }
-                else -> {
-                    // Never trigger downloads on tap; let the user pick 预览 / 打开 / 下载
-                    showDetails(item)
-                }
+                else -> showDetails(item)
             }
             return
         }
-
         if (item.isRootProtected) {
-            if (item.isDirectory) {
-                openDirectory(item.path)
-                return
-            }
+            if (item.isDirectory) { openDirectory(item.path); return }
             when (item.category) {
-                FileCategory.IMAGE -> {
-                    val images = siblings.filter { it.category == FileCategory.IMAGE && it.isRootProtected }
-                    val list = images.ifEmpty { listOf(item) }
-                    val idx = list.indexOfFirst { it.path == item.path }.coerceAtLeast(0)
-                    closeInsight()
-                    _activePreview.value = PreviewRequest.Image(list, idx)
-                }
-                FileCategory.CODE -> {
-                    closeInsight()
-                    _activePreview.value = PreviewRequest.TextCode(item)
-                }
-                FileCategory.DOCUMENT -> {
-                    if (!OfficeFormats.isPreviewable(item.extension) && item.extension != "pages") {
-                        closeInsight()
-                        _activePreview.value = PreviewRequest.TextCode(item)
-                    } else {
-                        showDetails(item)
-                    }
-                }
-                else -> {
-                    showDetails(item)
-                }
+                FileCategory.IMAGE -> openImages(item, siblings) { it.isRootProtected }
+                FileCategory.CODE -> setPreview(PreviewRequest.TextCode(item))
+                FileCategory.DOCUMENT -> if (!OfficeFormats.isPreviewable(item.extension) && item.extension != "pages") setPreview(PreviewRequest.TextCode(item)) else showDetails(item)
+                else -> showDetails(item)
             }
             return
         }
-
         if (item.isDirectory) {
-            if (item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null) {
-                openZipArchive(item.zipContainerPath, item.zipEntryPath)
-            } else {
-                openDirectory(item.path)
-            }
+            if (item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null) openZipArchive(item.zipContainerPath, item.zipEntryPath)
+            else openDirectory(item.path)
             return
         }
         if (item.isArchive && !item.isVirtualZipEntry) {
-            if (item.extension.equals("zip", ignoreCase = true)) {
-                previewJob = scope.launch {
-                    val moduleInfo = withContext(Dispatchers.IO) {
-                        RootModuleInspector.inspectZip(File(item.path))
-                    }
-                    ensureActive()
-                    if (moduleInfo != null) {
-                        closeInsight()
-                        _activePreview.value = PreviewRequest.RootModule(item, moduleInfo)
-                    } else {
-                        openZipArchive(item.path, "")
-                    }
-                }
-            } else {
-                openZipArchive(item.path, "")
+            if (!item.extension.equals("zip", ignoreCase = true)) { openZipArchive(item.path, ""); return }
+            previewJob = scope.launch {
+                val info = withContext(Dispatchers.IO) { RootModuleInspector.inspectZip(File(item.path)) }
+                ensureActive()
+                if (info != null) setPreview(PreviewRequest.RootModule(item, info)) else openZipArchive(item.path, "")
             }
             return
         }
         if (item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null) {
             previewJob = scope.launch {
                 storageRepository.extractZipEntryToTemp(item.zipContainerPath, item.zipEntryPath)
-                    .onSuccess { extracted ->
-                        val tempItem = item.copy(path = extracted.absolutePath, isVirtualZipEntry = false)
-                        launchPreviewForRealFile(tempItem, listOf(tempItem))
-                    }
+                    .onSuccess { val tmp = item.copy(path = it.absolutePath, isVirtualZipEntry = false); launchPreviewForRealFile(tmp, listOf(tmp)) }
                     .onFailure { showBanner(AppStrings.get(R.string.banner_preview_zip_fail, it.message ?: ""), BannerTone.ERROR) }
             }
             return
@@ -384,237 +206,105 @@ internal class PreviewController(
         launchPreviewForRealFile(item, siblings)
     }
 
-    private fun openVideo(item: FileItem, siblings: List<FileItem>) {
+    private fun openMedia(item: FileItem, siblings: List<FileItem>, isVideo: Boolean) {
         closeInsight()
         val folder = browser.value
         previewJob = scope.launch {
-            val library = withContext(Dispatchers.IO) {
+            val contents = withContext(Dispatchers.IO) {
                 val parent = File(item.path).parent
-                val contents = when {
+                when {
                     item.zipContainerPath != null -> siblings
                     folder.items.any { it.path == item.path } -> folder.items
                     item.isRemoteSmb || parent == null -> siblings
                     else -> {
-                        val prefs = preferencesRepository.currentSettings()
-                        storageRepository.listDirectory(
-                            parent, prefs.showHiddenFiles, prefs.sortField, prefs.sortAscending, prefs.smartNumericSort,
-                        ).getOrNull() ?: siblings
+                        val p = preferencesRepository.currentSettings()
+                        storageRepository.listDirectory(parent, p.showHiddenFiles, p.sortField, p.sortAscending, p.smartNumericSort).getOrNull() ?: siblings
                     }
                 }
-                VideoLibrary.from(item, contents)
             }
-            onStartVideo()
-            _activePreview.value = PreviewRequest.Video(item, library)
-        }
-    }
-
-    private fun openAudio(item: FileItem, siblings: List<FileItem>) {
-        closeInsight()
-        val folder = browser.value
-        previewJob = scope.launch {
-            val library = withContext(Dispatchers.IO) {
-                val parent = File(item.path).parent
-                val contents = when {
-                    item.zipContainerPath != null -> siblings
-                    folder.items.any { it.path == item.path } -> folder.items
-                    item.isRemoteSmb || parent == null -> siblings
-                    else -> {
-                        val prefs = preferencesRepository.currentSettings()
-                        storageRepository.listDirectory(
-                            parent, prefs.showHiddenFiles, prefs.sortField, prefs.sortAscending, prefs.smartNumericSort,
-                        ).getOrNull() ?: siblings
-                    }
-                }
-                AudioLibrary.from(item, contents)
-            }
-            onStartAudio(item, library)
-            _activePreview.value = PreviewRequest.Media(item, library)
+            if (isVideo) { val lib = VideoLibrary.from(item, contents); onStartVideo(); _activePreview.value = PreviewRequest.Video(item, lib) }
+            else { val lib = AudioLibrary.from(item, contents); onStartAudio(item, lib); _activePreview.value = PreviewRequest.Media(item, lib) }
         }
     }
 
     fun openAudioQueue(item: FileItem, queueTracks: List<FileItem>, sidecars: List<FileItem>) {
         invalidatePending()
-        closeInsight()
-        val library = AudioLibrary.fromQueue(item, queueTracks, sidecars)
-        onStartAudio(item, library)
-        _activePreview.value = PreviewRequest.Media(item, library)
+        val lib = AudioLibrary.fromQueue(item, queueTracks, sidecars)
+        onStartAudio(item, lib)
+        setPreview(PreviewRequest.Media(item, lib))
     }
 
-    fun reopenActiveAudio(item: FileItem, library: AudioLibrary) {
-        invalidatePending()
-        closeInsight()
-        _activePreview.value = PreviewRequest.Media(item, library)
-    }
+    fun reopenActiveAudio(item: FileItem, library: AudioLibrary) { invalidatePending(); setPreview(PreviewRequest.Media(item, library)) }
 
-    private fun launchPreviewForRealFile(item: FileItem, siblings: List<FileItem>) {
-        when (item.category) {
-            FileCategory.IMAGE -> {
-                val images = siblings.filter { it.category == FileCategory.IMAGE && !it.isVirtualZipEntry && !it.isRemoteSmb && !it.isRootProtected }
-                val list = images.ifEmpty { listOf(item) }
-                val idx = list.indexOfFirst { it.path == item.path }.coerceAtLeast(0)
-                closeInsight()
-                _activePreview.value = PreviewRequest.Image(list, idx)
-            }
-            FileCategory.VIDEO -> openVideo(item, siblings)
-            FileCategory.AUDIO -> openAudio(item, siblings)
-            FileCategory.PDF -> {
-                closeInsight()
-                _activePreview.value = PreviewRequest.Pdf(item)
-            }
-            FileCategory.SPREADSHEET, FileCategory.PRESENTATION -> {
-                if (OfficeFormats.isPreviewable(item.extension)) {
-                    closeInsight()
-                    _activePreview.value = PreviewRequest.Office(item)
-                } else {
-                    val opened = storageRepository.openWithExternalApp(item.path)
-                    if (!opened) showBanner(AppStrings.get(R.string.banner_no_app_doc), BannerTone.WARNING)
-                }
-            }
-            FileCategory.CODE, FileCategory.DOCUMENT -> {
-                if (OfficeFormats.isPreviewable(item.extension)) {
-                    closeInsight()
-                    _activePreview.value = PreviewRequest.Office(item)
-                } else if (item.extension == "pages") {
-                    val opened = storageRepository.openWithExternalApp(item.path)
-                    if (!opened) showBanner(AppStrings.get(R.string.banner_no_app_doc), BannerTone.WARNING)
-                } else {
-                    closeInsight()
-                    _activePreview.value = PreviewRequest.TextCode(item)
-                }
-            }
-            FileCategory.APK -> {
-                previewJob = scope.launch {
-                    if (FileCategory.isApk1FileName(item.name)) {
-                        showBanner(AppStrings.get(R.string.banner_preparing_open, item.name), BannerTone.INFO)
-                    }
-                    val prepared = try {
-                        storageRepository.prepareApk(item)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        showBanner(AppStrings.get(R.string.banner_prepare_fail, error.message ?: item.name), BannerTone.ERROR)
-                        return@launch
-                    }
-                    val meta = storageRepository.readApkInfo(prepared.path)
-                    ensureActive()
-                    closeInsight()
-                    _activePreview.value = PreviewRequest.Apk(prepared, meta)
-                }
-            }
-            else -> {
-                val opened = storageRepository.openWithExternalApp(item.path)
-                if (!opened) showBanner(AppStrings.get(R.string.banner_no_app_format), BannerTone.WARNING)
+    private fun launchPreviewForRealFile(item: FileItem, siblings: List<FileItem>) = when (item.category) {
+        FileCategory.IMAGE -> openImages(item, siblings) { !it.isVirtualZipEntry && !it.isRemoteSmb && !it.isRootProtected }
+        FileCategory.VIDEO -> openMedia(item, siblings, isVideo = true)
+        FileCategory.AUDIO -> openMedia(item, siblings, isVideo = false)
+        FileCategory.PDF -> setPreview(PreviewRequest.Pdf(item))
+        FileCategory.SPREADSHEET, FileCategory.PRESENTATION -> if (OfficeFormats.isPreviewable(item.extension)) setPreview(PreviewRequest.Office(item)) else openExternalOrWarn(item.path, R.string.banner_no_app_doc)
+        FileCategory.CODE, FileCategory.DOCUMENT -> when {
+            OfficeFormats.isPreviewable(item.extension) -> setPreview(PreviewRequest.Office(item))
+            item.extension == "pages" -> openExternalOrWarn(item.path, R.string.banner_no_app_doc)
+            else -> setPreview(PreviewRequest.TextCode(item))
+        }
+        FileCategory.APK -> {
+            previewJob = scope.launch {
+                if (FileCategory.isApk1FileName(item.name)) showBanner(AppStrings.get(R.string.banner_preparing_open, item.name), BannerTone.INFO)
+                val prepared = try { storageRepository.prepareApk(item) }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { showBanner(AppStrings.get(R.string.banner_prepare_fail, e.message ?: item.name), BannerTone.ERROR); return@launch }
+                val meta = storageRepository.readApkInfo(prepared.path)
+                ensureActive()
+                setPreview(PreviewRequest.Apk(prepared, meta))
             }
         }
+        else -> openExternalOrWarn(item.path, R.string.banner_no_app_format)
     }
 
-    fun openZipDirect(item: FileItem) {
-        closePreview()
-        openZipArchive(item.path, "")
-    }
-
-    private suspend fun stageApkLocally(
-        item: FileItem,
-        cfg: SmbConnectionConfig?,
-    ): FileItem {
-        val localFileItem = when {
+    private suspend fun stageApkLocally(item: FileItem, cfg: SmbConnectionConfig?): FileItem {
+        val cache = storageRepository.previewCache
+        val local = when {
             item.isRemoteSmb -> {
-                val activeCfg = cfg ?: error(AppStrings.get(R.string.banner_remote_expired))
-                val relPath = item.smbRelativePath ?: error(AppStrings.get(R.string.banner_remote_expired))
-                val cache = storageRepository.previewCache
-                val cacheFile = cache.target(activeCfg.cacheSource, relPath, item.name, item.sizeBytes, item.lastModifiedMs)
-                val cached = cache.find(cacheFile, item.sizeBytes) ?: cache.load(cacheFile, item.sizeBytes) { temp ->
-                    remoteFiles[activeCfg.protocol].downloadToLocal(activeCfg, relPath, temp).getOrThrow()
-                }
-                item.copy(path = cached.absolutePath, isRemoteSmb = false, remoteProtocol = null)
+                val active = cfg ?: error(AppStrings.get(R.string.banner_remote_expired))
+                val rel = item.smbRelativePath ?: error(AppStrings.get(R.string.banner_remote_expired))
+                val target = cache.target(active.cacheSource, rel, item.name, item.sizeBytes, item.lastModifiedMs)
+                val file = cache.find(target, item.sizeBytes) ?: cache.load(target, item.sizeBytes) { remoteFiles[active.protocol].downloadToLocal(active, rel, it).getOrThrow() }
+                item.copy(path = file.absolutePath, isRemoteSmb = false, remoteProtocol = null)
             }
             item.isRootProtected -> {
-                val cache = storageRepository.previewCache
-                val cacheFile = cache.target("root", item.path, item.name, item.sizeBytes, item.lastModifiedMs)
-                val cached = cache.load(cacheFile, item.sizeBytes) { temp ->
-                    temp.writeBytes(rootRepository.readFileBytes(item.path).getOrThrow())
-                }
-                item.copy(path = cached.absolutePath, isRootProtected = false)
+                val target = cache.target("root", item.path, item.name, item.sizeBytes, item.lastModifiedMs)
+                val file = cache.load(target, item.sizeBytes) { it.writeBytes(rootRepository.readFileBytes(item.path).getOrThrow()) }
+                item.copy(path = file.absolutePath, isRootProtected = false)
             }
-            item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null -> {
-                val extracted = storageRepository.extractZipEntryToTemp(item.zipContainerPath, item.zipEntryPath).getOrThrow()
-                item.copy(path = extracted.absolutePath, isVirtualZipEntry = false)
-            }
+            item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null ->
+                item.copy(path = storageRepository.extractZipEntryToTemp(item.zipContainerPath, item.zipEntryPath).getOrThrow().absolutePath, isVirtualZipEntry = false)
             else -> item
         }
-        return storageRepository.prepareApk(localFileItem)
+        return storageRepository.prepareApk(local)
     }
 
-    private fun resolveToolkitOutputDir(originalItem: FileItem): File {
-        if (!originalItem.isRemoteSmb && !originalItem.isRootProtected && !originalItem.isVirtualZipEntry) {
-            val parent = File(originalItem.path).parentFile
-            if (parent != null && !storageRepository.previewCache.contains(parent) && parent.isDirectory && parent.canWrite()) {
-                return parent
-            }
+    private fun resolveToolkitOutputDir(item: FileItem): File {
+        if (!item.isRemoteSmb && !item.isRootProtected && !item.isVirtualZipEntry) {
+            File(item.path).parentFile?.takeIf { !storageRepository.previewCache.contains(it) && it.isDirectory && it.canWrite() }?.let { return it }
         }
-        val dlRoot = android.os.Environment.getExternalStoragePublicDirectory(
-            android.os.Environment.DIRECTORY_DOWNLOADS,
-        )
-        return File(dlRoot, "OrigamiFiles").apply { mkdirs() }
+        return File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "OrigamiFiles").apply { mkdirs() }
     }
 
-    /**
-     * Opens the full-screen APK Analyzer for local, .apk.1, ZIP-extracted, Root, or remote SMB/WebDAV APKs.
-     * Remote/Root files are staged silently into private previewCache (zero download transfer task).
-     */
     fun openApkAnalysis(item: FileItem) {
         invalidatePending()
-        val cfg = if (item.isRemoteSmb) {
-            remoteFiles.configFor(item, browser.value.activeSmbConfig)
-        } else null
-        val loader: suspend () -> Result<Pair<FileItem, com.origami.files.data.ApkAnalysisReport>> = {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val prepared = stageApkLocally(item, cfg)
-                    val report = storageRepository.analyzeApk(prepared.path)
-                    prepared to report
-                }
-            }
-        }
-        closeInsight()
-        _activePreview.value = PreviewRequest.ApkAnalysis(item, loader)
+        val cfg = if (item.isRemoteSmb) remoteFiles.configFor(item, browser.value.activeSmbConfig) else null
+        setPreview(PreviewRequest.ApkAnalysis(item) {
+            withContext(Dispatchers.IO) { runCatching { val p = stageApkLocally(item, cfg); p to storageRepository.analyzeApk(p.path) } }
+        })
     }
 
-    /**
-     * Opens the full-screen APK Toolkit (Signing, Optimization, Resource Shrinking / Obfuscation /
-     * De-obfuscation / Deduplication, XML Translation & Batch Replace).
-     */
     fun openApkToolkit(item: FileItem) {
         invalidatePending()
-        val cfg = if (item.isRemoteSmb) {
-            remoteFiles.configFor(item, browser.value.activeSmbConfig)
-        } else null
-        val loader: suspend () -> Result<Pair<FileItem, File>> = {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val prepared = stageApkLocally(item, cfg)
-                    prepared to resolveToolkitOutputDir(item)
-                }
-            }
-        }
-        closeInsight()
-        _activePreview.value = PreviewRequest.ApkToolkit(item, loader)
+        val cfg = if (item.isRemoteSmb) remoteFiles.configFor(item, browser.value.activeSmbConfig) else null
+        setPreview(PreviewRequest.ApkToolkit(item) {
+            withContext(Dispatchers.IO) { runCatching { stageApkLocally(item, cfg) to resolveToolkitOutputDir(item) } }
+        })
     }
 
-    fun openApkAnalysisForFile(file: File) {
-        val fileItem = FileItem(
-            path = file.absolutePath,
-            name = file.name,
-            isDirectory = false,
-            sizeBytes = file.length(),
-            lastModifiedMs = file.lastModified(),
-            category = FileCategory.APK,
-        )
-        openApkAnalysis(fileItem)
-    }
-
-    fun closePreview() {
-        invalidatePending()
-        _activePreview.value = null
-    }
+    fun openApkAnalysisForFile(file: File) = openApkAnalysis(FileItem(file.absolutePath, file.name, false, file.length(), file.lastModified(), FileCategory.APK))
 }

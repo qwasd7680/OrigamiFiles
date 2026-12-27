@@ -2,167 +2,29 @@ package com.origami.files.ui.theme
 
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.dropShadow
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.shadow.Shadow
-import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.*
 
-enum class ShadowLevel {
-    NONE,
-    E1,
-    E2,
-    MARK,
-}
+enum class ShadowLevel { NONE, E1, E2, MARK }
 
-/**
- * Multi-layer soft shadows matching DESIGN.md v3 §5.4 CSS specifications (radius = cssBlur / 2).
- */
-fun Modifier.origamiShadow(
-    shape: Shape,
-    level: ShadowLevel,
-    isDark: Boolean,
-): Modifier = when (level) {
-    ShadowLevel.NONE -> this
-    ShadowLevel.E1 -> if (isDark) {
-        this
-            .dropShadow(
-                shape = shape,
-                shadow = Shadow(
-                    radius = 1.dp,
-                    spread = 0.dp,
-                    color = Color(0x80000000),
-                    offset = DpOffset(0.dp, 1.dp),
-                ),
-            )
-            .dropShadow(
-                shape = shape,
-                shadow = Shadow(
-                    radius = 14.dp,
-                    spread = (-6).dp,
-                    color = Color(0x8C000000),
-                    offset = DpOffset(0.dp, 10.dp),
-                ),
-            )
-    } else {
-        this
-            .dropShadow(
-                shape = shape,
-                shadow = Shadow(
-                    radius = 0.5.dp,
-                    spread = 0.dp,
-                    color = Color(0x0D000000),
-                    offset = DpOffset(0.dp, 0.5.dp),
-                ),
-            )
-            .dropShadow(
-                shape = shape,
-                shadow = Shadow(
-                    radius = 3.dp,
-                    spread = 0.dp,
-                    color = Color(0x0A000000),
-                    offset = DpOffset(0.dp, 2.dp),
-                ),
-            )
-            .dropShadow(
-                shape = shape,
-                shadow = Shadow(
-                    radius = 16.dp,
-                    spread = (-6).dp,
-                    color = Color(0x17000000),
-                    offset = DpOffset(0.dp, 12.dp),
-                ),
-            )
+private fun layer(radiusDp: Float, yDp: Float, argb: Long, spreadDp: Float = 0f) =
+    Shadow(radius = radiusDp.dp, spread = spreadDp.dp, color = Color(argb), offset = DpOffset(0.dp, yDp.dp))
+
+private val E1Dark = listOf(layer(1f, 1f, 0x80000000), layer(14f, 10f, 0x8C000000, -6f))
+private val E1Light = listOf(layer(0.5f, 0.5f, 0x0D000000), layer(3f, 2f, 0x0A000000), layer(16f, 12f, 0x17000000, -6f))
+private val E2Dark = listOf(layer(3f, 2f, 0x80000000), layer(32f, 32f, 0xB3000000, -12f))
+private val E2Light = listOf(layer(1.5f, 1f, 0x0F000000), layer(12f, 10f, 0x14000000), layer(32f, 32f, 0x38000000, -12f))
+private val MarkDark = listOf(layer(1f, 1f, 0x36000000), layer(5f, 4f, 0x5C000000))
+private val MarkLight = listOf(layer(1f, 1f, 0x14000000), layer(5f, 4f, 0x24000000))
+
+/** Multi-layer soft shadows matching DESIGN.md v3 §5.4 CSS specs (radius = cssBlur / 2). */
+fun Modifier.origamiShadow(shape: Shape, level: ShadowLevel, isDark: Boolean): Modifier {
+    val layers = when (level) {
+        ShadowLevel.NONE -> return this
+        ShadowLevel.E1 -> if (isDark) E1Dark else E1Light
+        ShadowLevel.E2 -> if (isDark) E2Dark else E2Light
+        ShadowLevel.MARK -> if (isDark) MarkDark else MarkLight
     }
-    ShadowLevel.E2 -> if (isDark) {
-        this
-            .dropShadow(
-                shape = shape,
-                shadow = Shadow(
-                    radius = 3.dp,
-                    spread = 0.dp,
-                    color = Color(0x80000000),
-                    offset = DpOffset(0.dp, 2.dp),
-                ),
-            )
-            .dropShadow(
-                shape = shape,
-                shadow = Shadow(
-                    radius = 32.dp,
-                    spread = (-12).dp,
-                    color = Color(0xB3000000),
-                    offset = DpOffset(0.dp, 32.dp),
-                ),
-            )
-    } else {
-        this
-            .dropShadow(
-                shape = shape,
-                shadow = Shadow(
-                    radius = 1.5.dp,
-                    spread = 0.dp,
-                    color = Color(0x0F000000),
-                    offset = DpOffset(0.dp, 1.dp),
-                ),
-            )
-            .dropShadow(
-                shape = shape,
-                shadow = Shadow(
-                    radius = 12.dp,
-                    spread = 0.dp,
-                    color = Color(0x14000000),
-                    offset = DpOffset(0.dp, 10.dp),
-                ),
-            )
-            .dropShadow(
-                shape = shape,
-                shadow = Shadow(
-                    radius = 32.dp,
-                    spread = (-12).dp,
-                    color = Color(0x38000000),
-                    offset = DpOffset(0.dp, 32.dp),
-                ),
-            )
-    }
-    ShadowLevel.MARK -> if (isDark) {
-        this
-            .dropShadow(
-                shape = shape,
-                shadow = Shadow(
-                    radius = 1.dp,
-                    spread = 0.dp,
-                    color = Color(0x36000000),
-                    offset = DpOffset(0.dp, 1.dp),
-                ),
-            )
-            .dropShadow(
-                shape = shape,
-                shadow = Shadow(
-                    radius = 5.dp,
-                    spread = 0.dp,
-                    color = Color(0x5C000000),
-                    offset = DpOffset(0.dp, 4.dp),
-                ),
-            )
-    } else {
-        this
-            .dropShadow(
-                shape = shape,
-                shadow = Shadow(
-                    radius = 1.dp,
-                    spread = 0.dp,
-                    color = Color(0x14000000),
-                    offset = DpOffset(0.dp, 1.dp),
-                ),
-            )
-            .dropShadow(
-                shape = shape,
-                shadow = Shadow(
-                    radius = 5.dp,
-                    spread = 0.dp,
-                    color = Color(0x24000000),
-                    offset = DpOffset(0.dp, 4.dp),
-                ),
-            )
-    }
+    return layers.fold(this) { mod, shadow -> mod.dropShadow(shape = shape, shadow = shadow) }
 }

@@ -2,9 +2,7 @@ package com.origami.files.ui.theme
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Immutable
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.*
 
 @Immutable
 data class AppStatusColors(
@@ -22,67 +20,24 @@ data class AppStatusColors(
     val series2: Color,
 ) {
     companion object {
-        private val VividSuccessLight = Color(0xFF34C759)
-        private val VividSuccessDark = Color(0xFF30D158)
-        private val VividWarningLight = Color(0xFFFF8D28)
-        private val VividWarningDark = Color(0xFFFF9F0A)
-        private val VividErrorLight = Color(0xFFFF383C)
-        private val VividErrorDark = Color(0xFFFF4245)
-
-        fun from(
-            scheme: ColorScheme,
-            isDark: Boolean,
-            style: ColorStyle,
-        ): AppStatusColors {
-            val isVivid = style == ColorStyle.VIVID || style == ColorStyle.TINTED
-            val card = SurfaceLevel.CARD.colorOf(scheme, isDark)
-            val success = when {
-                isVivid && isDark -> VividSuccessDark
-                isVivid -> VividSuccessLight
-                else -> toneColorOf(Color(0xFF4CAF50).toArgb(), if (isDark) 80.0 else 40.0)
-            }
-            val warning = when {
-                isVivid && isDark -> VividWarningDark
-                isVivid -> VividWarningLight
-                else -> toneColorOf(Color(0xFFFF9800).toArgb(), if (isDark) 80.0 else 40.0)
-            }
-            val successContainer = toneColorOf(
-                Color(0xFF4CAF50).toArgb(),
-                tone = if (isDark) 24.0 else 90.0,
-                maxChroma = 16.0,
-            )
-            val onSuccessContainer = toneColorOf(
-                Color(0xFF4CAF50).toArgb(),
-                tone = if (isDark) 88.0 else 28.0,
-                maxChroma = 28.0,
-            )
-            val warningContainer = toneColorOf(
-                Color(0xFFFF9800).toArgb(),
-                tone = if (isDark) 26.0 else 90.0,
-                maxChroma = 16.0,
-            )
-            val onWarningContainer = toneColorOf(
-                Color(0xFFFF9800).toArgb(),
-                tone = if (isDark) 88.0 else 28.0,
-                maxChroma = 28.0,
-            )
-            val destructive = if (isDark) VividErrorDark else VividErrorLight
-            val errorFill = if (isVivid) destructive else scheme.error
-            val onErrorFill = if (isVivid) Color.White else scheme.onError
-
+        fun from(scheme: ColorScheme, isDark: Boolean, style: ColorStyle): AppStatusColors {
+            val vivid = style == ColorStyle.VIVID || style == ColorStyle.TINTED
+            val green = Color(0xFF4CAF50).toArgb()
+            val amber = Color(0xFFFF9800).toArgb()
+            val destructive = if (isDark) Color(0xFFFF4245) else Color(0xFFFF383C)
             return AppStatusColors(
-                success = success,
-                onSuccess = if (isDark && !isVivid) Color(0xFF0A2E12) else Color.White,
-                successContainer = successContainer,
-                onSuccessContainer = onSuccessContainer,
-                warning = warning,
+                success = if (vivid) (if (isDark) Color(0xFF30D158) else Color(0xFF34C759)) else toneColorOf(green, if (isDark) 80.0 else 40.0),
+                onSuccess = if (isDark && !vivid) Color(0xFF0A2E12) else Color.White,
+                successContainer = toneColorOf(green, if (isDark) 24.0 else 90.0, 16.0),
+                onSuccessContainer = toneColorOf(green, if (isDark) 88.0 else 28.0, 28.0),
+                warning = if (vivid) (if (isDark) Color(0xFFFF9F0A) else Color(0xFFFF8D28)) else toneColorOf(amber, if (isDark) 80.0 else 40.0),
                 onWarning = if (isDark) Color(0xFF2E1A00) else Color.White,
-                warningContainer = warningContainer,
-                onWarningContainer = onWarningContainer,
-                errorFill = errorFill,
-                onErrorFill = onErrorFill,
+                warningContainer = toneColorOf(amber, if (isDark) 26.0 else 90.0, 16.0),
+                onWarningContainer = toneColorOf(amber, if (isDark) 88.0 else 28.0, 28.0),
+                errorFill = if (vivid) destructive else scheme.error,
+                onErrorFill = if (vivid) Color.White else scheme.onError,
                 destructive = destructive,
-                series2 = scheme.primary.copy(alpha = 0.45f).compositeOver(card),
+                series2 = scheme.primary.copy(alpha = 0.45f).compositeOver(SurfaceLevel.CARD.colorOf(scheme, isDark)),
             )
         }
     }

@@ -1,467 +1,134 @@
 package com.origami.files.ui.screens
 
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.*
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.InstallMobile
-import androidx.compose.material.icons.rounded.NewReleases
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SystemUpdate
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.origami.files.R
 import com.origami.files.data.AppReleaseInfo
 import com.origami.files.data.AppUpdateRepository
 import com.origami.files.data.AppUpdateState
 import com.origami.files.data.FileFormatters
-import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.components.WavyMeter
-import com.origami.files.ui.theme.AppShapes
-import com.origami.files.ui.theme.AppText
-import com.origami.files.ui.theme.AppTheme
-import com.origami.files.ui.theme.SurfaceLevel
-import com.origami.files.ui.theme.currentSurfaceColor
+import com.origami.files.ui.theme.*
 
-private val CompactButtonPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
+private val BtnPad = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
 
-/**
- * Formats GitHub Release Markdown into clean, readable rich text (headings, bold, inline code,
- * and bullets) so release notes never show raw `###` / `**` syntax inside cards or dialogs.
- */
 internal fun formatReleaseNotes(raw: String, accentColor: Color): AnnotatedString = buildAnnotatedString {
     val lines = raw.replace("\r\n", "\n").replace('\r', '\n').trim().lines()
-    lines.forEachIndexed { idx, original ->
-        val trimmed = original.trim()
+    lines.forEachIndexed { idx, orig ->
+        val t = orig.trim()
         when {
-            trimmed.isEmpty() -> {
-                if (idx > 0 && idx < lines.lastIndex) append('\n')
-            }
-            trimmed.startsWith("#") -> {
-                val heading = trimmed.trimStart('#').trim()
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = accentColor)) {
-                    appendInlineMarkdown(heading)
-                }
-                if (idx < lines.lastIndex) append('\n')
-            }
-            trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {
-                val indent = if (original.startsWith("  ")) "  ◦ " else "• "
-                append(indent)
-                appendInlineMarkdown(trimmed.drop(2).trim())
-                if (idx < lines.lastIndex) append('\n')
-            }
-            else -> {
-                appendInlineMarkdown(trimmed)
-                if (idx < lines.lastIndex) append('\n')
-            }
+            t.isEmpty() -> if (idx in 1 until lines.lastIndex) append('\n')
+            t.startsWith("#") -> { withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = accentColor)) { appendInlineMd(t.trimStart('#').trim()) }; if (idx < lines.lastIndex) append('\n') }
+            t.startsWith("- ") || t.startsWith("* ") -> { append(if (orig.startsWith("  ")) "  ◦ " else "• "); appendInlineMd(t.drop(2).trim()); if (idx < lines.lastIndex) append('\n') }
+            else -> { appendInlineMd(t); if (idx < lines.lastIndex) append('\n') }
         }
     }
 }
 
-private fun AnnotatedString.Builder.appendInlineMarkdown(text: String) {
+private fun AnnotatedString.Builder.appendInlineMd(text: String) {
     var i = 0
-    val n = text.length
-    while (i < n) {
-        if (i + 1 < n && text[i] == '*' && text[i + 1] == '*') {
-            val end = text.indexOf("**", i + 2)
-            if (end > i + 2) {
-                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
-                    append(text.substring(i + 2, end))
-                }
-                i = end + 2
-                continue
-            }
+    while (i < text.length) {
+        val (delim, style) = when {
+            text.startsWith("**", i) -> "**" to SpanStyle(fontWeight = FontWeight.SemiBold)
+            text[i] == '`' -> "`" to SpanStyle(fontFamily = FontFamily.Monospace)
+            else -> { append(text[i++]); continue }
         }
-        if (text[i] == '`') {
-            val end = text.indexOf('`', i + 1)
-            if (end > i + 1) {
-                withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) {
-                    append(text.substring(i + 1, end))
-                }
-                i = end + 1
-                continue
-            }
-        }
-        append(text[i])
-        i++
+        val end = text.indexOf(delim, i + delim.length)
+        if (end > i + delim.length) { withStyle(style) { append(text.substring(i + delim.length, end)) }; i = end + delim.length } else append(text[i++])
     }
 }
 
 @Composable
 private fun AdaptiveUpdateButtonRow(
-    secondaryLabel: String,
-    onSecondary: () -> Unit,
-    secondaryTrailingIcon: ImageVector? = null,
-    primaryLabel: String? = null,
-    primaryIcon: ImageVector? = null,
-    primaryTonal: Boolean = false,
-    onPrimary: (() -> Unit)? = null,
+    secLabel: String, onSec: () -> Unit, secIcon: ImageVector? = null,
+    priLabel: String? = null, priIcon: ImageVector? = null, priTonal: Boolean = false, onPri: (() -> Unit)? = null,
 ) {
-    val labelStyle = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily)
+    val style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily)
     val measurer = rememberTextMeasurer()
     val density = LocalDensity.current
-
-    if (primaryLabel == null || onPrimary == null) {
-        OutlinedButton(
-            onClick = onSecondary,
-            shape = AppShapes.Full,
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = CompactButtonPadding,
-        ) {
-            Text(
-                text = secondaryLabel,
-                style = labelStyle,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (secondaryTrailingIcon != null) {
-                Spacer(Modifier.width(4.dp))
-                Icon(secondaryTrailingIcon, null, modifier = Modifier.size(14.dp))
-            }
+    val sec: @Composable (Modifier) -> Unit = { m ->
+        OutlinedButton(onSec, m, shape = AppShapes.Full, contentPadding = BtnPad) {
+            Text(secLabel, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+            secIcon?.let { Spacer(Modifier.width(4.dp)); Icon(it, null, Modifier.size(14.dp)) }
         }
-        return
     }
+    if (priLabel == null || onPri == null) { sec(Modifier.fillMaxWidth()); return }
+    val pri: @Composable (Modifier) -> Unit = { m ->
+        val body: @Composable RowScope.() -> Unit = {
+            priIcon?.let { Icon(it, null, Modifier.size(15.dp)); Spacer(Modifier.width(5.dp)) }
+            Text(priLabel, style = style, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+        }
+        if (priTonal) FilledTonalButton(onPri, m, shape = AppShapes.Full, contentPadding = BtnPad, content = body)
+        else Button(onPri, m, shape = AppShapes.Full, contentPadding = BtnPad, content = body)
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val pad = with(density) { 26.dp.toPx() }
+        val sw = remember(secLabel, style) { measurer.measure(secLabel, style, maxLines = 1, softWrap = false).size.width.toFloat() } + pad + if (secIcon != null) with(density) { 18.dp.toPx() } else 0f
+        val pw = remember(priLabel, style) { measurer.measure(priLabel, style, maxLines = 1, softWrap = false).size.width.toFloat() } + pad + if (priIcon != null) with(density) { 20.dp.toPx() } else 0f
+        if (sw + with(density) { 8.dp.toPx() } + pw <= constraints.maxWidth.toFloat()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { sec(Modifier.weight(sw.coerceAtLeast(1f))); pri(Modifier.weight(pw.coerceAtLeast(1f))) }
+        } else Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) { pri(Modifier.fillMaxWidth()); sec(Modifier.fillMaxWidth()) }
+    }
+}
 
-    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val gapPx = with(density) { 8.dp.toPx() }
-        val horizPadPx = with(density) { 26.dp.toPx() }
-        val secIconPx = if (secondaryTrailingIcon != null) with(density) { 18.dp.toPx() } else 0f
-        val priIconPx = if (primaryIcon != null) with(density) { 20.dp.toPx() } else 0f
-
-        val secNeededPx = remember(secondaryLabel, labelStyle) {
-            measurer.measure(secondaryLabel, style = labelStyle, maxLines = 1, softWrap = false).size.width.toFloat()
-        } + horizPadPx + secIconPx
-        val priNeededPx = remember(primaryLabel, labelStyle) {
-            measurer.measure(primaryLabel, style = labelStyle, maxLines = 1, softWrap = false).size.width.toFloat()
-        } + horizPadPx + priIconPx
-
-        val availPx = constraints.maxWidth.toFloat()
-        val fitsSideBySide = secNeededPx + gapPx + priNeededPx <= availPx
-
-        if (fitsSideBySide) {
-            // Allocate proportional weights directly from measured need so neither label clips
-            val secWeight = secNeededPx.coerceAtLeast(1f)
-            val priWeight = priNeededPx.coerceAtLeast(1f)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedButton(
-                    onClick = onSecondary,
-                    shape = AppShapes.Full,
-                    modifier = Modifier.weight(secWeight),
-                    contentPadding = CompactButtonPadding,
-                ) {
-                    Text(
-                        text = secondaryLabel,
-                        style = labelStyle,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (secondaryTrailingIcon != null) {
-                        Spacer(Modifier.width(4.dp))
-                        Icon(secondaryTrailingIcon, null, modifier = Modifier.size(14.dp))
-                    }
-                }
-                if (primaryTonal) {
-                    FilledTonalButton(
-                        onClick = onPrimary,
-                        shape = AppShapes.Full,
-                        modifier = Modifier.weight(priWeight),
-                        contentPadding = CompactButtonPadding,
-                    ) {
-                        if (primaryIcon != null) {
-                            Icon(primaryIcon, null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(5.dp))
-                        }
-                        Text(
-                            text = primaryLabel,
-                            style = labelStyle,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                } else {
-                    Button(
-                        onClick = onPrimary,
-                        shape = AppShapes.Full,
-                        modifier = Modifier.weight(priWeight),
-                        contentPadding = CompactButtonPadding,
-                    ) {
-                        if (primaryIcon != null) {
-                            Icon(primaryIcon, null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(5.dp))
-                        }
-                        Text(
-                            text = primaryLabel,
-                            style = labelStyle,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        } else {
-            // Stack cleanly on narrow screens / large font scales / longer localized labels
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (primaryTonal) {
-                    FilledTonalButton(
-                        onClick = onPrimary,
-                        shape = AppShapes.Full,
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = CompactButtonPadding,
-                    ) {
-                        if (primaryIcon != null) {
-                            Icon(primaryIcon, null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(5.dp))
-                        }
-                        Text(
-                            text = primaryLabel,
-                            style = labelStyle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                } else {
-                    Button(
-                        onClick = onPrimary,
-                        shape = AppShapes.Full,
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = CompactButtonPadding,
-                    ) {
-                        if (primaryIcon != null) {
-                            Icon(primaryIcon, null, modifier = Modifier.size(15.dp))
-                            Spacer(Modifier.width(5.dp))
-                        }
-                        Text(
-                            text = primaryLabel,
-                            style = labelStyle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-                OutlinedButton(
-                    onClick = onSecondary,
-                    shape = AppShapes.Full,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = CompactButtonPadding,
-                ) {
-                    Text(
-                        text = secondaryLabel,
-                        style = labelStyle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (secondaryTrailingIcon != null) {
-                        Spacer(Modifier.width(4.dp))
-                        Icon(secondaryTrailingIcon, null, modifier = Modifier.size(14.dp))
-                    }
-                }
-            }
+@Composable
+private fun PanelHeader(icon: ImageVector, tint: Color, bg: Color, title: String, subtitle: String, titleColor: Color = AppTheme.colorScheme.onSurface) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(40.dp).clip(AppShapes.Md).background(bg), contentAlignment = Alignment.Center) { Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp)) }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily), color = titleColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily), color = AppTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }
 }
 
 @Composable
-private fun UpdatePanelHeader(
-    icon: ImageVector,
-    iconTint: Color,
-    iconBg: Color,
-    title: String,
-    subtitle: String,
-    titleColor: Color = AppTheme.colorScheme.onSurface,
-) {
+private fun ReleaseNotesBox(body: String, maxH: Int = 148) {
     val scheme = AppTheme.colorScheme
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .clip(AppShapes.Md)
-                .background(iconBg),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(22.dp),
-            )
-        }
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = title,
-                style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                color = titleColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                color = scheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+    val text = remember(body, scheme.primary) { formatReleaseNotes(body, scheme.primary) }
+    Box(Modifier.fillMaxWidth().heightIn(min = 68.dp, max = maxH.dp).clip(AppShapes.Md).background(currentSurfaceColor(SurfaceLevel.CARD)).border(0.75.dp, scheme.outlineVariant.copy(alpha = 0.25f), AppShapes.Md).verticalScroll(rememberScrollState()).padding(12.dp)) {
+        Text(text, style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily), color = scheme.onSurface)
     }
 }
 
-@Composable
-private fun ReleaseNotesScrollBox(body: String, maxHeightDp: Int = 148) {
-    val scheme = AppTheme.colorScheme
-    val formatted = remember(body, scheme.primary) {
-        formatReleaseNotes(body, scheme.primary)
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 68.dp, max = maxHeightDp.dp)
-            .clip(AppShapes.Md)
-            .background(currentSurfaceColor(SurfaceLevel.CARD))
-            .border(0.75.dp, scheme.outlineVariant.copy(alpha = 0.25f), AppShapes.Md)
-            .verticalScroll(rememberScrollState())
-            .padding(12.dp),
-    ) {
-        Text(
-            text = formatted,
-            style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-            color = scheme.onSurface,
-        )
-    }
+private fun releaseSubtitle(r: AppReleaseInfo) = buildString {
+    append(r.releaseName)
+    r.publishedAt.takeIf { it.length >= 10 }?.let { append(" · ${it.substring(0, 10)}") }
+    r.apkAsset?.takeIf { it.sizeBytes > 0L }?.let { append(" · ${FileFormatters.formatBytes(it.sizeBytes)}") }
 }
 
 @Composable
-private fun UpdateDownloadProgressSection(
-    state: AppUpdateState.Downloading,
-    onCancelDownload: () -> Unit,
-    onRunInBackground: (() -> Unit)? = null,
-) {
+private fun DownloadProgress(s: AppUpdateState.Downloading, onCancel: () -> Unit, onBg: (() -> Unit)? = null) {
     val scheme = AppTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = AppStrings.get(R.string.about_downloading_tag, state.release.tagName),
-                style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "${(state.progress * 100).toInt()}%",
-                style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                color = scheme.primary,
-            )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(stringResource(R.string.about_downloading_tag, s.release.tagName), style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily), color = scheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp)); Text("${(s.progress * 100).toInt()}%", style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily), color = scheme.primary)
         }
-        WavyMeter(progress = state.progress)
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val bytesText = if (state.totalBytes > 0L) {
-                "${FileFormatters.formatBytes(state.downloadedBytes)} / ${FileFormatters.formatBytes(state.totalBytes)}"
-            } else {
-                FileFormatters.formatBytes(state.downloadedBytes)
-            }
-            Text(
-                text = bytesText,
-                style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                if (onRunInBackground != null) {
-                    TextButton(
-                        onClick = onRunInBackground,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = AppStrings.get(R.string.update_download_background),
-                            maxLines = 1,
-                        )
-                    }
-                }
-                TextButton(
-                    onClick = onCancelDownload,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = AppStrings.get(R.string.common_cancel),
-                        color = if (onRunInBackground != null) scheme.onSurfaceVariant else scheme.primary,
-                        maxLines = 1,
-                    )
-                }
+        WavyMeter(s.progress)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(if (s.totalBytes > 0L) "${FileFormatters.formatBytes(s.downloadedBytes)} / ${FileFormatters.formatBytes(s.totalBytes)}" else FileFormatters.formatBytes(s.downloadedBytes), style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily), color = scheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                onBg?.let { TextButton(it, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text(stringResource(R.string.update_download_background), maxLines = 1) } }
+                TextButton(onCancel, contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)) { Text(stringResource(R.string.common_cancel), color = if (onBg != null) scheme.onSurfaceVariant else scheme.primary, maxLines = 1) }
             }
         }
     }
@@ -469,307 +136,71 @@ private fun UpdateDownloadProgressSection(
 
 @Composable
 internal fun StartupUpdateDialog(
-    release: AppReleaseInfo,
-    updateState: AppUpdateState,
-    onDownloadUpdate: (AppReleaseInfo) -> Unit,
-    onCancelDownload: () -> Unit,
-    onRunInBackground: () -> Unit,
-    onInstallUpdate: (String) -> Unit,
-    onOpenUrl: (String) -> Unit,
-    onDismiss: () -> Unit,
+    release: AppReleaseInfo, updateState: AppUpdateState,
+    onDownloadUpdate: (AppReleaseInfo) -> Unit, onCancelDownload: () -> Unit, onRunInBackground: () -> Unit,
+    onInstallUpdate: (String) -> Unit, onOpenUrl: (String) -> Unit, onDismiss: () -> Unit,
 ) {
-    val scheme = AppTheme.colorScheme
-    val dateLabel = release.publishedAt.takeIf { it.length >= 10 }?.substring(0, 10)
-    val subtitle = buildString {
-        append(release.releaseName)
-        if (dateLabel != null) append(" · $dateLabel")
-        if (release.apkAsset != null && release.apkAsset.sizeBytes > 0L) {
-            append(" · ${FileFormatters.formatBytes(release.apkAsset.sizeBytes)}")
-        }
-    }
-    val downloading = updateState as? AppUpdateState.Downloading
-    val ready = updateState as? AppUpdateState.ReadyToInstall
-
+    val dl = updateState as? AppUpdateState.Downloading; val ready = updateState as? AppUpdateState.ReadyToInstall
     AlertDialog(
-        onDismissRequest = {
-            if (downloading != null) onRunInBackground() else onDismiss()
-        },
-        shape = AppShapes.Card,
-        title = {
-            UpdatePanelHeader(
-                icon = Icons.Rounded.NewReleases,
-                iconTint = AppTheme.status.success,
-                iconBg = AppTheme.status.success.copy(alpha = 0.14f),
-                title = AppStrings.get(R.string.about_new_version, release.tagName),
-                subtitle = subtitle,
-                titleColor = AppTheme.status.success,
-            )
-        },
+        onDismissRequest = { if (dl != null) onRunInBackground() else onDismiss() }, shape = AppShapes.Card,
+        title = { PanelHeader(Icons.Rounded.NewReleases, AppTheme.status.success, AppTheme.status.success.copy(alpha = 0.14f), stringResource(R.string.about_new_version, release.tagName), releaseSubtitle(release), AppTheme.status.success) },
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (release.body.isNotBlank()) {
-                    ReleaseNotesScrollBox(body = release.body, maxHeightDp = 220)
-                }
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (release.body.isNotBlank()) ReleaseNotesBox(release.body, 220)
                 when {
-                    downloading != null -> {
-                        UpdateDownloadProgressSection(
-                            state = downloading,
-                            onCancelDownload = onCancelDownload,
-                            onRunInBackground = onRunInBackground,
-                        )
-                    }
-                    ready != null -> {
-                        AdaptiveUpdateButtonRow(
-                            secondaryLabel = AppStrings.get(R.string.update_dialog_later),
-                            onSecondary = onDismiss,
-                            primaryLabel = AppStrings.get(R.string.about_install_now),
-                            primaryIcon = Icons.Rounded.InstallMobile,
-                            onPrimary = { onInstallUpdate(ready.apkPath) },
-                        )
-                    }
+                    dl != null -> DownloadProgress(dl, onCancelDownload, onRunInBackground)
+                    ready != null -> AdaptiveUpdateButtonRow(stringResource(R.string.update_dialog_later), onDismiss, priLabel = stringResource(R.string.about_install_now), priIcon = Icons.Rounded.InstallMobile, onPri = { onInstallUpdate(ready.apkPath) })
                     else -> {
-                        val errorState = updateState as? AppUpdateState.Error
-                        if (errorState != null) {
-                            Text(
-                                text = errorState.message,
-                                style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                                color = AppTheme.status.warning,
-                            )
-                        }
-                        AdaptiveUpdateButtonRow(
-                            secondaryLabel = AppStrings.get(R.string.about_open_releases),
-                            onSecondary = {
-                                onOpenUrl(release.htmlUrl)
-                                onDismiss()
-                            },
-                            primaryLabel = if (release.apkAsset != null) AppStrings.get(R.string.about_download_install) else null,
-                            primaryIcon = Icons.Rounded.Download,
-                            onPrimary = if (release.apkAsset != null) {
-                                { onDownloadUpdate(release) }
-                            } else null,
-                        )
+                        (updateState as? AppUpdateState.Error)?.let { Text(it.message, style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily), color = AppTheme.status.warning) }
+                        AdaptiveUpdateButtonRow(stringResource(R.string.about_open_releases), { onOpenUrl(release.htmlUrl); onDismiss() }, priLabel = release.apkAsset?.let { stringResource(R.string.about_download_install) }, priIcon = Icons.Rounded.Download, onPri = release.apkAsset?.let { { onDownloadUpdate(release) } })
                     }
                 }
             }
         },
-        confirmButton = {
-            if (downloading == null && ready == null) {
-                TextButton(onClick = onDismiss) {
-                    Text(
-                        text = AppStrings.get(R.string.update_dialog_later),
-                        color = scheme.onSurfaceVariant,
-                    )
-                }
-            }
-        },
+        confirmButton = { if (dl == null && ready == null) TextButton(onDismiss) { Text(stringResource(R.string.update_dialog_later), color = AppTheme.colorScheme.onSurfaceVariant) } },
     )
 }
 
 @Composable
 internal fun UpdateActionPanel(
-    updateState: AppUpdateState,
-    onCheckUpdate: () -> Unit,
-    onDownloadUpdate: (AppReleaseInfo) -> Unit,
-    onCancelDownload: () -> Unit,
-    onInstallUpdate: (String) -> Unit,
-    onOpenUrl: (String) -> Unit,
+    updateState: AppUpdateState, onCheckUpdate: () -> Unit, onDownloadUpdate: (AppReleaseInfo) -> Unit,
+    onCancelDownload: () -> Unit, onInstallUpdate: (String) -> Unit, onOpenUrl: (String) -> Unit,
 ) {
-    val scheme = AppTheme.colorScheme
-    val insetColor = currentSurfaceColor(SurfaceLevel.INSET)
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(AppShapes.Lg)
-            .background(insetColor)
-            .border(0.75.dp, scheme.outlineVariant.copy(alpha = 0.35f), AppShapes.Lg)
-            .padding(14.dp),
-    ) {
-        AnimatedContent(
-            targetState = updateState,
-            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
-            label = "aboutUpdateState",
-        ) { state ->
-            when (state) {
-                AppUpdateState.Idle -> {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        UpdatePanelHeader(
-                            icon = Icons.Rounded.SystemUpdate,
-                            iconTint = scheme.primary,
-                            iconBg = scheme.primaryContainer,
-                            title = AppStrings.get(R.string.about_update_card_title),
-                            subtitle = AppStrings.get(R.string.about_update_card_idle_sub),
-                        )
-                        AdaptiveUpdateButtonRow(
-                            secondaryLabel = "Releases",
-                            secondaryTrailingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
-                            onSecondary = { onOpenUrl(AppUpdateRepository.RELEASES_URL) },
-                            primaryLabel = AppStrings.get(R.string.settings_update_title),
-                            primaryIcon = Icons.Rounded.Refresh,
-                            onPrimary = onCheckUpdate,
-                        )
+    val scheme = AppTheme.colorScheme; val okBg = AppTheme.status.success.copy(alpha = 0.14f)
+    Box(Modifier.fillMaxWidth().clip(AppShapes.Lg).background(currentSurfaceColor(SurfaceLevel.INSET)).border(0.75.dp, scheme.outlineVariant.copy(alpha = 0.35f), AppShapes.Lg).padding(14.dp)) {
+        AnimatedContent(updateState, transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) }, label = "aboutUpdateState") { state ->
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                when (state) {
+                    AppUpdateState.Idle -> {
+                        PanelHeader(Icons.Rounded.SystemUpdate, scheme.primary, scheme.primaryContainer, stringResource(R.string.about_update_card_title), stringResource(R.string.about_update_card_idle_sub))
+                        AdaptiveUpdateButtonRow("Releases", { onOpenUrl(AppUpdateRepository.RELEASES_URL) }, Icons.AutoMirrored.Rounded.OpenInNew, stringResource(R.string.settings_update_title), Icons.Rounded.Refresh, onPri = onCheckUpdate)
                     }
-                }
-
-                AppUpdateState.Checking -> {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(AppShapes.Md)
-                                .background(scheme.primaryContainer),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            LoadingIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = scheme.primary,
-                            )
-                        }
-                        Text(
-                            text = AppStrings.get(R.string.about_update_checking_msg),
-                            style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                            color = scheme.onSurface,
-                        )
+                    AppUpdateState.Checking -> Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Box(Modifier.size(40.dp).clip(AppShapes.Md).background(scheme.primaryContainer), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(22.dp), color = scheme.primary) }
+                        Text(stringResource(R.string.about_update_checking_msg), style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily), color = scheme.onSurface)
                     }
-                }
-
-                is AppUpdateState.UpToDate -> {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        UpdatePanelHeader(
-                            icon = Icons.Rounded.CheckCircle,
-                            iconTint = AppTheme.status.success,
-                            iconBg = AppTheme.status.success.copy(alpha = 0.14f),
-                            title = AppStrings.get(R.string.about_update_uptodate_title),
-                            subtitle = AppStrings.get(
-                                R.string.about_update_uptodate_sub,
-                                state.currentVersion,
-                                state.latestTag?.let { AppStrings.get(R.string.about_update_remote_tag, it) }.orEmpty(),
-                            ),
-                        )
-                        AdaptiveUpdateButtonRow(
-                            secondaryLabel = "Releases",
-                            secondaryTrailingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
-                            onSecondary = { onOpenUrl(AppUpdateRepository.RELEASES_URL) },
-                            primaryLabel = AppStrings.get(R.string.about_recheck),
-                            primaryIcon = Icons.Rounded.Refresh,
-                            primaryTonal = true,
-                            onPrimary = onCheckUpdate,
-                        )
+                    is AppUpdateState.UpToDate -> {
+                        PanelHeader(Icons.Rounded.CheckCircle, AppTheme.status.success, okBg, stringResource(R.string.about_update_uptodate_title), stringResource(R.string.about_update_uptodate_sub, state.currentVersion, state.latestTag?.let { stringResource(R.string.about_update_remote_tag, it) }.orEmpty()))
+                        AdaptiveUpdateButtonRow("Releases", { onOpenUrl(AppUpdateRepository.RELEASES_URL) }, Icons.AutoMirrored.Rounded.OpenInNew, stringResource(R.string.about_recheck), Icons.Rounded.Refresh, priTonal = true, onPri = onCheckUpdate)
                     }
-                }
-
-                is AppUpdateState.NoReleaseYet -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        UpdatePanelHeader(
-                            icon = Icons.Rounded.Info,
-                            iconTint = scheme.primary,
-                            iconBg = scheme.primaryContainer,
-                            title = AppStrings.get(R.string.settings_update_none),
-                            subtitle = AppStrings.get(R.string.about_no_release_sub),
-                        )
-                        AdaptiveUpdateButtonRow(
-                            secondaryLabel = AppStrings.get(R.string.about_view_repo),
-                            onSecondary = { onOpenUrl(AppUpdateRepository.REPO_URL) },
-                            primaryLabel = AppStrings.get(R.string.about_recheck),
-                            onPrimary = onCheckUpdate,
-                        )
+                    is AppUpdateState.NoReleaseYet -> {
+                        PanelHeader(Icons.Rounded.Info, scheme.primary, scheme.primaryContainer, stringResource(R.string.settings_update_none), stringResource(R.string.about_no_release_sub))
+                        AdaptiveUpdateButtonRow(stringResource(R.string.about_view_repo), { onOpenUrl(AppUpdateRepository.REPO_URL) }, priLabel = stringResource(R.string.about_recheck), onPri = onCheckUpdate)
                     }
-                }
-
-                is AppUpdateState.UpdateAvailable -> {
-                    val release = state.release
-                    val dateLabel = release.publishedAt.takeIf { it.length >= 10 }?.substring(0, 10)
-                    val subtitle = buildString {
-                        append(release.releaseName)
-                        if (dateLabel != null) append(" · $dateLabel")
-                        if (release.apkAsset != null && release.apkAsset.sizeBytes > 0L) {
-                            append(" · ${FileFormatters.formatBytes(release.apkAsset.sizeBytes)}")
-                        }
+                    is AppUpdateState.UpdateAvailable -> {
+                        val r = state.release
+                        PanelHeader(Icons.Rounded.NewReleases, AppTheme.status.success, okBg, stringResource(R.string.about_new_version, r.tagName), releaseSubtitle(r), AppTheme.status.success)
+                        if (r.body.isNotBlank()) ReleaseNotesBox(r.body)
+                        AdaptiveUpdateButtonRow(stringResource(R.string.about_open_releases), { onOpenUrl(r.htmlUrl) }, priLabel = r.apkAsset?.let { stringResource(R.string.about_download_install) }, priIcon = Icons.Rounded.Download, onPri = r.apkAsset?.let { { onDownloadUpdate(r) } })
                     }
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        UpdatePanelHeader(
-                            icon = Icons.Rounded.NewReleases,
-                            iconTint = AppTheme.status.success,
-                            iconBg = AppTheme.status.success.copy(alpha = 0.14f),
-                            title = AppStrings.get(R.string.about_new_version, release.tagName),
-                            subtitle = subtitle,
-                            titleColor = AppTheme.status.success,
-                        )
-                        if (release.body.isNotBlank()) {
-                            ReleaseNotesScrollBox(body = release.body, maxHeightDp = 148)
-                        }
-                        AdaptiveUpdateButtonRow(
-                            secondaryLabel = AppStrings.get(R.string.about_open_releases),
-                            onSecondary = { onOpenUrl(release.htmlUrl) },
-                            primaryLabel = if (release.apkAsset != null) AppStrings.get(R.string.about_download_install) else null,
-                            primaryIcon = Icons.Rounded.Download,
-                            onPrimary = if (release.apkAsset != null) {
-                                { onDownloadUpdate(release) }
-                            } else null,
-                        )
+                    is AppUpdateState.Downloading -> DownloadProgress(state, onCancelDownload)
+                    is AppUpdateState.ReadyToInstall -> {
+                        PanelHeader(Icons.Rounded.InstallMobile, AppTheme.status.success, okBg, stringResource(R.string.about_ready_title), state.release.tagName, AppTheme.status.success)
+                        AdaptiveUpdateButtonRow(stringResource(R.string.about_recheck), onCheckUpdate, priLabel = stringResource(R.string.about_install_now), priIcon = Icons.Rounded.InstallMobile, onPri = { onInstallUpdate(state.apkPath) })
                     }
-                }
-
-                is AppUpdateState.Downloading -> {
-                    UpdateDownloadProgressSection(
-                        state = state,
-                        onCancelDownload = onCancelDownload,
-                    )
-                }
-
-                is AppUpdateState.ReadyToInstall -> {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        UpdatePanelHeader(
-                            icon = Icons.Rounded.InstallMobile,
-                            iconTint = AppTheme.status.success,
-                            iconBg = AppTheme.status.success.copy(alpha = 0.14f),
-                            title = AppStrings.get(R.string.about_ready_title),
-                            subtitle = state.release.tagName,
-                            titleColor = AppTheme.status.success,
-                        )
-                        AdaptiveUpdateButtonRow(
-                            secondaryLabel = AppStrings.get(R.string.about_recheck),
-                            onSecondary = onCheckUpdate,
-                            primaryLabel = AppStrings.get(R.string.about_install_now),
-                            primaryIcon = Icons.Rounded.InstallMobile,
-                            onPrimary = { onInstallUpdate(state.apkPath) },
-                        )
-                    }
-                }
-
-                is AppUpdateState.Error -> {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        UpdatePanelHeader(
-                            icon = Icons.Rounded.ErrorOutline,
-                            iconTint = AppTheme.status.warning,
-                            iconBg = AppTheme.status.warning.copy(alpha = 0.14f),
-                            title = AppStrings.get(R.string.about_update_card_title),
-                            subtitle = state.message,
-                        )
-                        AdaptiveUpdateButtonRow(
-                            secondaryLabel = AppStrings.get(R.string.about_open_releases),
-                            onSecondary = { onOpenUrl(AppUpdateRepository.RELEASES_URL) },
-                            primaryLabel = AppStrings.get(R.string.common_retry),
-                            onPrimary = onCheckUpdate,
-                        )
+                    is AppUpdateState.Error -> {
+                        PanelHeader(Icons.Rounded.ErrorOutline, AppTheme.status.warning, AppTheme.status.warning.copy(alpha = 0.14f), stringResource(R.string.about_update_card_title), state.message)
+                        AdaptiveUpdateButtonRow(stringResource(R.string.about_open_releases), { onOpenUrl(AppUpdateRepository.RELEASES_URL) }, priLabel = stringResource(R.string.common_retry), onPri = onCheckUpdate)
                     }
                 }
             }
