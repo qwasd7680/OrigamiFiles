@@ -77,3 +77,6 @@
 -keep class org.xmlpull.v1.** { *; }
 -keep class android.content.res.XmlResourceParser { *; }
 -keep class android.util.AttributeSet { *; }
+
+# jsoup 的 re2j 依赖是可选的，缺失时会自动回退到 JDK 正则，忽略 R8 报错
+-dontwarn com.google.re2j.**

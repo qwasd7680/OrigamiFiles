@@ -1379,4 +1379,18 @@
     <string name="apk_toolkit_err_prepare">APK の準備に失敗しました</string>
     <string name="apk_toolkit_err_load_key">署名キーの読み込みに失敗しました</string>
     <string name="apk_toolkit_err_operation_failed">操作に失敗しました</string>
+
+    <string name="about_oss_jsoup">EPUB 文書を解析し、オフラインで読めるようにします。</string>
+    <string name="epub_error">EPUB を読み込めません。破損、暗号化、または未対応の形式の可能性があります。</string>
+    <string name="epub_load_error">書籍を読み込めません。ファイルの場所と接続を確認してください。</string>
+    <string name="epub_chapter_error">この章は表示できません。</string>
+    <string name="epub_contents">目次</string>
+    <string name="epub_chapter">第 %1$d 章</string>
+    <string name="epub_progress">第 %1$d/%2$d 章 · %3$d/%4$d ページ</string>
+    <string name="epub_start">自動ページめくりを開始</string>
+    <string name="epub_pause">自動ページめくりを一時停止</string>
+    <string name="epub_interval">自動ページめくりの間隔</string>
+    <string name="epub_seconds">%1$d 秒</string>
+    <string name="epub_history">読書履歴</string>
+    <string name="epub_empty_history">読書履歴はありません</string>
 </resources>

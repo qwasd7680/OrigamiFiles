@@ -188,6 +188,15 @@ private val CoreOss = listOf(
         accent = Color(0xFF5AC8FA),
     ),
     OssComp(
+        name = "jsoup",
+        version = "1.22.1",
+        license = "MIT",
+        category = OssCat.MEDIA,
+        descRes = R.string.about_oss_jsoup,
+        url = "https://jsoup.org/",
+        accent = Color(0xFF34C759),
+    ),
+    OssComp(
         name = "OkHttp",
         version = "4.12.0",
         license = "Apache-2.0",

@@ -53,7 +53,7 @@ Turn on **Player Mode** in Settings to switch to **Origami Player**. Choose fold
 - **Local storage** — Browse by file type, pin folders, find large files, and open or extract ZIP archives. On rooted devices, grant root access to browse protected directories.
 - **Remote access** — Connect over SMB, FTP, SFTP, or WebDAV to preview images, stream media, or download entire folders.
 - **File transfers** — In a remote folder, tap **+ → Upload files** to select multiple files. Copy or cut files and folders, then paste them on your device or on another server. Name conflicts get a numeric suffix so existing files stay intact.
-- **Documents** — Preview PDFs, Office documents, and code. Read Markdown offline and switch to the source view to edit it.
+- **Documents** — Preview PDFs, Office documents, and code. Read Markdown offline and switch to the source view to edit it. The EPUB reader offers chapter navigation, timed page turns, reading history, and automatic resume.
 
 ## Installation and updates
 

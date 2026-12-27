@@ -1381,4 +1381,18 @@
     <string name="apk_toolkit_err_prepare">Failed to prepare APK</string>
     <string name="apk_toolkit_err_load_key">Failed to load signing key</string>
     <string name="apk_toolkit_err_operation_failed">Operation failed</string>
+
+    <string name="about_oss_jsoup">Parses EPUB documents for offline reading.</string>
+    <string name="epub_error">Cannot read this EPUB. The file may be damaged, encrypted or unsupported.</string>
+    <string name="epub_load_error">Could not load this book. Check the file location and connection.</string>
+    <string name="epub_chapter_error">Cannot display this section.</string>
+    <string name="epub_contents">Contents</string>
+    <string name="epub_chapter">Chapter %1$d</string>
+    <string name="epub_progress">Ch. %1$d/%2$d · p. %3$d/%4$d</string>
+    <string name="epub_start">Start auto page turn</string>
+    <string name="epub_pause">Pause auto page turn</string>
+    <string name="epub_interval">Auto page turn interval</string>
+    <string name="epub_seconds">%1$d s</string>
+    <string name="epub_history">Reading history</string>
+    <string name="epub_empty_history">No reading history yet</string>
 </resources>

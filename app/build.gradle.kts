@@ -199,6 +199,7 @@ dependencies {
     implementation(libs.commons.net)
     implementation(libs.jsch)
     implementation(libs.okhttp)
+    implementation(libs.jsoup)
 
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

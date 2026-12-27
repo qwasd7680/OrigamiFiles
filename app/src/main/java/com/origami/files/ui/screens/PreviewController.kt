@@ -35,6 +35,7 @@ sealed interface PreviewRequest {
     data class Media(val item: FileItem, val library: AudioLibrary) : PreviewRequest
     data class Video(val item: FileItem, val library: VideoLibrary) : PreviewRequest
     data class Pdf(val item: FileItem, val remoteLoader: (suspend () -> Result<FileItem>)? = null) : PreviewRequest
+    data class Epub(val item: FileItem, val load: suspend () -> FileItem) : PreviewRequest
     data class Office(val item: FileItem, val remoteLoader: (suspend () -> Result<FileItem>)? = null) : PreviewRequest
     data class TextCode(val item: FileItem, val forcePreview: Boolean = false) : PreviewRequest
     data class Apk(val item: FileItem, val metadata: ApkMetadata?) : PreviewRequest
@@ -288,6 +289,15 @@ internal class PreviewController(
 
     fun openFileItem(item: FileItem, siblings: List<FileItem> = browser.value.items) {
         invalidatePending()
+        if (item.extension == "epub") {
+            val cfg = if (item.isRemoteSmb) remoteFiles.configFor(item, browser.value.activeSmbConfig) else null
+            setPreview(
+                PreviewRequest.Epub(item) {
+                    withContext(Dispatchers.IO) { stageFileLocally(item, cfg) }
+                },
+            )
+            return
+        }
         if (item.isRemoteSmb) {
             val cfg = remoteFiles.configFor(item, browser.value.activeSmbConfig)
             if (item.isDirectory) {
@@ -460,9 +470,9 @@ internal class PreviewController(
         else -> openExternalOrWarn(item.path, R.string.banner_no_app_format)
     }
 
-    private suspend fun stageApkLocally(item: FileItem, cfg: SmbConnectionConfig?): FileItem {
+    private suspend fun stageFileLocally(item: FileItem, cfg: SmbConnectionConfig?): FileItem {
         val cache = storageRepository.previewCache
-        val local = when {
+        return when {
             item.isRemoteSmb -> {
                 val active = cfg ?: error(AppStrings.get(R.string.banner_remote_expired))
                 val rel = item.smbRelativePath ?: error(AppStrings.get(R.string.banner_remote_expired))
@@ -499,7 +509,6 @@ internal class PreviewController(
             }
             else -> item
         }
-        return storageRepository.prepareApk(local)
     }
 
     private fun resolveToolkitOutputDir(item: FileItem): File {
@@ -519,7 +528,7 @@ internal class PreviewController(
             PreviewRequest.ApkAnalysis(item) {
                 withContext(Dispatchers.IO) {
                     runCatching {
-                        val prepared = stageApkLocally(item, cfg)
+                        val prepared = storageRepository.prepareApk(stageFileLocally(item, cfg))
                         prepared to storageRepository.analyzeApk(prepared.path)
                     }
                 }
@@ -533,7 +542,9 @@ internal class PreviewController(
         setPreview(
             PreviewRequest.ApkToolkit(item) {
                 withContext(Dispatchers.IO) {
-                    runCatching { stageApkLocally(item, cfg) to resolveToolkitOutputDir(item) }
+                    runCatching {
+                        storageRepository.prepareApk(stageFileLocally(item, cfg)) to resolveToolkitOutputDir(item)
+                    }
                 }
             },
         )

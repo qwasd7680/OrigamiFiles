@@ -84,6 +84,7 @@ import com.origami.files.ui.screens.preview.ApkAnalyzerScreen
 import com.origami.files.ui.screens.preview.ApkPreviewSheet
 import com.origami.files.ui.screens.preview.ApkToolkitScreen
 import com.origami.files.ui.screens.preview.CodeTextPreviewScreen
+import com.origami.files.ui.screens.preview.EpubPreviewScreen
 import com.origami.files.ui.screens.preview.ImagePreviewScreen
 import com.origami.files.ui.screens.preview.MediaPreviewScreen
 import com.origami.files.ui.screens.preview.OfficePreviewScreen
@@ -952,7 +953,9 @@ private fun DetailSheetHost(
             exif = detailExif,
             mediaMeta = detailMediaMeta,
             onPreview = {
-                if (item.category != FileCategory.IMAGE) {
+                if (item.extension == "epub") {
+                    viewModel.previews.openFileItem(item)
+                } else if (item.category != FileCategory.IMAGE) {
                     viewModel.previews.openTextPreview(item)
                 } else if (activePreview !is PreviewRequest.Image) {
                     val siblings = when (destination) {
@@ -1277,6 +1280,13 @@ private fun PreviewOverlayHost(
                                 null
                             },
                             onAddToPlaylist = if (playerMode) ({ onAddToPlaylist(it.path) }) else null,
+                        )
+                        is PreviewRequest.Epub -> EpubPreviewScreen(
+                            item = preview.item,
+                            load = preview.load,
+                            onClose = viewModel.previews::closePreview,
+                            onOpenBook = { viewModel.previews.openFileItem(it) },
+                            onOpenExternal = viewModel.previews::openExternally,
                         )
                         is PreviewRequest.Pdf -> PdfPreviewScreen(
                             item = preview.item,
