@@ -32,7 +32,12 @@ import kotlinx.coroutines.launch
 enum class PostDownloadAction { LAUNCH_INSTALLER_FOREGROUND, NOTIFY_READY_BACKGROUND }
 
 sealed interface UpdateDownloadEvent {
-    data class Completed(val release: AppReleaseInfo, val apkPath: String, val autoInstall: Boolean) : UpdateDownloadEvent
+    data class Completed(
+        val release: AppReleaseInfo,
+        val apkPath: String,
+        val autoInstall: Boolean,
+    ) : UpdateDownloadEvent
+
     data class Failed(val message: String) : UpdateDownloadEvent
     data object Cancelled : UpdateDownloadEvent
 }
@@ -44,17 +49,30 @@ object AppUpdateDownloadPolicy {
     fun computeNotificationProgressPercent(progress: Float, totalBytes: Long): Int? =
         if (totalBytes <= 0L) null else (progress.coerceIn(0f, 1f) * 100f).toInt().coerceIn(0, 100)
 
-    fun shouldEmitNotificationUpdate(lastEmitMs: Long, nowMs: Long, lastPercent: Int?, nextPercent: Int?, force: Boolean = false): Boolean {
+    fun shouldEmitNotificationUpdate(
+        lastEmitMs: Long,
+        nowMs: Long,
+        lastPercent: Int?,
+        nextPercent: Int?,
+        force: Boolean = false,
+    ): Boolean {
         if (force || lastEmitMs <= 0L) return true
         val elapsed = nowMs - lastEmitMs
-        return elapsed >= MIN_NOTIFY_INTERVAL_MS || (lastPercent != null && nextPercent != null && abs(nextPercent - lastPercent) >= 2 && elapsed >= FAST_PERCENT_INTERVAL_MS)
+        val jumped = lastPercent != null && nextPercent != null && abs(nextPercent - lastPercent) >= 2
+        return elapsed >= MIN_NOTIFY_INTERVAL_MS || (jumped && elapsed >= FAST_PERCENT_INTERVAL_MS)
     }
 
     fun resolvePostDownloadAction(isAppInForeground: Boolean): PostDownloadAction =
-        if (isAppInForeground) PostDownloadAction.LAUNCH_INSTALLER_FOREGROUND else PostDownloadAction.NOTIFY_READY_BACKGROUND
+        if (isAppInForeground) {
+            PostDownloadAction.LAUNCH_INSTALLER_FOREGROUND
+        } else {
+            PostDownloadAction.NOTIFY_READY_BACKGROUND
+        }
 
     fun resolveStateAfterCancel(currentState: AppUpdateState, fallbackRelease: AppReleaseInfo?): AppUpdateState =
-        ((currentState as? AppUpdateState.Downloading)?.release ?: fallbackRelease)?.let(AppUpdateState::UpdateAvailable) ?: AppUpdateState.Idle
+        ((currentState as? AppUpdateState.Downloading)?.release ?: fallbackRelease)
+            ?.let(AppUpdateState::UpdateAvailable)
+            ?: AppUpdateState.Idle
 }
 
 object AppUpdateDownloadCoordinator {
@@ -92,31 +110,49 @@ object AppUpdateDownloadCoordinator {
         synchronized(lock) {
             if (_state.value is AppUpdateState.Downloading) return false
             val gen = ++generation
-            cancelled = false; activeDownloadRelease = release; pendingDownload = PendingDownload(gen, release)
+            cancelled = false
+            activeDownloadRelease = release
+            pendingDownload = PendingDownload(gen, release)
             _state.value = AppUpdateState.Downloading(release, 0f, 0L, release.apkAsset?.sizeBytes ?: 0L)
         }
         clearResultNotification(appCtx)
         notificationPermissionRequester?.invoke()
-        val intent = Intent(appCtx, AppUpdateDownloadService::class.java).setAction(AppUpdateDownloadService.ACTION_START_DOWNLOAD)
-        val started = try { appCtx.startForegroundService(intent) != null } catch (_: RuntimeException) { false }
+        val intent = Intent(appCtx, AppUpdateDownloadService::class.java)
+            .setAction(AppUpdateDownloadService.ACTION_START_DOWNLOAD)
+        val started = try {
+            appCtx.startForegroundService(intent) != null
+        } catch (_: RuntimeException) {
+            false
+        }
         if (!started) takePendingDownload()?.let { taken ->
-            registerActiveJob(taken.generation, fallbackScope.launch {
-                runDownloadInBackground(appCtx, taken, { _, _, _ -> },
-                    { rel, path -> AppUpdateDownloadService.postResultNotification(appCtx, rel, path) },
-                    { msg -> AppUpdateDownloadService.postFailureNotification(appCtx, msg) })
-            })
+            registerActiveJob(
+                taken.generation,
+                fallbackScope.launch {
+                    runDownloadInBackground(
+                        context = appCtx,
+                        download = taken,
+                        onNotifyProgress = { _, _, _ -> },
+                        onNotifyComplete = { rel, path -> AppUpdateDownloadService.postResultNotification(appCtx, rel, path) },
+                        onNotifyFailure = { msg -> AppUpdateDownloadService.postFailureNotification(appCtx, msg) },
+                    )
+                },
+            )
         }
         return true
     }
 
     fun cancelDownload(context: Context) {
         val appCtx = context.applicationContext
-        val jobToCancel: Job?; val emit: Boolean
+        val jobToCancel: Job?
+        val emit: Boolean
         synchronized(lock) {
             val current = _state.value
             val hadActive = current is AppUpdateState.Downloading || pendingDownload != null || activeJob != null
-            cancelled = true; generation++; pendingDownload = null
-            jobToCancel = activeJob; activeJob = null
+            cancelled = true
+            generation++
+            pendingDownload = null
+            jobToCancel = activeJob
+            activeJob = null
             val next = AppUpdateDownloadPolicy.resolveStateAfterCancel(current, activeDownloadRelease)
             activeDownloadRelease = null
             if (hadActive) _state.value = next
@@ -124,16 +160,23 @@ object AppUpdateDownloadCoordinator {
         }
         jobToCancel?.cancel()
         runCatching { appCtx.stopService(Intent(appCtx, AppUpdateDownloadService::class.java)) }
-        runCatching { appCtx.getSystemService(NotificationManager::class.java)?.cancel(AppUpdateDownloadService.NOTIF_ID_PROGRESS) }
+        runCatching {
+            appCtx.getSystemService(NotificationManager::class.java)
+                ?.cancel(AppUpdateDownloadService.NOTIF_ID_PROGRESS)
+        }
         if (emit) _events.tryEmit(UpdateDownloadEvent.Cancelled)
     }
 
     fun clearResultNotification(context: Context) {
-        runCatching { context.applicationContext.getSystemService(NotificationManager::class.java)?.cancel(AppUpdateDownloadService.NOTIF_ID_RESULT) }
+        runCatching {
+            context.applicationContext.getSystemService(NotificationManager::class.java)
+                ?.cancel(AppUpdateDownloadService.NOTIF_ID_RESULT)
+        }
     }
 
     internal fun takePendingDownload(): PendingDownload? = synchronized(lock) {
-        val next = pendingDownload; pendingDownload = null
+        val next = pendingDownload
+        pendingDownload = null
         if (next != null && !cancelled && next.generation == generation) next else null
     }
 
@@ -151,14 +194,18 @@ object AppUpdateDownloadCoordinator {
         onNotifyComplete: (release: AppReleaseInfo, apkPath: String) -> Unit,
         onNotifyFailure: (message: String) -> Unit,
     ) {
-        val gen = download.generation; val release = download.release
+        val gen = download.generation
+        val release = download.release
         try {
             val result = AppUpdateRepository(context).downloadApk(
                 release = release,
                 onProgress = { progress, downloaded, total ->
                     val shouldNotify = synchronized(lock) {
-                        if (isCancelled(gen)) false else {
-                            _state.value = AppUpdateState.Downloading(release, progress, downloaded, total); true
+                        if (isCancelled(gen)) {
+                            false
+                        } else {
+                            _state.value = AppUpdateState.Downloading(release, progress, downloaded, total)
+                            true
                         }
                     }
                     if (shouldNotify) onNotifyProgress(progress, downloaded, total)
@@ -175,7 +222,13 @@ object AppUpdateDownloadCoordinator {
                     _state.value = AppUpdateState.ReadyToInstall(release, apkPath)
                 }
                 if (postAction == PostDownloadAction.NOTIFY_READY_BACKGROUND) onNotifyComplete(release, apkPath)
-                _events.tryEmit(UpdateDownloadEvent.Completed(release, apkPath, postAction == PostDownloadAction.LAUNCH_INSTALLER_FOREGROUND))
+                _events.tryEmit(
+                    UpdateDownloadEvent.Completed(
+                        release = release,
+                        apkPath = apkPath,
+                        autoInstall = postAction == PostDownloadAction.LAUNCH_INSTALLER_FOREGROUND,
+                    ),
+                )
             }.onFailure { err ->
                 val msg = err.message ?: AppStrings.get(R.string.banner_update_dl_fail)
                 synchronized(lock) {
@@ -188,7 +241,9 @@ object AppUpdateDownloadCoordinator {
             }
         } catch (e: CancellationException) {
             throw e
-        } finally { clearActiveJob(gen) }
+        } finally {
+            clearActiveJob(gen)
+        }
     }
 }
 
@@ -204,27 +259,47 @@ class AppUpdateDownloadService : Service() {
         internal fun ensureChannels(context: Context) {
             val nm = context.getSystemService(NotificationManager::class.java) ?: return
             if (nm.getNotificationChannel(CHANNEL_PROGRESS) == null) {
-                nm.createNotificationChannel(NotificationChannel(CHANNEL_PROGRESS, AppStrings.get(R.string.update_channel_progress_name), NotificationManager.IMPORTANCE_LOW).apply {
-                    description = AppStrings.get(R.string.update_channel_progress_desc); setShowBadge(false); setSound(null, null)
-                })
+                val progressChannel = NotificationChannel(
+                    CHANNEL_PROGRESS,
+                    AppStrings.get(R.string.update_channel_progress_name),
+                    NotificationManager.IMPORTANCE_LOW,
+                ).apply {
+                    description = AppStrings.get(R.string.update_channel_progress_desc)
+                    setShowBadge(false)
+                    setSound(null, null)
+                }
+                nm.createNotificationChannel(progressChannel)
             }
             if (nm.getNotificationChannel(CHANNEL_RESULT) == null) {
-                nm.createNotificationChannel(NotificationChannel(CHANNEL_RESULT, AppStrings.get(R.string.update_channel_result_name), NotificationManager.IMPORTANCE_DEFAULT).apply {
-                    description = AppStrings.get(R.string.update_channel_result_desc); setShowBadge(true)
-                })
+                val resultChannel = NotificationChannel(
+                    CHANNEL_RESULT,
+                    AppStrings.get(R.string.update_channel_result_name),
+                    NotificationManager.IMPORTANCE_DEFAULT,
+                ).apply {
+                    description = AppStrings.get(R.string.update_channel_result_desc)
+                    setShowBadge(true)
+                }
+                nm.createNotificationChannel(resultChannel)
             }
         }
 
-        private fun activityPi(context: Context, reqCode: Int, action: String, apkPath: String? = null): PendingIntent =
-            PendingIntent.getActivity(
-                context, reqCode,
-                Intent(context, MainActivity::class.java).apply {
-                    this.action = action
-                    if (apkPath != null) putExtra(AppUpdateDownloadCoordinator.EXTRA_APK_PATH, apkPath)
-                    flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_NEW_TASK
-                },
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
+        private fun activityPi(
+            context: Context,
+            reqCode: Int,
+            action: String,
+            apkPath: String? = null,
+        ): PendingIntent = PendingIntent.getActivity(
+            context,
+            reqCode,
+            Intent(context, MainActivity::class.java).apply {
+                this.action = action
+                if (apkPath != null) putExtra(AppUpdateDownloadCoordinator.EXTRA_APK_PATH, apkPath)
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_NEW_TASK
+            },
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
 
         internal fun postResultNotification(context: Context, release: AppReleaseInfo, apkPath: String) {
             ensureChannels(context)
@@ -253,57 +328,109 @@ class AppUpdateDownloadService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     override fun onBind(intent: Intent?): IBinder? = null
     override fun attachBaseContext(base: Context) { super.attachBaseContext(LocaleHelper.wrapContext(base)) }
-    override fun onCreate() { super.onCreate(); ensureChannels(this) }
+    override fun onCreate() {
+        super.onCreate()
+        ensureChannels(this)
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL_DOWNLOAD) {
-            AppUpdateDownloadCoordinator.cancelDownload(this); stopForegroundCompat(); stopSelf(startId); return START_NOT_STICKY
+            AppUpdateDownloadCoordinator.cancelDownload(this)
+            stopForegroundCompat()
+            stopSelf(startId)
+            return START_NOT_STICKY
         }
         val pending = AppUpdateDownloadCoordinator.takePendingDownload()
+        val initTitle = pending?.let { AppStrings.get(R.string.update_notif_downloading_title, it.release.tagName) }
+            ?: AppStrings.get(R.string.update_channel_progress_name)
         val initNotif = buildProgressNotification(
-            pending?.let { AppStrings.get(R.string.update_notif_downloading_title, it.release.tagName) } ?: AppStrings.get(R.string.update_channel_progress_name),
-            AppStrings.get(R.string.update_notif_preparing), null,
+            initTitle,
+            AppStrings.get(R.string.update_notif_preparing),
+            null,
         )
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) startForeground(NOTIF_ID_PROGRESS, initNotif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-            else startForeground(NOTIF_ID_PROGRESS, initNotif)
-        } catch (_: RuntimeException) { stopSelfResult(startId); return START_NOT_STICKY }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIF_ID_PROGRESS, initNotif, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            } else {
+                startForeground(NOTIF_ID_PROGRESS, initNotif)
+            }
+        } catch (_: RuntimeException) {
+            stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
 
-        if (pending == null) { stopForegroundCompat(); stopSelf(startId); return START_NOT_STICKY }
+        if (pending == null) {
+            stopForegroundCompat()
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         val release = pending.release
         val job = serviceScope.launch {
-            var lastEmitMs = 0L; var lastPercent: Int? = null
+            var lastEmitMs = 0L
+            var lastPercent: Int? = null
             try {
                 AppUpdateDownloadCoordinator.runDownloadInBackground(
-                    context = applicationContext, download = pending,
+                    context = applicationContext,
+                    download = pending,
                     onNotifyProgress = { progress, downloaded, total ->
                         val now = System.currentTimeMillis()
                         val nextPct = AppUpdateDownloadPolicy.computeNotificationProgressPercent(progress, total)
                         if (AppUpdateDownloadPolicy.shouldEmitNotificationUpdate(lastEmitMs, now, lastPercent, nextPct)) {
-                            lastEmitMs = now; lastPercent = nextPct
-                            val text = if (total > 0L) "${FileFormatters.formatBytes(downloaded)} / ${FileFormatters.formatBytes(total)} · ${nextPct ?: 0}%" else FileFormatters.formatBytes(downloaded)
+                            lastEmitMs = now
+                            lastPercent = nextPct
+                            val text = if (total > 0L) {
+                                "${FileFormatters.formatBytes(downloaded)} / ${FileFormatters.formatBytes(total)} · ${nextPct ?: 0}%"
+                            } else {
+                                FileFormatters.formatBytes(downloaded)
+                            }
                             runCatching {
-                                getSystemService(NotificationManager::class.java)?.notify(NOTIF_ID_PROGRESS,
-                                    buildProgressNotification(AppStrings.get(R.string.update_notif_downloading_title, release.tagName), text, nextPct))
+                                getSystemService(NotificationManager::class.java)?.notify(
+                                    NOTIF_ID_PROGRESS,
+                                    buildProgressNotification(
+                                        AppStrings.get(R.string.update_notif_downloading_title, release.tagName),
+                                        text,
+                                        nextPct,
+                                    ),
+                                )
                             }
                         }
                     },
                     onNotifyComplete = { rel, apkPath -> postResultNotification(applicationContext, rel, apkPath) },
                     onNotifyFailure = { msg -> postFailureNotification(applicationContext, msg) },
                 )
-            } finally { stopForegroundCompat(); stopSelf(startId) }
+            } finally {
+                stopForegroundCompat()
+                stopSelf(startId)
+            }
         }
         AppUpdateDownloadCoordinator.registerActiveJob(pending.generation, job)
         return START_NOT_STICKY
     }
 
-    override fun onTimeout(startId: Int, fgsType: Int) { AppUpdateDownloadCoordinator.cancelDownload(this); stopForegroundCompat(); stopSelf(startId) }
-    override fun onDestroy() { serviceScope.cancel(); stopForegroundCompat(); super.onDestroy() }
-    private fun stopForegroundCompat() { runCatching { stopForeground(STOP_FOREGROUND_REMOVE) } }
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        AppUpdateDownloadCoordinator.cancelDownload(this)
+        stopForegroundCompat()
+        stopSelf(startId)
+    }
+
+    override fun onDestroy() {
+        serviceScope.cancel()
+        stopForegroundCompat()
+        super.onDestroy()
+    }
+
+    private fun stopForegroundCompat() {
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+    }
 
     private fun buildProgressNotification(title: String, contentText: String, percent: Int?): Notification {
         val openPi = activityPi(this, 300, AppUpdateDownloadCoordinator.ACTION_OPEN_UPDATE_PAGE)
-        val cancelPi = PendingIntent.getService(this, 301, Intent(this, AppUpdateDownloadService::class.java).setAction(ACTION_CANCEL_DOWNLOAD), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val cancelPi = PendingIntent.getService(
+            this,
+            301,
+            Intent(this, AppUpdateDownloadService::class.java).setAction(ACTION_CANCEL_DOWNLOAD),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         return Notification.Builder(this, CHANNEL_PROGRESS)
             .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(title).setContentText(contentText)
             .setContentIntent(openPi).setOngoing(true).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PUBLIC)

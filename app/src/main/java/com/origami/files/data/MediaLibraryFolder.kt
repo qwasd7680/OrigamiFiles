@@ -5,6 +5,7 @@ import com.origami.files.ui.theme.FileCategory
 
 enum class MediaFolderKind {
     BOTH, VIDEO, MUSIC;
+
     companion object {
         fun fromNameOrDefault(raw: String?): MediaFolderKind =
             entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: BOTH
@@ -43,7 +44,14 @@ object MediaLibraryFolderStore {
         normalizeKey(path).let { key -> list.map { if (normalizeKey(it.path) == key) it.copy(kind = kind) else it } }
 
     fun encode(list: List<MediaLibraryFolder>): String = list.joinToString("\n") {
-        "${TsvCodec.escape(it.path)}\t${TsvCodec.escape(it.label)}\t${it.kind.name}\t${TsvCodec.escape(it.connectionId.orEmpty())}\t${TsvCodec.escape(it.remotePath.orEmpty())}\t${it.protocol?.name.orEmpty()}"
+        listOf(
+            TsvCodec.escape(it.path),
+            TsvCodec.escape(it.label),
+            it.kind.name,
+            TsvCodec.escape(it.connectionId.orEmpty()),
+            TsvCodec.escape(it.remotePath.orEmpty()),
+            it.protocol?.name.orEmpty(),
+        ).joinToString("\t")
     }
 
     fun decode(raw: String?): List<MediaLibraryFolder> {
@@ -53,9 +61,13 @@ object MediaLibraryFolderStore {
             val p = line.takeIf { it.isNotBlank() }?.split('\t') ?: return@mapNotNull null
             if (p.size < 2) return@mapNotNull null
             val label = TsvCodec.unescape(p[1]).ifBlank { return@mapNotNull null }
-            val key = normalizeKey(TsvCodec.unescape(p[0])).takeIf { it.isNotEmpty() && seen.add(it) } ?: return@mapNotNull null
+            val key = normalizeKey(TsvCodec.unescape(p[0]))
+                .takeIf { it.isNotEmpty() && seen.add(it) }
+                ?: return@mapNotNull null
             MediaLibraryFolder(
-                path = key, label = label, kind = MediaFolderKind.fromNameOrDefault(p.getOrNull(2)),
+                path = key,
+                label = label,
+                kind = MediaFolderKind.fromNameOrDefault(p.getOrNull(2)),
                 connectionId = p.getOrNull(3)?.let(TsvCodec::unescape)?.takeIf { it.isNotBlank() },
                 remotePath = p.getOrNull(4)?.let(TsvCodec::unescape)?.takeIf { it.isNotBlank() },
                 protocol = p.getOrNull(5)?.takeIf { it.isNotBlank() }?.let(RemoteProtocol::fromNameOrDefault),
@@ -86,7 +98,15 @@ object PlayerMediaRules {
         val category = if (entry.isVideo) FileCategory.VIDEO else FileCategory.AUDIO
         if (entry.mediaKey.startsWith("local:")) {
             val path = entry.mediaKey.removePrefix("local:").ifBlank { return null }
-            return FileItem(path, entry.title.ifBlank { path.substringAfterLast('/') }, false, 0L, entry.updatedAtMs, category, durationMs = entry.durationMs.takeIf { it > 0L })
+            return FileItem(
+                path = path,
+                name = entry.title.ifBlank { path.substringAfterLast('/') },
+                isDirectory = false,
+                sizeBytes = 0L,
+                lastModifiedMs = entry.updatedAtMs,
+                category = category,
+                durationMs = entry.durationMs.takeIf { it > 0L },
+            )
         }
         if (entry.mediaKey.startsWith("remote:")) {
             val parts = entry.mediaKey.removePrefix("remote:").split(':', limit = 3)
@@ -95,14 +115,24 @@ object PlayerMediaRules {
             val cfg = remoteConfigs[connId] ?: return null
             val relPath = SmbPathUtils.normalize(parts[2])
             val protocol = when (parts[0].lowercase()) {
-                "ftp" -> RemoteProtocol.FTP; "sftp" -> RemoteProtocol.SFTP
-                "webdav", "webdavs" -> RemoteProtocol.WEBDAV; else -> cfg.protocol
+                "ftp" -> RemoteProtocol.FTP
+                "sftp" -> RemoteProtocol.SFTP
+                "webdav", "webdavs" -> RemoteProtocol.WEBDAV
+                else -> cfg.protocol
             }
             return FileItem(
-                SmbPathUtils.displayUri(protocol, connId, relPath), entry.title.ifBlank { relPath.substringAfterLast('/') },
-                false, 0L, entry.updatedAtMs, category, durationMs = entry.durationMs.takeIf { it > 0L },
-                isRemoteSmb = true, remoteProtocol = protocol, remoteSource = cfg.cacheSource,
-                smbConnectionId = connId, smbRelativePath = relPath,
+                path = SmbPathUtils.displayUri(protocol, connId, relPath),
+                name = entry.title.ifBlank { relPath.substringAfterLast('/') },
+                isDirectory = false,
+                sizeBytes = 0L,
+                lastModifiedMs = entry.updatedAtMs,
+                category = category,
+                durationMs = entry.durationMs.takeIf { it > 0L },
+                isRemoteSmb = true,
+                remoteProtocol = protocol,
+                remoteSource = cfg.cacheSource,
+                smbConnectionId = connId,
+                smbRelativePath = relPath,
             )
         }
         return null

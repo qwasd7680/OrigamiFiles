@@ -21,7 +21,9 @@ class VideoMetadataCacheStore(private val dir: File) {
         buildMap {
             dir.listFiles()?.forEach { file ->
                 if (!file.isFile || !file.name.endsWith(".json")) return@forEach
-                runCatching { ScrapedVideoMetadataCodec.decode(file.readText(Charsets.UTF_8)) }.getOrNull()?.let { put(it.targetKey, it) }
+                runCatching { ScrapedVideoMetadataCodec.decode(file.readText(Charsets.UTF_8)) }
+                    .getOrNull()
+                    ?.let { put(it.targetKey, it) }
             }
         }
     }
@@ -36,7 +38,10 @@ class VideoMetadataCacheStore(private val dir: File) {
         if (matches.isEmpty() && missed.isEmpty()) return@synchronized
         val index = misses(nowMs)
         var changed = false
-        for (key in missed) { index[key] = nowMs; changed = true }
+        for (key in missed) {
+            index[key] = nowMs
+            changed = true
+        }
         for (meta in matches) {
             runCatching {
                 val target = fileFor(meta.targetKey)
@@ -63,21 +68,34 @@ class VideoMetadataCacheStore(private val dir: File) {
         if (index.remove(targetKey) != null) saveMissesUnlocked(index, now)
     }
 
-    fun recordMiss(targetKey: String, nowMs: Long = System.currentTimeMillis()) = saveBatch(emptyList(), listOf(targetKey), nowMs)
+    fun recordMiss(targetKey: String, nowMs: Long = System.currentTimeMillis()) =
+        saveBatch(emptyList(), listOf(targetKey), nowMs)
 
     fun isRecentlyMissed(targetKey: String, nowMs: Long = System.currentTimeMillis()): Boolean = synchronized(lock) {
         misses(nowMs)[targetKey]?.let { (nowMs - it) in 0L..MISS_TTL_MS } == true
     }
 
-    fun clearMisses() = synchronized(lock) { missIndex = linkedMapOf(); runCatching { missesFile.delete() } }
-    fun clearAll() = synchronized(lock) { missIndex = linkedMapOf(); runCatching { dir.listFiles()?.forEach { it.delete() } } }
+    fun clearMisses() = synchronized(lock) {
+        missIndex = linkedMapOf()
+        runCatching { missesFile.delete() }
+    }
+
+    fun clearAll() = synchronized(lock) {
+        missIndex = linkedMapOf()
+        runCatching { dir.listFiles()?.forEach { it.delete() } }
+    }
 
     private fun misses(nowMs: Long): MutableMap<String, Long> = missIndex ?: runCatching {
         linkedMapOf<String, Long>().also { out ->
             if (missesFile.exists()) missesFile.forEachLine(Charsets.UTF_8) { line ->
                 val tab = line.lastIndexOf('\t').takeIf { it > 0 } ?: return@forEachLine
                 val raw = line.substring(0, tab)
-                val key = if (raw.startsWith("v2:")) runCatching { Base64.getDecoder().decode(raw.drop(3)).decodeToString() }.getOrNull() ?: return@forEachLine else raw
+                val key = if (raw.startsWith("v2:")) {
+                    runCatching { Base64.getDecoder().decode(raw.drop(3)).decodeToString() }.getOrNull()
+                        ?: return@forEachLine
+                } else {
+                    raw
+                }
                 val ts = line.substring(tab + 1).toLongOrNull() ?: return@forEachLine
                 if (nowMs - ts <= MISS_TTL_MS) out[key] = ts
             }
@@ -86,7 +104,9 @@ class VideoMetadataCacheStore(private val dir: File) {
 
     private fun saveMissesUnlocked(misses: MutableMap<String, Long>, nowMs: Long) {
         misses.entries.removeAll { nowMs - it.value > MISS_TTL_MS }
-        val text = misses.entries.joinToString("\n") { (k, v) -> "v2:${Base64.getEncoder().encodeToString(k.toByteArray())}\t$v" }
+        val text = misses.entries.joinToString("\n") { (k, v) ->
+            "v2:${Base64.getEncoder().encodeToString(k.toByteArray())}\t$v"
+        }
         runCatching { AtomicPersistence.writeTextAtomic(missesFile, text) }
     }
 }

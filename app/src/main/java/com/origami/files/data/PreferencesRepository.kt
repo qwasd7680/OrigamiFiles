@@ -128,8 +128,15 @@ class PreferencesRepository(private val context: Context) {
         textScale = (prefs[Keys.TEXT_SCALE] ?: 1.0f).coerceIn(0.8f, 1.4f),
     )
 
-    private inline fun <reified T : Enum<T>> Preferences.enumOrder(key: Preferences.Key<String>, default: List<T>): List<T> {
-        val raw = this[key]?.split(',')?.mapNotNull { n -> enumValues<T>().firstOrNull { it.name == n } }?.takeIf { it.isNotEmpty() } ?: default
+    private inline fun <reified T : Enum<T>> Preferences.enumOrder(
+        key: Preferences.Key<String>,
+        default: List<T>,
+    ): List<T> {
+        val raw = this[key]
+            ?.split(',')
+            ?.mapNotNull { n -> enumValues<T>().firstOrNull { it.name == n } }
+            ?.takeIf { it.isNotEmpty() }
+            ?: default
         return raw + default.filterNot { it in raw }
     }
 
@@ -159,7 +166,8 @@ class PreferencesRepository(private val context: Context) {
             ftpQuickToggle = prefs[Keys.FTP_TOGGLE] ?: false,
             rootModeEnabled = prefs[Keys.ROOT_MODE] ?: false,
             playbackHistoryEnabled = prefs[Keys.PLAYBACK_HISTORY_ENABLED] ?: true,
-            playbackHistoryRetentionDays = prefs[Keys.PLAYBACK_HISTORY_RETENTION_DAYS] ?: PlaybackHistoryRetention.DAYS_30.days,
+            playbackHistoryRetentionDays = prefs[Keys.PLAYBACK_HISTORY_RETENTION_DAYS]
+                ?: PlaybackHistoryRetention.DAYS_30.days,
             pinnedFolders = PinnedFolderStore.decode(prefs[Keys.PINNED_FOLDERS]),
             playerModeEnabled = prefs[Keys.PLAYER_MODE] ?: false,
             playerFilterShortAudio = prefs[Keys.PLAYER_FILTER_SHORT_AUDIO] ?: true,
@@ -192,8 +200,12 @@ class PreferencesRepository(private val context: Context) {
             val next = transform(readTheme(prefs))
             prefs[Keys.THEME_MODE] = next.themeMode.name
             prefs[Keys.PURE_BLACK] = next.pureBlack
-            if (next.seedColorArgb == null) prefs[Keys.USE_DYNAMIC_COLOR] = true
-            else { prefs[Keys.USE_DYNAMIC_COLOR] = false; prefs[Keys.SEED_COLOR] = next.seedColorArgb }
+            if (next.seedColorArgb == null) {
+                prefs[Keys.USE_DYNAMIC_COLOR] = true
+            } else {
+                prefs[Keys.USE_DYNAMIC_COLOR] = false
+                prefs[Keys.SEED_COLOR] = next.seedColorArgb
+            }
             prefs[Keys.COLOR_STYLE] = next.colorStyle.name
             prefs[Keys.NAV_BAR_STYLE] = next.navBarStyle.name
             prefs[Keys.TAB_ANIMATION] = next.tabAnimation.name
@@ -207,15 +219,22 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setShowHiddenFiles(show: Boolean) = setPref(Keys.SHOW_HIDDEN, show)
     suspend fun setGridViewEnabled(enabled: Boolean) = setPref(Keys.GRID_VIEW, enabled)
-    suspend fun setSort(field: SortField, ascending: Boolean) { context.dataStore.edit { it[Keys.SORT_FIELD] = field.name; it[Keys.SORT_ASC] = ascending } }
+    suspend fun setSort(field: SortField, ascending: Boolean) {
+        context.dataStore.edit {
+            it[Keys.SORT_FIELD] = field.name
+            it[Keys.SORT_ASC] = ascending
+        }
+    }
     suspend fun setSmartNumericSort(enabled: Boolean) = setPref(Keys.SMART_NUMERIC_SORT, enabled)
-    suspend fun setDashboardOrder(order: List<DashboardCardId>) = setPref(Keys.DASHBOARD_ORDER, order.joinToString(",") { it.name })
+    suspend fun setDashboardOrder(order: List<DashboardCardId>) =
+        setPref(Keys.DASHBOARD_ORDER, order.joinToString(",") { it.name })
     suspend fun toggleCardVisibility(id: DashboardCardId) = toggleSet(Keys.HIDDEN_CARDS, id.name)
     suspend fun setFtpQuickToggle(enabled: Boolean) = setPref(Keys.FTP_TOGGLE, enabled)
     suspend fun setRootModeEnabled(enabled: Boolean) = setPref(Keys.ROOT_MODE, enabled)
     suspend fun setPlaybackHistoryEnabled(enabled: Boolean) = setPref(Keys.PLAYBACK_HISTORY_ENABLED, enabled)
     suspend fun setPlaybackHistoryRetentionDays(days: Int) = setPref(Keys.PLAYBACK_HISTORY_RETENTION_DAYS, days)
-    suspend fun setPinnedFolders(folders: List<PinnedFolder>) = setPref(Keys.PINNED_FOLDERS, PinnedFolderStore.encode(folders))
+    suspend fun setPinnedFolders(folders: List<PinnedFolder>) =
+        setPref(Keys.PINNED_FOLDERS, PinnedFolderStore.encode(folders))
     suspend fun setPlayerModeEnabled(enabled: Boolean) = setPref(Keys.PLAYER_MODE, enabled)
     suspend fun setPlayerFilterShortAudio(enabled: Boolean) = setPref(Keys.PLAYER_FILTER_SHORT_AUDIO, enabled)
     suspend fun setLyricTranslation(language: String) = setPref(Keys.LYRIC_TRANSLATION, language)
@@ -226,8 +245,10 @@ class PreferencesRepository(private val context: Context) {
         context.getSharedPreferences("lyric_timing", Context.MODE_PRIVATE).edit().putBoolean("auto", enabled).apply()
     }
     suspend fun setAutoCheckUpdates(enabled: Boolean) = setPref(Keys.AUTO_CHECK_UPDATES, enabled)
-    suspend fun setMediaLibraryFolders(folders: List<MediaLibraryFolder>) = setPref(Keys.MEDIA_LIBRARY_FOLDERS, MediaLibraryFolderStore.encode(folders))
-    suspend fun setPlayerHomeCardOrder(order: List<PlayerHomeCardId>) = setPref(Keys.PLAYER_HOME_ORDER, order.joinToString(",") { it.name })
+    suspend fun setMediaLibraryFolders(folders: List<MediaLibraryFolder>) =
+        setPref(Keys.MEDIA_LIBRARY_FOLDERS, MediaLibraryFolderStore.encode(folders))
+    suspend fun setPlayerHomeCardOrder(order: List<PlayerHomeCardId>) =
+        setPref(Keys.PLAYER_HOME_ORDER, order.joinToString(",") { it.name })
     suspend fun togglePlayerHomeCardVisibility(id: PlayerHomeCardId) = toggleSet(Keys.PLAYER_HIDDEN_CARDS, id.name)
 
     suspend fun setVideoScrapeConfig(config: VideoScrapeConfig) {
@@ -250,13 +271,21 @@ class PreferencesRepository(private val context: Context) {
 
     private suspend fun migrateConnectionsLocked() {
         if (migrated) return
-        context.dataStore.edit { prefs -> prefs[Keys.SMB_CONNECTIONS]?.let { vault.migrate(it); prefs.remove(Keys.SMB_CONNECTIONS) } }
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SMB_CONNECTIONS]?.let {
+                vault.migrate(it)
+                prefs.remove(Keys.SMB_CONNECTIONS)
+            }
+        }
         migrated = true
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val connections = reloadVault.flatMapLatest {
-        vault.connections().onStart { migrationMutex.withLock { migrateConnectionsLocked() } }.map { Result.success(it) }.catch { emit(Result.failure(it)) }
+        vault.connections()
+            .onStart { migrationMutex.withLock { migrateConnectionsLocked() } }
+            .map { Result.success(it) }
+            .catch { emit(Result.failure(it)) }
     }
 
     fun retryConnections() = reloadVault.update { it + 1 }
@@ -273,7 +302,10 @@ class PreferencesRepository(private val context: Context) {
     }
 
     suspend fun updateConnections(transform: (List<SmbConnectionConfig>) -> List<SmbConnectionConfig>) {
-        migrationMutex.withLock { migrateConnectionsLocked(); vault.update(transform) }
+        migrationMutex.withLock {
+            migrateConnectionsLocked()
+            vault.update(transform)
+        }
     }
 
     private inline fun <reified T : Enum<T>> String?.toEnumOrDefault(default: T): T =

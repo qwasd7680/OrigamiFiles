@@ -32,13 +32,16 @@ internal class PcmSink<R>(declared: Format, private val open: (sampleRate: Int) 
     fun onPcm16(rate: Int, channelCount: Int) = update(rate, channelCount, AudioFormat.ENCODING_PCM_16BIT)
 
     private fun update(rate: Int, channelCount: Int, pcmEncoding: Int) {
-        channels = channelCount.coerceAtLeast(1); encoding = pcmEncoding
+        channels = channelCount.coerceAtLeast(1)
+        encoding = pcmEncoding
         if (rate != sampleRate && consumer != null) throw IOException("Sample rate changed while analyzing")
         sampleRate = rate
     }
 
     fun accept(buffer: ByteBuffer) {
-        val target = consumer ?: (if (sampleRate > 0) open(sampleRate) else throw IOException("Unknown sample rate")).also { consumer = it }
+        val target = consumer ?: (
+            if (sampleRate > 0) open(sampleRate) else throw IOException("Unknown sample rate")
+        ).also { consumer = it }
         buffer.order(ByteOrder.LITTLE_ENDIAN)
         var frames = buffer.remaining() / (bytesPerSample() * channels)
         while (frames > 0) {
@@ -75,8 +78,10 @@ internal class PcmSink<R>(declared: Format, private val open: (sampleRate: Int) 
     }
 
     private fun bytesPerSample(): Int = when (encoding) {
-        AudioFormat.ENCODING_PCM_8BIT -> 1; AudioFormat.ENCODING_PCM_16BIT -> 2
-        AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3; AudioFormat.ENCODING_PCM_32BIT, AudioFormat.ENCODING_PCM_FLOAT -> 4
+        AudioFormat.ENCODING_PCM_8BIT -> 1
+        AudioFormat.ENCODING_PCM_16BIT -> 2
+        AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3
+        AudioFormat.ENCODING_PCM_32BIT, AudioFormat.ENCODING_PCM_FLOAT -> 4
         else -> throw IOException("Unsupported PCM encoding: $encoding")
     }
 
@@ -84,7 +89,11 @@ internal class PcmSink<R>(declared: Format, private val open: (sampleRate: Int) 
         AudioFormat.ENCODING_PCM_FLOAT -> float
         AudioFormat.ENCODING_PCM_8BIT -> ((get().toInt() and 0xFF) - 128) / 128f
         AudioFormat.ENCODING_PCM_32BIT -> int / 2_147_483_648f
-        else -> { val lo = get().toInt() and 0xFF; val hi = get().toInt() and 0xFF; ((get().toInt() shl 16) or (hi shl 8) or lo) / 8_388_608f }
+        else -> {
+            val lo = get().toInt() and 0xFF
+            val hi = get().toInt() and 0xFF
+            ((get().toInt() shl 16) or (hi shl 8) or lo) / 8_388_608f
+        }
     }
 
     private fun MediaFormat.integer(key: String, fallback: Int): Int = if (containsKey(key)) getInteger(key) else fallback

@@ -2,11 +2,15 @@ package com.origami.files.data
 
 import com.origami.files.R
 import com.origami.files.i18n.AppStrings
-import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.*
 import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 /** Serializes loads of the same version and never publishes an incomplete preview. */
 class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1024 * 1024) {
@@ -15,10 +19,12 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
     private val activeLock = Any()
     private val activePaths = HashMap<String, Int>()
 
-    fun contains(file: File): Boolean = file.absoluteFile.toPath().normalize().startsWith(root.absoluteFile.toPath().normalize())
+    fun contains(file: File): Boolean =
+        file.absoluteFile.toPath().normalize().startsWith(root.absoluteFile.toPath().normalize())
 
     fun target(source: String, path: String, name: String, size: Long, modified: Long): File {
-        val token = AtomicPersistence.sha256Hex("${source.length}:$source${path.length}:$path:$size:$modified".toByteArray()).take(32)
+        val payload = "${source.length}:$source${path.length}:$path:$size:$modified".toByteArray()
+        val token = AtomicPersistence.sha256Hex(payload).take(32)
         return File(File(root, token), name.takeIf(::validLeaf) ?: "preview")
     }
 
@@ -34,25 +40,41 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
                     val buf = ByteArray(64 * 1024)
                     while (true) {
                         currentCoroutineContext().ensureActive()
-                        val n = input.read(buf); if (n < 0) break
-                        digest.update(buf, 0, n); output.write(buf, 0, n)
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        digest.update(buf, 0, n)
+                        output.write(buf, 0, n)
                     }
                 }
             }
-            check(pending.file.length() == size && source.length() == size && source.lastModified() == modified) {
+            check(
+                pending.file.length() == size &&
+                    source.length() == size &&
+                    source.lastModified() == modified,
+            ) {
                 AppStrings.get(R.string.err_source_changed, source.name)
             }
             val key = digest.digest().joinToString("") { "%02x".format(it) }
-            load(target("apk", key, name, size, 0L), size, protect = source) { Files.move(pending.file.toPath(), it.toPath()) }
+            load(
+                destination = target("apk", key, name, size, 0L),
+                size = size,
+                protect = source,
+            ) { Files.move(pending.file.toPath(), it.toPath()) }
         }
     }
 
     private fun lock(file: File) = locks[file.hashCode().and(Int.MAX_VALUE) % locks.size]
-    private fun lookup(file: File, size: Long): File? =
-        if (!file.isFile || (size > 0L && file.length() != size)) null
-        else file.also { it.setLastModified(System.currentTimeMillis()) }
 
-    suspend fun find(file: File, size: Long): File? = withContext(Dispatchers.IO) { lock(file).withLock { lookup(file, size) } }
+    private fun lookup(file: File, size: Long): File? =
+        if (!file.isFile || (size > 0L && file.length() != size)) {
+            null
+        } else {
+            file.also { it.setLastModified(System.currentTimeMillis()) }
+        }
+
+    suspend fun find(file: File, size: Long): File? = withContext(Dispatchers.IO) {
+        lock(file).withLock { lookup(file, size) }
+    }
 
     private fun pathKey(file: File): String = file.absoluteFile.toPath().normalize().toString()
 
@@ -62,21 +84,35 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
         if (next <= 0) activePaths.remove(key) else activePaths[key] = next
     }
 
-    suspend fun load(destination: File, size: Long, protect: File? = null, write: suspend (File) -> Unit): File =
-        withContext(Dispatchers.IO) {
-            val result = lock(destination).withLock {
-                lookup(destination, size)?.let { return@withLock it.also { f -> trackActive(f, 1) } }
-                StagedOutput(destination).use { stage ->
-                    write(stage.file)
-                    currentCoroutineContext().ensureActive()
-                    check(stage.file.isFile && (size <= 0 || stage.file.length() == size)) { AppStrings.get(R.string.err_preview_incomplete_write) }
-                    if (destination.exists()) check(destination.delete()) { AppStrings.get(R.string.err_preview_cache_update) }
-                    stage.publish().also { trackActive(it, 1) }
+    suspend fun load(
+        destination: File,
+        size: Long,
+        protect: File? = null,
+        write: suspend (File) -> Unit,
+    ): File = withContext(Dispatchers.IO) {
+        val result = lock(destination).withLock {
+            lookup(destination, size)?.let { return@withLock it.also { f -> trackActive(f, 1) } }
+            StagedOutput(destination).use { stage ->
+                write(stage.file)
+                currentCoroutineContext().ensureActive()
+                check(stage.file.isFile && (size <= 0 || stage.file.length() == size)) {
+                    AppStrings.get(R.string.err_preview_incomplete_write)
                 }
+                if (destination.exists()) {
+                    check(destination.delete()) { AppStrings.get(R.string.err_preview_cache_update) }
+                }
+                stage.publish().also { trackActive(it, 1) }
             }
-            try { trim(setOfNotNull(result, protect)) } catch (_: SecurityException) { } finally { trackActive(result, -1) }
-            result
         }
+        try {
+            trim(setOfNotNull(result, protect))
+        } catch (_: SecurityException) {
+            // Best-effort cache eviction.
+        } finally {
+            trackActive(result, -1)
+        }
+        result
+    }
 
     suspend fun trim(protected: Set<File> = emptySet()) = withContext(Dispatchers.IO) {
         maintenance.withLock {
@@ -93,8 +129,13 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
                     // Check under the same file lock that load() holds while pinning it.
                     if (synchronized(activeLock) { pathKey(file) in activePaths }) continue
                     val len = file.length()
-                    if (file.delete()) { total -= len; file.parentFile?.takeIf { it != root }?.delete() }
-                } finally { guard.unlock() }
+                    if (file.delete()) {
+                        total -= len
+                        file.parentFile?.takeIf { it != root }?.delete()
+                    }
+                } finally {
+                    guard.unlock()
+                }
                 if (total <= maxBytes) break
             }
         }
@@ -103,7 +144,11 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
     private fun collectFiles(dir: File): List<File> = buildList {
         dir.listFiles()?.forEach { child ->
             if (child.name.startsWith(".origami-")) return@forEach
-            if (child.isDirectory) addAll(collectFiles(child)) else if (child.isFile) add(child)
+            if (child.isDirectory) {
+                addAll(collectFiles(child))
+            } else if (child.isFile) {
+                add(child)
+            }
         }
     }
 }

@@ -6,6 +6,7 @@ import kotlin.math.abs
 
 enum class VideoMetadataProvider(val label: String) {
     TMDB("TMDB"), BANGUMI("Bangumi"), TVMAZE("TVMaze"), LOCAL_NFO("NFO");
+
     companion object {
         fun fromName(raw: String?): VideoMetadataProvider =
             entries.firstOrNull { it.name.equals(raw, ignoreCase = true) } ?: TMDB
@@ -49,7 +50,8 @@ data class ScrapedVideoMetadata(
     val updatedAtMs: Long = 0L,
     val isManualMatch: Boolean = false,
 ) {
-    fun episodeFor(season: Int, episode: Int): ScrapedEpisodeInfo? = episodes[ScrapedEpisodeInfo.episodeMapKey(season, episode)]
+    fun episodeFor(season: Int, episode: Int): ScrapedEpisodeInfo? =
+        episodes[ScrapedEpisodeInfo.episodeMapKey(season, episode)]
 }
 
 @Immutable
@@ -104,7 +106,12 @@ data class VideoScrapeConfig(
 
     private fun normalizeBaseUrl(raw: String, defaultUrl: String): String {
         val trimmed = raw.trim().trimEnd('/').ifEmpty { return defaultUrl }
-        return (if (trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)) trimmed else "https://$trimmed").trimEnd('/')
+        val withScheme = if (trimmed.startsWith("http://", true) || trimmed.startsWith("https://", true)) {
+            trimmed
+        } else {
+            "https://$trimmed"
+        }
+        return withScheme.trimEnd('/')
     }
 }
 
@@ -133,7 +140,12 @@ object VideoMatchScorer {
         )
         if (targetYear != null && candidateYear != null) {
             val diff = abs(targetYear - candidateYear)
-            score += when { diff == 0 -> 22; diff == 1 -> 10; diff <= 2 -> 0; else -> -18 }
+            score += when {
+                diff == 0 -> 22
+                diff == 1 -> 10
+                diff <= 2 -> 0
+                else -> -18
+            }
         }
         if (targetMediaType != null) score += if (targetMediaType == candidateMediaType) 12 else -8
         if (hasPoster) score += 6
@@ -143,18 +155,22 @@ object VideoMatchScorer {
     }
 
     private fun scoreTitlePair(target: String, candidate: String): Int {
-        val tNorm = normalize(target); val cNorm = normalize(candidate)
+        val tNorm = normalize(target)
+        val cNorm = normalize(candidate)
         if (tNorm.isEmpty() || cNorm.isEmpty()) return -30
-        val tComp = tNorm.replace(" ", ""); val cComp = cNorm.replace(" ", "")
+        val tComp = tNorm.replace(" ", "")
+        val cComp = cNorm.replace(" ", "")
         if (tNorm == cNorm || tComp == cComp) return 60
         if (cComp.contains(tComp) || tComp.contains(cComp)) {
-            return (30 + (minOf(tComp.length, cComp.length).toFloat() / maxOf(tComp.length, cComp.length).coerceAtLeast(1) * 22f).toInt()).coerceAtMost(52)
+            val ratio = minOf(tComp.length, cComp.length).toFloat() / maxOf(tComp.length, cComp.length).coerceAtLeast(1)
+            return (30 + (ratio * 22f).toInt()).coerceAtMost(52)
         }
         val tTok = tNorm.split(' ').filter { it.isNotBlank() }.toSet()
         val cTok = cNorm.split(' ').filter { it.isNotBlank() }.toSet()
         val overlap = tTok.intersect(cTok).size
         if (overlap > 0) return (34 * overlap) / maxOf(tTok.size, cTok.size).coerceAtLeast(1)
-        val tChars = tComp.toSet(); val cChars = cComp.toSet()
+        val tChars = tComp.toSet()
+        val cChars = cComp.toSet()
         val charOverlap = tChars.intersect(cChars).size
         val charDenom = maxOf(tChars.size, cChars.size).coerceAtLeast(1)
         return if (tComp.length >= 2 && charOverlap * 2 >= charDenom) (26 * charOverlap) / charDenom else -25

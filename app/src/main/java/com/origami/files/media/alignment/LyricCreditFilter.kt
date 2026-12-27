@@ -5,9 +5,19 @@ fun isLyricCreditOrNoticeLine(text: String): Boolean {
     val trimmed = text.trim()
     if (trimmed.isEmpty()) return false
     val lower = trimmed.lowercase()
-    if (LyricNoticePhrases.any { it in lower } || LyricNoticePrefixRegex.containsMatchIn(lower) || LyricPromotionNoticeRegex.containsMatchIn(lower)) return true
+    if (
+        LyricNoticePhrases.any { it in lower } ||
+        LyricNoticePrefixRegex.containsMatchIn(lower) ||
+        LyricPromotionNoticeRegex.containsMatchIn(lower)
+    ) {
+        return true
+    }
     val bi = OpeningBrackets.indexOf(trimmed.first())
-    val line = if (bi >= 0 && trimmed.length > 2 && trimmed.last() == ClosingBrackets[bi]) trimmed.substring(1, trimmed.length - 1).trim() else trimmed
+    val line = if (bi >= 0 && trimmed.length > 2 && trimmed.last() == ClosingBrackets[bi]) {
+        trimmed.substring(1, trimmed.length - 1).trim()
+    } else {
+        trimmed
+    }
     val sep = line.indexOfAny(CreditSeparators)
     if (sep in 1..MAX_CREDIT_PREFIX_LENGTH && line.substring(sep + 1).isNotBlank()) {
         return isCreditRolePrefix(line.substring(0, sep).trim())
@@ -29,7 +39,10 @@ private fun isSegmentableCjkRole(token: String): Boolean {
     val ok = BooleanArray(token.length + 1).also { it[0] = true }
     for (end in 1..token.length) {
         for (start in maxOf(0, end - MAX_CJK_ROLE_WORD_LENGTH) until end) {
-            if (ok[start] && token.substring(start, end) in CjkCreditRoleWords) { ok[end] = true; break }
+            if (ok[start] && token.substring(start, end) in CjkCreditRoleWords) {
+                ok[end] = true
+                break
+            }
         }
     }
     return ok[token.length]
@@ -67,7 +80,9 @@ private val LyricNoticePhrases = listOf(
     "歌詞翻譯由", "歌詞貢獻者", "翻譯貢獻者",
 )
 private val EnglishCreditStopWords = setOf("by", "and", "of", "the", "feat", "ft", "featuring", "co", "with", "for")
-private val EnglishStrictByRoles = setOf("lyrics", "produced", "composed", "arranged", "mixed", "mastered", "recorded", "engineered", "programmed")
+private val EnglishStrictByRoles = setOf(
+    "lyrics", "produced", "composed", "arranged", "mixed", "mastered", "recorded", "engineered", "programmed",
+)
 private val EnglishCreditRoleWords = (
     "lyrics,lyric,lyricist,lyricists,words,written,writer,writers,composed,composer,composers,composition,music," +
         "arranged,arranger,arrangers,arrangement,produced,producer,producers,production,executive,vocal,vocals,vocalist," +

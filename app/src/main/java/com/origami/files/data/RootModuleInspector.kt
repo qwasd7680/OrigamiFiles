@@ -88,7 +88,12 @@ object RootModuleInspector {
                     val entry = entries.nextElement()
                     val normalized = entry.name.replace('\\', '/').removePrefix("./")
                     if (entry.isDirectory) {
-                        if (OVERLAY_PREFIXES.any { normalized.equals(it, ignoreCase = true) || normalized.startsWith(it, ignoreCase = true) }) {
+                        if (
+                            OVERLAY_PREFIXES.any {
+                                normalized.equals(it, ignoreCase = true) ||
+                                    normalized.startsWith(it, ignoreCase = true)
+                            }
+                        ) {
                             hasSystemOverlay = true
                         }
                         continue

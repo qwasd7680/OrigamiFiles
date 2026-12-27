@@ -24,7 +24,11 @@ object PinnedFolderStore {
 
     fun add(list: List<PinnedFolder>, candidate: PinnedFolder): List<PinnedFolder> {
         val target = normalizeKey(candidate.path)
-        return if (target.isEmpty() || list.any { normalizeKey(it.path) == target }) list else list + candidate.copy(path = target)
+        return if (target.isEmpty() || list.any { normalizeKey(it.path) == target }) {
+            list
+        } else {
+            list + candidate.copy(path = target)
+        }
     }
 
     fun remove(list: List<PinnedFolder>, path: String): List<PinnedFolder> =
@@ -38,7 +42,12 @@ object PinnedFolderStore {
     }
 
     fun encode(list: List<PinnedFolder>): String = list.joinToString("\n") {
-        "${TsvCodec.escape(it.path)}\t${TsvCodec.escape(it.label)}\t${TsvCodec.escape(it.connectionId.orEmpty())}\t${TsvCodec.escape(it.remotePath.orEmpty())}"
+        listOf(
+            TsvCodec.escape(it.path),
+            TsvCodec.escape(it.label),
+            TsvCodec.escape(it.connectionId.orEmpty()),
+            TsvCodec.escape(it.remotePath.orEmpty()),
+        ).joinToString("\t")
     }
 
     fun decode(raw: String?): List<PinnedFolder> {
@@ -48,9 +57,12 @@ object PinnedFolderStore {
             val p = line.takeIf { it.isNotBlank() }?.split('\t') ?: return@mapNotNull null
             if (p.size < 2) return@mapNotNull null
             val label = TsvCodec.unescape(p[1]).ifBlank { return@mapNotNull null }
-            val key = normalizeKey(TsvCodec.unescape(p[0])).takeIf { it.isNotEmpty() && seen.add(it) } ?: return@mapNotNull null
+            val key = normalizeKey(TsvCodec.unescape(p[0]))
+                .takeIf { it.isNotEmpty() && seen.add(it) }
+                ?: return@mapNotNull null
             PinnedFolder(
-                path = key, label = label,
+                path = key,
+                label = label,
                 connectionId = p.getOrNull(2)?.let(TsvCodec::unescape)?.takeIf { it.isNotBlank() },
                 remotePath = p.getOrNull(3)?.let(TsvCodec::unescape)?.takeIf { it.isNotBlank() },
             )

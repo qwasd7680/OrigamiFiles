@@ -51,7 +51,9 @@ data class ParsedLyrics(
         if (translationLanguages.isEmpty()) return this
         val script = locale.script.ifEmpty {
             if (locale.language == "zh") when (locale.country) {
-                "TW", "HK", "MO" -> "Hant"; "CN", "SG" -> "Hans"; else -> ""
+                "TW", "HK", "MO" -> "Hant"
+                "CN", "SG" -> "Hans"
+                else -> ""
             } else ""
         }
         val selected = if (preference in translationLanguages) preference else
@@ -67,10 +69,17 @@ data class ParsedLyrics(
 
     fun activeIndexAt(positionMs: Long): Int {
         if (!isSynced || lines.isEmpty()) return -1
-        var lo = 0; var hi = lines.lastIndex; var ans = -1
+        var lo = 0
+        var hi = lines.lastIndex
+        var ans = -1
         while (lo <= hi) {
             val mid = (lo + hi) ushr 1
-            if ((lines[mid].timeMs ?: Long.MAX_VALUE) <= positionMs) { ans = mid; lo = mid + 1 } else hi = mid - 1
+            if ((lines[mid].timeMs ?: Long.MAX_VALUE) <= positionMs) {
+                ans = mid
+                lo = mid + 1
+            } else {
+                hi = mid - 1
+            }
         }
         return ans
     }
@@ -92,11 +101,18 @@ object LyricsParser {
         if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
             return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
         }
-        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
-        if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
+            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+        }
+        if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
+            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+        }
         runCatching {
-            Charsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT)
-                .decode(ByteBuffer.wrap(bytes)).toString()
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+                .toString()
         }.getOrNull()?.let { return it }
         return runCatching { String(bytes, Charset.forName("GB18030")) }.getOrNull() ?: String(bytes, Charsets.UTF_8)
     }
@@ -107,12 +123,18 @@ object LyricsParser {
         if (cleaned.startsWith('<') && TTML_ROOT.containsMatchIn(cleaned)) return TtmlLyrics.parse(cleaned, sourceLabel)
 
         val rawLines = cleaned.split('\n')
-        if (rawLines.any { val m = YRC_LINE_REGEX.matchEntire(it.trim()); m != null && YRC_WORD_REGEX.containsMatchIn(m.groupValues[3]) }) {
+        val hasYrc = rawLines.any {
+            val m = YRC_LINE_REGEX.matchEntire(it.trim())
+            m != null && YRC_WORD_REGEX.containsMatchIn(m.groupValues[3])
+        }
+        if (hasYrc) {
             val yrc = parseYrc(rawLines, sourceLabel)
             if (yrc.lines.isNotEmpty()) return yrc
         }
 
-        val offsetMs = rawLines.firstNotNullOfOrNull { OFFSET_TAG_REGEX.find(it.trim())?.groupValues?.get(1)?.toLongOrNull() } ?: 0L
+        val offsetMs = rawLines.firstNotNullOfOrNull {
+            OFFSET_TAG_REGEX.find(it.trim())?.groupValues?.get(1)?.toLongOrNull()
+        } ?: 0L
         val timedEntries = mutableListOf<LyricLine>()
         for (raw in rawLines) {
             val trimmed = raw.trim().ifEmpty { continue }
@@ -122,7 +144,11 @@ object LyricsParser {
             for (m in matches) {
                 val ts = parseMinSecMs(m.groupValues[1], m.groupValues[2], m.groupValues[3], offsetMs) ?: continue
                 val words = if (matches.size == 1) parseEnhancedWords(body, ts, offsetMs) else emptyList()
-                val text = if (words.isNotEmpty()) words.joinToString("") { it.text }.trim().ifEmpty { stripped } else stripped
+                val text = if (words.isNotEmpty()) {
+                    words.joinToString("") { it.text }.trim().ifEmpty { stripped }
+                } else {
+                    stripped
+                }
                 timedEntries.add(LyricLine(ts, text, endTimeMs = words.maxOfOrNull { it.endMs }, words = words))
             }
         }
@@ -132,25 +158,49 @@ object LyricsParser {
             for (entry in timedEntries.sortedBy { it.timeMs ?: 0L }) {
                 val ts = entry.timeMs ?: 0L
                 val prev = merged.lastOrNull()
-                if (prev?.timeMs != null && abs(ts - prev.timeMs) <= TRANSLATION_MERGE_WINDOW_MS && prev.translation == null && prev.text != entry.text) {
-                    merged[merged.lastIndex] = if (prev.words.isEmpty() && entry.words.isNotEmpty()) entry.copy(translation = prev.text) else prev.copy(translation = entry.text)
-                } else merged.add(entry)
+                val isTranslation = prev?.timeMs != null &&
+                    abs(ts - prev.timeMs) <= TRANSLATION_MERGE_WINDOW_MS &&
+                    prev.translation == null &&
+                    prev.text != entry.text
+                if (isTranslation) {
+                    merged[merged.lastIndex] = if (prev.words.isEmpty() && entry.words.isNotEmpty()) {
+                        entry.copy(translation = prev.text)
+                    } else {
+                        prev.copy(translation = entry.text)
+                    }
+                } else {
+                    merged.add(entry)
+                }
             }
             val normalized = merged.mapIndexed { idx, line ->
                 if (!line.hasWordTiming) return@mapIndexed line
                 val firstStart = line.words.minOf { it.startMs }
-                val nextStart = merged.getOrNull(idx + 1)?.let { n -> n.words.minOfOrNull { it.startMs } ?: n.timeMs }
+                val nextStart = merged.getOrNull(idx + 1)?.let { n ->
+                    n.words.minOfOrNull { it.startMs } ?: n.timeMs
+                }
                 val last = line.words.last()
-                val fixedEnd = if (nextStart != null && nextStart > last.startMs && last.endMs > nextStart) nextStart else last.endMs
+                val fixedEnd = if (nextStart != null && nextStart > last.startMs && last.endMs > nextStart) {
+                    nextStart
+                } else {
+                    last.endMs
+                }
                 val updated = if (fixedEnd == last.endMs) line.words else line.words.dropLast(1) + last.copy(endMs = fixedEnd)
-                if (firstStart == line.timeMs && fixedEnd == last.endMs) line else line.copy(timeMs = firstStart, endTimeMs = fixedEnd, words = updated)
+                if (firstStart == line.timeMs && fixedEnd == last.endMs) {
+                    line
+                } else {
+                    line.copy(timeMs = firstStart, endTimeMs = fixedEnd, words = updated)
+                }
             }.sortedBy { it.timeMs ?: 0L }
             return ParsedLyrics(normalized, true, sourceLabel)
         }
 
         return ParsedLyrics(
-            rawLines.map { it.trim() }.filter { it.isNotEmpty() && !META_TAG_REGEX.matches(it) }.map { LyricLine(null, it) },
-            false, sourceLabel,
+            lines = rawLines
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !META_TAG_REGEX.matches(it) }
+                .map { LyricLine(null, it) },
+            isSynced = false,
+            sourceLabel = sourceLabel,
         )
     }
 
@@ -186,7 +236,11 @@ object LyricsParser {
     private fun parseEnhancedWords(body: String, lineStartMs: Long, offsetMs: Long): List<LyricWord> {
         val tags = ENHANCED_WORD_TAG_REGEX.findAll(body).toList().ifEmpty { return emptyList() }
         val segs = mutableListOf<Pair<Long, String>>()
-        if (tags.first().range.first > 0) body.substring(0, tags.first().range.first).takeIf { it.isNotEmpty() }?.let { segs.add(lineStartMs to it) }
+        if (tags.first().range.first > 0) {
+            body.substring(0, tags.first().range.first)
+                .takeIf { it.isNotEmpty() }
+                ?.let { segs.add(lineStartMs to it) }
+        }
         for (i in tags.indices) {
             val tag = tags[i]
             val ts = parseMinSecMs(tag.groupValues[1], tag.groupValues[2], tag.groupValues[3], offsetMs) ?: continue
@@ -194,7 +248,13 @@ object LyricsParser {
             segs.add(ts to body.substring(tag.range.last + 1, end))
         }
         val words = segs.mapIndexedNotNull { i, (start, txt) ->
-            if (txt.isEmpty()) null else LyricWord(txt, start, segs.getOrNull(i + 1)?.first?.takeIf { it > start } ?: (start + DEFAULT_LAST_WORD_DURATION_MS))
+            if (txt.isEmpty()) {
+                null
+            } else {
+                val end = segs.getOrNull(i + 1)?.first?.takeIf { it > start }
+                    ?: (start + DEFAULT_LAST_WORD_DURATION_MS)
+                LyricWord(txt, start, end)
+            }
         }.toMutableList()
         if (words.isNotEmpty()) {
             words[0] = words.first().copy(text = words.first().text.trimStart())
@@ -206,11 +266,22 @@ object LyricsParser {
     internal fun parseTtmlTimeMs(raw: String?): Long? {
         val s = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         if (s.endsWith("ms", true)) return s.dropLast(2).toDoubleOrNull()?.toLong()?.coerceAtLeast(0L)
-        if (s.endsWith("s", true)) return s.dropLast(1).toDoubleOrNull()?.let { (it * 1000.0).toLong() }?.coerceAtLeast(0L)
+        if (s.endsWith("s", true)) {
+            return s.dropLast(1).toDoubleOrNull()?.let { (it * 1000.0).toLong() }?.coerceAtLeast(0L)
+        }
         val p = s.split(':')
         return when (p.size) {
-            3 -> ((p[0].toLongOrNull() ?: return null) * 3600L * 1000L + (p[1].toLongOrNull() ?: return null) * 60_000L + ((p[2].toDoubleOrNull() ?: return null) * 1000.0).toLong()).coerceAtLeast(0L)
-            2 -> ((p[0].toLongOrNull() ?: return null) * 60_000L + ((p[1].toDoubleOrNull() ?: return null) * 1000.0).toLong()).coerceAtLeast(0L)
+            3 -> {
+                val hours = p[0].toLongOrNull() ?: return null
+                val mins = p[1].toLongOrNull() ?: return null
+                val secs = p[2].toDoubleOrNull() ?: return null
+                (hours * 3600L * 1000L + mins * 60_000L + (secs * 1000.0).toLong()).coerceAtLeast(0L)
+            }
+            2 -> {
+                val mins = p[0].toLongOrNull() ?: return null
+                val secs = p[1].toDoubleOrNull() ?: return null
+                (mins * 60_000L + (secs * 1000.0).toLong()).coerceAtLeast(0L)
+            }
             1 -> p[0].toDoubleOrNull()?.let { (it * 1000.0).toLong() }?.coerceAtLeast(0L)
             else -> null
         }
@@ -220,7 +291,9 @@ object LyricsParser {
         val min = minStr.toLongOrNull() ?: return null
         val sec = secStr.toLongOrNull() ?: return null
         val ms = when (fracStr.length) {
-            0 -> 0L; 1 -> (fracStr.toLongOrNull() ?: 0L) * 100L; 2 -> (fracStr.toLongOrNull() ?: 0L) * 10L
+            0 -> 0L
+            1 -> (fracStr.toLongOrNull() ?: 0L) * 100L
+            2 -> (fracStr.toLongOrNull() ?: 0L) * 10L
             else -> fracStr.take(3).toLongOrNull() ?: 0L
         }
         return (min * 60_000L + sec * 1_000L + ms - offsetMs).coerceAtLeast(0L)

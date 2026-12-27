@@ -33,17 +33,25 @@ object NfoMetadataParser {
         val cleanXml = if (xmlStart > 0) trimmed.substring(xmlStart) else trimmed
         return runCatching {
             val dbf = DocumentBuilderFactory.newInstance().apply {
-                isNamespaceAware = false; isXIncludeAware = false; isExpandEntityReferences = false
+                isNamespaceAware = false
+                isXIncludeAware = false
+                isExpandEntityReferences = false
                 runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
                 runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
                 runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
                 runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
             }
-            val root = dbf.newDocumentBuilder().parse(ByteArrayInputStream(cleanXml.toByteArray(Charsets.UTF_8))).documentElement ?: return null
+            val root = dbf.newDocumentBuilder()
+                .parse(ByteArrayInputStream(cleanXml.toByteArray(Charsets.UTF_8)))
+                .documentElement
+                ?: return null
             val rootTag = root.tagName.lowercase().takeIf { it in VALID_ROOT_TAGS } ?: return null
             val title = childTexts(root, "title").firstOrNull() ?: return null
-            val premiered = childTexts(root, "premiered").firstOrNull() ?: childTexts(root, "aired").firstOrNull() ?: childTexts(root, "releasedate").firstOrNull()
-            var posterUrl: String? = null; var backdropUrl: String? = null
+            val premiered = childTexts(root, "premiered").firstOrNull()
+                ?: childTexts(root, "aired").firstOrNull()
+                ?: childTexts(root, "releasedate").firstOrNull()
+            var posterUrl: String? = null
+            var backdropUrl: String? = null
             val thumbs = root.getElementsByTagName("thumb")
             for (i in 0 until thumbs.length) {
                 val el = thumbs.item(i) as? Element ?: continue
@@ -53,27 +61,42 @@ object NfoMetadataParser {
                 val parentTag = (el.parentNode as? Element)?.tagName?.lowercase().orEmpty()
                 if (el.parentNode != root && parentTag != "fanart") continue
                 when {
-                    parentTag == "fanart" || aspect == "fanart" || aspect == "backdrop" -> if (backdropUrl == null) backdropUrl = text
-                    aspect == "poster" || aspect.isEmpty() -> if (posterUrl == null) posterUrl = text
+                    parentTag == "fanart" || aspect == "fanart" || aspect == "backdrop" -> {
+                        if (backdropUrl == null) backdropUrl = text
+                    }
+                    aspect == "poster" || aspect.isEmpty() -> {
+                        if (posterUrl == null) posterUrl = text
+                    }
                 }
             }
             ParsedNfo(
-                rootTag = rootTag, mediaType = if (rootTag == "movie") VideoMediaType.MOVIE else VideoMediaType.TV,
+                rootTag = rootTag,
+                mediaType = if (rootTag == "movie") VideoMediaType.MOVIE else VideoMediaType.TV,
                 title = title,
-                originalTitle = childTexts(root, "originaltitle").firstOrNull()?.takeIf { !it.equals(title, true) }.orEmpty(),
-                year = childTexts(root, "year").firstOrNull()?.toIntOrNull()?.takeIf { it in 1900..2099 } ?: premiered?.take(4)?.toIntOrNull()?.takeIf { it in 1900..2099 },
+                originalTitle = childTexts(root, "originaltitle").firstOrNull()
+                    ?.takeIf { !it.equals(title, true) }
+                    .orEmpty(),
+                year = childTexts(root, "year").firstOrNull()?.toIntOrNull()?.takeIf { it in 1900..2099 }
+                    ?: premiered?.take(4)?.toIntOrNull()?.takeIf { it in 1900..2099 },
                 rating = parseRating(root),
                 genres = childTexts(root, "genre").distinct().take(6),
                 overview = (childTexts(root, "plot").firstOrNull() ?: childTexts(root, "outline").firstOrNull()).orEmpty(),
-                runtimeMinutes = childTexts(root, "runtime").firstOrNull()?.let { DIGITS_REGEX.find(it)?.value?.toIntOrNull()?.takeIf { r -> r in 1..1500 } },
+                runtimeMinutes = childTexts(root, "runtime").firstOrNull()?.let {
+                    DIGITS_REGEX.find(it)?.value?.toIntOrNull()?.takeIf { r -> r in 1..1500 }
+                },
                 cast = buildList {
                     val nodes = root.getElementsByTagName("actor")
-                    for (i in 0 until nodes.length) (nodes.item(i) as? Element)?.let { childTexts(it, "name").firstOrNull() }?.let { if (it !in this) add(it) }
+                    for (i in 0 until nodes.length) {
+                        val name = (nodes.item(i) as? Element)?.let { childTexts(it, "name").firstOrNull() }
+                        if (name != null && name !in this) add(name)
+                    }
                 }.take(10),
                 tmdbId = parseTmdbId(root),
                 season = childTexts(root, "season").firstOrNull()?.toIntOrNull(),
                 episode = childTexts(root, "episode").firstOrNull()?.toIntOrNull(),
-                airDate = premiered, posterUrl = posterUrl, backdropUrl = backdropUrl,
+                airDate = premiered,
+                posterUrl = posterUrl,
+                backdropUrl = backdropUrl,
             )
         }.getOrNull()
     }
@@ -83,7 +106,11 @@ object NfoMetadataParser {
         var fallback: Double? = null
         for (i in 0 until nodes.length) {
             val el = nodes.item(i) as? Element ?: continue
-            val value = (childTexts(el, "value").firstOrNull() ?: el.textContent)?.trim()?.toDoubleOrNull()?.takeIf { it in 0.1..10.0 } ?: continue
+            val value = (childTexts(el, "value").firstOrNull() ?: el.textContent)
+                ?.trim()
+                ?.toDoubleOrNull()
+                ?.takeIf { it in 0.1..10.0 }
+                ?: continue
             if (el.getAttribute("default").equals("true", true)) return value
             if (fallback == null) fallback = value
         }
@@ -95,7 +122,9 @@ object NfoMetadataParser {
         val ids = root.getElementsByTagName("uniqueid")
         for (i in 0 until ids.length) {
             val el = ids.item(i) as? Element ?: continue
-            if (el.getAttribute("type").equals("tmdb", true)) el.textContent?.trim()?.takeIf { it.isNotBlank() }?.let { return it }
+            if (el.getAttribute("type").equals("tmdb", true)) {
+                el.textContent?.trim()?.takeIf { it.isNotBlank() }?.let { return it }
+            }
         }
         return null
     }
@@ -115,7 +144,10 @@ object VideoArtworkRef {
     private val IMAGE_EXTS = setOf("jpg", "jpeg", "png", "webp")
 
     fun fromSidecar(item: FileItem): String = if (item.isRemoteSmb) {
-        "$REMOTE_PREFIX${(item.remoteProtocol ?: RemoteProtocol.SMB).name}::${item.smbConnectionId.orEmpty()}::${item.sizeBytes}::${item.lastModifiedMs}::${item.smbRelativePath.orEmpty()}"
+        val proto = (item.remoteProtocol ?: RemoteProtocol.SMB).name
+        val connId = item.smbConnectionId.orEmpty()
+        val relPath = item.smbRelativePath.orEmpty()
+        "$REMOTE_PREFIX$proto::$connId::${item.sizeBytes}::${item.lastModifiedMs}::$relPath"
     } else "$LOCAL_PREFIX${item.path}"
 
     fun isHttpUrl(ref: String?): Boolean =
@@ -125,7 +157,10 @@ object VideoArtworkRef {
         ref?.takeIf { it.startsWith(LOCAL_PREFIX) }?.removePrefix(LOCAL_PREFIX)
 
     fun toSmbImageRequestOrNull(ref: String?, maxDimensionPx: Int = 640): SmbImageRequest? {
-        val parts = ref?.takeIf { it.startsWith(REMOTE_PREFIX) }?.removePrefix(REMOTE_PREFIX)?.split("::", limit = 5) ?: return null
+        val parts = ref?.takeIf { it.startsWith(REMOTE_PREFIX) }
+            ?.removePrefix(REMOTE_PREFIX)
+            ?.split("::", limit = 5)
+            ?: return null
         if (parts.size < 5) return null
         return SmbImageRequest(
             connectionId = parts[1].ifBlank { return null },
@@ -159,7 +194,10 @@ object VideoArtworkRef {
             }
         }
 
-        private fun collect(map: Map<String, List<Pair<FileItem, String>>>, group: VideoLibraryGroup): List<Pair<FileItem, String>> {
+        private fun collect(
+            map: Map<String, List<Pair<FileItem, String>>>,
+            group: VideoLibraryGroup,
+        ): List<Pair<FileItem, String>> {
             val coverDir = VideoLibraryGrouper.dirKeyFor(group.coverItem)
             val a = map[group.folderDirKey]
             val b = if (coverDir != group.folderDirKey) map[coverDir] else null
@@ -172,8 +210,13 @@ object VideoArtworkRef {
         fun findSidecarArtwork(group: VideoLibraryGroup): Pair<String?, String?> {
             val items = collect(imagesByDir, group).ifEmpty { return null to null }
             val stem = group.coverItem.name.substringBeforeLast('.').lowercase()
-            return findFirst(items, listOf("$stem-poster", "poster", "folder", "cover", "movie", stem))?.let(::fromSidecar) to
-                findFirst(items, listOf("$stem-fanart", "$stem-backdrop", "fanart", "backdrop", "background", "landscape"))?.let(::fromSidecar)
+            val poster = findFirst(items, listOf("$stem-poster", "poster", "folder", "cover", "movie", stem))
+                ?.let(::fromSidecar)
+            val backdrop = findFirst(
+                items,
+                listOf("$stem-fanart", "$stem-backdrop", "fanart", "backdrop", "background", "landscape"),
+            )?.let(::fromSidecar)
+            return poster to backdrop
         }
 
         fun findGroupNfoFile(group: VideoLibraryGroup): FileItem? {
@@ -183,16 +226,23 @@ object VideoArtworkRef {
         }
 
         fun findEpisodeNfoFiles(group: VideoLibraryGroup): Map<FileItem, FileItem> =
-            if (!group.isSeries || episodeNfoByDirAndStem.isEmpty()) emptyMap()
-            else group.videos.mapNotNull { v ->
-                episodeNfoByDirAndStem[VideoLibraryGrouper.dirKeyFor(v) to v.name.substringBeforeLast('.').lowercase()]?.let { v to it }
-            }.toMap(linkedMapOf())
+            if (!group.isSeries || episodeNfoByDirAndStem.isEmpty()) {
+                emptyMap()
+            } else {
+                group.videos.mapNotNull { v ->
+                    val key = VideoLibraryGrouper.dirKeyFor(v) to v.name.substringBeforeLast('.').lowercase()
+                    episodeNfoByDirAndStem[key]?.let { v to it }
+                }.toMap(linkedMapOf())
+            }
     }
 
     fun findSidecarArtwork(group: VideoLibraryGroup, index: SidecarIndex) = index.findSidecarArtwork(group)
     fun findGroupNfoFile(group: VideoLibraryGroup, index: SidecarIndex) = index.findGroupNfoFile(group)
     fun findEpisodeNfoFiles(group: VideoLibraryGroup, index: SidecarIndex) = index.findEpisodeNfoFiles(group)
-    fun findSidecarArtwork(group: VideoLibraryGroup, sidecars: List<FileItem>) = SidecarIndex(sidecars).findSidecarArtwork(group)
-    fun findGroupNfoFile(group: VideoLibraryGroup, sidecars: List<FileItem>) = SidecarIndex(sidecars).findGroupNfoFile(group)
-    fun findEpisodeNfoFiles(group: VideoLibraryGroup, sidecars: List<FileItem>) = SidecarIndex(sidecars).findEpisodeNfoFiles(group)
+    fun findSidecarArtwork(group: VideoLibraryGroup, sidecars: List<FileItem>) =
+        SidecarIndex(sidecars).findSidecarArtwork(group)
+    fun findGroupNfoFile(group: VideoLibraryGroup, sidecars: List<FileItem>) =
+        SidecarIndex(sidecars).findGroupNfoFile(group)
+    fun findEpisodeNfoFiles(group: VideoLibraryGroup, sidecars: List<FileItem>) =
+        SidecarIndex(sidecars).findEpisodeNfoFiles(group)
 }

@@ -103,14 +103,17 @@ internal object OnDeviceAlignment {
                         if (n < 0) break
                         total += n
                         if (total > bytes) throw IOException("Unexpected model size")
-                        digest.update(buf, 0, n); out.write(buf, 0, n)
+                        digest.update(buf, 0, n)
+                        out.write(buf, 0, n)
                     }
                 }
                 if (total != bytes || digest.digest().toHex() != sha) throw IOException("Invalid model file: $name")
                 Files.move(part.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
                 verifiedAssets[file.absolutePath] = Triple(total, file.lastModified(), sha)
                 return file
-            } finally { part.delete() }
+            } finally {
+                part.delete()
+            }
         }
     }
 
@@ -118,17 +121,37 @@ internal object OnDeviceAlignment {
         val digest = MessageDigest.getInstance("SHA-256")
         val buf = ByteArray(HASH_BUFFER_BYTES)
         file.inputStream().use { input ->
-            while (true) { val n = input.read(buf); if (n < 0) break; digest.update(buf, 0, n) }
+            while (true) {
+                val n = input.read(buf)
+                if (n < 0) break
+                digest.update(buf, 0, n)
+            }
         }
         return digest.digest().toHex()
     }
 
-    private val dictionary = Asset("nla-pron-v3.bin", 3989904, "4dc5fb94d7d2d56cf6fe17abac1a05d048e936a04ee8e3ca57706a7baae10c56")
-    private val models = listOf(
-        Asset("nla-t-v3.pte", 2335712, "ff71e346ac6749751fc7dc18c086ee539607a072d0087f95481d139e54ee41b8"),
-        Asset("nla-c-v3.pte", 2335712, "e34ac3dc9b0362e92a8a64abd0c0177ca9998f1fc8bd5643eb527520b655029d"),
+    private val dictionary = Asset(
+        name = "nla-pron-v3.bin",
+        bytes = 3989904,
+        sha = "4dc5fb94d7d2d56cf6fe17abac1a05d048e936a04ee8e3ca57706a7baae10c56",
     )
-    private val offline = Asset("nla-offline-v3-arm64-v8a.zip", 12408203, "3699ea8ecf1d83b2e620d91fd89a41340dcd18da69cab879dffd51c2d9860f82")
+    private val models = listOf(
+        Asset(
+            name = "nla-t-v3.pte",
+            bytes = 2335712,
+            sha = "ff71e346ac6749751fc7dc18c086ee539607a072d0087f95481d139e54ee41b8",
+        ),
+        Asset(
+            name = "nla-c-v3.pte",
+            bytes = 2335712,
+            sha = "e34ac3dc9b0362e92a8a64abd0c0177ca9998f1fc8bd5643eb527520b655029d",
+        ),
+    )
+    private val offline = Asset(
+        name = "nla-offline-v3-arm64-v8a.zip",
+        bytes = 12408203,
+        sha = "3699ea8ecf1d83b2e620d91fd89a41340dcd18da69cab879dffd51c2d9860f82",
+    )
     private val allAssets: List<Asset> = listOf(dictionary) + models
     internal val expectedModelBytes: Long = allAssets.sumOf { it.bytes }
 
@@ -136,28 +159,55 @@ internal object OnDeviceAlignment {
 
     fun inspect(context: Context): AlignmentStorageInfo {
         val modelDir = File(context.noBackupFilesDir, "nla-v3")
-        var installedCount = 0; var installedBytes = 0L
+        var installedCount = 0
+        var installedBytes = 0L
         for (asset in allAssets) {
             val f = File(modelDir, asset.name)
-            if (f.isFile) { val len = f.length(); installedBytes += len; if (len == asset.bytes) installedCount++ }
+            if (f.isFile) {
+                val len = f.length()
+                installedBytes += len
+                if (len == asset.bytes) installedCount++
+            }
         }
-        val cacheFiles = File(context.cacheDir, "lyric-timings").listFiles()?.filter { it.isFile && !it.name.endsWith(".tmp") }.orEmpty()
-        val abi = Build.SUPPORTED_64_BIT_ABIS.firstOrNull().orEmpty().ifBlank { Build.SUPPORTED_ABIS.firstOrNull().orEmpty() }.ifBlank { "unknown" }
-        return AlignmentStorageInfo(isSupported(), installedCount == allAssets.size, installedBytes, expectedModelBytes, cacheFiles.size, cacheFiles.sumOf { it.length() }, abi)
+        val cacheFiles = File(context.cacheDir, "lyric-timings")
+            .listFiles()
+            ?.filter { it.isFile && !it.name.endsWith(".tmp") }
+            .orEmpty()
+        val abi = Build.SUPPORTED_64_BIT_ABIS.firstOrNull().orEmpty()
+            .ifBlank { Build.SUPPORTED_ABIS.firstOrNull().orEmpty() }
+            .ifBlank { "unknown" }
+        return AlignmentStorageInfo(
+            supported = isSupported(),
+            modelsInstalled = installedCount == allAssets.size,
+            installedBytes = installedBytes,
+            expectedModelBytes = expectedModelBytes,
+            cachedTracks = cacheFiles.size,
+            cacheBytes = cacheFiles.sumOf { it.length() },
+            activeAbi = abi,
+        )
     }
 
-    suspend fun downloadModels(context: Context, onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> }) = withContext(Dispatchers.IO) {
+    suspend fun downloadModels(
+        context: Context,
+        onProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
+    ) = withContext(Dispatchers.IO) {
         serial.withLock {
             val dir = File(context.noBackupFilesDir, "nla-v3").apply { mkdirs() }
             onProgress(0, allAssets.size)
-            allAssets.forEachIndexed { i, asset -> asset.install(dir) {}; onProgress(i + 1, allAssets.size) }
+            allAssets.forEachIndexed { i, asset ->
+                asset.install(dir) {}
+                onProgress(i + 1, allAssets.size)
+            }
         }
     }
 
     suspend fun deleteModels(context: Context) = withContext(Dispatchers.IO) {
         serial.withLock {
             File(context.noBackupFilesDir, "nla-v3").listFiles()?.forEach {
-                if (it.isFile) { verifiedAssets.remove(it.absolutePath); it.delete() }
+                if (it.isFile) {
+                    verifiedAssets.remove(it.absolutePath)
+                    it.delete()
+                }
             }
         }
     }
@@ -175,19 +225,28 @@ internal object OnDeviceAlignment {
 
     suspend fun importOffline(context: Context, open: () -> InputStream?) = withContext(Dispatchers.IO) {
         serial.withLock {
-            val archive = open()?.use { offline.save(context.cacheDir, it) } ?: throw IOException("Cannot read package")
+            val archive = open()?.use { offline.save(context.cacheDir, it) }
+                ?: throw IOException("Cannot read package")
             try {
                 val dir = File(context.noBackupFilesDir, "nla-v3").apply { mkdirs() }
                 ZipFile(archive).use { zip ->
                     for (asset in models + dictionary) {
-                        zip.getInputStream(zip.getEntry(asset.name) ?: throw IOException("Missing model")).use { asset.save(dir, it) }
+                        val entry = zip.getEntry(asset.name) ?: throw IOException("Missing model")
+                        zip.getInputStream(entry).use { asset.save(dir, it) }
                     }
                 }
-            } finally { archive.delete() }
+            } finally {
+                archive.delete()
+            }
         }
     }
 
-    suspend fun align(context: Context, audio: File, lyrics: ParsedLyrics, stage: (AlignmentStage) -> Unit): ParsedLyrics? = withContext(Dispatchers.IO) {
+    suspend fun align(
+        context: Context,
+        audio: File,
+        lyrics: ParsedLyrics,
+        stage: (AlignmentStage) -> Unit,
+    ): ParsedLyrics? = withContext(Dispatchers.IO) {
         if (!supported(lyrics, stage)) return@withContext null
         if (!audio.isFile) throw IOException("Local track unavailable")
         val cache = AlignmentCache(context.cacheDir, audio, lyrics.lines)
@@ -195,17 +254,29 @@ internal object OnDeviceAlignment {
         analyze(context, cache, FileDataSource(), Uri.fromFile(audio), lyrics, stage)
     }
 
-    suspend fun alignRemote(context: Context, audio: RemoteAlignmentAudio, lyrics: ParsedLyrics, stage: (AlignmentStage) -> Unit): ParsedLyrics? = withContext(Dispatchers.IO) {
+    suspend fun alignRemote(
+        context: Context,
+        audio: RemoteAlignmentAudio,
+        lyrics: ParsedLyrics,
+        stage: (AlignmentStage) -> Unit,
+    ): ParsedLyrics? = withContext(Dispatchers.IO) {
         if (!supported(lyrics, stage)) return@withContext null
         val cache = AlignmentCache(context.cacheDir, audio.identity, lyrics.lines)
         cache.read()?.let { return@withContext lyrics.withAlignment(it) }
         stage(AlignmentStage.WAITING)
-        audio.withAudio(context.cacheDir) { source, uri -> analyze(context, cache, source, uri, lyrics, stage, audio) }
+        audio.withAudio(context.cacheDir) { source, uri ->
+            analyze(context, cache, source, uri, lyrics, stage, audio)
+        }
     }
 
     private fun supported(lyrics: ParsedLyrics, stage: (AlignmentStage) -> Unit): Boolean {
-        if (!compatible || !LyricAlignNativeBridge.available) { stage(AlignmentStage.UNSUPPORTED); return false }
-        return !lyrics.hasWordTiming && lyrics.lines.size in 2..2000 && lyrics.lines.sumOf { it.text.length.toLong() } <= 50_000
+        if (!compatible || !LyricAlignNativeBridge.available) {
+            stage(AlignmentStage.UNSUPPORTED)
+            return false
+        }
+        return !lyrics.hasWordTiming &&
+            lyrics.lines.size in 2..2000 &&
+            lyrics.lines.sumOf { it.text.length.toLong() } <= 50_000
     }
 
     private suspend fun analyze(
@@ -219,7 +290,9 @@ internal object OnDeviceAlignment {
     ): ParsedLyrics? = serial.withLock {
         val dir = File(context.noBackupFilesDir, "nla-v3").apply { mkdirs() }
         val downloading = { stage(AlignmentStage.INSTALLING) }
-        val plan = PronunciationTable.open(dictionary.install(dir, downloading)).use { planLyricAlignment(lyrics.lines, it) } ?: return@withLock null
+        val plan = PronunciationTable.open(dictionary.install(dir, downloading)).use {
+            planLyricAlignment(lyrics.lines, it)
+        } ?: return@withLock null
         val files = models.map { it.install(dir, downloading) }
         suspend fun yieldToPlayback() {
             if (remote != null && !remote.ready) {
@@ -234,33 +307,58 @@ internal object OnDeviceAlignment {
         var opened: HeardSong? = null
         try {
             val song = withBackgroundPriority {
-                TrackAudioDecoder().decode(source, uri, { rate -> HeardSong(rate, files.size).also { opened = it } }) { job.ensureActive(); true }
+                TrackAudioDecoder().decode(
+                    source,
+                    uri,
+                    { rate -> HeardSong(rate, files.size).also { opened = it } },
+                ) {
+                    job.ensureActive()
+                    true
+                }
             } ?: throw IOException("Decoder unavailable")
             val layout = ScoreLayout(symbols = 127, voiced = true)
             files.forEachIndexed { index, file ->
                 job.ensureActive()
                 ExecuTorchPhonemeModel.load(file, layout).use { model ->
-                    repeat(song.windows) { w -> job.ensureActive(); yieldToPlayback(); withBackgroundPriority { model.listen(song, index, w) } }
+                    repeat(song.windows) { w ->
+                        job.ensureActive()
+                        yieldToPlayback()
+                        withBackgroundPriority { model.listen(song, index, w) }
+                    }
                 }
             }
             job.ensureActive()
             val match = withBackgroundPriority { song.align(plan) } ?: return@withLock null
             job.ensureActive()
             val result = lyrics.withAlignment(match) ?: return@withLock null
-            try { cache.write(match) } catch (e: IOException) { Log.w("LyricAlignment", "Cannot cache timings", e) }
+            try {
+                cache.write(match)
+            } catch (e: IOException) {
+                Log.w("LyricAlignment", "Cannot cache timings", e)
+            }
             result
-        } finally { opened?.close() }
+        } finally {
+            opened?.close()
+        }
     }
 
     private inline fun <T> withBackgroundPriority(block: () -> T): T {
         val tid = runCatching { Process.myTid() }.getOrNull()
         val prev = tid?.let { runCatching { Process.getThreadPriority(it) }.getOrNull() }
         if (tid != null) runCatching { Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND) }
-        return try { block() } finally { if (prev != null) runCatching { Process.setThreadPriority(prev) } }
+        return try {
+            block()
+        } finally {
+            if (prev != null) runCatching { Process.setThreadPriority(prev) }
+        }
     }
 }
 
 private fun ByteArray.toHex(): String = buildString(size * 2) {
     val digits = "0123456789abcdef"
-    for (b in this@toHex) { val v = b.toInt() and 0xFF; append(digits[v ushr 4]); append(digits[v and 0x0F]) }
+    for (b in this@toHex) {
+        val v = b.toInt() and 0xFF
+        append(digits[v ushr 4])
+        append(digits[v and 0x0F])
+    }
 }

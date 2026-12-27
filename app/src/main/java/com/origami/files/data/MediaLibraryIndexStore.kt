@@ -6,7 +6,9 @@ import java.io.File
 object MediaLibraryIndexCodec {
     private val SUPPORTED_VERSIONS = setOf("v1", "v2", "v3", "v4", "v5")
     private const val FORMAT_VERSION = "v5"
-    private val SIDE_CAR_EXTENSIONS = setOf("lrc", "yrc", "txt", "jpg", "jpeg", "png", "webp", "srt", "ass", "ssa", "vtt", "ttml", "nfo")
+    private val SIDE_CAR_EXTENSIONS = setOf(
+        "lrc", "yrc", "txt", "jpg", "jpeg", "png", "webp", "srt", "ass", "ssa", "vtt", "ttml", "nfo",
+    )
     private val SKIPPED_DIR_NAMES = setOf("@eadir", "#recycle", "lost+found", ".thumbnails", "android")
 
     fun encode(indexByFolder: Map<String, List<FileItem>>): String = buildString {
@@ -53,7 +55,9 @@ object MediaLibraryIndexCodec {
             if (!seenPerFolder.getOrPut(folderKey) { mutableSetOf() }.add(path)) continue
             out.getOrPut(folderKey) { mutableListOf() }.add(
                 FileItem(
-                    path = path, name = name, isDirectory = false,
+                    path = path,
+                    name = name,
+                    isDirectory = false,
                     sizeBytes = p[3].toLongOrNull() ?: 0L,
                     lastModifiedMs = p[4].toLongOrNull() ?: 0L,
                     category = runCatching { FileCategory.valueOf(p[5]) }.getOrNull() ?: FileCategory.OTHER,
@@ -78,7 +82,9 @@ object MediaLibraryIndexCodec {
 
     fun isIndexableFile(item: FileItem): Boolean =
         !item.isDirectory && !item.isVirtualZipEntry && !item.isRootProtected &&
-            (item.category == FileCategory.VIDEO || item.category == FileCategory.AUDIO || item.extension.lowercase() in SIDE_CAR_EXTENSIONS)
+            (item.category == FileCategory.VIDEO ||
+                item.category == FileCategory.AUDIO ||
+                item.extension.lowercase() in SIDE_CAR_EXTENSIONS)
 
     fun shouldSkipDirectoryName(name: String): Boolean =
         name.isBlank() || name.startsWith('.') || name.lowercase() in SKIPPED_DIR_NAMES
@@ -86,9 +92,17 @@ object MediaLibraryIndexCodec {
 
 class MediaLibraryIndexStore(private val file: File) {
     private val lock = Any()
+
     fun load(): Map<String, List<FileItem>> = synchronized(lock) {
-        if (!file.exists()) emptyMap() else runCatching { MediaLibraryIndexCodec.decode(file.readText(Charsets.UTF_8)) }.getOrDefault(emptyMap())
+        if (!file.exists()) {
+            emptyMap()
+        } else {
+            runCatching {
+                MediaLibraryIndexCodec.decode(file.readText(Charsets.UTF_8))
+            }.getOrDefault(emptyMap())
+        }
     }
+
     fun save(indexByFolder: Map<String, List<FileItem>>) = synchronized(lock) {
         runCatching { AtomicPersistence.writeTextAtomic(file, MediaLibraryIndexCodec.encode(indexByFolder)) }
     }

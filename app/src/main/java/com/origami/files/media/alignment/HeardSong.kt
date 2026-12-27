@@ -9,7 +9,9 @@ internal class HeardSong(sampleRate: Int, private val listeners: Int) : PcmConsu
     var windows = 0
         private set
 
-    init { if (handle == 0L) throw IOException("Unsupported sample rate: $sampleRate") }
+    init {
+        if (handle == 0L) throw IOException("Unsupported sample rate: $sampleRate")
+    }
 
     override fun push(mid: FloatArray, side: FloatArray, count: Int) =
         check(LyricAlignNativeBridge.pushAudio(handle, mid, count)) { "audio was not accepted" }
@@ -34,10 +36,30 @@ internal class HeardSong(sampleRate: Int, private val listeners: Int) : PcmConsu
         val times = IntArray(plan.unitEnds.size * 2)
         val confidence = FloatArray(plan.lineEnds.size)
         val trusted = BooleanArray(plan.lineEnds.size)
-        val offset = LyricAlignNativeBridge.align(handle, plan.symbols, plan.unitEnds, plan.lineEnds, plan.asides, plan.lineStartMs, times, confidence, trusted)
+        val offset = LyricAlignNativeBridge.align(
+            handle = handle,
+            symbols = plan.symbols,
+            unitEnds = plan.unitEnds,
+            lineEnds = plan.lineEnds,
+            asides = plan.asides,
+            lineStartMs = plan.lineStartMs,
+            times = times,
+            confidence = confidence,
+            trusted = trusted,
+        )
         if (offset == LyricAlignNativeBridge.FAILED) return null
-        return LyricReading(plan.toAlignment(times, trusted, offset.takeIf { it != LyricAlignNativeBridge.NO_OFFSET }), confidence)
+        return LyricReading(
+            alignment = plan.toAlignment(
+                times = times,
+                trusted = trusted,
+                offsetMs = offset.takeIf { it != LyricAlignNativeBridge.NO_OFFSET },
+            ),
+            confidence = confidence,
+        )
     }
 
-    override fun close() { LyricAlignNativeBridge.releaseSong(handle); handle = 0L }
+    override fun close() {
+        LyricAlignNativeBridge.releaseSong(handle)
+        handle = 0L
+    }
 }

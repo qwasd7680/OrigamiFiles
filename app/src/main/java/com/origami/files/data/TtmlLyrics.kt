@@ -12,8 +12,14 @@ import org.xml.sax.helpers.DefaultHandler
 internal object TtmlLyrics {
     private val paragraph = Regex("""<(?:[\w-]+:)?p\b""", RegexOption.IGNORE_CASE)
     private val timing = Regex("""\bbegin\s*=\s*["']""", RegexOption.IGNORE_CASE)
-    private val translationTrack = Regex("""(?:role\s*=\s*["'](?:x-)?translation["']|<(?:[\w-]+:)?translation\b)""", RegexOption.IGNORE_CASE)
-    private val romanTrack = Regex("""(?:role\s*=\s*["'](?:x-roman|x-romaji|x-phonetic|roman|romanization|transliteration)["']|<(?:[\w-]+:)?transliteration\b)""", RegexOption.IGNORE_CASE)
+    private val translationTrack = Regex(
+        """(?:role\s*=\s*["'](?:x-)?translation["']|<(?:[\w-]+:)?translation\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val romanTrack = Regex(
+        """(?:role\s*=\s*["'](?:x-roman|x-romaji|x-phonetic|roman|romanization|transliteration)["']|<(?:[\w-]+:)?transliteration\b)""",
+        RegexOption.IGNORE_CASE,
+    )
     private val translationRoles = setOf("translation", "x-translation")
     private val romanRoles = setOf("romanization", "transliteration", "x-roman", "x-romaji", "x-phonetic", "roman")
     private val ignoredRoles = setOf("x-bg", "background", "x-rt", "x-rt-before", "x-rt-after")
@@ -89,13 +95,19 @@ internal object TtmlLyrics {
                     "text" -> {
                         val key = el.attr("for")?.removePrefix("#") ?: continue
                         val parent = (el.parentNode as? Element)?.tag
-                        if (parent == "translation" || parent == "transliteration") linked.getOrPut(key) { Secondary() }.add(el, parent == "transliteration")
+                        if (parent == "translation" || parent == "transliteration") {
+                            linked.getOrPut(key) { Secondary() }.add(el, parent == "transliteration")
+                        }
                     }
                     "p" -> when (el.role) {
                         in ignoredRoles -> continue
                         in translationRoles, in romanRoles -> {
                             val key = el.attr("for")?.removePrefix("#")
-                            val track = if (key != null) linked.getOrPut(key) { Secondary() } else timed.getOrPut(el.time("begin") ?: continue) { Secondary() }
+                            val track = if (key != null) {
+                                linked.getOrPut(key) { Secondary() }
+                            } else {
+                                timed.getOrPut(el.time("begin") ?: continue) { Secondary() }
+                            }
                             track.add(el, el.role in romanRoles)
                         }
                         else -> paragraphs.add(el)
@@ -118,12 +130,15 @@ internal object TtmlLyrics {
     private data class Segment(val start: Long, val end: Long?, val text: StringBuilder = StringBuilder())
 
     private fun parseLine(p: Element, linked: Secondary?, timed: Secondary?, alignment: LyricAlignment): LyricLine? {
-        val inline = Secondary(); val segments = mutableListOf<Segment>(); val prefix = StringBuilder()
+        val inline = Secondary()
+        val segments = mutableListOf<Segment>()
+        val prefix = StringBuilder()
         fun collect(node: Node, depth: Int) {
             if (depth > 48) return
             var child = node.firstChild
             while (child != null) {
-                val cur = child; child = cur.nextSibling
+                val cur = child
+                child = cur.nextSibling
                 val text = segments.lastOrNull()?.text ?: prefix
                 if (cur is Element) {
                     val role = cur.role
@@ -131,12 +146,18 @@ internal object TtmlLyrics {
                         role in ignoredRoles -> Unit
                         role in translationRoles || role in romanRoles -> inline.add(cur, role in romanRoles)
                         cur.tag == "br" -> text.append('\n')
-                        else -> { cur.time("begin")?.let { segments += Segment(it, cur.end(it)) }; collect(cur, depth + 1) }
+                        else -> {
+                            cur.time("begin")?.let { segments += Segment(it, cur.end(it)) }
+                            collect(cur, depth + 1)
+                        }
                     }
                 } else if (cur.nodeType == Node.TEXT_NODE || cur.nodeType == Node.CDATA_SECTION_NODE) {
                     val v = cur.nodeValue
-                    if (!v.isBlank() || '\n' !in v) text.append(v.replace(spaces, " "))
-                    else if (segments.isNotEmpty() && text.isNotEmpty() && !text.last().isWhitespace()) text.append(' ')
+                    if (!v.isBlank() || '\n' !in v) {
+                        text.append(v.replace(spaces, " "))
+                    } else if (segments.isNotEmpty() && text.isNotEmpty() && !text.last().isWhitespace()) {
+                        text.append(' ')
+                    }
                 }
             }
         }
@@ -149,15 +170,29 @@ internal object TtmlLyrics {
             var t = seg.text.toString()
             if (i == 0) t = t.trimStart()
             if (i == parts.lastIndex) t = t.trimEnd()
-            if (t.isEmpty()) null else LyricWord(t, seg.start, (seg.end ?: parts.getOrNull(i + 1)?.start ?: pEnd ?: (seg.start + 600)).coerceAtLeast(seg.start + 1))
+            if (t.isEmpty()) {
+                null
+            } else {
+                val end = (seg.end ?: parts.getOrNull(i + 1)?.start ?: pEnd ?: (seg.start + 600))
+                    .coerceAtLeast(seg.start + 1)
+                LyricWord(t, seg.start, end)
+            }
         }
         val text = if (words.isEmpty()) prefix.toString().trim() else words.joinToString("") { it.text }
         if (text.isBlank()) return null
-        val translations = buildMap { timed?.let { putAll(it.translations) }; linked?.let { putAll(it.translations) }; putAll(inline.translations) }
+        val translations = buildMap {
+            timed?.let { putAll(it.translations) }
+            linked?.let { putAll(it.translations) }
+            putAll(inline.translations)
+        }
         return LyricLine(
-            timeMs = words.minOfOrNull { it.startMs } ?: start, text = text,
-            endTimeMs = words.maxOfOrNull { it.endMs } ?: pEnd, words = words, alignment = alignment,
-            translations = translations, translation = translations.values.firstOrNull(),
+            timeMs = words.minOfOrNull { it.startMs } ?: start,
+            text = text,
+            endTimeMs = words.maxOfOrNull { it.endMs } ?: pEnd,
+            words = words,
+            alignment = alignment,
+            translations = translations,
+            translation = translations.values.firstOrNull(),
             romanization = inline.roman ?: linked?.roman ?: timed?.roman,
         )
     }

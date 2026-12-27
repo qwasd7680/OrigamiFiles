@@ -82,7 +82,16 @@ data class AudioPlayerState(
     val loopMode: AudioLoopMode = AudioLoopMode.LIST,
     val audioFormatSummary: String? = null,
     val decoderLabel: String? = null,
-    val resolvedMeta: ResolvedAudioMetadata = ResolvedAudioMetadata("", null, null, null, null, null, null, ParsedLyrics(emptyList(), false)),
+    val resolvedMeta: ResolvedAudioMetadata = ResolvedAudioMetadata(
+        title = "",
+        artist = null,
+        album = null,
+        artworkBitmap = null,
+        ambientColorArgb = null,
+        albumPalette = null,
+        artworkSourceLabel = null,
+        lyrics = ParsedLyrics(emptyList(), false),
+    ),
     val playerMetaTitle: String? = null,
     val playerMetaArtist: String? = null,
     val playerMetaAlbum: String? = null,
@@ -111,7 +120,10 @@ data class AudioPlayerState(
             val track = currentTrack ?: return ""
             return listOfNotNull(displayArtist, displayAlbum).joinToString(" · ").ifBlank {
                 buildString {
-                    if (track.isRemoteSmb) append(AppStrings.get(R.string.audio_remote_stream_prefix, (track.remoteProtocol ?: RemoteProtocol.SMB).label))
+                    if (track.isRemoteSmb) {
+                        val label = (track.remoteProtocol ?: RemoteProtocol.SMB).label
+                        append(AppStrings.get(R.string.audio_remote_stream_prefix, label))
+                    }
                     append(if (track.sizeBytes > 0L) FileFormatters.formatBytes(track.sizeBytes) else track.extension.uppercase())
                 }
             }
@@ -164,7 +176,9 @@ class AudioPlaybackManager(
                 val timing = remoteTiming ?: return@collect
                 val cur = _state.value
                 val dur = cur.durationMs.takeIf { it > 0L } ?: timing.item.durationMs
-                timing.collecting = enabled && (dur == null || dur <= OnDeviceAlignment.MAX_DURATION_MS) && !cur.resolvedMeta.lyrics.hasWordTiming
+                timing.collecting = enabled &&
+                    (dur == null || dur <= OnDeviceAlignment.MAX_DURATION_MS) &&
+                    !cur.resolvedMeta.lyrics.hasWordTiming
             }
         }
     }
@@ -177,14 +191,17 @@ class AudioPlaybackManager(
 
     private fun updateBufferingState(buffering: Boolean, gen: Long) {
         if (!buffering) {
-            bufferingIndicatorJob?.cancel(); bufferingIndicatorJob = null
+            bufferingIndicatorJob?.cancel()
+            bufferingIndicatorJob = null
             if (_state.value.isBuffering) _state.update { it.copy(isBuffering = false) }
             return
         }
         if (_state.value.isBuffering || bufferingIndicatorJob?.isActive == true) return
         bufferingIndicatorJob = scope.launch {
             delay(BUFFERING_INDICATOR_DELAY_MS)
-            if (gen == trackGeneration && exoPlayer?.playbackState == Player.STATE_BUFFERING) _state.update { it.copy(isBuffering = true) }
+            if (gen == trackGeneration && exoPlayer?.playbackState == Player.STATE_BUFFERING) {
+                _state.update { it.copy(isBuffering = true) }
+            }
         }
     }
 
@@ -194,7 +211,12 @@ class AudioPlaybackManager(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 _state.update { it.copy(isPlaying = playing) }
-                if (playing) startTickers() else { stopTickers(); flushProgressNow() }
+                if (playing) {
+                    startTickers()
+                } else {
+                    stopTickers()
+                    flushProgressNow()
+                }
                 syncNotification()
             }
 
@@ -214,7 +236,9 @@ class AudioPlaybackManager(
                 if (playbackState == Player.STATE_READY) {
                     syncNotification()
                     val cur = _state.value
-                    cur.library?.let { if (prebufferJob == null) scheduleNeighborPrebuffer(trackGeneration, cur.trackIndex, it) }
+                    cur.library?.let {
+                        if (prebufferJob == null) scheduleNeighborPrebuffer(trackGeneration, cur.trackIndex, it)
+                    }
                 } else if (playbackState == Player.STATE_ENDED && loadedTrackPath != null) {
                     advanceTrack(manual = false)
                 }
@@ -230,9 +254,11 @@ class AudioPlaybackManager(
             }
 
             override fun onTracksChanged(tracks: Tracks) {
-                val fmt = tracks.groups.asSequence().filter { it.type == C.TRACK_TYPE_AUDIO }
+                val fmt = tracks.groups.asSequence()
+                    .filter { it.type == C.TRACK_TYPE_AUDIO }
                     .flatMap { g -> (0 until g.length).asSequence().filter { g.isTrackSelected(it) }.map { g.getTrackFormat(it) } }
-                    .firstOrNull() ?: return
+                    .firstOrNull()
+                    ?: return
                 val summary = buildList {
                     codecLabel(fmt.sampleMimeType, fmt.codecs).takeIf { it.isNotBlank() }?.let(::add)
                     if (fmt.sampleRate > 0) {
@@ -257,7 +283,9 @@ class AudioPlaybackManager(
                     if (t != cur.playerMetaTitle || ar != cur.playerMetaArtist || al != cur.playerMetaAlbum) changed = true
                     cur.copy(playerMetaTitle = t, playerMetaArtist = ar, playerMetaAlbum = al)
                 }
-                meta.artworkData?.takeIf { it.isNotEmpty() }?.let { if (_state.value.resolvedMeta.artworkBitmap == null) decodeFallbackArtwork(it, trackGeneration) }
+                meta.artworkData?.takeIf { it.isNotEmpty() }?.let {
+                    if (_state.value.resolvedMeta.artworkBitmap == null) decodeFallbackArtwork(it, trackGeneration)
+                }
                 if (changed) syncNotification()
             }
 
@@ -265,20 +293,39 @@ class AudioPlaybackManager(
                 Log.e("AudioPlaybackManager", "onPlayerError code=${error.errorCodeName}(${error.errorCode})", error)
                 val failedTrack = _state.value.currentTrack
                 _state.update {
-                    it.copy(isBuffering = false, isPlaying = false, errorMessage = AppStrings.get(R.string.audio_unsupported_err, error.errorCodeName.removePrefix("ERROR_CODE_")))
+                    it.copy(
+                        isBuffering = false,
+                        isPlaying = false,
+                        errorMessage = AppStrings.get(
+                            R.string.audio_unsupported_err,
+                            error.errorCodeName.removePrefix("ERROR_CODE_"),
+                        ),
+                    )
                 }
                 syncNotification()
                 if (failedTrack?.isRemoteSmb == true) failedTrack.smbConnectionId?.let(onRemoteConnectionError)
             }
         }
         val analytics = object : AnalyticsListener {
-            override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
-                _state.update { it.copy(decoderLabel = if (decoderName.contains("ffmpeg", true)) "FFmpeg" else AppStrings.get(R.string.audio_decoder_system)) }
+            override fun onAudioDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                decoderName: String,
+                initializedTimestampMs: Long,
+                initializationDurationMs: Long,
+            ) {
+                val label = if (decoderName.contains("ffmpeg", true)) {
+                    "FFmpeg"
+                } else {
+                    AppStrings.get(R.string.audio_decoder_system)
+                }
+                _state.update { it.copy(decoderLabel = label) }
             }
         }
         player.addListener(listener)
         player.addAnalyticsListener(analytics)
-        exoPlayer = player; playerListener = listener; analyticsListener = analytics
+        exoPlayer = player
+        playerListener = listener
+        analyticsListener = analytics
         return player
     }
 
@@ -287,11 +334,17 @@ class AudioPlaybackManager(
         val index = tracks.indexOfFirst { it.path == item.path }.coerceAtLeast(0)
         val cur = _state.value
         if (cur.currentTrack?.path == item.path && cur.errorMessage == null && exoPlayer != null) {
-            _state.update { it.copy(library = library, tracks = tracks, trackIndex = index, keepAliveOnClose = keepAliveOnClose) }
-            registerBridgeControls(); syncNotification(); return
+            _state.update {
+                it.copy(library = library, tracks = tracks, trackIndex = index, keepAliveOnClose = keepAliveOnClose)
+            }
+            registerBridgeControls()
+            syncNotification()
+            return
         }
         flushProgressNow()
-        _state.update { it.copy(library = library, tracks = tracks, trackIndex = index, keepAliveOnClose = keepAliveOnClose) }
+        _state.update {
+            it.copy(library = library, tracks = tracks, trackIndex = index, keepAliveOnClose = keepAliveOnClose)
+        }
         loadAndStartTrack(tracks[index], library)
     }
 
@@ -309,27 +362,48 @@ class AudioPlaybackManager(
     fun advanceTrack(manual: Boolean) {
         val cur = _state.value
         val item = cur.currentTrack ?: return
-        if (!manual && !preferences.value.playerModeEnabled) historyStore.markCompletedAsync(PlaybackHistoryStore.mediaKeyFor(item))
+        if (!manual && !preferences.value.playerModeEnabled) {
+            historyStore.markCompletedAsync(PlaybackHistoryStore.mediaKeyFor(item))
+        }
         if (cur.tracks.size <= 1) {
             if (!manual && cur.loopMode == AudioLoopMode.SINGLE) seekTo(0L, ensurePlaying = true)
             return
         }
         when (cur.loopMode) {
             AudioLoopMode.SINGLE -> if (manual) selectTrack(cur.trackIndex + 1) else seekTo(0L, ensurePlaying = true)
-            AudioLoopMode.SHUFFLE -> selectTrack(Random.nextInt(cur.tracks.size).let { if (it == cur.trackIndex) (cur.trackIndex + 1) % cur.tracks.size else it })
+            AudioLoopMode.SHUFFLE -> {
+                val pick = Random.nextInt(cur.tracks.size)
+                selectTrack(if (pick == cur.trackIndex) (cur.trackIndex + 1) % cur.tracks.size else pick)
+            }
             AudioLoopMode.LIST -> selectTrack(cur.trackIndex + 1)
         }
     }
 
     fun previousTrack() {
         val cur = _state.value
-        if ((exoPlayer?.currentPosition ?: cur.positionMs) > 3_500L || cur.tracks.size <= 1) seekTo(0L, ensurePlaying = false)
-        else selectTrack(cur.trackIndex - 1)
+        if ((exoPlayer?.currentPosition ?: cur.positionMs) > 3_500L || cur.tracks.size <= 1) {
+            seekTo(0L, ensurePlaying = false)
+        } else {
+            selectTrack(cur.trackIndex - 1)
+        }
     }
 
-    fun togglePlayPause() { val p = exoPlayer ?: return; if (p.isPlaying) p.pause() else play() }
-    fun play() { val p = exoPlayer ?: return; registerBridgeControls(); if (p.playbackState == Player.STATE_ENDED) p.seekTo(0L); p.play() }
-    fun pause() { exoPlayer?.pause() }
+    fun togglePlayPause() {
+        val p = exoPlayer ?: return
+        if (p.isPlaying) p.pause() else play()
+    }
+
+    fun play() {
+        val p = exoPlayer ?: return
+        registerBridgeControls()
+        if (p.playbackState == Player.STATE_ENDED) p.seekTo(0L)
+        p.play()
+    }
+
+    fun pause() {
+        exoPlayer?.pause()
+    }
+
     fun livePositionMs(): Long = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: _state.value.positionMs
 
     fun seekTo(targetMs: Long, ensurePlaying: Boolean = false) {
@@ -372,18 +446,34 @@ class AudioPlaybackManager(
     }
 
     private fun cancelActiveJobs() {
-        loadJob?.cancel(); metaJob?.cancel(); onlineLyricsJob?.cancel(); lyricsSearchJob?.cancel()
-        prebufferJob?.cancel(); prebufferJob = null; artworkDecodeJob?.cancel(); resumeBannerJob?.cancel()
-        bufferingIndicatorJob?.cancel(); bufferingIndicatorJob = null
+        loadJob?.cancel()
+        metaJob?.cancel()
+        onlineLyricsJob?.cancel()
+        lyricsSearchJob?.cancel()
+        prebufferJob?.cancel()
+        prebufferJob = null
+        artworkDecodeJob?.cancel()
+        resumeBannerJob?.cancel()
+        bufferingIndicatorJob?.cancel()
+        bufferingIndicatorJob = null
     }
 
     fun stopAndClear() {
-        flushProgressNow(); loadedTrackPath = null; trackGeneration++
-        cancelActiveJobs(); stopTickers(); remoteTiming = null
-        prebufferHeadCache.clear(); audioChunkCache.clear()
+        flushProgressNow()
+        loadedTrackPath = null
+        trackGeneration++
+        cancelActiveJobs()
+        stopTickers()
+        remoteTiming = null
+        prebufferHeadCache.clear()
+        audioChunkCache.clear()
         synchronized(metaCacheLock) { metaCache.clear() }
         _lyricsSearchState.value = OnlineLyricsSearchState()
-        exoPlayer?.apply { pause(); stop(); clearMediaItems() }
+        exoPlayer?.apply {
+            pause()
+            stop()
+            clearMediaItems()
+        }
         PlaybackBridge.syncBackgroundService(appContext, null)
         PlaybackBridge.clearControls()
         _state.value = AudioPlayerState(loopMode = _state.value.loopMode, timelineEpoch = _state.value.timelineEpoch + 1L)
@@ -391,45 +481,91 @@ class AudioPlaybackManager(
 
     fun release() {
         stopAndClear()
-        exoPlayer?.let { p -> analyticsListener?.let(p::removeAnalyticsListener); playerListener?.let(p::removeListener); p.release() }
-        exoPlayer = null; playerListener = null; analyticsListener = null
+        exoPlayer?.let { p ->
+            analyticsListener?.let(p::removeAnalyticsListener)
+            playerListener?.let(p::removeListener)
+            p.release()
+        }
+        exoPlayer = null
+        playerListener = null
+        analyticsListener = null
     }
 
     private fun ResolvedAudioMetadata.withFallbackArtwork(prev: ResolvedAudioMetadata) =
-        if (artworkBitmap != null || prev.artworkBitmap == null) this else copy(artworkBitmap = prev.artworkBitmap, ambientColorArgb = prev.ambientColorArgb, artworkSourceLabel = prev.artworkSourceLabel)
+        if (artworkBitmap != null || prev.artworkBitmap == null) {
+            this
+        } else {
+            copy(
+                artworkBitmap = prev.artworkBitmap,
+                ambientColorArgb = prev.ambientColorArgb,
+                artworkSourceLabel = prev.artworkSourceLabel,
+            )
+        }
 
     private fun loadAndStartTrack(item: FileItem, library: AudioLibrary) {
         val gen = ++trackGeneration
         loadedTrackPath = null
-        exoPlayer?.stop(); exoPlayer?.clearMediaItems()
+        exoPlayer?.stop()
+        exoPlayer?.clearMediaItems()
         cancelActiveJobs()
         _lyricsSearchState.value = OnlineLyricsSearchState()
 
         val autoTimingEnabled = preferences.value.autoLyricTiming
         val cachedMeta = synchronized(metaCacheLock) { metaCache[item.path] }
-        val initialMeta = cachedMeta ?: ResolvedAudioMetadata(item.displayMediaTitle, item.mediaArtist, item.mediaAlbum, null, null, null, null, ParsedLyrics(emptyList(), false))
-        remoteTiming = if (item.isRemoteSmb && item.sizeBytes in 1..MAX_REMOTE_AUDIO_BYTES && item.smbConnectionId != null && item.smbRelativePath != null) {
+        val initialMeta = cachedMeta ?: ResolvedAudioMetadata(
+            title = item.displayMediaTitle,
+            artist = item.mediaArtist,
+            album = item.mediaAlbum,
+            artworkBitmap = null,
+            ambientColorArgb = null,
+            albumPalette = null,
+            artworkSourceLabel = null,
+            lyrics = ParsedLyrics(emptyList(), false),
+        )
+        val canCollectTiming = item.isRemoteSmb &&
+            item.sizeBytes in 1..MAX_REMOTE_AUDIO_BYTES &&
+            item.smbConnectionId != null &&
+            item.smbRelativePath != null
+        remoteTiming = if (canCollectTiming) {
             RemoteAlignmentAudio(item, prebufferHeadCache, audioChunkCache).apply {
-                collecting = autoTimingEnabled && (item.durationMs == null || item.durationMs <= OnDeviceAlignment.MAX_DURATION_MS) && !initialMeta.lyrics.hasWordTiming
+                collecting = autoTimingEnabled &&
+                    (item.durationMs == null || item.durationMs <= OnDeviceAlignment.MAX_DURATION_MS) &&
+                    !initialMeta.lyrics.hasWordTiming
             }
-        } else null
+        } else {
+            null
+        }
         _state.update {
             it.copy(
-                currentTrack = item, isBuffering = false, positionMs = 0L, durationMs = item.durationMs ?: 0L,
-                resumeBannerMs = null, errorMessage = null, audioFormatSummary = null, decoderLabel = null,
-                resolvedMeta = initialMeta, playerMetaTitle = null, playerMetaArtist = null, playerMetaAlbum = null,
-                hasOnlineLyricOverride = false, timelineEpoch = it.timelineEpoch + 1L,
+                currentTrack = item,
+                isBuffering = false,
+                positionMs = 0L,
+                durationMs = item.durationMs ?: 0L,
+                resumeBannerMs = null,
+                errorMessage = null,
+                audioFormatSummary = null,
+                decoderLabel = null,
+                resolvedMeta = initialMeta,
+                playerMetaTitle = null,
+                playerMetaArtist = null,
+                playerMetaAlbum = null,
+                hasOnlineLyricOverride = false,
+                timelineEpoch = it.timelineEpoch + 1L,
             )
         }
         if (item.isRemoteSmb && prebufferHeadCache.get(item.path) == null) updateBufferingState(true, gen)
 
         val player = ensurePlayer()
-        PlaybackBridge.clearPipSpec(); registerBridgeControls(); syncNotification()
+        PlaybackBridge.clearPipSpec()
+        registerBridgeControls()
+        syncNotification()
 
         loadJob = scope.launch {
             val prefs = preferences.value
             val savedPosMs = if (prefs.playbackHistoryEnabled && !prefs.playerModeEnabled) {
-                withContext(Dispatchers.IO) { historyStore.loadResumePosition(PlaybackHistoryStore.mediaKeyFor(item), prefs.playbackHistoryRetentionDays) }
+                withContext(Dispatchers.IO) {
+                    historyStore.loadResumePosition(PlaybackHistoryStore.mediaKeyFor(item), prefs.playbackHistoryRetentionDays)
+                }
             } else null
             if (gen != trackGeneration) return@launch
             val source = mediaSource(
@@ -444,10 +580,17 @@ class AudioPlaybackManager(
             if (savedPosMs != null && savedPosMs >= PlaybackHistoryStore.MIN_SAVE_POSITION_MS) {
                 player.setMediaSource(source, savedPosMs)
                 _state.update { it.copy(positionMs = savedPosMs, resumeBannerMs = savedPosMs) }
-                resumeBannerJob = scope.launch { delay(4_500L); if (gen == trackGeneration) _state.update { it.copy(resumeBannerMs = null) } }
-            } else player.setMediaSource(source)
+                resumeBannerJob = scope.launch {
+                    delay(4_500L)
+                    if (gen == trackGeneration) _state.update { it.copy(resumeBannerMs = null) }
+                }
+            } else {
+                player.setMediaSource(source)
+            }
             loadedTrackPath = item.path
-            player.prepare(); player.play(); syncNotification()
+            player.prepare()
+            player.play()
+            syncNotification()
         }
 
         metaJob = scope.launch {
@@ -487,8 +630,15 @@ class AudioPlaybackManager(
     fun resetLyricsSearchState(initialQuery: String? = null) {
         lyricsSearchJob?.cancel()
         val cur = _state.value
-        val fallback = listOfNotNull(cur.displayTitle.takeIf { it.isNotBlank() }, cur.displayArtist?.takeIf { it.isNotBlank() }).joinToString(" ")
-        _lyricsSearchState.value = _lyricsSearchState.value.copy(query = initialQuery ?: fallback, isLoading = false, searchedOnce = false)
+        val fallback = listOfNotNull(
+            cur.displayTitle.takeIf { it.isNotBlank() },
+            cur.displayArtist?.takeIf { it.isNotBlank() },
+        ).joinToString(" ")
+        _lyricsSearchState.value = _lyricsSearchState.value.copy(
+            query = initialQuery ?: fallback,
+            isLoading = false,
+            searchedOnce = false,
+        )
     }
 
     fun searchOnlineLyrics(query: String) {
@@ -497,11 +647,22 @@ class AudioPlaybackManager(
         val trimmed = query.trim()
         _lyricsSearchState.update { it.copy(query = query, isLoading = trimmed.isNotEmpty(), searchedOnce = false) }
         lyricsSearchJob?.cancel()
-        if (trimmed.isEmpty()) { _lyricsSearchState.update { it.copy(isLoading = false, candidates = emptyList(), searchedOnce = true) }; return }
+        if (trimmed.isEmpty()) {
+            _lyricsSearchState.update { it.copy(isLoading = false, candidates = emptyList(), searchedOnce = true) }
+            return
+        }
         val gen = trackGeneration
         lyricsSearchJob = scope.launch {
-            val results = onlineLyricsMatcher.search(trimmed, cur.displayTitle, cur.displayArtist, cur.displayAlbum, cur.durationMs.takeIf { it > 0L } ?: track.durationMs)
-            if (gen == trackGeneration) _lyricsSearchState.update { it.copy(isLoading = false, candidates = results, searchedOnce = true) }
+            val results = onlineLyricsMatcher.search(
+                trimmed,
+                cur.displayTitle,
+                cur.displayArtist,
+                cur.displayAlbum,
+                cur.durationMs.takeIf { it > 0L } ?: track.durationMs,
+            )
+            if (gen == trackGeneration) {
+                _lyricsSearchState.update { it.copy(isLoading = false, candidates = results, searchedOnce = true) }
+            }
         }
     }
 
@@ -522,18 +683,30 @@ class AudioPlaybackManager(
         scope.launch {
             withContext(Dispatchers.IO) { onlineLyricsMatcher.clearCached(track.path) }
             val localMeta = synchronized(metaCacheLock) { metaCache[track.path] }
-                ?: AudioMetadataLoader.loadForTrack(track, lib, remoteFiles).also { synchronized(metaCacheLock) { metaCache[track.path] = it } }
+                ?: AudioMetadataLoader.loadForTrack(track, lib, remoteFiles).also {
+                    synchronized(metaCacheLock) { metaCache[track.path] = it }
+                }
             if (gen == trackGeneration) _state.update { it.copy(resolvedMeta = localMeta, hasOnlineLyricOverride = false) }
         }
     }
 
-    private fun readRange(repo: RemoteFileRepository, connId: String, relPath: String, offset: Long, wantBytes: Int, gen: Long): ByteArray? {
-        val buf = ByteArray(wantBytes); val tmp = ByteArray(64 * 1024); var filled = 0
+    private fun readRange(
+        repo: RemoteFileRepository,
+        connId: String,
+        relPath: String,
+        offset: Long,
+        wantBytes: Int,
+        gen: Long,
+    ): ByteArray? {
+        val buf = ByteArray(wantBytes)
+        val tmp = ByteArray(64 * 1024)
+        var filled = 0
         repo.openProbeStreamAt(connId, relPath, offset, chunkCache = null).use { stream ->
             while (filled < wantBytes && gen == trackGeneration) {
                 val r = stream.read(tmp, 0, minOf(tmp.size, wantBytes - filled))
                 if (r <= 0) break
-                System.arraycopy(tmp, 0, buf, filled, r); filled += r
+                System.arraycopy(tmp, 0, buf, filled, r)
+                filled += r
             }
         }
         return if (filled > 0 && gen == trackGeneration) (if (filled == wantBytes) buf else buf.copyOf(filled)) else null
@@ -566,10 +739,12 @@ class AudioPlaybackManager(
                 runCatching {
                     val targetBytes = minOf(PREBUFFER_HEAD_BYTES.toLong(), neighbor.sizeBytes).toInt()
                     readRange(repo, connId, relPath, 0L, targetBytes, gen)?.let { prebufferHeadCache.put(neighbor.path, it) }
-                    if (neighbor.extension.lowercase() in setOf("m4a", "mp4", "alac", "mov") && neighbor.sizeBytes > targetBytes && gen == trackGeneration) {
+                    val isMp4Like = neighbor.extension.lowercase() in setOf("m4a", "mp4", "alac", "mov")
+                    if (isMp4Like && neighbor.sizeBytes > targetBytes && gen == trackGeneration) {
                         val chunkSize = PipelinedChunkStream.DEFAULT_CHUNK_SIZE.toLong()
                         val lastIdx = (neighbor.sizeBytes - 1L) / chunkSize
-                        val firstTail = if (neighbor.sizeBytes - lastIdx * chunkSize < 512L * 1024L && lastIdx > 0L) lastIdx - 1L else lastIdx
+                        val smallTail = neighbor.sizeBytes - lastIdx * chunkSize < 512L * 1024L && lastIdx > 0L
+                        val firstTail = if (smallTail) lastIdx - 1L else lastIdx
                         val baseKey = "$connId:${SmbPathUtils.normalize(relPath)}"
                         val fullKey = "$baseKey:${neighbor.sizeBytes}"
                         audioChunkCache.putLength(baseKey, neighbor.sizeBytes)
@@ -577,7 +752,8 @@ class AudioPlaybackManager(
                             if (gen != trackGeneration) break
                             if (audioChunkCache.get(fullKey, cIdx) != null) continue
                             val cStart = cIdx * chunkSize
-                            readRange(repo, connId, relPath, cStart, minOf(chunkSize, neighbor.sizeBytes - cStart).toInt().coerceAtLeast(1), gen)
+                            val want = minOf(chunkSize, neighbor.sizeBytes - cStart).toInt().coerceAtLeast(1)
+                            readRange(repo, connId, relPath, cStart, want, gen)
                                 ?.let { audioChunkCache.put(fullKey, cIdx, it) }
                         }
                     }
@@ -595,9 +771,18 @@ class AudioPlaybackManager(
             }
             if (gen != trackGeneration || bmp == null) return@launch
             _state.update { cur ->
-                if (cur.resolvedMeta.artworkBitmap != null) cur else cur.copy(
-                    resolvedMeta = cur.resolvedMeta.copy(artworkBitmap = bmp, ambientColorArgb = palette?.accentArgb, albumPalette = palette, artworkSourceLabel = AppStrings.get(R.string.audio_source_embedded_cover)),
-                )
+                if (cur.resolvedMeta.artworkBitmap != null) {
+                    cur
+                } else {
+                    cur.copy(
+                        resolvedMeta = cur.resolvedMeta.copy(
+                            artworkBitmap = bmp,
+                            ambientColorArgb = palette?.accentArgb,
+                            albumPalette = palette,
+                            artworkSourceLabel = AppStrings.get(R.string.audio_source_embedded_cover),
+                        ),
+                    )
+                }
             }
             syncNotification()
         }
@@ -608,24 +793,46 @@ class AudioPlaybackManager(
             while (true) {
                 exoPlayer?.let { p ->
                     val rawDur = p.duration
-                    _state.update { cur -> cur.copy(positionMs = p.currentPosition.coerceAtLeast(0L), durationMs = if (rawDur > 0L) rawDur else cur.durationMs) }
+                    _state.update { cur ->
+                        cur.copy(
+                            positionMs = p.currentPosition.coerceAtLeast(0L),
+                            durationMs = if (rawDur > 0L) rawDur else cur.durationMs,
+                        )
+                    }
                 }
                 delay(150L)
             }
         }
-        if (progressSaveJob?.isActive != true) progressSaveJob = scope.launch { while (true) { delay(5_000L); flushProgressNow() } }
+        if (progressSaveJob?.isActive != true) {
+            progressSaveJob = scope.launch {
+                while (true) {
+                    delay(5_000L)
+                    flushProgressNow()
+                }
+            }
+        }
     }
 
-    private fun stopTickers() { tickerJob?.cancel(); tickerJob = null; progressSaveJob?.cancel(); progressSaveJob = null }
+    private fun stopTickers() {
+        tickerJob?.cancel()
+        tickerJob = null
+        progressSaveJob?.cancel()
+        progressSaveJob = null
+    }
 
     private fun registerBridgeControls() {
         val hasQueue = _state.value.tracks.size > 1
         PlaybackBridge.registerControls(
-            onToggle = ::togglePlayPause, onPlay = ::play, onPause = ::pause,
+            onToggle = ::togglePlayPause,
+            onPlay = ::play,
+            onPause = ::pause,
             onPrev = if (hasQueue) ::previousTrack else null,
             onNext = if (hasQueue) ({ advanceTrack(manual = true) }) else null,
             onSeekTo = { seekTo(it, ensurePlaying = false) },
-            onStop = { stopAndClear(); onStopRequestedFromNotification() },
+            onStop = {
+                stopAndClear()
+                onStopRequestedFromNotification()
+            },
         )
     }
 
@@ -636,9 +843,15 @@ class AudioPlaybackManager(
         PlaybackBridge.syncBackgroundService(
             appContext,
             ActivePlaybackNotification(
-                title = cur.displayTitle, subtitle = cur.displaySubtitle, isPlaying = cur.isPlaying,
-                hasPrev = cur.tracks.size > 1, hasNext = cur.tracks.size > 1, isVideo = false,
-                artist = cur.displayArtist, album = cur.displayAlbum, artwork = cur.resolvedMeta.artworkBitmap,
+                title = cur.displayTitle,
+                subtitle = cur.displaySubtitle,
+                isPlaying = cur.isPlaying,
+                hasPrev = cur.tracks.size > 1,
+                hasNext = cur.tracks.size > 1,
+                isVideo = false,
+                artist = cur.displayArtist,
+                album = cur.displayAlbum,
+                artwork = cur.resolvedMeta.artworkBitmap,
                 positionMs = (player?.currentPosition ?: cur.positionMs).coerceAtLeast(0L),
                 durationMs = (player?.duration ?: cur.durationMs).coerceAtLeast(0L),
                 playbackSpeed = player?.playbackParameters?.speed ?: 1f,

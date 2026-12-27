@@ -37,7 +37,13 @@ object StorageScanPruner {
         for (seg in trimmed.split('/')) {
             when {
                 seg.isEmpty() || seg == "." -> Unit
-                seg == ".." -> if (parts.isNotEmpty() && parts.last() != "..") parts.removeAt(parts.lastIndex) else if (!isAbsolute) parts.add(seg)
+                seg == ".." -> {
+                    if (parts.isNotEmpty() && parts.last() != "..") {
+                        parts.removeAt(parts.lastIndex)
+                    } else if (!isAbsolute) {
+                        parts.add(seg)
+                    }
+                }
                 else -> parts.add(seg)
             }
         }

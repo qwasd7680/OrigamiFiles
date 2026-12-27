@@ -69,7 +69,14 @@ private fun lineShift(sortedKeys: IntArray, known: Map<Int, Long>, index: Int, o
             abs(sortedKeys[lo] - index) <= abs(sortedKeys[hi] - index) -> true
             else -> false
         }
-        val key = if (pickLo) sortedKeys[lo].also { if (lo == hi) hi++; lo-- } else sortedKeys[hi++]
+        val key = if (pickLo) {
+            sortedKeys[lo].also {
+                if (lo == hi) hi++
+                lo--
+            }
+        } else {
+            sortedKeys[hi++]
+        }
         picked[count++] = known.getValue(key)
     }
     if (count < PASSAGE_LINES) return song

@@ -21,7 +21,10 @@ enum class PlaybackHistoryRetention(val days: Int, @StringRes val labelRes: Int)
     val label: String get() = AppStrings.get(labelRes)
     companion object {
         fun fromDays(days: Int): PlaybackHistoryRetention = when {
-            days <= 0 -> FOREVER; days == 7 -> DAYS_7; days == 90 -> DAYS_90; else -> DAYS_30
+            days <= 0 -> FOREVER
+            days == 7 -> DAYS_7
+            days == 90 -> DAYS_90
+            else -> DAYS_30
         }
     }
 }
@@ -55,7 +58,9 @@ class PlaybackHistoryStore(private val storageFile: File) {
                 positionMs.toDouble() / durationMs.toDouble() >= COMPLETION_RATIO)
 
         fun shouldResume(savedPositionMs: Long, durationMs: Long): Boolean =
-            durationMs >= MIN_DURATION_MS && savedPositionMs >= MIN_SAVE_POSITION_MS && !isCompletedPosition(savedPositionMs, durationMs)
+            durationMs >= MIN_DURATION_MS &&
+                savedPositionMs >= MIN_SAVE_POSITION_MS &&
+                !isCompletedPosition(savedPositionMs, durationMs)
 
         fun isExpired(updatedAtMs: Long, retentionDays: Int, nowMs: Long): Boolean =
             retentionDays > 0 && (nowMs - updatedAtMs) > retentionDays.toLong() * MS_PER_DAY
@@ -71,12 +76,21 @@ class PlaybackHistoryStore(private val storageFile: File) {
     private val _entryCount = MutableStateFlow(0)
     val entryCount: StateFlow<Int> = _entryCount.asStateFlow()
 
-    fun loadResumePosition(mediaKey: String, retentionDays: Int, nowMs: Long = System.currentTimeMillis()): Long? = synchronized(lock) {
+    fun loadResumePosition(
+        mediaKey: String,
+        retentionDays: Int,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Long? = synchronized(lock) {
         ensureLoadedLocked()
         var dirty = pruneExpiredLocked(retentionDays, nowMs) > 0
         val entry = entries[mediaKey]
-        val pos = if (entry != null && shouldResume(entry.positionMs, entry.durationMs)) entry.positionMs else {
-            if (entry != null) { entries.remove(mediaKey); dirty = true }
+        val pos = if (entry != null && shouldResume(entry.positionMs, entry.durationMs)) {
+            entry.positionMs
+        } else {
+            if (entry != null) {
+                entries.remove(mediaKey)
+                dirty = true
+            }
             null
         }
         if (dirty) persistLocked()
@@ -99,9 +113,19 @@ class PlaybackHistoryStore(private val storageFile: File) {
         if (isCompletedPosition(positionMs, durationMs) || positionMs < MIN_SAVE_POSITION_MS) {
             if (entries.remove(mediaKey) != null) changed = true
         } else {
-            entries[mediaKey] = PlaybackHistoryEntry(mediaKey, title, positionMs.coerceIn(0L, durationMs), durationMs, nowMs, isVideo)
+            entries[mediaKey] = PlaybackHistoryEntry(
+                mediaKey = mediaKey,
+                title = title,
+                positionMs = positionMs.coerceIn(0L, durationMs),
+                durationMs = durationMs,
+                updatedAtMs = nowMs,
+                isVideo = isVideo,
+            )
             if (entries.size > MAX_ENTRIES) {
-                entries.values.sortedBy { it.updatedAtMs }.take(entries.size - MAX_ENTRIES).forEach { entries.remove(it.mediaKey) }
+                entries.values
+                    .sortedBy { it.updatedAtMs }
+                    .take(entries.size - MAX_ENTRIES)
+                    .forEach { entries.remove(it.mediaKey) }
             }
             changed = true
         }
@@ -111,7 +135,10 @@ class PlaybackHistoryStore(private val storageFile: File) {
 
     fun markCompleted(mediaKey: String) = synchronized(lock) {
         ensureLoadedLocked()
-        if (entries.remove(mediaKey) != null) { persistLocked(); _entryCount.value = entries.size }
+        if (entries.remove(mediaKey) != null) {
+            persistLocked()
+            _entryCount.value = entries.size
+        }
     }
 
     fun pruneExpired(retentionDays: Int, nowMs: Long = System.currentTimeMillis()): Int = synchronized(lock) {
@@ -122,7 +149,10 @@ class PlaybackHistoryStore(private val storageFile: File) {
         removed
     }
 
-    fun listEntries(retentionDays: Int, nowMs: Long = System.currentTimeMillis()): List<PlaybackHistoryEntry> = synchronized(lock) {
+    fun listEntries(
+        retentionDays: Int,
+        nowMs: Long = System.currentTimeMillis(),
+    ): List<PlaybackHistoryEntry> = synchronized(lock) {
         ensureLoadedLocked()
         if (pruneExpiredLocked(retentionDays, nowMs) > 0) persistLocked()
         _entryCount.value = entries.size
@@ -130,22 +160,43 @@ class PlaybackHistoryStore(private val storageFile: File) {
     }
 
     fun clearAll() = synchronized(lock) {
-        entries.clear(); loaded = true
-        runCatching { storageFile.delete(); File(storageFile.parentFile, "${storageFile.name}.tmp").delete() }
+        entries.clear()
+        loaded = true
+        runCatching {
+            storageFile.delete()
+            File(storageFile.parentFile, "${storageFile.name}.tmp").delete()
+        }
         _entryCount.value = 0
     }
 
-    fun recordProgressAsync(mediaKey: String, title: String, positionMs: Long, durationMs: Long, isVideo: Boolean, retentionDays: Int) {
+    fun recordProgressAsync(
+        mediaKey: String,
+        title: String,
+        positionMs: Long,
+        durationMs: Long,
+        isVideo: Boolean,
+        retentionDays: Int,
+    ) {
         val now = System.currentTimeMillis()
-        ioScope.launch { runCatching { recordProgress(mediaKey, title, positionMs, durationMs, isVideo, retentionDays, now) } }
+        ioScope.launch {
+            runCatching {
+                recordProgress(mediaKey, title, positionMs, durationMs, isVideo, retentionDays, now)
+            }
+        }
     }
 
-    fun markCompletedAsync(mediaKey: String) { ioScope.launch { runCatching { markCompleted(mediaKey) } } }
-    fun warmAndPruneAsync(retentionDays: Int) { ioScope.launch { runCatching { pruneExpired(retentionDays) } } }
+    fun markCompletedAsync(mediaKey: String) {
+        ioScope.launch { runCatching { markCompleted(mediaKey) } }
+    }
+
+    fun warmAndPruneAsync(retentionDays: Int) {
+        ioScope.launch { runCatching { pruneExpired(retentionDays) } }
+    }
 
     private fun ensureLoadedLocked() {
         if (loaded) return
-        loaded = true; entries.clear()
+        loaded = true
+        entries.clear()
         if (storageFile.exists()) runCatching {
             storageFile.forEachLine(Charsets.UTF_8) { line ->
                 val p = line.takeIf { it.isNotBlank() }?.split('\t') ?: return@forEachLine
@@ -154,7 +205,16 @@ class PlaybackHistoryStore(private val storageFile: File) {
                 val dur = p[3].toLongOrNull()?.takeIf { it > 0L } ?: return@forEachLine
                 val pos = p[2].toLongOrNull() ?: return@forEachLine
                 val upd = p[4].toLongOrNull() ?: return@forEachLine
-                if (key.isNotEmpty()) entries[key] = PlaybackHistoryEntry(key, TsvCodec.unescape(p[1]), pos.coerceIn(0L, dur), dur, upd, p[5] == "1" || p[5].equals("true", true))
+                if (key.isNotEmpty()) {
+                    entries[key] = PlaybackHistoryEntry(
+                        mediaKey = key,
+                        title = TsvCodec.unescape(p[1]),
+                        positionMs = pos.coerceIn(0L, dur),
+                        durationMs = dur,
+                        updatedAtMs = upd,
+                        isVideo = p[5] == "1" || p[5].equals("true", true),
+                    )
+                }
             }
         }
         _entryCount.value = entries.size
@@ -169,7 +229,14 @@ class PlaybackHistoryStore(private val storageFile: File) {
 
     private fun persistLocked() {
         val content = entries.values.joinToString("\n", postfix = if (entries.isEmpty()) "" else "\n") { e ->
-            "${TsvCodec.escape(e.mediaKey)}\t${TsvCodec.escape(e.title)}\t${e.positionMs}\t${e.durationMs}\t${e.updatedAtMs}\t${if (e.isVideo) '1' else '0'}"
+            listOf(
+                TsvCodec.escape(e.mediaKey),
+                TsvCodec.escape(e.title),
+                e.positionMs,
+                e.durationMs,
+                e.updatedAtMs,
+                if (e.isVideo) '1' else '0',
+            ).joinToString("\t")
         }
         runCatching { AtomicPersistence.writeTextAtomic(storageFile, content) }
     }

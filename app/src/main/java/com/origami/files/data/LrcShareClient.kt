@@ -13,10 +13,18 @@ internal data class LrcShareCatalogSnapshot(
     val normalizedText: String,
 ) {
     fun isFresh(nowMs: Long): Boolean = sessionToken.isNotBlank() && nowMs - fetchedAtMs in 0L until CATALOG_TTL_MS
-    companion object { const val CATALOG_TTL_MS = 23L * 60L * 60L * 1000L }
+
+    companion object {
+        const val CATALOG_TTL_MS = 23L * 60L * 60L * 1000L
+    }
 }
 
-internal data class LrcShareSongSummary(val id: String, val title: String, val artist: String, val album: String)
+internal data class LrcShareSongSummary(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+)
 
 internal data class LrcShareLyricBundle(
     val wordLyrics: String?,
@@ -34,7 +42,10 @@ internal object LrcShareProtocol {
     private val WHITESPACE_RUN = Regex("""[\s\u00A0]+""")
     private val PAREN_SEGMENT = Regex("""[\[(（【]([^\]）】)]+)[\])）】]""")
     private val ENHANCED_WORD_TAG = Regex("""<\d{1,3}:\d{2}(?:[.:]\d{1,3})?>""")
-    private val LRC_LENGTH_TAG = Regex("""\[length:\s*(\d{1,3}):(\d{1,2})(?:[.:]\d{1,3})?\s*]""", RegexOption.IGNORE_CASE)
+    private val LRC_LENGTH_TAG = Regex(
+        """\[length:\s*(\d{1,3}):(\d{1,2})(?:[.:]\d{1,3})?\s*]""",
+        RegexOption.IGNORE_CASE,
+    )
     private val LRC_TIME_LINE = Regex("""^\[(\d{1,3}:\d{2}(?:[.:]\d{1,3})?)]""")
     private val ARTIST_SPLIT = Regex("""\s*(?:/|;|、|,|\s+&\s+|\s+feat\.?\s+|\s+ft\.?\s+)\s*""", RegexOption.IGNORE_CASE)
 
@@ -45,8 +56,14 @@ internal object LrcShareProtocol {
         return buildSet {
             LyricsMatchScorer.cleanTrackTitle(rawTitle).trim().takeIf { it.isNotEmpty() }?.let(::add)
             rawTrim.takeIf { it.isNotEmpty() }?.let(::add)
-            PAREN_SEGMENT.replace(rawTrim, " ").replace(WHITESPACE_RUN, " ").trim().takeIf { it.length >= 2 }?.let(::add)
-            PAREN_SEGMENT.findAll(rawTrim).forEach { m -> m.groupValues[1].trim().takeIf { it.length >= 2 }?.let(::add) }
+            PAREN_SEGMENT.replace(rawTrim, " ")
+                .replace(WHITESPACE_RUN, " ")
+                .trim()
+                .takeIf { it.length >= 2 }
+                ?.let(::add)
+            PAREN_SEGMENT.findAll(rawTrim).forEach { m ->
+                m.groupValues[1].trim().takeIf { it.length >= 2 }?.let(::add)
+            }
         }.toList()
     }
 
@@ -102,8 +119,11 @@ internal object LrcShareProtocol {
 
     fun parseLyricResponse(body: String): LrcShareLyricBundle? {
         val versions = parseEnvelopeData(body)?.get("lyric_versions") as? List<*> ?: return null
-        var ttmlText: String? = null; var ttmlLangs = 0
-        var enhancedLrc: String? = null; var primaryLrc: String? = null; var maxLangs = 0
+        var ttmlText: String? = null
+        var ttmlLangs = 0
+        var enhancedLrc: String? = null
+        var primaryLrc: String? = null
+        var maxLangs = 0
 
         for (raw in versions) {
             val v = raw as? Map<*, *> ?: continue
@@ -111,12 +131,19 @@ internal object LrcShareProtocol {
             val langCount = (v["langs"] as? List<*>)?.size ?: 0
             if (langCount > maxLangs) maxLangs = langCount
             when ((v["format"] as? String).orEmpty().lowercase(Locale.ROOT)) {
-                "ttml" -> (v["ttml_text"] as? String)?.takeIf { it.isNotBlank() && TtmlLyrics.hasTimedParagraph(it) }?.let {
-                    if (ttmlText == null || isPrimary || langCount > ttmlLangs) { ttmlText = it; ttmlLangs = langCount }
-                }
-                "enhanced" -> (v["lrc"] as? String)?.takeIf { it.isNotBlank() && ENHANCED_WORD_TAG.containsMatchIn(it) }?.let {
-                    if (enhancedLrc == null || isPrimary) enhancedLrc = it
-                }
+                "ttml" -> (v["ttml_text"] as? String)
+                    ?.takeIf { it.isNotBlank() && TtmlLyrics.hasTimedParagraph(it) }
+                    ?.let {
+                        if (ttmlText == null || isPrimary || langCount > ttmlLangs) {
+                            ttmlText = it
+                            ttmlLangs = langCount
+                        }
+                    }
+                "enhanced" -> (v["lrc"] as? String)
+                    ?.takeIf { it.isNotBlank() && ENHANCED_WORD_TAG.containsMatchIn(it) }
+                    ?.let {
+                        if (enhancedLrc == null || isPrimary) enhancedLrc = it
+                    }
                 "lrc", "line" -> (v["lrc"] as? String)?.takeIf { it.isNotBlank() }?.let {
                     if (isPrimary || primaryLrc == null) primaryLrc = it
                 }
@@ -127,16 +154,24 @@ internal object LrcShareProtocol {
         if (chosenWord == null && chosenSynced == null) return null
         val hasTrans = (ttmlText != null && TtmlLyrics.hasTranslationTrack(ttmlText)) || maxLangs > 1 ||
             (chosenSynced != null && hasPairedTranslationTimestamps(chosenSynced))
-        return LrcShareLyricBundle(chosenWord, chosenSynced, chosenSynced?.let(::extractLrcLengthSeconds), hasTrans)
+        return LrcShareLyricBundle(
+            wordLyrics = chosenWord,
+            syncedLyrics = chosenSynced,
+            durationSec = chosenSynced?.let(::extractLrcLengthSeconds),
+            hasTranslation = hasTrans,
+        )
     }
 
     fun extractLrcLengthSeconds(lrc: String): Int? {
         val m = LRC_LENGTH_TAG.find(lrc) ?: return null
-        return ((m.groupValues[1].toIntOrNull() ?: return null) * 60 + (m.groupValues[2].toIntOrNull() ?: return null)).takeIf { it > 0 }
+        val mins = m.groupValues[1].toIntOrNull() ?: return null
+        val secs = m.groupValues[2].toIntOrNull() ?: return null
+        return (mins * 60 + secs).takeIf { it > 0 }
     }
 
     private fun hasPairedTranslationTimestamps(lrc: String): Boolean {
-        var prevTs: String? = null; var pairs = 0
+        var prevTs: String? = null
+        var pairs = 0
         for (line in lrc.lineSequence()) {
             val ts = LRC_TIME_LINE.find(line.trim())?.groupValues?.get(1) ?: continue
             if (ts == prevTs && ++pairs >= 2) return true
@@ -180,11 +215,18 @@ internal class LrcShareClient(
         if (apiKey.isBlank() || System.currentTimeMillis() < cooldownUntilMs) return emptyList()
         val catalog = ensureCatalog(false) ?: return emptyList()
         val songs = if (!isManualSearch) {
-            val matchedTitle = LrcShareProtocol.findMatchingTitleInCatalog(catalog.normalizedText, targetTitle) ?: return emptyList()
+            val matchedTitle = LrcShareProtocol.findMatchingTitleInCatalog(catalog.normalizedText, targetTitle)
+                ?: return emptyList()
             val matchedArtist = LrcShareProtocol.catalogContainsArtist(catalog.normalizedText, targetArtist)
-            searchSongs("title=${URLEncoder.encode(matchedTitle.trim(), "UTF-8")}" +
-                if (!matchedArtist.isNullOrBlank()) "&artist=${URLEncoder.encode(matchedArtist.trim(), "UTF-8")}" else "")
-                .ifEmpty { if (matchedArtist != null) searchSongs("title=${URLEncoder.encode(matchedTitle.trim(), "UTF-8")}") else emptyList() }
+            val artistParam = if (!matchedArtist.isNullOrBlank()) {
+                "&artist=${URLEncoder.encode(matchedArtist.trim(), "UTF-8")}"
+            } else {
+                ""
+            }
+            val titleParam = "title=${URLEncoder.encode(matchedTitle.trim(), "UTF-8")}"
+            searchSongs(titleParam + artistParam).ifEmpty {
+                if (matchedArtist != null) searchSongs(titleParam) else emptyList()
+            }
         } else {
             if (!LrcShareProtocol.manualQueryMatchesCatalog(catalog.normalizedText, query)) return emptyList()
             searchSongs("keyword=${URLEncoder.encode(query.trim(), "UTF-8")}")
@@ -192,7 +234,10 @@ internal class LrcShareClient(
         if (songs.isEmpty()) return emptyList()
 
         val topHits = songs.sortedByDescending {
-            LyricsMatchScorer.scoreCandidate(targetTitle, targetArtist, targetAlbum, targetDurationSec, it.title, it.artist, it.album, null, true, false)
+            LyricsMatchScorer.scoreCandidate(
+                targetTitle, targetArtist, targetAlbum, targetDurationSec,
+                it.title, it.artist, it.album, null, true, false,
+            )
         }.take(MAX_DETAIL_FETCHES)
 
         return buildList {
@@ -206,28 +251,48 @@ internal class LrcShareClient(
                     song.title, song.artist, song.album, bundle.durationSec,
                     hasWord || !bundle.syncedLyrics.isNullOrBlank(), bundle.hasTranslation, hasWord,
                 ) + if (hasWord) 3 else 0
-                add(OnlineLyricCandidate(
-                    id = "lrcshare_${song.id}", provider = OnlineLyricProvider.LRCSHARE,
-                    title = song.title, artist = song.artist, album = song.album,
-                    durationSec = bundle.durationSec, syncedLyrics = bundle.syncedLyrics,
-                    wordLyrics = bundle.wordLyrics, score = score,
-                ))
+                add(
+                    OnlineLyricCandidate(
+                        id = "lrcshare_${song.id}",
+                        provider = OnlineLyricProvider.LRCSHARE,
+                        title = song.title,
+                        artist = song.artist,
+                        album = song.album,
+                        durationSec = bundle.durationSec,
+                        syncedLyrics = bundle.syncedLyrics,
+                        wordLyrics = bundle.wordLyrics,
+                        score = score,
+                    ),
+                )
             }
         }
     }
 
     private fun searchSongs(params: String): List<LrcShareSongSummary> =
-        executeWithSession("$baseUrl/v1/search?type=song&limit=6&$params")?.let(LrcShareProtocol::parseSearchResponse).orEmpty()
+        executeWithSession("$baseUrl/v1/search?type=song&limit=6&$params")
+            ?.let(LrcShareProtocol::parseSearchResponse)
+            .orEmpty()
 
     private fun executeWithSession(url: String): String? {
         val first = rawGet(url, (ensureCatalog(false) ?: return null).sessionToken)
-        return handleStatus(if (first.first == 419) rawGet(url, (ensureCatalog(true) ?: return null).sessionToken) else first)
+        val resp = if (first.first == 419) {
+            rawGet(url, (ensureCatalog(true) ?: return null).sessionToken)
+        } else {
+            first
+        }
+        return handleStatus(resp)
     }
 
     private fun handleStatus(resp: Pair<Int, String>): String? = when (resp.first) {
         200 -> resp.second
-        429 -> { cooldownUntilMs = System.currentTimeMillis() + BACKOFF_429_MS; null }
-        403 -> { cooldownUntilMs = System.currentTimeMillis() + BACKOFF_403_MS; null }
+        429 -> {
+            cooldownUntilMs = System.currentTimeMillis() + BACKOFF_429_MS
+            null
+        }
+        403 -> {
+            cooldownUntilMs = System.currentTimeMillis() + BACKOFF_403_MS
+            null
+        }
         else -> null
     }
 
@@ -238,13 +303,21 @@ internal class LrcShareClient(
             val syncedNow = System.currentTimeMillis()
             if (!forceRefresh) {
                 memoryCatalog?.takeIf { it.isFresh(syncedNow) }?.let { return it }
-                loadDiskCatalog()?.takeIf { it.isFresh(syncedNow) }?.let { memoryCatalog = it; return it }
+                loadDiskCatalog()?.takeIf { it.isFresh(syncedNow) }?.let {
+                    memoryCatalog = it
+                    return it
+                }
             }
             if (syncedNow < cooldownUntilMs) return null
             val body = handleStatus(rawGet("$baseUrl/v1/catalog", null)) ?: return null
             return LrcShareProtocol.parseCatalogResponse(body, syncedNow)?.also {
                 memoryCatalog = it
-                runCatching { AtomicPersistence.writeTextAtomic(catalogFile(), "${it.fetchedAtMs}\n${it.sessionToken}\n${it.normalizedText}") }
+                runCatching {
+                    AtomicPersistence.writeTextAtomic(
+                        catalogFile(),
+                        "${it.fetchedAtMs}\n${it.sessionToken}\n${it.normalizedText}",
+                    )
+                }
             }
         }
     }
@@ -255,7 +328,9 @@ internal class LrcShareClient(
             .header("Accept", "application/json")
             .header("User-Agent", USER_AGENT)
         if (!sessionToken.isNullOrBlank()) b.header(LrcShareProtocol.HEADER_SESSION, sessionToken)
-        return runCatching { httpClient.newCall(b.build()).execute().use { it.code to it.body?.string().orEmpty() } }.getOrDefault(-1 to "")
+        return runCatching {
+            httpClient.newCall(b.build()).execute().use { it.code to it.body?.string().orEmpty() }
+        }.getOrDefault(-1 to "")
     }
 
     private fun catalogFile(): File = File(cacheDir, CATALOG_CACHE_FILE)

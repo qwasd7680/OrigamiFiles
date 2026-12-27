@@ -7,8 +7,13 @@ internal class LyricLineRoles(val sung: List<Int>, val translationOf: Map<Int, I
 
 private enum class LineScript { HAN, KANA, LATIN, OTHER }
 
-private const val SECTION_NAMES = "verse|pre-?chorus|post-?chorus|chorus|bridge|intro|outro|hook|refrain|interlude|instrumental|break|solo|主歌|副歌|前奏|间奏|間奏|尾奏|サビ|[ABC]メロ"
-private val SectionTagRegex = Regex("""[\[【](?:$SECTION_NAMES)(?:[\s\d:：].*)?[]】]|[(（](?:$SECTION_NAMES)[\s\d]*[)）]""", RegexOption.IGNORE_CASE)
+private const val SECTION_NAMES =
+    "verse|pre-?chorus|post-?chorus|chorus|bridge|intro|outro|hook|refrain|interlude|instrumental|break|solo|" +
+        "主歌|副歌|前奏|间奏|間奏|尾奏|サビ|[ABC]メロ"
+private val SectionTagRegex = Regex(
+    """[\[【](?:$SECTION_NAMES)(?:[\s\d:：].*)?[]】]|[(（](?:$SECTION_NAMES)[\s\d]*[)）]""",
+    RegexOption.IGNORE_CASE,
+)
 private const val MIN_TRANSLATED_LINES = 4
 private const val MOSTLY = 0.8
 private const val LETTERS_PER_HAN = 2
@@ -24,16 +29,27 @@ internal fun assignLineRoles(entries: List<LyricLine>, timed: Boolean): LyricLin
         }
     }
     val lyrics = entries.indices.filter { i ->
-        counts[i].letters > 0 && !isLyricCreditOrNoticeLine(entries[i].text) && !SectionTagRegex.matches(entries[i].text.trim())
+        counts[i].letters > 0 &&
+            !isLyricCreditOrNoticeLine(entries[i].text) &&
+            !SectionTagRegex.matches(entries[i].text.trim())
     }
     val pairs = if (timed) LinkedHashMap<Int, Int>().also { map ->
-        lyrics.zipNext { prev, line -> if (entries[prev].timeMs == entries[line].timeMs) map[line] = map[prev] ?: prev }
+        lyrics.zipNext { prev, line ->
+            if (entries[prev].timeMs == entries[line].timeMs) map[line] = map[prev] ?: prev
+        }
     } else emptyMap()
     val changed = pairs.filter { (line, orig) -> scripts[line] != scripts[orig] }
     val paired = if (changed.size * 2 >= pairs.size) pairs else changed
-    val strays = if (paired.size >= MIN_TRANSLATED_LINES && paired.keys.count { scripts[it] == LineScript.HAN } >= paired.size * MOSTLY) {
+    val mostlyHan = paired.keys.count { scripts[it] == LineScript.HAN } >= paired.size * MOSTLY
+    val strays = if (paired.size >= MIN_TRANSLATED_LINES && mostlyHan) {
         val settled = paired.keys + paired.values
-        lyrics.zipWithNext().filter { (o, l) -> o !in settled && l !in settled && scripts[l] == LineScript.HAN && scripts[o] != LineScript.HAN }
+        lyrics.zipWithNext()
+            .filter { (o, l) ->
+                o !in settled &&
+                    l !in settled &&
+                    scripts[l] == LineScript.HAN &&
+                    scripts[o] != LineScript.HAN
+            }
             .associate { (o, l) -> l to o }
     } else emptyMap()
     val translations = paired + strays

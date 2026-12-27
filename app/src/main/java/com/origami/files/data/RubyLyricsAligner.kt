@@ -65,10 +65,18 @@ object RubyLyricsAligner {
         while (i < text.length) {
             val c = text[i]
             when {
-                isKanji(c) || isHangul(c) -> { units.add(TextUnit(c.toString(), UnitKind.KANJI, i, i + 1)); i++ }
+                isKanji(c) || isHangul(c) -> {
+                    units.add(TextUnit(c.toString(), UnitKind.KANJI, i, i + 1))
+                    i++
+                }
                 c.isLetterOrDigit() && c.code < 128 -> {
                     val start = i
-                    while (i < text.length && ((text[i].isLetterOrDigit() && text[i].code < 128) || text[i] == '\'' || text[i] == '-')) i++
+                    while (
+                        i < text.length &&
+                        ((text[i].isLetterOrDigit() && text[i].code < 128) || text[i] == '\'' || text[i] == '-')
+                    ) {
+                        i++
+                    }
                     units.add(TextUnit(text.substring(start, i), UnitKind.LATIN, start, i))
                 }
                 else -> {
@@ -85,22 +93,33 @@ object RubyLyricsAligner {
         var tIdx = 0
         return when {
             tokens.size == nonOtherCount -> units.map { u ->
-                val ruby = when (u.kind) { UnitKind.KANJI -> tokens[tIdx++]; UnitKind.LATIN -> { tIdx++; null }; else -> null }
+                val ruby = when (u.kind) {
+                    UnitKind.KANJI -> tokens[tIdx++]
+                    UnitKind.LATIN -> {
+                        tIdx++
+                        null
+                    }
+                    else -> null
+                }
                 RubySegment(u.text, ruby, u.charStart, u.charEnd)
             }
             tokens.size == scriptCount -> units.map { u ->
                 RubySegment(u.text, if (u.kind == UnitKind.KANJI) tokens[tIdx++] else null, u.charStart, u.charEnd)
             }
-            scriptCount <= 6 && units.none { it.kind == UnitKind.LATIN } &&
+            scriptCount <= 6 &&
+                units.none { it.kind == UnitKind.LATIN } &&
                 units.none { it.kind == UnitKind.KANJI && isHangul(it.text[0]) } &&
-                tokens.size in (scriptCount + 1)..(scriptCount * 3) -> listOf(RubySegment(text, tokens.joinToString(""), 0, text.length))
+                tokens.size in (scriptCount + 1)..(scriptCount * 3) -> {
+                listOf(RubySegment(text, tokens.joinToString(""), 0, text.length))
+            }
             else -> null
         }
     }
 
     private fun tokenizeJapanese(text: String): List<TextUnit> {
         val out = mutableListOf<TextUnit>()
-        var i = 0; val n = text.length
+        var i = 0
+        val n = text.length
         while (i < n) {
             val c = text[i]
             when {
@@ -108,28 +127,41 @@ object RubyLyricsAligner {
                     val start = i++
                     while (i < n) {
                         val next = text[i]
-                        if (isKanji(next) || next == '々' || ((next == 'っ' || next == 'ッ') && i + 1 < n && isKanji(text[i + 1]))) i++ else break
+                        val isIteration = isKanji(next) ||
+                            next == '々' ||
+                            ((next == 'っ' || next == 'ッ') && i + 1 < n && isKanji(text[i + 1]))
+                        if (isIteration) i++ else break
                     }
                     out.add(TextUnit(text.substring(start, i), UnitKind.KANJI, start, i))
                 }
                 c == 'っ' || c == 'ッ' -> {
                     val end = if (i + 1 < n && isKana(text[i + 1]) && text[i + 1] !in charArrayOf('ー', 'っ', 'ッ')) {
                         i + 2 + if (i + 2 < n && text[i + 2] in SMALL_YOON) 1 else 0
-                    } else i + 1
-                    out.add(TextUnit(text.substring(i, end), UnitKind.KANA, i, end)); i = end
+                    } else {
+                        i + 1
+                    }
+                    out.add(TextUnit(text.substring(i, end), UnitKind.KANA, i, end))
+                    i = end
                 }
                 isKana(c) -> {
                     val end = i + 1 + if (c != 'ー' && i + 1 < n && text[i + 1] in SMALL_YOON) 1 else 0
-                    out.add(TextUnit(text.substring(i, end), UnitKind.KANA, i, end)); i = end
+                    out.add(TextUnit(text.substring(i, end), UnitKind.KANA, i, end))
+                    i = end
                 }
                 c.isLetterOrDigit() && c.code < 128 -> {
                     val start = i++
-                    while (i < n && ((text[i].isLetterOrDigit() && text[i].code < 128) || text[i] == '\'' || text[i] == '-')) i++
+                    while (
+                        i < n &&
+                        ((text[i].isLetterOrDigit() && text[i].code < 128) || text[i] == '\'' || text[i] == '-')
+                    ) {
+                        i++
+                    }
                     out.add(TextUnit(text.substring(start, i), UnitKind.LATIN, start, i))
                 }
                 else -> {
                     val end = (i + Character.charCount(text.codePointAt(i))).coerceAtMost(n)
-                    out.add(TextUnit(text.substring(i, end), UnitKind.OTHER, i, end)); i = end
+                    out.add(TextUnit(text.substring(i, end), UnitKind.OTHER, i, end))
+                    i = end
                 }
             }
         }
@@ -143,14 +175,23 @@ object RubyLyricsAligner {
         for (ch in raw) {
             val exp = when (ch.lowercaseChar()) {
                 in 'a'..'z', in '0'..'9' -> ch.lowercaseChar().toString()
-                'ā', 'â' -> "aa"; 'ī', 'î' -> "ii"; 'ū', 'û' -> "uu"; 'ē', 'ê' -> "ee"; 'ō', 'ô' -> "oo"
+                'ā', 'â' -> "aa"
+                'ī', 'î' -> "ii"
+                'ū', 'û' -> "uu"
+                'ē', 'ê' -> "ee"
+                'ō', 'ô' -> "oo"
                 else -> null
             }
             if (exp != null) {
                 if (pending && sb.isNotEmpty()) bounds[sb.length] = true
                 pending = false
-                for (ec in exp) { sb.append(ec); bounds.add(false) }
-            } else pending = true
+                for (ec in exp) {
+                    sb.append(ec)
+                    bounds.add(false)
+                }
+            } else {
+                pending = true
+            }
         }
         bounds[sb.length] = true
         return FlattenedRomaji(sb.toString(), bounds.toBooleanArray())
@@ -174,7 +215,10 @@ object RubyLyricsAligner {
     }
 
     private fun alignJapaneseDp(units: List<TextUnit>, roma: FlattenedRomaji): List<RubySegment>? {
-        val uCount = units.size; val rLen = roma.chars.length; val rStr = roma.chars; val isBound = roma.isBoundary
+        val uCount = units.size
+        val rLen = roma.chars.length
+        val rStr = roma.chars
+        val isBound = roma.isBoundary
         val dp = Array(uCount + 1) { IntArray(rLen + 1) { INF } }
         val prevR = Array(uCount + 1) { IntArray(rLen + 1) { -1 } }
         val miss = Array(uCount + 1) { IntArray(rLen + 1) }
@@ -190,7 +234,11 @@ object RubyLyricsAligner {
                 val baseMiss = miss[u][r]
                 fun relax(nextR: Int, addCost: Int, addMiss: Int = 0) {
                     val nc = baseCost + addCost
-                    if (nc < dp[u + 1][nextR]) { dp[u + 1][nextR] = nc; prevR[u + 1][nextR] = r; miss[u + 1][nextR] = baseMiss + addMiss }
+                    if (nc < dp[u + 1][nextR]) {
+                        dp[u + 1][nextR] = nc
+                        prevR[u + 1][nextR] = r
+                        miss[u + 1][nextR] = baseMiss + addMiss
+                    }
                 }
                 when (unit.kind) {
                     UnitKind.OTHER -> relax(r, 0)
@@ -199,13 +247,19 @@ object RubyLyricsAligner {
                         val startPen = if (isBound[r]) 0 else 1
                         for ((idx, cand) in candidates.withIndex()) {
                             if (cand.isEmpty()) {
-                                relax(r, if (unit.text == "ー" || unit.text == "っ" || unit.text == "ッ") 2 else 14); matched = true
+                                val cost = if (unit.text == "ー" || unit.text == "っ" || unit.text == "ッ") 2 else 14
+                                relax(r, cost)
+                                matched = true
                             } else if (r + cand.length <= rLen && rStr.regionMatches(r, cand, 0, cand.length)) {
-                                relax(r + cand.length, startPen + (if (idx == 0) 0 else 1) + if (isBound[r + cand.length]) 0 else 1); matched = true
+                                val endPen = if (isBound[r + cand.length]) 0 else 1
+                                relax(r + cand.length, startPen + (if (idx == 0) 0 else 1) + endPen)
+                                matched = true
                             }
                         }
                         if (!matched || unit.text == "ー") {
-                            for (len in 0..minOf(4, rLen - r)) relax(r + len, 18 + len * 3 + if (isBound[r + len]) 0 else 4, 1)
+                            for (len in 0..minOf(4, rLen - r)) {
+                                relax(r + len, 18 + len * 3 + if (isBound[r + len]) 0 else 4, 1)
+                            }
                         }
                     }
                     UnitKind.KANJI -> {
@@ -213,12 +267,18 @@ object RubyLyricsAligner {
                         val startPen = if (isBound[r]) 0 else 8
                         val expected = kLen * 2.6f
                         for (len in 1..minOf(rLen - r, maxOf(7, kLen * 6))) {
-                            relax(r + len, startPen + (if (isBound[r + len]) 0 else 10) + (abs(len - expected) * 1.2f).toInt())
+                            val endPen = if (isBound[r + len]) 0 else 10
+                            relax(r + len, startPen + endPen + (abs(len - expected) * 1.2f).toInt())
                         }
                     }
                     UnitKind.LATIN -> {
-                        if (latinNorm.isNotEmpty() && r + latinNorm.length <= rLen && rStr.regionMatches(r, latinNorm, 0, latinNorm.length)) {
-                            relax(r + latinNorm.length, (if (isBound[r]) 0 else 2) + if (isBound[r + latinNorm.length]) 0 else 2)
+                        val matches = latinNorm.isNotEmpty() &&
+                            r + latinNorm.length <= rLen &&
+                            rStr.regionMatches(r, latinNorm, 0, latinNorm.length)
+                        if (matches) {
+                            val startPen = if (isBound[r]) 0 else 2
+                            val endPen = if (isBound[r + latinNorm.length]) 0 else 2
+                            relax(r + latinNorm.length, startPen + endPen)
                         }
                         relax(r, 4)
                     }
@@ -226,28 +286,47 @@ object RubyLyricsAligner {
             }
         }
 
-        var bestEndR = rLen; var bestScore = dp[uCount][rLen]
+        var bestEndR = rLen
+        var bestScore = dp[uCount][rLen]
         for (r in (rLen - minOf(4, rLen)) until rLen) {
             val s = dp[uCount][r] + (rLen - r) * 12
-            if (s < bestScore) { bestScore = s; bestEndR = r }
+            if (s < bestScore) {
+                bestScore = s
+                bestEndR = r
+            }
         }
         val kanaCount = units.count { it.kind == UnitKind.KANA }
-        if (bestScore >= INF ||
+        val maxAllowedScore = kanaCount * 12 + units.count { it.kind == UnitKind.KANJI } * 20 + 25
+        if (
+            bestScore >= INF ||
             (kanaCount >= 3 && miss[uCount][bestEndR].toFloat() / kanaCount > 0.30f) ||
-            (kanaCount > 0 && bestScore > kanaCount * 12 + units.count { it.kind == UnitKind.KANJI } * 20 + 25)
-        ) return null
+            (kanaCount > 0 && bestScore > maxAllowedScore)
+        ) {
+            return null
+        }
 
         val ranges = arrayOfNulls<IntRange>(uCount)
         var curR = bestEndR
         for (u in uCount downTo 1) {
             val p = prevR[u][curR]
             if (p < 0) return null
-            ranges[u - 1] = p until curR; curR = p
+            ranges[u - 1] = p until curR
+            curR = p
         }
         return units.mapIndexed { idx, unit ->
             val range = ranges[idx] ?: return null
             val slice = if (range.first <= range.last) rStr.substring(range.first, range.last + 1) else ""
-            RubySegment(unit.text, if (unit.kind == UnitKind.KANJI || unit.kind == UnitKind.KANA) slice.takeIf { it.isNotEmpty() } else null, unit.charStart, unit.charEnd)
+            val ruby = if (unit.kind == UnitKind.KANJI || unit.kind == UnitKind.KANA) {
+                slice.takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
+            RubySegment(
+                text = unit.text,
+                ruby = ruby,
+                charStart = unit.charStart,
+                charEnd = unit.charEnd,
+            )
         }.takeIf { list -> list.any { it.ruby != null } }
     }
 
