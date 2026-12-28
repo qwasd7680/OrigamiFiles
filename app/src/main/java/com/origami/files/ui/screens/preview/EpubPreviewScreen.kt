@@ -78,7 +78,8 @@ internal fun EpubPreviewScreen(
     val context = LocalContext.current
     val history = remember { EpubHistory(context.getSharedPreferences("epub_history", Context.MODE_PRIVATE)) }
     var book by remember { mutableStateOf<EpubBook?>(null) }
-    var error by remember { mutableIntStateOf(0) }
+    var source by remember { mutableStateOf(item) }
+    var error by remember { mutableStateOf<String?>(null) }
     var position by remember { mutableStateOf(EpubPosition()) }
     var menu by remember { mutableStateOf<ReaderMenu?>(null) }
     var useStyles by remember { mutableStateOf(true) }
@@ -88,6 +89,9 @@ internal fun EpubPreviewScreen(
         var loaded = false
         try {
             val file = load()
+            if (item.isRemoteSmb) {
+                source = item.copy(sizeBytes = file.sizeBytes, lastModifiedMs = file.lastModifiedMs)
+            }
             loaded = true
             val (opened, saved) = withContext(Dispatchers.IO) {
                 EpubBook.open(File(file.path)) to history.get(item)
@@ -99,8 +103,12 @@ internal fun EpubPreviewScreen(
             book = opened
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Exception) {
-            error = if (loaded) R.string.epub_error else R.string.epub_load_error
+        } catch (e: Exception) {
+            error = when {
+                loaded -> context.getString(R.string.epub_error)
+                item.isVirtualZipEntry && !e.message.isNullOrBlank() -> e.message
+                else -> context.getString(R.string.epub_load_error)
+            }
         }
     }
     val opened = book
@@ -148,19 +156,19 @@ internal fun EpubPreviewScreen(
                 }
             }
             when {
-                error != 0 -> Column(
+                error != null -> Column(
                     Modifier.weight(1f).padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                 ) {
-                    Text(stringResource(error))
-                    Button(onClick = { onOpenExternal(item) }) { Text(stringResource(R.string.office_open_external_btn)) }
+                    Text(error.orEmpty())
+                    Button(onClick = { onOpenExternal(source) }) { Text(stringResource(R.string.office_open_external_btn)) }
                 }
                 opened == null -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { LoadingIndicator() }
                 else -> ReaderPages(
                     opened, position, menu, useStyles, onMenu = { menu = it }, onMove = { position = it },
                     onRead = { anchor, page, count ->
-                        history.save(EpubRecord(item, title, anchor, opened.chapters.size, page, count, useStyles = useStyles))
+                        history.save(EpubRecord(source, title, anchor, opened.chapters.size, page, count, useStyles = useStyles))
                     },
                 )
             }

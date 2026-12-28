@@ -9,7 +9,9 @@ class VideoCatalog(
     val byPath = buildMap {
         for (group in groups) for (video in group.videos) put(video.path, group)
     }
-    private val sidecarsByDirectory = sidecars.groupBy(VideoLibraryGrouper::dirKeyFor)
+    // Build once on the first metadata request. Concurrent scrape workers share this snapshot.
+    val sidecarIndex by lazy { VideoArtworkRef.SidecarIndex(sidecars) }
+    private val sidecarsByDirectory by lazy { sidecars.groupBy(VideoLibraryGrouper::dirKeyFor) }
 
     fun sidecarsFor(group: VideoLibraryGroup): List<FileItem> {
         val folders = linkedSetOf(group.folderDirKey)

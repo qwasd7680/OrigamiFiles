@@ -18,10 +18,12 @@ import com.origami.files.data.SmbPathUtils
 import com.origami.files.data.SortField
 import com.origami.files.data.StorageScanPruner
 import com.origami.files.data.StorageScanResult
+import com.origami.files.data.StorageRepository
 import com.origami.files.data.StreamBlockCapture
 import com.origami.files.data.apk.JksKeyStoreReader
 import com.origami.files.data.office.LegacyOleParser
 import com.origami.files.data.validLeaf
+import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.screens.preview.SmoothLyricClock
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
@@ -162,6 +164,53 @@ class InvariantVerificationTest {
     }
 
     // INV-09: LocalTransfers.extract rejects ZIP bombs exceeding maxTotalBytes
+    @Test fun zipTotalLimitIsReportedBeforeWritingAnyFile() {
+        val dir = Files.createTempDirectory("zip-total-limit").toFile()
+        val resolver = AppStrings.testResolver
+        try {
+            val source = File(dir, "sample.zip")
+            ZipOutputStream(source.outputStream()).use { zip ->
+                for (name in listOf("one", "two")) {
+                    zip.putNextEntry(ZipEntry(name))
+                    zip.write(ByteArray(700))
+                    zip.closeEntry()
+                }
+            }
+            AppStrings.testResolver = { id, args ->
+                if (id == R.string.err_zip_total_limit) "limit ${args.single()}" else "unexpected $id"
+            }
+            var written = 0L
+            val transfers = LocalTransfers({}, {}, { written += it })
+            val destination = File(dir, "out")
+            val error = runCatching { transfers.extract(source, destination, 1024) }.exceptionOrNull()
+            assertEquals("limit 1 KB", error?.message)
+            assertEquals(0L, written)
+            assertFalse(destination.exists())
+            transfers.extract(source, destination, 1400)
+            assertEquals(1400L, written)
+        } finally {
+            AppStrings.testResolver = resolver
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun zipPreviewUsesItsOwnLimitMessage() {
+        val resolver = AppStrings.testResolver
+        try {
+            AppStrings.testResolver = { id, args ->
+                if (id == R.string.err_zip_preview_limit) "preview ${args.single()}" else "unexpected $id"
+            }
+            StorageRepository.checkZipPreviewSize(-1L)
+            StorageRepository.checkZipPreviewSize(StorageRepository.MAX_ZIP_ENTRY_BYTES)
+            val error = runCatching {
+                StorageRepository.checkZipPreviewSize(StorageRepository.MAX_ZIP_ENTRY_BYTES + 1)
+            }.exceptionOrNull()
+            assertEquals("preview 512 MB", error?.message)
+        } finally {
+            AppStrings.testResolver = resolver
+        }
+    }
+
     @Test
     fun localTransfers_extract_rejectsZipBomb() {
         val dir = Files.createTempDirectory("zipbomb-test").toFile()

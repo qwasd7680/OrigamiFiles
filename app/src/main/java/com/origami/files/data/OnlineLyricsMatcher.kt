@@ -186,9 +186,17 @@ class OnlineLyricsMatcher(context: Context) {
             val merged = base.lines.map { line ->
                 val ts = line.timeMs ?: return@map line
                 if (alreadyPresent(line)) return@map line
-                while (j + 1 < secTimed.size && (secTimed[j + 1].timeMs ?: 0L) <= ts) j++
-                val c1 = secTimed[j]
-                val c2 = secTimed.getOrNull(j + 1)
+                // Never rewind the forward scan. For an earlier timestamp search the prefix
+                // already visited, so even alternating early/late lines cannot force rescans.
+                val left = if (j > 0 && ts < requireNotNull(secTimed[j].timeMs)) {
+                    val match = secTimed.binarySearchBy(ts, toIndex = j) { it.timeMs }
+                    if (match >= 0) match else (-match - 2).coerceAtLeast(0)
+                } else {
+                    while (j + 1 < secTimed.size && (secTimed[j + 1].timeMs ?: 0L) <= ts) j++
+                    j
+                }
+                val c1 = secTimed[left]
+                val c2 = secTimed.getOrNull(left + 1)
                 val d1 = abs((c1.timeMs ?: 0L) - ts)
                 val d2 = c2?.let { abs((it.timeMs ?: 0L) - ts) } ?: Long.MAX_VALUE
                 val best = if (c2 != null && d2 < d1) c2 else c1

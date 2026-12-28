@@ -85,14 +85,18 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
         if (next <= 0) activePaths.remove(key) else activePaths[key] = next
     }
 
+    /** Refresh a source without reliable version information, staging the new bytes before replacement. */
     suspend fun load(
         destination: File,
         size: Long,
         protect: File? = null,
+        refresh: Boolean = false,
         write: suspend (File) -> Unit,
     ): File = withContext(Dispatchers.IO) {
         val result = lock(pathKey(destination)).withLock {
-            lookup(destination, size)?.let { return@withLock it.also { f -> trackActive(f, 1) } }
+            if (!refresh) {
+                lookup(destination, size)?.let { return@withLock it.also { f -> trackActive(f, 1) } }
+            }
             StagedOutput(destination).use { stage ->
                 write(stage.file)
                 currentCoroutineContext().ensureActive()

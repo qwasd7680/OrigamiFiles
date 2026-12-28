@@ -21,15 +21,12 @@ internal class VideoMetadataScraper(
 
     suspend fun scrapeGroup(
         group: VideoLibraryGroup,
-        sidecars: List<FileItem>,
+        catalog: VideoCatalog,
         config: VideoScrapeConfig,
     ): ScrapedVideoMetadata? = withContext(Dispatchers.IO) {
-        val (sidecarPoster, sidecarBackdrop) = if (config.localNfoEnabled) {
-            VideoArtworkRef.findSidecarArtwork(group, sidecars)
-        } else {
-            null to null
-        }
-        if (config.localNfoEnabled) {
+        val sidecars = if (config.localNfoEnabled) catalog.sidecarIndex else null
+        val (sidecarPoster, sidecarBackdrop) = sidecars?.findSidecarArtwork(group) ?: (null to null)
+        if (sidecars != null) {
             readLocalNfoMetadata(group, sidecars, sidecarPoster, sidecarBackdrop)?.let { return@withContext it }
         }
 
@@ -69,17 +66,17 @@ internal class VideoMetadataScraper(
 
     private suspend fun readLocalNfoMetadata(
         group: VideoLibraryGroup,
-        sidecars: List<FileItem>,
+        sidecars: VideoArtworkRef.SidecarIndex,
         sidecarPoster: String?,
         sidecarBackdrop: String?,
     ): ScrapedVideoMetadata? {
-        val mainNfoFile = VideoArtworkRef.findGroupNfoFile(group, sidecars) ?: return null
+        val mainNfoFile = sidecars.findGroupNfoFile(group) ?: return null
         val parsed = readSmallTextFile(mainNfoFile)?.let(NfoMetadataParser::parse) ?: return null
         if (group.isSeries && parsed.rootTag == "episodedetails") return null
 
         val episodes = linkedMapOf<String, ScrapedEpisodeInfo>()
         if (group.isSeries) {
-            for ((video, nfoFile) in VideoArtworkRef.findEpisodeNfoFiles(group, sidecars)) {
+            for ((video, nfoFile) in sidecars.findEpisodeNfoFiles(group)) {
                 val epXml = try {
                     readSmallTextFile(nfoFile)
                 } catch (c: CancellationException) {

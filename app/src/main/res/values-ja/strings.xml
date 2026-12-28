@@ -210,6 +210,9 @@
     <string name="err_file_size_mismatch">ファイルサイズが一致しません</string>
     <string name="err_file_incomplete_read">ファイルの読み込みが完了しませんでした</string>
     <string name="err_zip_checksum">アーカイブのチェックサム検証に失敗しました</string>
+    <string name="err_zip_total_limit">展開後の合計サイズがアーカイブごとの上限（%1$s）を超えています。</string>
+    <string name="err_zip_preview_limit">ZIP 内のファイルがプレビューの上限（%1$s）を超えています。</string>
+    <string name="err_zip_space">展開には %1$s が必要です。空き容量は %2$s です。</string>
     <string name="err_cannot_create_dir">フォルダを作成できません：%1$s</string>
     <string name="err_dest_name_exists">同名のファイルが既に存在します</string>
     <string name="err_incomplete_write">書き込みが完了しませんでした</string>

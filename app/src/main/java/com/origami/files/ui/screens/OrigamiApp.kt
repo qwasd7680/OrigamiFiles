@@ -1285,7 +1285,7 @@ private fun PreviewOverlayHost(
                             item = preview.item,
                             load = preview.load,
                             onClose = viewModel.previews::closePreview,
-                            onOpenBook = { viewModel.previews.openFileItem(it) },
+                            onOpenBook = viewModel.previews::openBookFromHistory,
                             onOpenExternal = viewModel.previews::openExternally,
                         )
                         is PreviewRequest.Pdf -> PdfPreviewScreen(

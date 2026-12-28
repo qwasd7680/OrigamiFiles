@@ -159,7 +159,7 @@ internal class LocalTransfers(
         output: OutputStream,
         size: Long,
         crc: Long = -1,
-        maxBytes: Long = Long.MAX_VALUE,
+        checkProgress: ((Long) -> Unit)? = null,
     ): Long {
         val checksum = if (crc >= 0) CRC32() else null
         var bytes = 0L
@@ -168,7 +168,8 @@ internal class LocalTransfers(
             val n = input.read(buffer)
             if (n < 0) break
             bytes += n
-            check(bytes <= maxBytes && (size < 0 || bytes <= size)) {
+            checkProgress?.invoke(bytes)
+            check(size < 0 || bytes <= size) {
                 AppStrings.get(R.string.err_file_size_mismatch)
             }
             output.write(buffer, 0, n)
@@ -247,16 +248,31 @@ internal class LocalTransfers(
 
     fun extract(source: File, destination: File, maxTotalBytes: Long = MAX_EXTRACT_BYTES): File =
         StagedOutput(destination).use { stage ->
+            fun checkLimit(previous: Long, additional: Long) {
+                check(additional <= maxTotalBytes - previous) {
+                    AppStrings.get(R.string.err_zip_total_limit, FileFormatters.formatBytes(maxTotalBytes))
+                }
+            }
             check(stage.file.mkdir()) { AppStrings.get(R.string.err_cannot_create_extract_dir) }
             val base = stage.file.canonicalFile.toPath()
             var totalExtracted = 0L
             ZipFile(source).use { zip ->
-                onTotal(
-                    zip.entries().asSequence().sumOf {
-                        checkpoint()
-                        it.size.coerceAtLeast(0L)
-                    },
-                )
+                // Reject known oversize archives before writing. Keep enforcing the budget
+                // on the stream for unknown or inaccurate entry sizes.
+                var declared = 0L
+                for (entry in zip.entries()) {
+                    checkpoint()
+                    if (entry.isDirectory || entry.size < 0) continue
+                    checkLimit(declared, entry.size)
+                    declared += entry.size
+                }
+                val available = stage.file.usableSpace
+                check(available <= 0 || declared <= available) {
+                    AppStrings.get(
+                        R.string.err_zip_space, FileFormatters.formatBytes(declared), FileFormatters.formatBytes(available),
+                    )
+                }
+                onTotal(declared)
                 for (entry in zip.entries()) {
                     checkpoint()
                     val name = entry.name.replace('\\', '/')
@@ -287,7 +303,7 @@ internal class LocalTransfers(
                                     output = out,
                                     size = entry.size,
                                     crc = entry.crc,
-                                    maxBytes = maxTotalBytes - totalExtracted,
+                                    checkProgress = { bytes -> checkLimit(totalExtracted, bytes) },
                                 )
                             }
                         }

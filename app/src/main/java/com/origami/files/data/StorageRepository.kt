@@ -105,6 +105,12 @@ class StorageRepository(private val context: Context) {
     companion object {
         const val MAX_ZIP_ENTRY_BYTES = 512L * 1024 * 1024
 
+        internal fun checkZipPreviewSize(bytes: Long) {
+            check(bytes <= MAX_ZIP_ENTRY_BYTES) {
+                AppStrings.get(R.string.err_zip_preview_limit, FileFormatters.formatBytes(MAX_ZIP_ENTRY_BYTES))
+            }
+        }
+
         private val CANONICAL_MIME_MAP: Map<String, String> = mapOf(
             "xlsx" to "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             "xlsm" to "application/vnd.ms-excel.sheet.macroEnabled.12",
@@ -402,9 +408,7 @@ class StorageRepository(private val context: Context) {
                 ZipFile(archive).use { zip ->
                     val entry = zip.getEntry(entryPath)
                         ?: error(AppStrings.get(R.string.err_zip_entry_missing))
-                    check(entry.size <= MAX_ZIP_ENTRY_BYTES) {
-                        AppStrings.get(R.string.err_file_size_mismatch)
-                    }
+                    checkZipPreviewSize(entry.size)
                     previewCache.load(cached, entry.size, protect = archive) { temp ->
                         zip.getInputStream(entry).use { input ->
                             temp.outputStream().use { output ->
@@ -415,7 +419,8 @@ class StorageRepository(private val context: Context) {
                                     val n = input.read(buf)
                                     if (n < 0) break
                                     total += n
-                                    check(total <= MAX_ZIP_ENTRY_BYTES && (entry.size < 0 || total <= entry.size)) {
+                                    checkZipPreviewSize(total)
+                                    check(entry.size < 0 || total <= entry.size) {
                                         AppStrings.get(R.string.err_file_size_mismatch)
                                     }
                                     output.write(buf, 0, n)

@@ -13,6 +13,8 @@ import com.origami.files.data.RootModuleInfo
 import com.origami.files.data.RootModuleInspector
 import com.origami.files.data.RootRepository
 import com.origami.files.data.SmbConnectionConfig
+import com.origami.files.data.SmbPathUtils
+import com.origami.files.data.SortField
 import com.origami.files.data.StorageRepository
 import com.origami.files.data.VideoLibrary
 import com.origami.files.data.office.OfficeFormats
@@ -287,15 +289,38 @@ internal class PreviewController(
         setPreview(PreviewRequest.Image(list, index))
     }
 
+    fun openBookFromHistory(item: FileItem) {
+        invalidatePending()
+        openEpub(item, fromHistory = true)
+    }
+
+    private fun openEpub(item: FileItem, fromHistory: Boolean) {
+        val cfg = if (item.isRemoteSmb) remoteFiles.configFor(item, browser.value.activeSmbConfig) else null
+        setPreview(PreviewRequest.Epub(item) {
+            withContext(Dispatchers.IO) {
+                if (!fromHistory || !item.isRemoteSmb) return@withContext stageFileLocally(item, cfg)
+
+                // History identifies the book, but its stored length and timestamp can be obsolete.
+                val active = cfg ?: error(AppStrings.get(R.string.banner_remote_expired))
+                val path = requireNotNull(item.smbRelativePath)
+                val current = remoteFiles[active.protocol].listDirectory(
+                    config = active,
+                    remotePath = SmbPathUtils.parentPath(path),
+                    showHidden = true,
+                    sortField = SortField.NAME,
+                    sortAscending = true,
+                    smartNumericSort = false,
+                ).getOrThrow().firstOrNull { !it.isDirectory && it.smbRelativePath == path }
+                    ?: error(AppStrings.get(R.string.err_target_missing))
+                stageFileLocally(current, active, refresh = current.lastModifiedMs <= 0 || current.sizeBytes <= 0)
+            }
+        })
+    }
+
     fun openFileItem(item: FileItem, siblings: List<FileItem> = browser.value.items) {
         invalidatePending()
         if (item.extension == "epub") {
-            val cfg = if (item.isRemoteSmb) remoteFiles.configFor(item, browser.value.activeSmbConfig) else null
-            setPreview(
-                PreviewRequest.Epub(item) {
-                    withContext(Dispatchers.IO) { stageFileLocally(item, cfg) }
-                },
-            )
+            openEpub(item, fromHistory = false)
             return
         }
         if (item.isRemoteSmb) {
@@ -470,7 +495,11 @@ internal class PreviewController(
         else -> openExternalOrWarn(item.path, R.string.banner_no_app_format)
     }
 
-    private suspend fun stageFileLocally(item: FileItem, cfg: SmbConnectionConfig?): FileItem {
+    private suspend fun stageFileLocally(
+        item: FileItem,
+        cfg: SmbConnectionConfig?,
+        refresh: Boolean = false,
+    ): FileItem {
         val cache = storageRepository.previewCache
         return when {
             item.isRemoteSmb -> {
@@ -483,7 +512,8 @@ internal class PreviewController(
                     size = item.sizeBytes,
                     modified = item.lastModifiedMs,
                 )
-                val file = cache.find(target, item.sizeBytes) ?: cache.load(target, item.sizeBytes) {
+                val cached = if (refresh) null else cache.find(target, item.sizeBytes)
+                val file = cached ?: cache.load(target, item.sizeBytes, refresh = refresh) {
                     remoteFiles[active.protocol].downloadToLocal(active, rel, it).getOrThrow()
                 }
                 item.copy(path = file.absolutePath, isRemoteSmb = false, remoteProtocol = null)

@@ -210,6 +210,9 @@
     <string name="err_file_size_mismatch">文件长度不符</string>
     <string name="err_file_incomplete_read">文件未完整读取</string>
     <string name="err_zip_checksum">压缩包校验失败</string>
+    <string name="err_zip_total_limit">解压后总大小超过单个压缩包的上限（%1$s）。</string>
+    <string name="err_zip_preview_limit">压缩包内的文件超过单文件预览上限（%1$s）。</string>
+    <string name="err_zip_space">解压需要 %1$s，目标位置仅剩 %2$s。</string>
     <string name="err_cannot_create_dir">无法创建目录：%1$s</string>
     <string name="err_dest_name_exists">目标文件重名</string>
     <string name="err_incomplete_write">写入不完整</string>

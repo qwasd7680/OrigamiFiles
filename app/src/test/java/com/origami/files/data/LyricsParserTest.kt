@@ -12,6 +12,29 @@ import com.origami.files.ui.screens.preview.sungRiseAt
 
 class LyricsParserTest {
 
+    @Test fun matchesOutOfOrderLinesWithoutReorderingOrReplacingExistingText() {
+        val base = ParsedLyrics(listOf(
+            LyricLine(2000, "B"),
+            LyricLine(0, "A"),
+            LyricLine(1400, "exact"),
+            LyricLine(1900, "nearest"),
+            LyricLine(1250, "earlier"),
+            LyricLine(null, "untimed"),
+            LyricLine(900, "outside"),
+            LyricLine(0, "existing", translation = "keep", romanization = "keep"),
+        ), true)
+        val other = ParsedLyrics(
+            listOf(LyricLine(2050, "second"), LyricLine(50, "first"), LyricLine(1400, "middle")),
+            true,
+        )
+        val translated = OnlineLyricsMatcher.mergeTranslationLines(base, other)
+        val romanized = OnlineLyricsMatcher.mergeRomanizationLines(base, other)
+        assertEquals(base.lines.map { it.text }, translated.lines.map { it.text })
+        val expected = listOf("second", "first", "middle", "second", "middle", null, null, "keep")
+        assertEquals(expected, translated.lines.map { it.translation })
+        assertEquals(expected, romanized.lines.map { it.romanization })
+    }
+
     @Test
     fun parsesStandardMultiTagEnhancedAndBilingualLrc() {
         val raw = """

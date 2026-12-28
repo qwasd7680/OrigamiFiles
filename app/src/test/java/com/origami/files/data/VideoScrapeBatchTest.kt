@@ -48,6 +48,35 @@ class VideoScrapeBatchTest {
         assertEquals(groups, selectScrapeTargets(groups, emptyMap(), true) { true })
     }
 
+    @Test fun artworkAndBothNfoLookupsOnlyIndexFilesOnce() = runBlocking {
+        val folder = temp.newFolder()
+        val episode = video(folder.resolve("Story S01E01.mkv").invariantSeparatorsPath)
+        fun sidecar(name: String, text: String) = folder.resolve(name).let {
+            it.writeText(text)
+            video(it.invariantSeparatorsPath)
+        }
+        val files = listOf(
+            sidecar("poster.jpg", "poster"),
+            sidecar("tvshow.nfo", "<tvshow><title>Story</title></tvshow>"),
+            sidecar("Story S01E01.nfo", "<episodedetails><title>Start</title><episode>1</episode></episodedetails>"),
+        )
+        val reads = AtomicInteger()
+        val counted = object : AbstractList<FileItem>() {
+            override val size get() = files.size
+            override fun get(index: Int) = files[index].also { reads.incrementAndGet() }
+        }
+        val catalog = VideoCatalog(listOf(episode), counted)
+        reads.set(0) // Exclude the initial series grouping pass.
+        val group = catalog.groups.single()
+        val scraper = scraper { error("Local NFO should suffice") }
+        val metadata = requireNotNull(scraper.scrapeGroup(group, catalog, config))
+        assertEquals("Story", metadata.title)
+        assertEquals("Start", metadata.episodes.values.single().title)
+        assertEquals(VideoArtworkRef.fromSidecar(files.first()), metadata.posterRef)
+        scraper.scrapeGroup(group, catalog, config)
+        assertEquals(files.size, reads.get())
+    }
+
     @Test fun bothSeasonsAndScopedSourcesKeepTheParentKey() {
         val episodes = listOf(video("/TV/Story/Season 01/E01.mkv"), video("/TV/Story/Season 02/E01.mkv"))
         val poster = video("/TV/Story/poster.jpg")
@@ -134,7 +163,7 @@ class VideoScrapeBatchTest {
             }
         }
         val groups = VideoLibraryGrouper.group(listOf(first, second, video("/Movies/Gamma.mkv")))
-        val results = scrapeOutcomes(groups) { scraper.scrapeGroup(it, emptyList(), config) }.toList()
+        val results = scrapeOutcomes(groups) { scraper.scrapeGroup(it, VideoCatalog.EMPTY, config) }.toList()
         assertEquals(listOf("Gamma"), results.filterNot { it.retryable }.map { it.group.displayName })
         assertTrue(scraper.providers.testTmdbConnection(config.copy(tmdbApiBaseUrl = "bad host")).isFailure)
     }
@@ -170,8 +199,8 @@ class VideoScrapeBatchTest {
             readRemote = { throw IllegalArgumentException("binary nfo") },
             providers = VideoMetadataProviders(client),
         )
-        val group = VideoLibraryGrouper.group(listOf(remoteVideo), listOf(binaryNfo)).single()
-        val scraped = scraper.scrapeGroup(group, listOf(binaryNfo), config)
+        val catalog = VideoCatalog(listOf(remoteVideo), listOf(binaryNfo))
+        val scraped = scraper.scrapeGroup(catalog.groups.single(), catalog, config)
         assertNotNull(scraped)
         assertEquals(VideoMetadataProvider.TMDB, scraped!!.provider)
         assertEquals("Alpha", scraped.title)

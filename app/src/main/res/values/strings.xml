@@ -211,6 +211,9 @@
     <string name="err_file_size_mismatch">File size mismatch</string>
     <string name="err_file_incomplete_read">File read was incomplete</string>
     <string name="err_zip_checksum">Archive checksum verification failed</string>
+    <string name="err_zip_total_limit">The total extracted size exceeds the %1$s limit for one archive.</string>
+    <string name="err_zip_preview_limit">This ZIP entry exceeds the %1$s preview limit.</string>
+    <string name="err_zip_space">Extraction requires %1$s. Only %2$s is available.</string>
     <string name="err_cannot_create_dir">Unable to create folder: %1$s</string>
     <string name="err_dest_name_exists">Destination file already exists</string>
     <string name="err_incomplete_write">Write was incomplete</string>

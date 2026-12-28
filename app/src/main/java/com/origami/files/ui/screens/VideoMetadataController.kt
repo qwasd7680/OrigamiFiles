@@ -5,7 +5,6 @@ import com.origami.files.R
 import com.origami.files.data.AppPreferences
 import com.origami.files.data.BannerTone
 import com.origami.files.data.ScrapedVideoMetadata
-import com.origami.files.data.VideoArtworkRef
 import com.origami.files.data.VideoCatalog
 import com.origami.files.data.VideoLibraryGroup
 import com.origami.files.data.VideoMediaType
@@ -222,8 +221,7 @@ internal class VideoMetadataController(
         var lastFlush = System.nanoTime()
         val buffer = ArrayList<VideoScrapeOutcome>(16)
         scrapeOutcomes(targets) { group ->
-            val sidecars = if (config.localNfoEnabled) index.sidecarsFor(group) else emptyList()
-            scraper.scrapeGroup(group, sidecars, config)
+            scraper.scrapeGroup(group, index, config)
         }.collect { result ->
             buffer += result
             done++
@@ -342,7 +340,7 @@ internal class VideoMetadataController(
             _state.update { it.copy(searchState = it.searchState.copy(isApplying = true)) }
             ensureCacheLoaded()
             val (sidecarPoster, sidecarBackdrop) = withContext(Dispatchers.Default) {
-                VideoArtworkRef.findSidecarArtwork(target, catalog.value.sidecarsFor(target))
+                catalog.value.sidecarIndex.findSidecarArtwork(target)
             }
             val detailed = runCatching {
                 scraper.providers.fetchFullDetails(

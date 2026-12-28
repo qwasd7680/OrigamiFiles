@@ -11,6 +11,7 @@ import com.origami.files.data.ParsedVideoQuery
 import com.origami.files.data.RubyLyricsAligner
 import com.origami.files.data.SortField
 import com.origami.files.data.VideoArtworkRef
+import com.origami.files.data.VideoCatalog
 import com.origami.files.data.VideoLibraryGroup
 import com.origami.files.data.VideoMediaType
 import com.origami.files.data.office.XlsxParser
@@ -154,6 +155,42 @@ class PerformanceBenchmarkTest {
         val speedup = naiveNs.toDouble() / fastNs.coerceAtLeast(1L)
         println("BENCH Video SidecarIndex (500x3000): %.2f ms vs naive %.2f ms (%.1fx faster)".format(fastNs / 1e6, naiveNs / 1e6, speedup))
         assertTrue("Expected significant speedup, got ${speedup}x", speedup > 3.0)
+    }
+
+    @Test
+    fun benchmark_catalogArtworkAndEpisodeLookups() {
+        fun file(path: String) = FileItem(path, path.substringAfterLast('/'), false, 100L, 1L)
+        val videos = List(500) { file("/media/Show$it/Show$it S01E01.mkv") }
+        val files = videos.indices.flatMap { i ->
+            listOf("poster.jpg", "fanart.jpg", "tvshow.nfo", "Show$i S01E01.nfo", "backdrop.jpg", "landscape.jpg")
+                .map { file("/media/Show$i/$it") }
+        }
+        val catalog = VideoCatalog(videos, files)
+        assertEquals(500, catalog.groups.size)
+        fun lookup(shared: Boolean): Int {
+            var found = 0
+            for (group in catalog.groups) {
+                if (shared) {
+                    val index = catalog.sidecarIndex
+                    if (index.findSidecarArtwork(group).first != null) found++
+                    if (index.findGroupNfoFile(group) != null) found++
+                    found += index.findEpisodeNfoFiles(group).size
+                } else {
+                    // Previous batch path built a new index on each call, even for the same group.
+                    val scoped = catalog.sidecarsFor(group)
+                    if (VideoArtworkRef.findSidecarArtwork(group, scoped).first != null) found++
+                    if (VideoArtworkRef.findGroupNfoFile(group, scoped) != null) found++
+                    found += VideoArtworkRef.findEpisodeNfoFiles(group, scoped).size
+                }
+            }
+            return found
+        }
+        val cold = measureNanoTime { assertEquals(1500, lookup(true)) }
+        fun median(shared: Boolean): Double {
+            repeat(3) { assertEquals(1500, lookup(shared)) }
+            return List(9) { measureNanoTime { assertEquals(1500, lookup(shared)) } }.sorted()[4] / 1e6
+        }
+        println("BENCH 500 groups full metadata lookups: cold ${cold / 1e6} ms, shared ${median(true)} ms, rebuilt ${median(false)} ms")
     }
 
     @Test
