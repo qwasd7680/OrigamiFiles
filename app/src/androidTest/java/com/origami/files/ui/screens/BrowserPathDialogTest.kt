@@ -85,7 +85,8 @@ class BrowserPathDialogTest {
         editor.performTextReplacement("../Documents")
         editor.performKeyInput { pressKey(Key.Enter) }
         compose.runOnIdle { assertEquals(listOf("../Documents"), attempts) }
-        editor.performKeyInput { pressKey(Key.NumPadEnter) }
+        // Deliver the keypad key through Android so the active IME can intercept it.
+        InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_NUMPAD_ENTER)
         compose.runOnIdle { assertEquals(listOf("../Documents", "../Documents"), attempts) }
     }
 

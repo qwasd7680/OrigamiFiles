@@ -26,8 +26,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreInterceptKeyBeforeSoftKeyboard
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.res.stringResource
@@ -68,6 +70,11 @@ internal fun BrowserPathDialog(
             }
         }
     }
+    fun handleEnter(event: KeyEvent): Boolean {
+        if (event.key != Key.Enter && event.key != Key.NumPadEnter) return false
+        if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) submit()
+        return true
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = AppShapes.Card,
@@ -82,12 +89,10 @@ internal fun BrowserPathDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focus)
-                    .onPreviewKeyEvent { event ->
-                        // Wrap long paths, but treat a hardware Enter like the IME Go action.
-                        if (event.key != Key.Enter && event.key != Key.NumPadEnter) return@onPreviewKeyEvent false
-                        if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) submit()
-                        true
-                    },
+                    // Some IMEs convert keypad Enter to a newline before Compose gets the key.
+                    // Leave regular Enter to the IME first so it can confirm a composing word.
+                    .onPreInterceptKeyBeforeSoftKeyboard { it.key == Key.NumPadEnter && handleEnter(it) }
+                    .onPreviewKeyEvent(::handleEnter),
                 shape = AppShapes.Md,
                 maxLines = 3,
                 readOnly = checking,
