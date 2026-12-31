@@ -484,9 +484,7 @@ private fun SettingsHome(
                 value = when {
                     !hasAllFilesAccess -> stringResource(R.string.settings_all_files_val_off)
                     player -> countLabel(R.plurals.settings_folder_count, preferences.mediaLibraryFolders.size)
-                    else -> stringResource(
-                        if (preferences.gridViewEnabled) R.string.browser_view_grid else R.string.browser_view_list,
-                    )
+                    else -> null
                 },
                 leadingIcon = if (player) Icons.Rounded.VideoLibrary else Icons.Rounded.FolderOpen,
                 leadingPlateColor = if (hasAllFilesAccess) AppAccents.blue else AppTheme.status.warning,
