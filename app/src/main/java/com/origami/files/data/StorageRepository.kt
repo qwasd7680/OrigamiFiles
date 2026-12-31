@@ -485,6 +485,11 @@ class StorageRepository(private val context: Context) {
         result.newestFirst()
     }
 
+    internal fun isBrowsablePath(file: File): Boolean {
+        val target = file.canonicalFile.toPath()
+        return searchableVolumeRoots().any { target.startsWith(it.canonicalFile.toPath()) }
+    }
+
     private fun searchableVolumeRoots(): List<File> = if (!hasAllFilesAccess()) {
         listOf(File(primaryRootPath()))
     } else {

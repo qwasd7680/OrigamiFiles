@@ -221,6 +221,35 @@ internal class BrowserController(
         return Listing(local.getOrThrow())
     }
 
+    suspend fun resolvePath(state: BrowserState, input: String): BrowserPathTarget? = withContext(Dispatchers.IO) {
+        val path = state.resolveTypedPath(input, storageRepository.primaryRootPath()) ?: return@withContext null
+        val prefs = preferencesRepository.currentSettings()
+        val local = !state.inSmbMode && !state.inZipMode
+        if (local) {
+            val file = File(path)
+            if (!prefs.rootModeEnabled && !storageRepository.isBrowsablePath(file)) return@withContext null
+            if (file.isDirectory && file.canRead()) return@withContext BrowserPathTarget(path)
+            if (!prefs.rootModeEnabled && (!file.isFile || !file.canRead())) return@withContext null
+            if (path == "/") return@withContext BrowserPathTarget(path)
+        } else if (path.isEmpty()) {
+            return@withContext BrowserPathTarget(path)
+        }
+
+        // Resolve one entry through the same backend as the current browser. This
+        // preserves remote connection IDs, ZIP entry names and privileged file flags.
+        val parent = path.substringBeforeLast('/', "")
+        val location = when {
+            state.inSmbMode -> state.copy(smbPath = parent)
+            state.inZipMode -> state.copy(zipInnerPrefix = parent)
+            else -> state.copy(currentPath = parent.ifEmpty { "/" })
+        }
+        val entries = list(location, prefs.copy(showHiddenFiles = true)).items
+        val entry = entries.firstOrNull { it.name == path.substringAfterLast('/') } ?: return@withContext null
+        if (entry.isDirectory) return@withContext BrowserPathTarget(path)
+        val visible = if (prefs.showHiddenFiles) entries else entries.filter { !it.isHidden || it == entry }
+        BrowserPathTarget(path, entry, visible)
+    }
+
     fun refresh() {
         browserLoadJob?.cancel()
         browserLoadJob = scope.launch {

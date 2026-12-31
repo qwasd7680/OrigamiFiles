@@ -674,6 +674,7 @@ private fun BrowserRouteHost(
         clipboard = clipboard,
         onNavigateUp = { viewModel.navigateUpOrHome() },
         onOpenDirectory = { viewModel.openDirectory(it) },
+        onJumpToPath = viewModel::jumpToPath,
         onSwitchSourceDirectory = { viewModel.openDirectory(it, asSourceRoot = true) },
         onOpenZipEntry = viewModel::openZipArchive,
         onOpenSmb = viewModel::openSmbConnection,

@@ -146,6 +146,7 @@ fun BrowserScreen(
     clipboard: ClipboardState?,
     onNavigateUp: () -> Unit,
     onOpenDirectory: (String) -> Unit,
+    onJumpToPath: suspend (String) -> Boolean,
     onSwitchSourceDirectory: (String) -> Unit = onOpenDirectory,
     onOpenZipEntry: (String, String) -> Unit,
     onOpenSmb: (SmbConnectionConfig, String) -> Unit,
@@ -238,6 +239,7 @@ fun BrowserScreen(
         uploadLocation = null
     }
     var showMoreMenu by remember { mutableStateOf(false) }
+    var showPathDialog by rememberSaveable(state.locationKey) { mutableStateOf(false) }
     var showCreateMenu by remember { mutableStateOf(false) }
     var showNewFolder by remember { mutableStateOf(false) }
     var showNewFile by remember { mutableStateOf(false) }
@@ -345,7 +347,12 @@ fun BrowserScreen(
                                     onClick = onNavigateUp,
                                 )
                             }
-                            Column(Modifier.weight(1f)) {
+                            Column(
+                                Modifier.weight(1f).clickable(
+                                    onClickLabel = stringResource(R.string.browser_jump_title),
+                                    onClick = { showPathDialog = true },
+                                ),
+                            ) {
                                 val titleToken = if (isScrolled) AppText.PAGE_TITLE else AppText.LARGE_TITLE
                                 Text(
                                     text = state.displayTitle,
@@ -380,6 +387,15 @@ fun BrowserScreen(
                                     onDismissRequest = { showMoreMenu = false },
                                     shape = AppShapes.Xl,
                                 ) {
+                                    DropdownMenuItem(
+                                        text = { Text(stringResource(R.string.browser_jump_title)) },
+                                        leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
+                                        onClick = {
+                                            showMoreMenu = false
+                                            showPathDialog = true
+                                        },
+                                    )
+                                    HorizontalDivider()
                                     Text(
                                         text = stringResource(R.string.browser_menu_view),
                                         style = AppText.CAPTION1.style(
@@ -926,6 +942,14 @@ fun BrowserScreen(
                 deleteSingleTarget = item
             },
             onDismiss = { quickActionItem = null },
+        )
+    }
+    if (showPathDialog) {
+        BrowserPathDialog(
+            initialPath = state.editablePath(rootPath),
+            scoped = state.inZipMode || state.inSmbMode,
+            onJump = onJumpToPath,
+            onDismiss = { showPathDialog = false },
         )
     }
     renameTarget?.let { target ->

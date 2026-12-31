@@ -573,6 +573,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (_currentDestination.value == AppDestination.CATEGORIES) categories.reload() else categories.invalidate()
     }
 
+    suspend fun jumpToPath(input: String): Boolean {
+        val origin = _browser.value
+        val target = try {
+            directory.resolvePath(origin, input)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        if (_currentDestination.value != AppDestination.FILES || _browser.value.locationKey != origin.locationKey) {
+            return false
+        }
+        when {
+            target.file != null -> previews.openFileItem(target.file, target.siblings)
+            origin.activeSmbConfig != null -> openSmbConnection(origin.activeSmbConfig, target.path)
+            origin.activeZipPath != null -> openZipArchive(origin.activeZipPath, target.path)
+            else -> openDirectory(target.path)
+        }
+        return true
+    }
+
     fun openDirectory(
         path: String,
         fromHome: Boolean = false,

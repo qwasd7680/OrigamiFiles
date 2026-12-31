@@ -474,7 +474,13 @@
     <string name="home_not_scanned">Not scanned yet</string>
     <string name="home_not_scanned_large">Not scanned · &gt; 50 MB</string>
     <string name="home_files_count_large">%1$d files · &gt; 50 MB</string>
-    <string name="browser_more_options_cd">View and sort</string>
+    <string name="browser_more_options_cd">More file options</string>
+    <string name="browser_jump_title">Go to path</string>
+    <string name="browser_jump_path">Path</string>
+    <string name="browser_jump_action">Go</string>
+    <string name="browser_jump_hint">Enter a file or folder path. Use .. for the parent folder.</string>
+    <string name="browser_jump_scoped">Use / for the root of this server or archive.</string>
+    <string name="browser_jump_error">Path not found or access denied.</string>
     <string name="browser_menu_view">View</string>
     <string name="browser_view_list">List</string>
     <string name="browser_view_grid">Grid</string>
