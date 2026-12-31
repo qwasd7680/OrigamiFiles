@@ -15,6 +15,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -30,11 +31,11 @@ import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.ui.screens.SmbConnectionSheet
 import com.origami.files.ui.theme.OrigamiTheme
 import com.origami.files.ui.theme.ThemeSettings
+import kotlin.math.roundToInt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
-import kotlin.math.roundToInt
 
 class ControlStateTest {
     @get:Rule val compose = createComposeRule()
@@ -80,7 +81,18 @@ class ControlStateTest {
         compose.onNodeWithText(text).performClick()
     }
 
-    private fun saveConnection() = clickRow(R.string.remote_btn_save_only)
+    private fun saveConnection() {
+        val label = context.getString(R.string.remote_btn_save_only)
+        val form = compose.onNode(hasScrollToIndexAction())
+        val save = compose.onNodeWithText(label)
+        // The system keyboard can change the viewport after the first scroll.
+        // Wait for a visible action and avoid injecting a tap at stale coordinates.
+        compose.waitUntil(timeoutMillis = 5_000) {
+            form.performScrollToNode(hasText(label))
+            save.isDisplayed()
+        }
+        save.performSemanticsAction(SemanticsActions.OnClick)
+    }
 
     @Test fun newWebDavProfileUsesHttpsForBareHostnames() {
         showConnection(initial = null)
@@ -151,6 +163,7 @@ class ControlStateTest {
     @Test fun invalidPortDoesNotSilentlySaveTheDefaultPort() {
         showConnection(445)
         field("445").performTextReplacement("65536")
+        field("65536").assertTextEquals("65536")
         saveConnection()
         compose.runOnIdle { assertNull(saved) }
         compose.onNodeWithText(context.getString(R.string.remote_err_port_range)).assertExists()
