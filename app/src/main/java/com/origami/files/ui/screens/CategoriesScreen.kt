@@ -1,5 +1,6 @@
 package com.origami.files.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -31,8 +32,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Checklist
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Deselect
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -45,9 +51,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import com.origami.files.R
 import com.origami.files.data.FileItem
 import com.origami.files.data.SortField
+import com.origami.files.ui.components.ConfirmDeleteDialog
 import com.origami.files.ui.components.EmptyStateView
 import com.origami.files.ui.components.FileGridCell
 import com.origami.files.ui.components.FileRow
@@ -72,6 +80,7 @@ fun CategoriesScreen(
     searchQuery: String,
     files: List<FileItem>,
     isLoading: Boolean,
+    isDeleting: Boolean,
     gridView: Boolean,
     sortField: SortField,
     sortAscending: Boolean,
@@ -81,6 +90,7 @@ fun CategoriesScreen(
     onSetSort: (SortField, Boolean) -> Unit,
     onOpenItem: (FileItem, List<FileItem>) -> Unit,
     onShowDetails: (FileItem) -> Unit,
+    onDeleteSelected: (List<String>) -> Unit,
     bottomPadding: PaddingValues,
     listState: LazyListState = rememberLazyListState(),
     modifier: Modifier = Modifier,
@@ -89,6 +99,38 @@ fun CategoriesScreen(
     val scheme = AppTheme.colorScheme
     val margin = spacing.listInsets.margin
     var showSortMenu by remember { mutableStateOf(false) }
+    // A selection belongs to one result set. Never delete hidden matches after a filter change.
+    var selection by remember(selectedCategory, searchQuery, files, isLoading) {
+        mutableStateOf<Set<String>?>(null)
+    }
+    val selectionMode = selection != null
+    val selectedPaths = selection.orEmpty()
+    var confirmDelete by remember(selection) { mutableStateOf(false) }
+    BackHandler(enabled = selectionMode) { selection = null }
+
+    fun toggle(path: String) {
+        selection = if (path in selectedPaths) selectedPaths - path else selectedPaths + path
+    }
+
+    fun click(item: FileItem) {
+        if (selectionMode) toggle(item.path) else onOpenItem(item, files)
+    }
+
+    fun longClick(item: FileItem) {
+        if (selectionMode) toggle(item.path) else onShowDetails(item)
+    }
+
+    if (confirmDelete && !isDeleting) {
+        ConfirmDeleteDialog(
+            title = stringResource(R.string.browser_delete_multi_title, selectedPaths.size),
+            message = stringResource(R.string.browser_delete_multi_msg),
+            onConfirm = {
+                onDeleteSelected(selectedPaths.toList())
+                selection = null
+            },
+            onDismiss = { confirmDelete = false },
+        )
+    }
 
     Column(
         modifier = modifier
@@ -105,9 +147,13 @@ fun CategoriesScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = selectedCategory?.displayName ?: stringResource(R.string.nav_categories),
-                    style = AppText.LARGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    text = if (selectionMode) stringResource(R.string.browser_selected_count, selectedPaths.size)
+                    else selectedCategory?.displayName ?: stringResource(R.string.nav_categories),
+                    style = (if (selectionMode) AppText.PAGE_TITLE else AppText.LARGE_TITLE)
+                        .style(emphasized = true, fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
                 val sortDirLabel = stringResource(
                     if (sortAscending) R.string.common_ascending else R.string.common_descending,
@@ -118,7 +164,38 @@ fun CategoriesScreen(
                     color = scheme.onSurfaceVariant,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) actions@{
+                if (selectionMode) {
+                    val allSelected = selectedPaths.size == files.size
+                    GlassCircleButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.browser_deselect_cd),
+                        onClick = { selection = null },
+                    )
+                    GlassCircleButton(
+                        icon = if (allSelected) Icons.Rounded.Deselect else Icons.Rounded.SelectAll,
+                        contentDescription = stringResource(
+                            if (allSelected) R.string.common_deselect_all else R.string.common_select_all,
+                        ),
+                        onClick = {
+                            selection = if (allSelected) emptySet() else files.mapTo(linkedSetOf()) { it.path }
+                        },
+                    )
+                    GlassCircleButton(
+                        icon = Icons.Rounded.Delete,
+                        contentDescription = stringResource(R.string.common_delete),
+                        tint = AppTheme.status.destructive,
+                        enabled = selectedPaths.isNotEmpty() && !isDeleting,
+                        onClick = { confirmDelete = true },
+                    )
+                    return@actions
+                }
+                GlassCircleButton(
+                    icon = Icons.Rounded.Checklist,
+                    contentDescription = stringResource(R.string.browser_action_multiselect),
+                    enabled = files.isNotEmpty() && !isLoading && !isDeleting,
+                    onClick = { selection = emptySet() },
+                )
                 GlassCircleButton(
                     icon = if (gridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
                     contentDescription = stringResource(R.string.common_switch_view),
@@ -219,10 +296,10 @@ fun CategoriesScreen(
                         items(files, key = { it.path }) { item ->
                             FileGridCell(
                                 item = item,
-                                selectionMode = false,
-                                selected = false,
-                                onClick = { onOpenItem(item, files) },
-                                onLongClick = { onShowDetails(item) },
+                                selectionMode = selectionMode,
+                                selected = item.path in selectedPaths,
+                                onClick = { click(item) },
+                                onLongClick = { longClick(item) },
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = tween(AppDurations.MID_MS),
                                     placementSpec = AppSprings.sortableMove(),
@@ -256,10 +333,10 @@ fun CategoriesScreen(
                             ) {
                                 FileRow(
                                     item = item,
-                                    selectionMode = false,
-                                    selected = false,
-                                    onClick = { onOpenItem(item, files) },
-                                    onLongClick = { onShowDetails(item) },
+                                    selectionMode = selectionMode,
+                                    selected = item.path in selectedPaths,
+                                    onClick = { click(item) },
+                                    onLongClick = { longClick(item) },
                                     onMoreClick = { onShowDetails(item) },
                                 )
                             }

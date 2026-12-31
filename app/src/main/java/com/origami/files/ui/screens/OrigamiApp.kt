@@ -707,12 +707,15 @@ private fun CategoriesRouteHost(
     val categoryQuery by viewModel.categories.categorySearchQuery.collectAsStateWithLifecycle()
     val categoryFiles by viewModel.categories.categoryFiles.collectAsStateWithLifecycle()
     val categoryLoading by viewModel.categories.categoryLoading.collectAsStateWithLifecycle()
+    val isDeleting by viewModel.isDeleting.collectAsStateWithLifecycle()
 
     CategoriesScreen(
         selectedCategory = selectedCategory,
         searchQuery = categoryQuery,
         files = categoryFiles,
         isLoading = categoryLoading,
+        isDeleting = isDeleting,
+        onDeleteSelected = viewModel::deletePaths,
         gridView = prefs.gridViewEnabled,
         sortField = prefs.sortField,
         sortAscending = prefs.sortAscending,

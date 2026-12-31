@@ -23,6 +23,7 @@ import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.InvalidPathException
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.attribute.BasicFileAttributes
 import java.util.LinkedHashMap
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -687,7 +688,11 @@ class StorageRepository(private val context: Context) {
         }
     }
 
-    data class DeleteOutcome(val deletedPaths: List<String>, val failedPaths: List<String>)
+    data class DeleteOutcome(
+        val deletedPaths: List<String>,
+        val failedPaths: List<String>,
+        val missingPaths: List<String> = emptyList(),
+    )
 
     suspend fun deleteScanned(items: List<FileItem>, kind: StorageInsightKind): DeleteOutcome =
         withContext(Dispatchers.IO) {
@@ -700,6 +705,32 @@ class StorageRepository(private val context: Context) {
                 if (ok) deleted.add(item.path) else skipped.add(item.path)
             }
             DeleteOutcome(deleted, skipped)
+        }
+
+    suspend fun deleteCategoryFiles(paths: List<String>, results: List<FileItem>): DeleteOutcome =
+        withContext(Dispatchers.IO) {
+            val requested = paths.toSet()
+            val selected = results.asSequence().filter { it.path in requested }.associateBy { it.path }
+            val (deleted, skipped) = requested.partition { path ->
+                currentCoroutineContext().ensureActive()
+                val item = selected[path] ?: return@partition false
+                if (item.isDirectory || item.isRemoteSmb || item.isVirtualZipEntry) return@partition false
+                runCatching {
+                    val attrs = Files.readAttributes(File(path).toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+                    if (!attrs.isRegularFile || attrs.size() != item.sizeBytes) return@runCatching false
+                    // MediaStore reports modification times in whole seconds.
+                    val modified = attrs.lastModifiedTime().toMillis()
+                    if (modified != item.lastModifiedMs &&
+                        !(item.category in LocalFileCatalogWalker.MEDIA_STORE_CATEGORIES &&
+                            item.lastModifiedMs == modified / 1000L * 1000L)
+                    ) return@runCatching false
+                    // Unlike the directory browser, category results never authorize recursive removal.
+                    Files.delete(File(path).toPath())
+                    true
+                }.getOrDefault(false)
+            }
+            val missing = skipped.filter { it in selected && Files.notExists(File(it).toPath(), NOFOLLOW_LINKS) }
+            DeleteOutcome(deleted, skipped, missing)
         }
 
     suspend fun deletePaths(paths: List<String>): DeleteOutcome = withContext(Dispatchers.IO) {

@@ -18,7 +18,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -38,6 +37,7 @@ internal class CategoryController(
     val categoryLoading: StateFlow<Boolean> = _categoryLoading.asStateFlow()
     private var categoryLoadJob: Job? = null
     private var snapshot: List<FileItem>? = null
+    private val deletedDuringLoad = mutableSetOf<String>()
 
     fun select(category: FileCategory?) {
         _selectedCategory.value = category
@@ -45,20 +45,31 @@ internal class CategoryController(
     }
 
     fun reload() {
+        // A new scan can legitimately find a replacement at a previously deleted path.
+        deletedDuringLoad.clear()
         snapshot = null
         loadCategoryFiles()
     }
 
     suspend fun prune(deleted: Set<String>) {
-        categoryLoadJob?.cancel()
-        _categoryLoading.value = false
-        val before = snapshot.also { snapshot = null }
-        val prevJob = categoryLoadJob
-        val filtered = withContext(Dispatchers.Default) {
-            _categoryFiles.update { StorageScanPruner.pruneNormalizedItems(it, deleted) }
-            before?.let { StorageScanPruner.pruneNormalizedItems(it, deleted) }
+        // Don't block deletion on a debounced search or cancel a new category scan.
+        while (true) {
+            if (_categoryLoading.value) {
+                deletedDuringLoad.addAll(deleted)
+                return
+            }
+            val load = categoryLoadJob
+            val before = snapshot ?: return
+            val query = _categorySearchQuery.value
+            val (filtered, visible) = withContext(Dispatchers.Default) {
+                val kept = StorageScanPruner.pruneNormalizedItems(before, deleted)
+                kept to kept.matchingNames(query)
+            }
+            if (load !== categoryLoadJob || before !== snapshot) continue
+            snapshot = filtered
+            _categoryFiles.value = visible
+            return
         }
-        if (categoryLoadJob === prevJob) snapshot = filtered
     }
 
     fun setCategorySearchQuery(query: String) {
@@ -75,7 +86,7 @@ internal class CategoryController(
             _categoryLoading.value = true
             try {
                 if (debounce) delay(250)
-                val sorted = snapshot ?: run {
+                var sorted = snapshot ?: run {
                     val raw = storageRepository.loadFilesByCategory(category)
                     val prefs = preferencesRepository.currentSettings()
                     withContext(Dispatchers.Default) {
@@ -87,10 +98,21 @@ internal class CategoryController(
                         ).items
                     }.also { snapshot = it }
                 }
-                _categoryFiles.value = withContext(Dispatchers.Default) { sorted.matchingNames(query) }
+                var visible = withContext(Dispatchers.Default) { sorted.matchingNames(query) }
+                // Keep the batch pending until a load actually publishes it. Searches can supersede one another.
+                while (deletedDuringLoad.isNotEmpty()) {
+                    val batch = deletedDuringLoad.toSet()
+                    sorted = withContext(Dispatchers.Default) { StorageScanPruner.pruneNormalizedItems(sorted, batch) }
+                    visible = withContext(Dispatchers.Default) { sorted.matchingNames(query) }
+                    snapshot = sorted
+                    deletedDuringLoad.removeAll(batch)
+                }
+                _categoryFiles.value = visible
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
+                deletedDuringLoad.clear()
+                snapshot = null
                 _categoryFiles.value = emptyList()
                 showBanner(AppStrings.get(R.string.banner_cat_read_fail), BannerTone.ERROR)
             } finally {

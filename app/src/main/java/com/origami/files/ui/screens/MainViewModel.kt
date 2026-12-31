@@ -537,7 +537,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun refreshChangedDirectories(directories: Set<String>) {
+    private fun refreshChangedDirectories(directories: Set<String>, reloadCategories: Boolean = true) {
         if (directories.isEmpty()) return
         viewModelScope.launch {
             val s = _browser.value
@@ -547,11 +547,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (!s.inZipMode && current in directories) refreshBrowser()
             if (directories.all(SmbPathUtils::isRemoteUri)) return@launch
             dashboardDirty = true
+            // A deletion must not cancel a pending refresh for a transfer or rename.
+            if (!reloadCategories && transferRefresh?.isActive == true) return@launch
             transferRefresh?.cancel()
             transferRefresh = launch {
                 delay(350)
                 if (_currentDestination.value == AppDestination.HOME) refreshDashboard()
-                if (_currentDestination.value == AppDestination.CATEGORIES) categories.reload()
+                if (reloadCategories && _currentDestination.value == AppDestination.CATEGORIES) categories.reload()
             }
         }
     }
@@ -972,34 +974,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _isDeleting.value = true
             try {
                 val out = storageRepository.deleteScanned(items, kind)
-                applyLocalDeletions(out.deletedPaths)
-                if (out.failedPaths.isEmpty()) {
-                    showBanner(AppStrings.get(R.string.banner_deleted_count, out.deletedPaths.size), BannerTone.SUCCESS)
-                } else {
-                    showBanner(
-                        AppStrings.get(R.string.banner_scan_skipped, out.deletedPaths.size, out.failedPaths.size),
-                        BannerTone.WARNING,
-                    )
-                    dashboard.triggerStorageScan()
-                }
+                applySnapshotDeletion(out)
+                if (out.failedPaths.isNotEmpty()) dashboard.triggerStorageScan()
             } finally {
                 _isDeleting.value = false
             }
         }
     }
 
+    private suspend fun applySnapshotDeletion(out: StorageRepository.DeleteOutcome) {
+        // Externally removed files are skipped, not counted or reported to MediaStore as our deletions.
+        if (out.missingPaths.isNotEmpty()) pruneDeletedFromState(out.missingPaths)
+        applyLocalDeletions(out.deletedPaths)
+        if (out.failedPaths.isEmpty()) {
+            showBanner(AppStrings.get(R.string.banner_deleted_count, out.deletedPaths.size), BannerTone.SUCCESS)
+        } else {
+            showBanner(
+                AppStrings.get(R.string.banner_scan_skipped, out.deletedPaths.size, out.failedPaths.size),
+                BannerTone.WARNING,
+            )
+        }
+    }
+
     private suspend fun applyLocalDeletions(deleted: List<String>) {
         if (deleted.isEmpty()) return
-        directory.clearSelection()
         pruneDeletedFromState(deleted)
         viewModelScope.launch {
             storageRepository.notifyMediaStoreDeleted(deleted)
-            refreshChangedDirectories(deleted.mapNotNullTo(mutableSetOf()) { File(it).parent })
+            // pruneDeletedFromState already updated the visible results and the search snapshot.
+            refreshChangedDirectories(
+                deleted.mapNotNullTo(mutableSetOf()) { File(it).parent },
+                reloadCategories = false,
+            )
         }
     }
 
     fun deletePaths(paths: List<String>) {
         if (paths.isEmpty() || _isDeleting.value) return
+        val categoryResults = if (_currentDestination.value == AppDestination.CATEGORIES) {
+            categories.categoryFiles.value
+        } else null
         val state = _browser.value
         val rootEnabled = preferences.value.rootModeEnabled
         viewModelScope.launch {
@@ -1030,6 +1044,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         if (deletedRemote.isNotEmpty()) pruneDeletedFromState(deletedRemote)
                         if (browser.value.activeSmbConfig?.id == cfg.id) refreshBrowser()
                     }
+                    return@launch
+                }
+                if (categoryResults != null) {
+                    applySnapshotDeletion(storageRepository.deleteCategoryFiles(paths, categoryResults))
                     return@launch
                 }
                 val deleted = mutableListOf<String>()
