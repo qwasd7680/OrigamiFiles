@@ -130,8 +130,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     )
     internal val categories = CategoryController(
         scope = viewModelScope,
-        storageRepository = storageRepository,
-        preferencesRepository = preferencesRepository,
+        loadFiles = { storageRepository.loadFilesByCategory(null) },
+        currentSettings = preferencesRepository::currentSettings,
         showBanner = notify,
     )
     internal val details = FileDetailsController(
@@ -145,7 +145,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         playbackHistoryStore = playbackHistoryStore,
         refreshBrowser = ::refreshBrowser,
         onSortChanged = {
-            if (_currentDestination.value == AppDestination.CATEGORIES) categories.reload()
+            categories.resort()
             refreshBrowser()
         },
         showBanner = notify,
@@ -345,7 +345,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             settings.closeLyricTimingScreen()
             settings.closeAboutScreen()
         }
-        if (dest == AppDestination.CATEGORIES && prev != dest) categories.reload()
+        if (dest == AppDestination.CATEGORIES && prev != dest) categories.ensureLoaded()
     }
 
     fun checkForUpdates(openAboutIfAvailable: Boolean = false, silent: Boolean = false) {
@@ -553,7 +553,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             transferRefresh = launch {
                 delay(350)
                 if (_currentDestination.value == AppDestination.HOME) refreshDashboard()
-                if (reloadCategories && _currentDestination.value == AppDestination.CATEGORIES) categories.reload()
+                if (reloadCategories) refreshCategories()
             }
         }
     }
@@ -566,7 +566,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun refreshAll() {
         refreshDashboard()
         refreshBrowser()
-        if (_currentDestination.value == AppDestination.CATEGORIES) categories.reload()
+        refreshCategories()
+    }
+
+    private fun refreshCategories() {
+        if (_currentDestination.value == AppDestination.CATEGORIES) categories.reload() else categories.invalidate()
     }
 
     fun openDirectory(

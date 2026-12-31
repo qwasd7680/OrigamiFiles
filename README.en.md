@@ -51,6 +51,7 @@ Turn on **Player Mode** in Settings to switch to **Origami Player**. Choose fold
 ## File management
 
 - **Local storage** — Browse by file type, pin folders, find large files, and open or extract ZIP archives. On rooted devices, grant root access to browse protected directories.
+  - Each category remembers your scroll position. Pull down at the top of the category to see files added or changed by other apps.
 - **Remote access** — Connect over SMB, FTP, SFTP, or WebDAV to preview images, stream media, or download entire folders.
   - WebDAV defaults to HTTPS on port 443. If you used an account over HTTP, edit the saved server, enable HTTPS and check the port. HTTP is available only for anonymous access and leaves file transfers unencrypted.
 - **File transfers** — In a remote folder, tap **+ → Upload files** to select multiple files. Copy or cut files and folders, then paste them on your device or on another server. Name conflicts get a numeric suffix so existing files stay intact.

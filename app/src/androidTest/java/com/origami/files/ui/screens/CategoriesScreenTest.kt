@@ -6,12 +6,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.test.platform.app.InstrumentationRegistry
 import com.origami.files.R
 import com.origami.files.data.FileItem
@@ -32,16 +39,18 @@ class CategoriesScreenTest {
     }
     private val requests = mutableListOf<List<String>>()
 
-    private fun show(grid: Boolean) {
+    private fun show(grid: Boolean, items: List<FileItem> = images, refresh: () -> Unit = {}) {
         compose.setContent {
             OrigamiTheme(ThemeSettings()) {
                 var query by remember { mutableStateOf("") }
-                var files by remember { mutableStateOf(images) }
+                var files by remember { mutableStateOf(items) }
+                var category by remember { mutableStateOf<FileCategory?>(FileCategory.IMAGE) }
                 CategoriesScreen(
-                    selectedCategory = FileCategory.IMAGE, searchQuery = query, files = files.matchingNames(query),
+                    selectedCategory = category, searchQuery = query,
+                    files = files.filter { category == null || it.category == category }.matchingNames(query),
                     isLoading = false, isDeleting = false, gridView = grid,
                     sortField = SortField.NAME, sortAscending = true,
-                    onSelectCategory = {}, onSearchQueryChange = { query = it },
+                    onSelectCategory = { category = it }, onSearchQueryChange = { query = it }, onRefresh = refresh,
                     onToggleGridView = {}, onSetSort = { _, _ -> },
                     onOpenItem = { _, _ -> error("Opened a file while selecting") },
                     onShowDetails = { error("Opened details while selecting") },
@@ -57,6 +66,23 @@ class CategoriesScreenTest {
 
     private fun action(id: Int) = compose.onNodeWithContentDescription(context.getString(id))
     private fun label(id: Int, vararg args: Any) = compose.onNodeWithText(context.getString(id, *args))
+
+    @Test fun categoriesRememberScrollIndependentlyAndRefreshOnlyOnPull() {
+        val items = List(60) { FileItem("/test/$it.jpg", "$it.jpg", false, 100, 0) }
+        var refreshes = 0
+        show(grid = false, items = items) { refreshes++ }
+        fun listWith(name: String) = compose.onNode(hasScrollToIndexAction() and hasAnyDescendant(hasText(name)))
+        listWith("0.jpg").performScrollToIndex(24)
+        compose.onNodeWithText("24.jpg").assertIsDisplayed()
+        label(R.string.common_all).performClick()
+        compose.onNodeWithText("0.jpg").assertIsDisplayed()
+        label(R.string.cat_image).performClick()
+        compose.onNodeWithText("24.jpg").assertIsDisplayed()
+        compose.runOnIdle { assertEquals(0, refreshes) }
+        listWith("24.jpg").performScrollToIndex(0)
+        listWith("0.jpg").performTouchInput { swipeDown() }
+        compose.runOnIdle { assertEquals(1, refreshes) }
+    }
 
     @Test fun listRequiresConfirmationAndKeepsSelectionOnCancel() {
         show(grid = false)

@@ -40,6 +40,8 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -178,7 +180,7 @@ fun OrigamiApp(
         val homeListState = rememberLazyListState()
         val browserListState = rememberLazyListState()
         val browserGridState = rememberLazyGridState()
-        val categoriesListState = rememberLazyListState()
+        val categoryScrollStates = rememberSaveableStateHolder()
         val settingsListState = rememberLazyListState()
         val playerHomeListState = rememberLazyListState()
         val playerVideoListState = rememberLazyListState()
@@ -325,7 +327,7 @@ fun OrigamiApp(
                                     viewModel = viewModel,
                                     prefs = prefs,
                                     bottomPadding = contentBottomPadding,
-                                    listState = categoriesListState,
+                                    scrollStates = categoryScrollStates,
                                 )
                                 dest == AppDestination.SETTINGS -> SettingsRouteHost(
                                     viewModel = viewModel,
@@ -701,7 +703,7 @@ private fun CategoriesRouteHost(
     viewModel: MainViewModel,
     prefs: AppPreferences,
     bottomPadding: PaddingValues,
-    listState: LazyListState,
+    scrollStates: SaveableStateHolder,
 ) {
     val selectedCategory by viewModel.categories.selectedCategory.collectAsStateWithLifecycle()
     val categoryQuery by viewModel.categories.categorySearchQuery.collectAsStateWithLifecycle()
@@ -721,12 +723,13 @@ private fun CategoriesRouteHost(
         sortAscending = prefs.sortAscending,
         onSelectCategory = viewModel::openCategory,
         onSearchQueryChange = viewModel.categories::setCategorySearchQuery,
+        onRefresh = viewModel.categories::reload,
         onToggleGridView = viewModel.settings::toggleGridView,
         onSetSort = viewModel.settings::setSort,
         onOpenItem = viewModel.previews::openFileItem,
         onShowDetails = viewModel.details::showDetails,
         bottomPadding = bottomPadding,
-        listState = listState,
+        scrollStates = scrollStates,
     )
 }
 

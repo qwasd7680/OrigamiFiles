@@ -20,14 +20,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.ViewList
@@ -41,12 +41,16 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,6 +78,7 @@ import com.origami.files.ui.theme.FileCategory
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CategoriesScreen(
     selectedCategory: FileCategory?,
@@ -92,7 +97,8 @@ fun CategoriesScreen(
     onShowDetails: (FileItem) -> Unit,
     onDeleteSelected: (List<String>) -> Unit,
     bottomPadding: PaddingValues,
-    listState: LazyListState = rememberLazyListState(),
+    onRefresh: () -> Unit,
+    scrollStates: SaveableStateHolder = rememberSaveableStateHolder(),
     modifier: Modifier = Modifier,
 ) {
     val spacing = AppTheme.spacing
@@ -262,16 +268,28 @@ fun CategoriesScreen(
             }
         }
         Spacer(Modifier.height(AppSpace.space8))
-        when {
-            isLoading -> PageLoadingView(Modifier.fillMaxSize())
-            files.isEmpty() -> EmptyStateView(
-                icon = selectedCategory?.icon ?: Icons.Rounded.FolderOpen,
-                title = stringResource(R.string.cat_empty_title),
-                description = stringResource(
-                    if (searchQuery.isNotBlank()) R.string.cat_empty_desc_search else R.string.cat_empty_desc_none,
-                ),
-            )
-            else -> AnimatedContent(
+        if (isLoading) {
+            PageLoadingView(Modifier.fillMaxSize())
+            return@Column
+        }
+        PullToRefreshBox(
+            isRefreshing = isLoading,
+            onRefresh = onRefresh,
+            enabled = !selectionMode && !isDeleting,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            if (files.isEmpty()) {
+                EmptyStateView(
+                    icon = selectedCategory?.icon ?: Icons.Rounded.FolderOpen,
+                    title = stringResource(R.string.cat_empty_title),
+                    description = stringResource(
+                        if (searchQuery.isNotBlank()) R.string.cat_empty_desc_search else R.string.cat_empty_desc_none,
+                    ),
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                )
+                return@PullToRefreshBox
+            }
+            AnimatedContent(
                 targetState = gridView,
                 transitionSpec = {
                     val enter = fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)) +
@@ -280,65 +298,66 @@ fun CategoriesScreen(
                 },
                 label = "categoriesLayout",
             ) { isGrid ->
-                if (isGrid) {
-                    val cols = (spacing.screenWidth / spacing.gridMinCellWidth).toInt().coerceAtLeast(3)
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(cols),
-                        contentPadding = PaddingValues(
-                            start = margin,
-                            end = margin,
-                            top = AppSpace.space4,
-                            bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
-                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
-                    ) {
-                        items(files, key = { it.path }) { item ->
-                            FileGridCell(
-                                item = item,
-                                selectionMode = selectionMode,
-                                selected = item.path in selectedPaths,
-                                onClick = { click(item) },
-                                onLongClick = { longClick(item) },
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = tween(AppDurations.MID_MS),
-                                    placementSpec = AppSprings.sortableMove(),
-                                    fadeOutSpec = tween(AppDurations.SHORT_MS),
-                                ),
-                            )
-                        }
-                    }
-                } else {
-                    LazyColumn(
-                        state = listState,
-                        contentPadding = PaddingValues(
-                            top = AppSpace.space4,
-                            bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance,
-                        ),
-                    ) {
-                        itemsIndexed(
-                            items = files,
-                            key = { _, it -> it.path },
-                            contentType = { _, _ -> "file" },
-                        ) { idx, item ->
-                            LazyGroupedRowContainer(
-                                index = idx,
-                                count = files.size,
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = tween(AppDurations.MID_MS),
-                                    placementSpec = AppSprings.sortableMove(),
-                                    fadeOutSpec = tween(AppDurations.SHORT_MS),
-                                ),
-                                dividerStartInset = spacing.fileRowDividerInset,
-                            ) {
-                                FileRow(
+                scrollStates.SaveableStateProvider("${selectedCategory?.name}:$isGrid") {
+                    if (isGrid) {
+                        val cols = (spacing.screenWidth / spacing.gridMinCellWidth).toInt().coerceAtLeast(3)
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(cols),
+                            contentPadding = PaddingValues(
+                                start = margin,
+                                end = margin,
+                                top = AppSpace.space4,
+                                bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                        ) {
+                            items(files, key = { it.path }) { item ->
+                                FileGridCell(
                                     item = item,
                                     selectionMode = selectionMode,
                                     selected = item.path in selectedPaths,
                                     onClick = { click(item) },
                                     onLongClick = { longClick(item) },
-                                    onMoreClick = { onShowDetails(item) },
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(AppDurations.MID_MS),
+                                        placementSpec = AppSprings.sortableMove(),
+                                        fadeOutSpec = tween(AppDurations.SHORT_MS),
+                                    ),
                                 )
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(
+                                top = AppSpace.space4,
+                                bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance,
+                            ),
+                        ) {
+                            itemsIndexed(
+                                items = files,
+                                key = { _, it -> it.path },
+                                contentType = { _, _ -> "file" },
+                            ) { idx, item ->
+                                LazyGroupedRowContainer(
+                                    index = idx,
+                                    count = files.size,
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(AppDurations.MID_MS),
+                                        placementSpec = AppSprings.sortableMove(),
+                                        fadeOutSpec = tween(AppDurations.SHORT_MS),
+                                    ),
+                                    dividerStartInset = spacing.fileRowDividerInset,
+                                ) {
+                                    FileRow(
+                                        item = item,
+                                        selectionMode = selectionMode,
+                                        selected = item.path in selectedPaths,
+                                        onClick = { click(item) },
+                                        onLongClick = { longClick(item) },
+                                        onMoreClick = { onShowDetails(item) },
+                                    )
+                                }
                             }
                         }
                     }

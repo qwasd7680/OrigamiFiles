@@ -1,11 +1,10 @@
 package com.origami.files.ui.screens
 
 import com.origami.files.R
+import com.origami.files.data.AppPreferences
 import com.origami.files.data.BannerTone
 import com.origami.files.data.FileItem
 import com.origami.files.data.FileSorter
-import com.origami.files.data.PreferencesRepository
-import com.origami.files.data.StorageRepository
 import com.origami.files.data.StorageScanPruner
 import com.origami.files.data.matchingNames
 import com.origami.files.i18n.AppStrings
@@ -23,8 +22,8 @@ import kotlinx.coroutines.withContext
 
 internal class CategoryController(
     private val scope: CoroutineScope,
-    private val storageRepository: StorageRepository,
-    private val preferencesRepository: PreferencesRepository,
+    private val loadFiles: suspend () -> List<FileItem>,
+    private val currentSettings: suspend () -> AppPreferences,
     private val showBanner: (String, BannerTone) -> Unit,
 ) {
     private val _selectedCategory = MutableStateFlow<FileCategory?>(null)
@@ -36,19 +35,45 @@ internal class CategoryController(
     private val _categoryLoading = MutableStateFlow(false)
     val categoryLoading: StateFlow<Boolean> = _categoryLoading.asStateFlow()
     private var categoryLoadJob: Job? = null
-    private var snapshot: List<FileItem>? = null
+    private var snapshot: Snapshot? = null
     private val deletedDuringLoad = mutableSetOf<String>()
+    private var sortPending = false
+
+    // Build the groups off the UI thread. They share FileItem instances and preserve the sorted order.
+    private class Snapshot(val all: List<FileItem>, query: String) {
+        private val matches = all.matchingNames(query)
+        private val groups = matches.groupBy { it.category }
+
+        operator fun get(category: FileCategory?) = if (category == null) matches else groups[category].orEmpty()
+    }
 
     fun select(category: FileCategory?) {
         _selectedCategory.value = category
-        reload()
+        snapshot?.let { _categoryFiles.value = it[category] }
+        ensureLoaded()
+    }
+
+    fun ensureLoaded() {
+        if (snapshot == null && !_categoryLoading.value) loadCategoryFiles()
+    }
+
+    fun invalidate() {
+        categoryLoadJob?.cancel()
+        categoryLoadJob = null
+        deletedDuringLoad.clear()
+        snapshot = null
+        _categoryLoading.value = false
+        _categoryFiles.value = emptyList()
     }
 
     fun reload() {
-        // A new scan can legitimately find a replacement at a previously deleted path.
-        deletedDuringLoad.clear()
-        snapshot = null
+        invalidate()
         loadCategoryFiles()
+    }
+
+    fun resort() {
+        sortPending = true
+        if (snapshot != null && !_categoryLoading.value) loadCategoryFiles()
     }
 
     suspend fun prune(deleted: Set<String>) {
@@ -61,13 +86,13 @@ internal class CategoryController(
             val load = categoryLoadJob
             val before = snapshot ?: return
             val query = _categorySearchQuery.value
-            val (filtered, visible) = withContext(Dispatchers.Default) {
-                val kept = StorageScanPruner.pruneNormalizedItems(before, deleted)
-                kept to kept.matchingNames(query)
+            val filtered = withContext(Dispatchers.Default) {
+                val kept = StorageScanPruner.pruneNormalizedItems(before.all, deleted)
+                if (kept === before.all) before else Snapshot(kept, query)
             }
             if (load !== categoryLoadJob || before !== snapshot) continue
             snapshot = filtered
-            _categoryFiles.value = visible
+            _categoryFiles.value = filtered[_selectedCategory.value]
             return
         }
     }
@@ -75,39 +100,43 @@ internal class CategoryController(
     fun setCategorySearchQuery(query: String) {
         if (query == _categorySearchQuery.value) return
         _categorySearchQuery.value = query
-        loadCategoryFiles(debounce = query.isNotBlank())
+        if (!_categoryLoading.value) loadCategoryFiles(debounce = query.isNotBlank())
     }
 
     private fun loadCategoryFiles(debounce: Boolean = false) {
-        categoryLoadJob?.cancel()
-        val category = _selectedCategory.value
-        val query = _categorySearchQuery.value
+        _categoryLoading.value = true
         categoryLoadJob = scope.launch {
-            _categoryLoading.value = true
             try {
-                if (debounce) delay(250)
-                var sorted = snapshot ?: run {
-                    val raw = storageRepository.loadFilesByCategory(category)
-                    val prefs = preferencesRepository.currentSettings()
-                    withContext(Dispatchers.Default) {
-                        FileSorter.sort(
-                            items = raw,
+                // Selection and search changes share the in-flight scan, even on the first visit.
+                var sorted = snapshot?.all ?: loadFiles().also { sortPending = true }
+                while (true) {
+                    val query = _categorySearchQuery.value
+                    if (debounce && query.isNotBlank()) {
+                        delay(250)
+                        if (query != _categorySearchQuery.value) continue
+                    }
+                    val prefs = if (sortPending) {
+                        sortPending = false
+                        currentSettings()
+                    } else null
+                    val deleted = deletedDuringLoad.toSet()
+                    deletedDuringLoad.clear()
+                    val next = withContext(Dispatchers.Default) {
+                        val kept = StorageScanPruner.pruneNormalizedItems(sorted, deleted)
+                        val items = if (prefs == null) kept else FileSorter.sort(
+                            items = kept,
                             field = prefs.sortField,
                             ascending = prefs.sortAscending,
                             smartNumericSort = prefs.smartNumericSort,
                         ).items
-                    }.also { snapshot = it }
+                        Snapshot(items, query)
+                    }
+                    sorted = next.all
+                    if (sortPending || deletedDuringLoad.isNotEmpty() || query != _categorySearchQuery.value) continue
+                    snapshot = next
+                    _categoryFiles.value = next[_selectedCategory.value]
+                    break
                 }
-                var visible = withContext(Dispatchers.Default) { sorted.matchingNames(query) }
-                // Keep the batch pending until a load actually publishes it. Searches can supersede one another.
-                while (deletedDuringLoad.isNotEmpty()) {
-                    val batch = deletedDuringLoad.toSet()
-                    sorted = withContext(Dispatchers.Default) { StorageScanPruner.pruneNormalizedItems(sorted, batch) }
-                    visible = withContext(Dispatchers.Default) { sorted.matchingNames(query) }
-                    snapshot = sorted
-                    deletedDuringLoad.removeAll(batch)
-                }
-                _categoryFiles.value = visible
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

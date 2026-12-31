@@ -36,7 +36,7 @@ class FileDetailSheetTest {
                 CategoriesScreen(
                     selectedCategory = FileCategory.IMAGE, searchQuery = "", files = listOf(image),
                     isLoading = false, gridView = false, sortField = SortField.NAME, sortAscending = true,
-                    isDeleting = false, onDeleteSelected = {},
+                    isDeleting = false, onDeleteSelected = {}, onRefresh = {},
                     onSelectCategory = {}, onSearchQueryChange = {}, onToggleGridView = {}, onSetSort = { _, _ -> },
                     onOpenItem = { _, _ -> }, onShowDetails = { selected = it }, bottomPadding = PaddingValues(),
                 )
