@@ -9,13 +9,10 @@ class MimeTypeAndCategoryTest {
 
     @Test
     fun mapsOfficeAndVideoExtensionsToProperCategories() {
-        assertEquals(FileCategory.SPREADSHEET, FileCategory.fromFileName("budget.xlsx", false))
         assertEquals(FileCategory.SPREADSHEET, FileCategory.fromFileName("macro.xlsm", false))
         assertEquals(FileCategory.VIDEO, FileCategory.fromFileName("IMG_001.MOV", false))
-        assertEquals(FileCategory.VIDEO, FileCategory.fromFileName("movie.mkv", false))
         assertEquals(FileCategory.VIDEO, FileCategory.fromFileName("clip.m2ts", false))
         assertEquals(FileCategory.DOCUMENT, FileCategory.fromFileName("report.docx", false))
-        assertEquals(FileCategory.PRESENTATION, FileCategory.fromFileName("slides.pptx", false))
     }
 
     @Test

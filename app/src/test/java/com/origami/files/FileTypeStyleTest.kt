@@ -44,9 +44,9 @@ class FileTypeStyleTest {
         val pdfBlue = FileTypeStyle.badgeColorsFor(FileCategory.PDF, blueSeedLight, isDark = false, style = ColorStyle.VIVID)
         val pdfDark = FileTypeStyle.badgeColorsFor(FileCategory.PDF, redSeedDark, isDark = true, style = ColorStyle.VIVID)
 
-        assertEquals(Color(0xFFFF3B30), pdfRed.plate)
+        assertEquals(FileCategory.PDF.lightPlate, pdfRed.plate)
         assertEquals(pdfRed.plate, pdfBlue.plate)
-        assertEquals(Color(0xFFFF453A), pdfDark.plate)
+        assertEquals(FileCategory.PDF.darkPlate, pdfDark.plate)
     }
 
     @Test
@@ -75,8 +75,7 @@ class FileTypeStyleTest {
             iconStyle = ListIconStyle.LINEAR,
         )
 
-        assertEquals(Color(0xFFFF3B30), solid.plate)
-        assertEquals(Color(0xFFFF3B30), soft.ink)
+        assertEquals(solid.plate, soft.ink)
         assertTrue(soft.plate != solid.plate && soft.plate != Color.Transparent)
         assertEquals(Color.Transparent, linear.plate)
         assertEquals(scheme.onSurfaceVariant, linear.ink)

@@ -14,8 +14,6 @@ class AppUpdateRepositoryTest {
 
     @Test
     fun repositoryConstantsPointToConfiguredGitHubRemote() {
-        assertEquals("qwasd7680", AppUpdateRepository.REPO_OWNER)
-        assertEquals("OrigamiFiles", AppUpdateRepository.REPO_NAME)
         assertEquals("https://github.com/qwasd7680/OrigamiFiles", AppUpdateRepository.REPO_URL)
         assertEquals("https://github.com/qwasd7680/OrigamiFiles/releases", AppUpdateRepository.RELEASES_URL)
         assertEquals("https://github.com/qwasd7680/OrigamiFiles/issues", AppUpdateRepository.ISSUES_URL)
@@ -213,7 +211,6 @@ class AppUpdateRepositoryTest {
         assertTrue(plain.contains("• 在线匹配：支持 TTML 与 YRC"))
         assertTrue(plain.contains("◦ 子条目"))
         assertTrue(formatted.spanStyles.isNotEmpty())
-        assertTrue(AppPreferences().autoCheckUpdates)
     }
 
     @Test

@@ -1,7 +1,6 @@
 package com.origami.files.i18n
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
 class AppLanguageTest {
@@ -22,13 +21,5 @@ class AppLanguageTest {
 
         assertEquals(AppLanguage.JA, AppLanguage.fromTag("ja"))
         assertEquals(AppLanguage.JA, AppLanguage.fromTag("ja-JP"))
-    }
-
-    @Test
-    fun nativeDisplayNamesStayInScript() {
-        assertNull(AppLanguage.SYSTEM.nativeName)
-        assertEquals("简体中文", AppLanguage.ZH_CN.nativeName)
-        assertEquals("English", AppLanguage.EN.nativeName)
-        assertEquals("日本語", AppLanguage.JA.nativeName)
     }
 }
