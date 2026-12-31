@@ -1,6 +1,7 @@
 package com.origami.files.ui.screens.preview
 
 import android.content.Context
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -67,6 +68,8 @@ import kotlin.math.roundToInt
 
 private enum class ReaderMenu { CONTENTS, HISTORY, INTERVAL }
 
+private data class ReaderError(@StringRes val fallback: Int, val detail: String? = null)
+
 @Composable
 internal fun EpubPreviewScreen(
     item: FileItem,
@@ -79,7 +82,7 @@ internal fun EpubPreviewScreen(
     val history = remember { EpubHistory(context.getSharedPreferences("epub_history", Context.MODE_PRIVATE)) }
     var book by remember { mutableStateOf<EpubBook?>(null) }
     var source by remember { mutableStateOf(item) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<ReaderError?>(null) }
     var position by remember { mutableStateOf(EpubPosition()) }
     var menu by remember { mutableStateOf<ReaderMenu?>(null) }
     var useStyles by remember { mutableStateOf(true) }
@@ -104,13 +107,15 @@ internal fun EpubPreviewScreen(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            error = when {
-                loaded -> context.getString(R.string.epub_error)
-                item.isVirtualZipEntry && !e.message.isNullOrBlank() -> e.message
-                else -> context.getString(R.string.epub_load_error)
+            error = if (loaded) {
+                ReaderError(R.string.epub_error)
+            } else {
+                val detail = if (item.isVirtualZipEntry) e.message?.takeIf { it.isNotBlank() } else null
+                ReaderError(R.string.epub_load_error, detail)
             }
         }
     }
+    val errorMessage = error?.let { it.detail ?: stringResource(it.fallback) }
     val opened = book
     val title = opened?.title?.ifBlank { null } ?: item.name
     val chapter = opened?.chapters?.get(position.chapter)
@@ -156,12 +161,12 @@ internal fun EpubPreviewScreen(
                 }
             }
             when {
-                error != null -> Column(
+                errorMessage != null -> Column(
                     Modifier.weight(1f).padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                 ) {
-                    Text(error.orEmpty())
+                    Text(errorMessage)
                     Button(onClick = { onOpenExternal(source) }) { Text(stringResource(R.string.office_open_external_btn)) }
                 }
                 opened == null -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { LoadingIndicator() }

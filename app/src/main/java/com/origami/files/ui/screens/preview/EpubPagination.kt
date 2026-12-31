@@ -54,7 +54,6 @@ internal fun paginate(
                 val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, viewport.width)
                     .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                     .setLineSpacing(0f, 1.55f)
-                    .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
                     .build()
                 var first = 0
                 while (first < layout.lineCount) {

@@ -1,7 +1,10 @@
 package com.origami.files.ui.screens.preview
 
 import android.content.Context
+import android.content.res.Configuration
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -23,6 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
+import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -47,6 +51,69 @@ class EpubReaderTest {
         assertTrue(wider[page].offset <= anchor.offset && wider[page + 1].offset > anchor.offset)
         assertEquals(EpubPosition(1), pages.turn(EpubPosition(0, pages.last().offset), true, 1))
         assertEquals(pages.lastIndex, pages.pageIndex(pages.turn(EpubPosition(1), false, 1)!!))
+    }
+
+    @Test fun loadErrorFollowsLanguageChangesWithoutRetryingTheBook() {
+        fun resources(locale: Locale) =
+            context.createConfigurationContext(Configuration().apply { setLocale(locale) }).resources
+        val english = resources(Locale.ENGLISH)
+        val chinese = resources(Locale.SIMPLIFIED_CHINESE)
+        val current = mutableStateOf(english)
+        val item = FileItem("/missing.epub", "missing.epub", false, 0, 0)
+        var attempts = 0
+        var external: FileItem? = null
+        compose.setContent {
+            OrigamiTheme(ThemeSettings()) {
+                CompositionLocalProvider(LocalResources provides current.value) {
+                    EpubPreviewScreen(
+                        item,
+                        load = {
+                            attempts++
+                            error("Unavailable")
+                        },
+                        onClose = {},
+                        onOpenBook = {},
+                        onOpenExternal = { external = it },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText(english.getString(R.string.epub_load_error)).assertIsDisplayed()
+        compose.runOnIdle { current.value = chinese }
+        compose.onNodeWithText(chinese.getString(R.string.epub_load_error)).assertIsDisplayed()
+        compose.onNodeWithText(chinese.getString(R.string.office_open_external_btn)).performClick()
+        compose.runOnIdle {
+            assertEquals(1, attempts)
+            assertEquals(item, external)
+        }
+    }
+
+    @Test fun archiveErrorsKeepTheirDetailButInvalidBooksShowTheReaderError() {
+        val file = File.createTempFile("broken", ".epub", context.cacheDir)
+        val entry = FileItem("books.zip!/a.epub", "a.epub", false, 0, 0, isVirtualZipEntry = true)
+        val selected = mutableStateOf(entry)
+        try {
+            compose.setContent {
+                OrigamiTheme(ThemeSettings()) {
+                    val item = selected.value
+                    EpubPreviewScreen(
+                        item,
+                        load = {
+                            if (item == entry) error("Entry too large")
+                            item.copy(path = file.path)
+                        },
+                        onClose = {}, onOpenBook = {}, onOpenExternal = {},
+                    )
+                }
+            }
+            compose.onNodeWithText("Entry too large").assertIsDisplayed()
+            compose.runOnIdle { selected.value = entry.copy(path = "books.zip!/b.epub", name = "b.epub") }
+            val message = context.getString(R.string.epub_error)
+            compose.waitUntil(5_000) { compose.onAllNodesWithText(message).fetchSemanticsNodes().isNotEmpty() }
+            compose.onNodeWithText(message).assertIsDisplayed()
+        } finally {
+            file.delete()
+        }
     }
 
     @Test fun timedTurnPausesAtEndAndReopensAtSavedChapter() {
