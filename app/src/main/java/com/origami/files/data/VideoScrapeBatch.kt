@@ -12,8 +12,10 @@ internal fun selectScrapeTargets(
     groups: List<VideoLibraryGroup>,
     existing: Map<String, ScrapedVideoMetadata>,
     forceRefresh: Boolean,
+    excludedKeys: Set<String> = emptySet(),
     recentlyMissed: (String) -> Boolean = { false },
 ): List<VideoLibraryGroup> = groups.filter { group ->
+    if (group.key in excludedKeys) return@filter false
     val current = existing[group.key]
     current?.isManualMatch != true && (forceRefresh || (current == null && !recentlyMissed(group.key)))
 }

@@ -1098,6 +1098,9 @@
     <string name="video_expand_more">More</string>
     <string name="video_collapse_less">Less</string>
     <string name="video_scrape_btn">Scrape metadata</string>
+    <string name="video_scrape_exclude">Don’t scrape</string>
+    <string name="video_scrape_resume">Resume scraping</string>
+    <string name="video_scrape_preference_error">Could not save the scraping preference</string>
     <string name="video_scrape_rematch">Match</string>
     <string name="video_scrape_settings_title">Video metadata scraping</string>
     <string name="video_scrape_settings_sub_off">Disabled</string>

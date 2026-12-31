@@ -16,6 +16,7 @@ import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.DashboardCardId
 import com.origami.files.ui.theme.PlayerHomeCardId
 import com.origami.files.ui.theme.ThemeSettings
+import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -194,6 +195,14 @@ internal class SettingsController(
 
     fun setAutoCheckUpdates(enabled: Boolean) = scope.launch {
         preferencesRepository.setAutoCheckUpdates(enabled)
+    }
+
+    fun setVideoScrapeExcluded(groupKey: String, excluded: Boolean) = scope.launch {
+        try {
+            preferencesRepository.setVideoScrapeExcluded(groupKey, excluded)
+        } catch (_: IOException) {
+            showBanner(AppStrings.get(R.string.video_scrape_preference_error), BannerTone.ERROR)
+        }
     }
 
     fun updateVideoScrapeConfig(config: VideoScrapeConfig) = scope.launch {

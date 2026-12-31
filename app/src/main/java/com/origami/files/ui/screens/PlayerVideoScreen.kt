@@ -206,7 +206,7 @@ fun PlayerVideoScreen(
     onCancelScan: () -> Unit,
     onScrapeAll: () -> Unit = {},
     onCancelScrape: () -> Unit = {},
-    onScrapeGroup: (VideoLibraryGroup) -> Unit = {},
+    onSetScrapeExcluded: (String, Boolean) -> Unit = { _, _ -> },
     onOpenManualMatch: (VideoLibraryGroup) -> Unit = {},
     onOpenScrapeSettings: () -> Unit = {},
     onOpenFolderPicker: () -> Unit,
@@ -345,6 +345,8 @@ fun PlayerVideoScreen(
                     contentPadding = detailPadding,
                     onBack = { selectedGroupKey = null },
                     onPlayVideo = onPlayVideo,
+                    scrapeExcluded = detailTarget.group.key in metadataState.excludedKeys,
+                    onSetScrapeExcluded = { onSetScrapeExcluded(detailTarget.group.key, it) },
                     onManualMatch = { onOpenManualMatch(detailTarget.group) },
                 )
                 is VideoDetailTarget.Folder -> {
@@ -361,6 +363,8 @@ fun PlayerVideoScreen(
                             contentPadding = detailPadding,
                             onBack = { selectedFolderKey = null },
                             onPlayVideo = onPlayVideo,
+                            scrapeExcluded = matched.key in metadataState.excludedKeys,
+                            onSetScrapeExcluded = { onSetScrapeExcluded(matched.key, it) },
                             onManualMatch = { onOpenManualMatch(matched) },
                         )
                     } else {
@@ -588,7 +592,13 @@ fun PlayerVideoScreen(
                                             sharedTransitionScope = this@SharedTransitionLayout,
                                             animatedVisibilityScope = scope,
                                             onClick = { selectedGroupKey = group.key },
-                                            onLongClick = { onOpenManualMatch(group) },
+                                            onLongClick = {
+                                                if (group.key in metadataState.excludedKeys) {
+                                                    selectedGroupKey = group.key
+                                                } else {
+                                                    onOpenManualMatch(group)
+                                                }
+                                            },
                                             modifier = Modifier.weight(1f),
                                         )
                                     }
@@ -926,6 +936,8 @@ private fun VideoMediaDetailView(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onPlayVideo: (FileItem) -> Unit,
+    scrapeExcluded: Boolean,
+    onSetScrapeExcluded: (Boolean) -> Unit,
     onManualMatch: () -> Unit,
 ) {
     val scheme = AppTheme.colorScheme
@@ -986,7 +998,37 @@ private fun VideoMediaDetailView(
                             ),
                             style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                             color = scheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
                         )
+                        var showMenu by remember(group.key) { mutableStateOf(false) }
+                        Box {
+                            GlassCircleButton(
+                                icon = Icons.Rounded.MoreHoriz,
+                                contentDescription = stringResource(R.string.common_more),
+                                onClick = { showMenu = true },
+                                active = showMenu,
+                            )
+                            DropdownMenu(
+                                expanded = showMenu,
+                                onDismissRequest = { showMenu = false },
+                                shape = AppShapes.Xl,
+                            ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            stringResource(
+                                                if (scrapeExcluded) R.string.video_scrape_resume
+                                                else R.string.video_scrape_exclude,
+                                            ),
+                                        )
+                                    },
+                                    onClick = {
+                                        showMenu = false
+                                        onSetScrapeExcluded(!scrapeExcluded)
+                                    },
+                                )
+                            }
+                        }
                     }
                     DashboardCard(padding = PaddingValues(0.dp), clipContent = true) {
                         Box(modifier = Modifier.fillMaxWidth()) {
@@ -1158,17 +1200,19 @@ private fun VideoMediaDetailView(
                                             maxLines = 1,
                                         )
                                     }
-                                    FilledTonalButton(
-                                        onClick = onManualMatch,
-                                        shape = AppShapes.Full,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Rounded.ManageSearch,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(AppSpace.space18),
-                                        )
-                                        Spacer(Modifier.width(AppSpace.space4))
-                                        Text(stringResource(R.string.video_scrape_rematch), maxLines = 1)
+                                    if (!scrapeExcluded) {
+                                        FilledTonalButton(
+                                            onClick = onManualMatch,
+                                            shape = AppShapes.Full,
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.ManageSearch,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(AppSpace.space18),
+                                            )
+                                            Spacer(Modifier.width(AppSpace.space4))
+                                            Text(stringResource(R.string.video_scrape_rematch), maxLines = 1)
+                                        }
                                     }
                                 }
                             }

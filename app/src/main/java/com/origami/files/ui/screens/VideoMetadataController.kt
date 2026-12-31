@@ -48,6 +48,7 @@ data class VideoMetadataSearchState(
 @Immutable
 data class VideoMetadataUiState(
     val metadataByKey: Map<String, ScrapedVideoMetadata> = emptyMap(),
+    val excludedKeys: Set<String> = emptySet(),
     val isScraping: Boolean = false,
     val scrapedDone: Int = 0,
     val scrapedTotal: Int = 0,
@@ -82,11 +83,12 @@ internal class VideoMetadataController(
     init {
         scope.launch {
             val settingsFlow = preferences
-                .map { it.playerModeEnabled to it.videoScrapeConfig }
+                .map { Triple(it.playerModeEnabled, it.videoScrapeConfig, it.excludedVideoKeys) }
                 .distinctUntilChanged()
             combine(catalog, settingsFlow) { idx, settings -> idx to settings }
                 .collect { (index, settings) ->
-                    val (playerMode, config) = settings
+                    val (playerMode, config, excludedKeys) = settings
+                    if (_state.value.manualMatchTarget?.key in excludedKeys) closeManualMatch()
                     if (!playerMode) {
                         cancelScrape()
                         return@collect
@@ -104,11 +106,20 @@ internal class VideoMetadataController(
     }
 
     private suspend fun ensureCacheLoaded() = cacheMutex.withLock {
-        if (!cacheLoaded) {
-            val loaded = withContext(Dispatchers.IO) { cacheStore.loadAll() }
-            _state.update { it.copy(metadataByKey = loaded) }
-            cacheLoaded = true
+        val excluded = preferences.value.excludedVideoKeys
+        val current = _state.value
+        if (cacheLoaded && current.excludedKeys == excluded) return@withLock
+        // Keep the user's previous match on disk so opting back in is reversible.
+        val visible = withContext(Dispatchers.IO) {
+            val cached = if (cacheLoaded && excluded.containsAll(current.excludedKeys)) {
+                current.metadataByKey
+            } else {
+                cacheStore.loadAll()
+            }
+            if (excluded.isEmpty()) cached else cached - excluded
         }
+        _state.update { it.copy(metadataByKey = visible, excludedKeys = excluded) }
+        cacheLoaded = true
     }
 
     // Coalesce scans while busy; always read latest index when the current job finishes.
@@ -126,8 +137,10 @@ internal class VideoMetadataController(
         config: VideoScrapeConfig = preferences.value.videoScrapeConfig,
     ) = startBatch(config, forceRefresh = forceRefresh)
 
-    fun scrapeSingleGroup(group: VideoLibraryGroup) =
+    fun scrapeSingleGroup(group: VideoLibraryGroup) {
+        if (group.key in preferences.value.excludedVideoKeys) return
         startBatch(preferences.value.videoScrapeConfig, forceRefresh = true, single = group)
+    }
 
     fun openSettingsSheet() = _state.update { it.copy(showSettingsSheet = true) }
 
@@ -177,6 +190,7 @@ internal class VideoMetadataController(
                         groups = single?.let(::listOf) ?: index.groups,
                         existing = existing,
                         forceRefresh = forceRefresh,
+                        excludedKeys = preferences.value.excludedVideoKeys,
                         recentlyMissed = { automatic && cacheStore.isRecentlyMissed(it) },
                     )
                 }
@@ -221,7 +235,8 @@ internal class VideoMetadataController(
         var lastFlush = System.nanoTime()
         val buffer = ArrayList<VideoScrapeOutcome>(16)
         scrapeOutcomes(targets) { group ->
-            scraper.scrapeGroup(group, index, config)
+            // A user may opt out after this batch has already been queued.
+            if (group.key in preferences.value.excludedVideoKeys) null else scraper.scrapeGroup(group, index, config)
         }.collect { result ->
             buffer += result
             done++
@@ -242,7 +257,10 @@ internal class VideoMetadataController(
 
     private suspend fun commitResults(buffer: List<VideoScrapeOutcome>): Int = cacheMutex.withLock {
         val existing = _state.value.metadataByKey
-        val eligible = buffer.filter { !it.retryable && existing[it.group.key]?.isManualMatch != true }
+        val excluded = preferences.value.excludedVideoKeys
+        val eligible = buffer.filter {
+            !it.retryable && it.group.key !in excluded && existing[it.group.key]?.isManualMatch != true
+        }
         if (eligible.isEmpty()) return@withLock 0
         val matches = eligible.mapNotNull { it.metadata }.associateBy { it.targetKey }
         val misses = eligible.filter { it.metadata == null }.map { it.group.key }
@@ -259,6 +277,7 @@ internal class VideoMetadataController(
     }
 
     fun openManualMatch(group: VideoLibraryGroup) {
+        if (group.key in preferences.value.excludedVideoKeys) return
         val initialQuery = _state.value.metadataByKey[group.key]?.title?.takeIf { it.isNotBlank() }
             ?: group.query.cleanTitle.ifBlank { group.displayName }
         _state.update {
@@ -297,7 +316,8 @@ internal class VideoMetadataController(
     ) {
         val clean = query.trim()
         if (clean.isEmpty()) return
-        val target = _state.value.manualMatchTarget
+        val target = _state.value.manualMatchTarget ?: return
+        if (target.key in preferences.value.excludedVideoKeys) return
         val config = preferences.value.videoScrapeConfig
         searchJob?.cancel()
         searchJob = scope.launch {
@@ -313,9 +333,9 @@ internal class VideoMetadataController(
             val results = runCatching {
                 scraper.providers.searchCandidates(
                     query = clean,
-                    year = target?.query?.year,
+                    year = target.query.year,
                     mediaTypeFilter = mediaTypeFilter,
-                    isAnimeHint = target?.query?.isAnimeHint ?: false,
+                    isAnimeHint = target.query.isAnimeHint,
                     config = config,
                 )
             }.getOrDefault(emptyList())
@@ -334,6 +354,7 @@ internal class VideoMetadataController(
 
     fun applyCandidate(candidate: VideoScrapeCandidate) {
         val target = _state.value.manualMatchTarget ?: return
+        if (target.key in preferences.value.excludedVideoKeys) return
         val config = preferences.value.videoScrapeConfig
         applyJob?.cancel()
         applyJob = scope.launch {
@@ -358,6 +379,7 @@ internal class VideoMetadataController(
                     backdropRef = detailed.backdropRef ?: sidecarBackdrop,
                 )
                 cacheMutex.withLock {
+                    if (target.key in preferences.value.excludedVideoKeys) return@launch
                     withContext(NonCancellable) {
                         withContext(Dispatchers.IO) { cacheStore.save(merged) }
                         _state.update { it.copy(metadataByKey = it.metadataByKey + (target.key to merged)) }

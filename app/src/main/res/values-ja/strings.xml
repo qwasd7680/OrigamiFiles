@@ -1083,6 +1083,9 @@
     <string name="video_expand_more">もっと見る</string>
     <string name="video_collapse_less">閉じる</string>
     <string name="video_scrape_btn">メタデータ取得</string>
+    <string name="video_scrape_exclude">メタデータを取得しない</string>
+    <string name="video_scrape_resume">メタデータの取得を再開</string>
+    <string name="video_scrape_preference_error">取得設定を保存できませんでした</string>
     <string name="video_scrape_rematch">手動一致</string>
     <string name="video_scrape_settings_title">動画メタデータ取得</string>
     <string name="video_scrape_settings_sub_off">オフ</string>

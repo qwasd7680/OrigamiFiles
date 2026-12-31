@@ -271,4 +271,93 @@ class VideoScrapeBatchTest {
             parent.cancel()
         }
     }
+
+    @Test fun excludedGroupsStayOutOfForcedAndAutomaticScrapes() {
+        val groups = VideoLibraryGrouper.group(listOf(first, video("/Backup/Alpha.mkv")))
+        val ignored = setOf("file:${first.path}")
+        for (force in listOf(false, true)) {
+            val eligible = selectScrapeTargets(groups, emptyMap(), force, excludedKeys = ignored)
+            assertEquals(listOf("file:/Backup/Alpha.mkv"), eligible.map { it.key })
+        }
+    }
+
+    @Test fun excludingAndRestoringAGroupPreservesItsManualMatch() = runBlocking {
+        val parent = CoroutineScope(coroutineContext + Job())
+        val cache = VideoMetadataCacheStore(temp.newFolder())
+        val manual = match("file:${first.path}")
+        cache.save(manual)
+        val videos = listOf(first)
+        val index = VideoCatalog(videos, emptyList())
+        val group = index.groups.single()
+        val prefs = MutableStateFlow(AppPreferences(playerModeEnabled = true, videoScrapeConfig = config))
+        val forced = CompletableDeferred<Unit>()
+        val requests = AtomicInteger()
+        try {
+            val controller = VideoMetadataController(
+                clearArtwork = {}, scope = parent, cacheStore = cache,
+                scraper = scraper {
+                    requests.incrementAndGet()
+                    """{"results":[]}"""
+                },
+                playerState = MutableStateFlow(PlayerLibraryUiState(allVideos = videos)),
+                catalog = MutableStateFlow(index), preferences = prefs,
+                showBanner = { _, _ -> forced.complete(Unit) },
+            )
+            withTimeout(5000) {
+                controller.state.first { it.metadataByKey[group.key] == manual }
+                prefs.value = prefs.value.copy(excludedVideoKeys = setOf(group.key))
+                controller.state.first { group.key in it.excludedKeys && group.key !in it.metadataByKey }
+                controller.openManualMatch(group)
+                controller.scrapeSingleGroup(group)
+                assertNull(controller.state.value.manualMatchTarget)
+                controller.scrapeAll(forceRefresh = true)
+                forced.await()
+                assertEquals(0, requests.get())
+                assertEquals(manual, cache.loadAll()[group.key])
+                prefs.value = prefs.value.copy(excludedVideoKeys = emptySet())
+                controller.state.first { it.metadataByKey[group.key] == manual && it.excludedKeys.isEmpty() }
+                assertEquals(0, requests.get())
+            }
+        } finally {
+            parent.cancel()
+        }
+    }
+
+    @Test fun lateScrapeCannotRepopulateAnExcludedGroup() = runBlocking {
+        val parent = CoroutineScope(coroutineContext + Job())
+        val gate = CountDownLatch(1)
+        val started = CompletableDeferred<Unit>()
+        val cache = VideoMetadataCacheStore(temp.newFolder())
+        val videos = listOf(first)
+        val key = "file:${first.path}"
+        val prefs = MutableStateFlow(AppPreferences(playerModeEnabled = true, videoScrapeConfig = config))
+        val requests = AtomicInteger()
+        try {
+            val controller = VideoMetadataController(
+                clearArtwork = {}, scope = parent, cacheStore = cache,
+                scraper = scraper {
+                    requests.incrementAndGet()
+                    started.complete(Unit)
+                    gate.await(6, TimeUnit.SECONDS)
+                    """{"results":[]}"""
+                },
+                playerState = MutableStateFlow(PlayerLibraryUiState(allVideos = videos)),
+                catalog = MutableStateFlow(VideoCatalog(videos, emptyList())), preferences = prefs,
+                showBanner = { _, _ -> },
+            )
+            withTimeout(8000) {
+                started.await()
+                prefs.value = prefs.value.copy(excludedVideoKeys = setOf(key))
+                controller.state.first { key in it.excludedKeys }
+                gate.countDown()
+                controller.state.first { !it.isScraping }
+                assertFalse(cache.isRecentlyMissed(key))
+                assertTrue(cache.loadAll().isEmpty())
+                assertEquals(1, requests.get())
+            }
+        } finally {
+            gate.countDown()
+            parent.cancel()
+        }
+    }
 }

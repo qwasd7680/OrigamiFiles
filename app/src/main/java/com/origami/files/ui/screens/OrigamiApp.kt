@@ -632,7 +632,7 @@ private fun PlayerVideoRouteHost(
         onCancelScan = viewModel.playerLibrary::cancelScan,
         onScrapeAll = { viewModel.videoMetadata.scrapeAll(forceRefresh = true) },
         onCancelScrape = viewModel.videoMetadata::cancelScrape,
-        onScrapeGroup = viewModel.videoMetadata::scrapeSingleGroup,
+        onSetScrapeExcluded = viewModel.settings::setVideoScrapeExcluded,
         onOpenManualMatch = viewModel.videoMetadata::openManualMatch,
         onOpenScrapeSettings = viewModel.videoMetadata::openSettingsSheet,
         onOpenFolderPicker = { viewModel.playerLibrary.openFolderPicker(MediaFolderKind.VIDEO) },

@@ -60,6 +60,7 @@ data class AppPreferences(
     val autoCheckUpdates: Boolean = true,
     val lyricTranslation: String = "auto",
     val videoScrapeConfig: VideoScrapeConfig = VideoScrapeConfig(),
+    val excludedVideoKeys: Set<String> = emptySet(),
     val mediaLibraryFolders: List<MediaLibraryFolder> = emptyList(),
     val playerHomeCardOrder: List<PlayerHomeCardId> = DefaultPlayerHomeCardOrder,
     val playerHiddenCards: Set<PlayerHomeCardId> = emptySet(),
@@ -101,6 +102,7 @@ class PreferencesRepository(private val context: Context) {
         val AUTO_LYRIC_TIMING = booleanPreferencesKey("auto_lyric_timing")
         val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         val VIDEO_SCRAPE_ENABLED = booleanPreferencesKey("video_scrape_enabled")
+        val EXCLUDED_VIDEO_KEYS = stringSetPreferencesKey("video_scrape_excluded_keys")
         val TMDB_API_KEY = stringPreferencesKey("tmdb_api_key")
         val TMDB_API_BASE_URL = stringPreferencesKey("tmdb_api_base_url")
         val TMDB_IMAGE_BASE_URL = stringPreferencesKey("tmdb_image_base_url")
@@ -177,6 +179,7 @@ class PreferencesRepository(private val context: Context) {
             autoLyricTiming = prefs[Keys.AUTO_LYRIC_TIMING]
                 ?: context.getSharedPreferences("lyric_timing", Context.MODE_PRIVATE).getBoolean("auto", false),
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            excludedVideoKeys = prefs[Keys.EXCLUDED_VIDEO_KEYS].orEmpty(),
             videoScrapeConfig = VideoScrapeConfig(
                 enabled = prefs[Keys.VIDEO_SCRAPE_ENABLED] ?: true,
                 tmdbApiKey = prefs[Keys.TMDB_API_KEY].orEmpty(),
@@ -250,6 +253,13 @@ class PreferencesRepository(private val context: Context) {
     suspend fun setPlayerHomeCardOrder(order: List<PlayerHomeCardId>) =
         setPref(Keys.PLAYER_HOME_ORDER, order.joinToString(",") { it.name })
     suspend fun togglePlayerHomeCardVisibility(id: PlayerHomeCardId) = toggleSet(Keys.PLAYER_HIDDEN_CARDS, id.name)
+
+    suspend fun setVideoScrapeExcluded(groupKey: String, excluded: Boolean) {
+        context.dataStore.edit { prefs ->
+            val keys = prefs[Keys.EXCLUDED_VIDEO_KEYS].orEmpty()
+            prefs[Keys.EXCLUDED_VIDEO_KEYS] = if (excluded) keys + groupKey else keys - groupKey
+        }
+    }
 
     suspend fun setVideoScrapeConfig(config: VideoScrapeConfig) {
         context.dataStore.edit {
