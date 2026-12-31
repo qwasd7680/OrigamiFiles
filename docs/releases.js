@@ -1,10 +1,10 @@
 (() => {
   const repo = 'qwasd7680/OrigamiFiles';
   const releases = `https://github.com/${repo}/releases`;
-  const tag = 'v1.5.1';
+  const tag = 'v1.5.2';
   const sizes = {
-    lite: { 'arm64-v8a': 10586322, universal: 16149284, 'armeabi-v7a': 10454816, x86: 10703576, x86_64: 10709049 },
-    full: { 'arm64-v8a': 25731745, universal: 47746639, 'armeabi-v7a': 15588916, x86: 16263644, x86_64: 28821780 }
+    lite: { 'arm64-v8a': 11977403, universal: 20372264, 'armeabi-v7a': 11507967, x86: 12003575, x86_64: 12080983 },
+    full: { 'arm64-v8a': 27154982, universal: 52016343, 'armeabi-v7a': 16674767, x86: 17596343, x86_64: 30240438 }
   };
   const fallback = {
     tag,
