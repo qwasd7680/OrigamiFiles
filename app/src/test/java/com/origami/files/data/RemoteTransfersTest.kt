@@ -25,7 +25,7 @@ class RemoteTransfersTest {
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     private val config = SmbConnectionConfig(
         name = "Test", host = "127.0.0.1", port = server.address.port, shareName = "",
-        protocol = RemoteProtocol.WEBDAV,
+        protocol = RemoteProtocol.WEBDAV, anonymous = true, useHttps = false,
     )
     private val endpoint = RemoteEndpoint(config, WebDavRepository())
     private val requests = CopyOnWriteArrayList<String>()

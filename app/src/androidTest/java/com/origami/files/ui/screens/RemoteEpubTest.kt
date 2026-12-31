@@ -58,7 +58,7 @@ class RemoteEpubTest {
         val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
         val config = SmbConnectionConfig(
             name = "test", host = "127.0.0.1", port = server.localPort, shareName = "books",
-            protocol = RemoteProtocol.WEBDAV, anonymous = true,
+            protocol = RemoteProtocol.WEBDAV, anonymous = true, useHttps = false,
         )
         remote.register(listOf(config))
         val current = AtomicReference(book("First"))

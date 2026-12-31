@@ -190,6 +190,7 @@
     <string name="err_thumb_decode">サムネイルをデコードできません</string>
     <string name="err_empty_name">名前を入力してください</string>
     <string name="err_webdav_conn_failed">WebDAV 接続に失敗しました</string>
+    <string name="err_webdav_https_required">WebDAV にログインするには HTTPS を有効にしてください。認証が不要な場合は「匿名ログイン」を選択してください。</string>
     <string name="err_webdav_401">ユーザー名またはパスワードが正しくありません（HTTP 401）</string>
     <string name="err_webdav_403">アクセス権限がありません（HTTP 403）</string>
     <string name="err_webdav_404">対象のパスまたはフォルダが見つかりません（HTTP 404）</string>
@@ -674,7 +675,8 @@
     <string name="remote_ph_path_webdav">任意（例：dav）</string>
     <string name="remote_section_auth">接続と認証</string>
     <string name="remote_https_title">HTTPS 暗号化接続</string>
-    <string name="remote_https_sub">インターネット経由や Nextcloud では推奨（既定ポート 443）</string>
+    <string name="remote_https_sub">WebDAV へのログインに必要です（既定ポート 443）</string>
+    <string name="remote_http_sub">HTTP は暗号化されず、匿名アクセスのみ利用できます。</string>
     <string name="remote_anon_title">匿名ログイン</string>
     <string name="remote_anon_sub">ユーザー名とパスワードなしで接続</string>
     <string name="remote_pasv_title">パッシブモード（PASV）</string>

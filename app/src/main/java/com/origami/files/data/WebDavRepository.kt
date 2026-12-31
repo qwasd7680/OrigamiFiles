@@ -60,7 +60,7 @@ data class WebDavEntry(
 
 class WebDavHttpException(val code: Int, override val message: String) : IOException(message)
 
-class WebDavRepository : RemoteFileRepository {
+class WebDavRepository internal constructor(client: OkHttpClient? = null) : RemoteFileRepository {
     companion object {
         private val XML_MEDIA_TYPE = "application/xml; charset=utf-8".toMediaType()
         private val TEXT_MEDIA_TYPE = "text/plain; charset=utf-8".toMediaType()
@@ -281,6 +281,10 @@ class WebDavRepository : RemoteFileRepository {
                 url.host.equals(config.host.trim().removeSurrounding("[", "]"), true) &&
                 url.port == config.port
 
+        internal fun canAuthenticate(url: HttpUrl, config: SmbConnectionConfig): Boolean =
+            url.isHttps && sameOrigin(url, config) && !config.anonymous &&
+                (config.username.isNotBlank() || config.password.isNotEmpty())
+
         internal fun parseAuthParams(headerValue: String): Map<String, String> {
             val params = LinkedHashMap<String, String>()
             var i = 0
@@ -384,7 +388,7 @@ class WebDavRepository : RemoteFileRepository {
     )
 
     private val baseClient by lazy {
-        OkHttpClient.Builder()
+        (client?.newBuilder() ?: OkHttpClient.Builder())
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
@@ -419,21 +423,18 @@ class WebDavRepository : RemoteFileRepository {
         calls.forEach { if (it.request().tag() == connectionId) it.cancel() }
     }
 
-    private fun hasCredentials(config: SmbConnectionConfig) =
-        !config.anonymous && (config.username.isNotBlank() || config.password.isNotEmpty())
-
     private fun reqUriPath(url: HttpUrl) = url.encodedPath + url.encodedQuery?.let { "?$it" }.orEmpty()
 
     private fun createClientEntry(config: SmbConnectionConfig): ClientEntry {
         val digestState = AtomicReference<DigestState?>(null)
         val authInterceptor = Interceptor { chain ->
             val req = chain.request()
+            // Recheck every network hop, including redirected requests and authentication retries.
+            if (!canAuthenticate(req.url, config)) {
+                return@Interceptor chain.proceed(req.newBuilder().removeHeader("Authorization").build())
+            }
             val ds = digestState.get()
-            val canAttach = ds != null &&
-                hasCredentials(config) &&
-                sameOrigin(req.url, config) &&
-                req.header("Authorization") == null
-            val header = if (canAttach) {
+            val header = if (ds != null && req.header("Authorization") == null) {
                 buildDigestAuthorization(
                     username = config.username,
                     password = config.password,
@@ -448,7 +449,7 @@ class WebDavRepository : RemoteFileRepository {
             chain.proceed(if (header != null) req.newBuilder().header("Authorization", header).build() else req)
         }
         val authenticator = Authenticator { _: Route?, response: Response ->
-            if (!hasCredentials(config) || !sameOrigin(response.request.url, config)) {
+            if (!canAuthenticate(response.request.url, config)) {
                 return@Authenticator null
             }
             var count = 1
@@ -490,6 +491,10 @@ class WebDavRepository : RemoteFileRepository {
     }
 
     private fun clientFor(config: SmbConnectionConfig, cached: Boolean = true): OkHttpClient {
+        // Reject saved HTTP accounts before opening a socket, including uncached connection tests.
+        if (!config.useHttps && !config.anonymous) {
+            throw IOException(AppStrings.get(R.string.err_webdav_https_required))
+        }
         if (!cached) return createClientEntry(config).client
         clients[config.id]?.takeIf { it.config == config }?.let { return it.client }
         return createClientEntry(config).also { clients[config.id] = it }.client

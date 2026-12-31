@@ -25,6 +25,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import com.origami.files.R
+import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.ui.screens.SmbConnectionSheet
 import com.origami.files.ui.theme.OrigamiTheme
@@ -55,8 +56,10 @@ class ControlStateTest {
         editor.assertTextEquals("8080")
     }
 
-    private fun showConnection(port: Int) {
-        val initial = SmbConnectionConfig(name = "NAS", host = "server", shareName = "files", port = port)
+    private fun showConnection(port: Int) =
+        showConnection(SmbConnectionConfig(name = "NAS", host = "server", shareName = "files", port = port))
+
+    private fun showConnection(initial: SmbConnectionConfig?) {
         compose.setContent {
             OrigamiTheme(ThemeSettings()) {
                 SmbConnectionSheet(
@@ -71,10 +74,60 @@ class ControlStateTest {
 
     private fun field(text: String) = compose.onNode(hasSetTextAction() and hasText(text))
 
-    private fun saveConnection() {
-        val save = context.getString(R.string.remote_btn_save_only)
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(save))
-        compose.onNodeWithText(save).performClick()
+    private fun clickRow(label: Int) {
+        val text = context.getString(label)
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(text))
+        compose.onNodeWithText(text).performClick()
+    }
+
+    private fun saveConnection() = clickRow(R.string.remote_btn_save_only)
+
+    @Test fun newWebDavProfileUsesHttpsForBareHostnames() {
+        showConnection(initial = null)
+        compose.onNodeWithText(RemoteProtocol.WEBDAV.label).performClick()
+        field("443").assertExists()
+        // The server section lists the optional alias first, then the host.
+        compose.onAllNodes(hasSetTextAction())[1].performTextReplacement("nas.example")
+        saveConnection()
+        compose.runOnIdle {
+            assertEquals("nas.example", saved?.host)
+            assertEquals(RemoteProtocol.WEBDAV, saved?.protocol)
+            assertEquals(true, saved?.useHttps)
+            assertEquals(443, saved?.port)
+        }
+    }
+
+    @Test fun legacyHttpAccountRequiresAnExplicitChangeBeforeTestingOrSaving() {
+        val legacy = SmbConnectionConfig.decodeList(
+            """[{"protocol":"WEBDAV","host":"nas.example","username":"alice","shareName":"dav"}]""",
+        ).single()
+        assertEquals(false, legacy.useHttps)
+        assertEquals(80, legacy.port)
+        showConnection(legacy)
+        clickRow(R.string.remote_btn_test)
+        saveConnection()
+        compose.runOnIdle { assertNull(saved) }
+        compose.onNodeWithText(context.getString(R.string.err_webdav_https_required)).assertExists()
+
+        clickRow(R.string.remote_https_title)
+        saveConnection()
+        compose.runOnIdle {
+            assertEquals(legacy.copy(useHttps = true, port = 443), saved)
+        }
+    }
+
+    @Test fun anonymousHttpPreservesCustomPortAndRemovesCredentials() {
+        val profile = SmbConnectionConfig(
+            name = "NAS", host = "nas.example", shareName = "dav", protocol = RemoteProtocol.WEBDAV,
+            port = 8080, username = "alice", password = "test",
+        )
+        showConnection(profile)
+        clickRow(R.string.remote_https_title)
+        clickRow(R.string.remote_anon_title)
+        saveConnection()
+        compose.runOnIdle {
+            assertEquals(profile.copy(useHttps = false, anonymous = true, username = "", password = ""), saved)
+        }
     }
 
     @Test fun portEditorShowsTheValueThatWillBeSaved() {

@@ -2,7 +2,18 @@ package com.origami.files.data
 
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import com.sun.net.httpserver.HttpsConfigurator
+import com.sun.net.httpserver.HttpsServer
 import kotlinx.coroutines.test.runTest
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.asn1.x509.Extension
+import org.bouncycastle.asn1.x509.GeneralName
+import org.bouncycastle.asn1.x509.GeneralNames
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,13 +22,137 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.math.BigInteger
 import java.net.InetSocketAddress
+import java.security.KeyPairGenerator
+import java.security.KeyStore
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.Date
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 
 class WebDavRepositoryTest {
+
+    /** A fresh loopback certificate trusted only by this fixture's client. */
+    private class LocalTls {
+        private val serverContext = SSLContext.getInstance("TLS")
+        val repository: WebDavRepository
+
+        init {
+            val pair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
+            val name = X500Name("CN=localhost")
+            val now = System.currentTimeMillis()
+            val cert = JcaX509CertificateConverter().getCertificate(
+                JcaX509v3CertificateBuilder(
+                    name, BigInteger.ONE, Date(now - 60_000L), Date(now + 3_600_000L), name, pair.public,
+                ).addExtension(
+                    Extension.subjectAlternativeName, false,
+                    GeneralNames(GeneralName(GeneralName.iPAddress, "127.0.0.1")),
+                ).build(JcaContentSignerBuilder("SHA256withRSA").build(pair.private)),
+            )
+            val keys = KeyStore.getInstance("PKCS12").apply {
+                load(null, null)
+                setKeyEntry("localhost", pair.private, charArrayOf(), arrayOf(cert))
+            }
+            val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
+            kmf.init(keys, charArrayOf())
+            serverContext.init(kmf.keyManagers, null, null)
+
+            val trust = KeyStore.getInstance("PKCS12").apply {
+                load(null, null)
+                setCertificateEntry("localhost", cert)
+            }
+            val tmf = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+            tmf.init(trust)
+            val clientContext = SSLContext.getInstance("TLS").apply { init(null, tmf.trustManagers, null) }
+            val client = OkHttpClient.Builder()
+                .sslSocketFactory(clientContext.socketFactory, tmf.trustManagers.single() as X509TrustManager)
+                .build()
+            repository = WebDavRepository(client)
+        }
+
+        fun newServer(): HttpsServer = HttpsServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            httpsConfigurator = HttpsConfigurator(serverContext)
+        }
+    }
+
+    @Test fun webDavDefaultsToHttpsAndKeepsExplicitPortsAndSchemes() {
+        val config = SmbConnectionConfig(
+            name = "DAV", host = "dav.example.com", shareName = "dav", protocol = RemoteProtocol.WEBDAV,
+        )
+        assertTrue(config.useHttps)
+        assertEquals(443, config.port)
+        assertEquals("https://dav.example.com/dav/", WebDavRepository.buildUrl(config, "", true).toString())
+        assertEquals("WebDAV · https://dav.example.com:5006/dav", config.copy(port = 5006).endpointSubtitle)
+        val http = SmbConnectionConfig(
+            name = "DAV", host = config.host, shareName = "dav", protocol = RemoteProtocol.WEBDAV,
+            useHttps = false, anonymous = true,
+        )
+        assertEquals(80, http.port)
+        assertEquals("http://dav.example.com/dav/", WebDavRepository.buildUrl(http, "", true).toString())
+    }
+
+    @Test fun authenticationRequiresTheConfiguredHttpsOrigin() {
+        val cfg = SmbConnectionConfig(
+            name = "DAV", host = "dav.example.com", shareName = "", protocol = RemoteProtocol.WEBDAV,
+            username = "alice", password = "password", port = 5006,
+        )
+        val origin = "https://dav.example.com:5006/dav".toHttpUrl()
+        assertTrue(WebDavRepository.canAuthenticate(origin, cfg))
+        assertFalse(WebDavRepository.canAuthenticate(origin, cfg.copy(anonymous = true)))
+        assertFalse(WebDavRepository.canAuthenticate(origin, cfg.copy(useHttps = false)))
+        assertFalse(WebDavRepository.canAuthenticate(origin.newBuilder().port(443).build(), cfg))
+        assertFalse(WebDavRepository.canAuthenticate(origin.newBuilder().host("other.example.com").build(), cfg))
+        val cleartext = origin.newBuilder().scheme("http").build()
+        assertFalse(WebDavRepository.canAuthenticate(cleartext, cfg))
+        assertFalse(WebDavRepository.canAuthenticate(cleartext, cfg.copy(useHttps = false)))
+    }
+
+    @Test fun httpRejectsSavedAccountsBeforeAnyRequestAndNeverAnswersAuthChallenges() = runTest {
+        val requests = AtomicInteger()
+        val authHeaders = AtomicInteger()
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { ex ->
+                requests.incrementAndGet()
+                if (ex.requestHeaders.getFirst("Authorization") != null) authHeaders.incrementAndGet()
+                ex.responseHeaders.add("WWW-Authenticate", """Basic realm="DAV"""")
+                ex.responseHeaders.add("WWW-Authenticate", """Digest realm="DAV", nonce="abc", qop="auth"""")
+                ex.sendResponseHeaders(401, -1)
+                ex.close()
+            }
+            start()
+        }
+        val cfg = SmbConnectionConfig(
+            name = "DAV", host = "127.0.0.1", port = server.address.port, shareName = "dav",
+            username = "alice", password = "password", protocol = RemoteProtocol.WEBDAV, useHttps = false,
+        )
+        val repo = WebDavRepository()
+        try {
+            repo.registerConfigs(listOf(cfg))
+            assertTrue(repo.testConnection(cfg).isFailure)
+            assertTrue(repo.testConnection(cfg.copy(username = "")).isFailure)
+            assertTrue(repo.testConnection(cfg.copy(password = "")).isFailure)
+            assertTrue(repo.testConnection(cfg.copy(username = "", password = "")).isFailure)
+            assertTrue(repo.listDirectory(cfg, "", false, SortField.NAME, true).isFailure)
+            assertTrue(repo.readFileBytesInMemory(cfg.id, "file.txt").isFailure)
+            assertTrue(repo.writeTextRemote(cfg.id, "file.txt", "content").isFailure)
+            assertEquals(0, requests.get())
+
+            // Old anonymous records may still contain unused credentials. Ignore them even after a 401.
+            repo.registerConfigs(listOf(cfg.copy(anonymous = true)))
+            assertTrue(repo.readFileBytesInMemory(cfg.id, "file.txt").isFailure)
+            assertEquals(1, requests.get())
+            assertEquals(0, authHeaders.get())
+        } finally {
+            repo.closeConnection(cfg.id)
+            server.stop(0)
+        }
+    }
 
     @Test fun encodedSpacesRemainPartOfTheResourceName() {
         val xml = """
@@ -197,14 +332,24 @@ class WebDavRepositoryTest {
 
     @Test
     fun performsEndToEndWebDavOperationsAndProtectsRedirectCredentials() = runTest {
+        val tls = LocalTls()
         val expectedAuth = "Basic " + Base64.getEncoder().encodeToString("alice:pass123".toByteArray(Charsets.UTF_8))
         val cdnAuthHeader = AtomicReference<String?>(null)
-        val cdnServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+        val cdnServer = tls.newServer().apply {
             createContext("/blob") { ex ->
                 cdnAuthHeader.set(ex.requestHeaders.getFirst("Authorization"))
                 val payload = "cdn-payload".toByteArray(Charsets.UTF_8)
                 ex.sendResponseHeaders(200, payload.size.toLong())
                 ex.responseBody.use { it.write(payload) }
+            }
+            start()
+        }
+        val cleartextRequests = AtomicInteger()
+        val cleartextServer = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+            createContext("/") { ex ->
+                cleartextRequests.incrementAndGet()
+                ex.sendResponseHeaders(200, -1)
+                ex.close()
             }
             start()
         }
@@ -217,7 +362,7 @@ class WebDavRepositoryTest {
             put("/dav/big.bin", ByteArray(400_000) { idx -> (idx % 251).toByte() })
         }
 
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+        val server = tls.newServer().apply {
             createContext("/") { ex ->
                 val auth = ex.requestHeaders.getFirst("Authorization")
                 if (auth != expectedAuth) {
@@ -268,8 +413,12 @@ class WebDavRepositoryTest {
                         ex.close()
                     }
                     "GET" -> {
-                        if (path == "/dav/redirect.bin") {
-                            val cdnUrl = "http://127.0.0.1:${cdnServer.address.port}/blob"
+                        if (path == "/dav/redirect.bin" || path == "/dav/downgrade.bin") {
+                            val cdnUrl = if (path == "/dav/downgrade.bin") {
+                                "http://127.0.0.1:${cleartextServer.address.port}/blob"
+                            } else {
+                                "https://127.0.0.1:${cdnServer.address.port}/blob"
+                            }
                             ex.responseHeaders.add("Location", cdnUrl)
                             ex.sendResponseHeaders(302, -1)
                             ex.close()
@@ -318,7 +467,7 @@ class WebDavRepositoryTest {
             start()
         }
 
-        val repo = WebDavRepository()
+        val repo = tls.repository
         val cfg = SmbConnectionConfig(
             id = "test-dav",
             name = "LocalDAV",
@@ -328,7 +477,7 @@ class WebDavRepositoryTest {
             username = "alice",
             password = "pass123",
             protocol = RemoteProtocol.WEBDAV,
-            useHttps = false,
+            useHttps = true,
         )
         repo.registerConfigs(listOf(cfg))
 
@@ -393,6 +542,9 @@ class WebDavRepositoryTest {
             val redirected = repo.readFileBytesInMemory(cfg.id, "redirect.bin").getOrThrow()
             assertEquals("cdn-payload", redirected.decodeToString())
             assertNull(cdnAuthHeader.get())
+            val downgrade = repo.readFileBytesInMemory(cfg.id, "downgrade.bin")
+            assertEquals(302, (downgrade.exceptionOrNull() as? WebDavHttpException)?.code)
+            assertEquals(0, cleartextRequests.get())
 
             // Write / Create / Rename / Delete
             repo.createFolder(cfg, "", "newdir").getOrThrow()
@@ -411,7 +563,7 @@ class WebDavRepositoryTest {
 
             repo.rename(cfg, "note.txt", "renamed.txt", isDirectory = false).getOrThrow()
             assertEquals("MOVE", lastMethod.get())
-            assertEquals("http://127.0.0.1:${server.address.port}/dav/renamed.txt", lastDestination.get())
+            assertEquals("https://127.0.0.1:${server.address.port}/dav/renamed.txt", lastDestination.get())
             assertEquals("F", lastOverwrite.get())
 
             repo.delete(cfg, "note.txt", isDirectory = false).getOrThrow()
@@ -421,11 +573,13 @@ class WebDavRepositoryTest {
             repo.closeConnection(cfg.id)
             server.stop(0)
             cdnServer.stop(0)
+            cleartextServer.stop(0)
         }
     }
 
     @Test
     fun handlesDigestAuthEndToEnd() = runTest {
+        val tls = LocalTls()
         val realm = "DigestDAV"
         val nonce = "abc123nonce"
         val challengeCount = AtomicInteger(0)
@@ -435,7 +589,7 @@ class WebDavRepositoryTest {
             .digest(s.toByteArray(Charsets.UTF_8))
             .joinToString("") { "%02x".format(it.toInt() and 0xFF) }
 
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+        val server = tls.newServer().apply {
             createContext("/") { ex ->
                 val auth = ex.requestHeaders.getFirst("Authorization")
                 if (auth?.startsWith("Basic ") == true) earlyBasic.incrementAndGet()
@@ -471,7 +625,7 @@ class WebDavRepositoryTest {
             start()
         }
 
-        val repo = WebDavRepository()
+        val repo = tls.repository
         val cfg = SmbConnectionConfig(
             id = "digest-dav",
             name = "Digest",
@@ -546,7 +700,7 @@ class WebDavRepositoryTest {
         val target = java.io.File.createTempFile("download", ".tmp")
         val repo = WebDavRepository()
         val config = SmbConnectionConfig(id = "cancel", name = "cancel", host = "127.0.0.1",
-            port = server.address.port, shareName = "", protocol = RemoteProtocol.WEBDAV)
+            port = server.address.port, shareName = "", protocol = RemoteProtocol.WEBDAV, anonymous = true, useHttps = false)
         try {
             val failure = runCatching { repo.downloadToLocal(config, "file", target, {}, { true }) }.exceptionOrNull()
             assertTrue(failure is kotlinx.coroutines.CancellationException)

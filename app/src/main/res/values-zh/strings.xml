@@ -190,6 +190,7 @@
     <string name="err_thumb_decode">无法解码缩略图</string>
     <string name="err_empty_name">名称不能为空</string>
     <string name="err_webdav_conn_failed">WebDAV 连接失败</string>
+    <string name="err_webdav_https_required">使用账号登录 WebDAV 需要开启 HTTPS。无需账号密码时，请选择「匿名访问」。</string>
     <string name="err_webdav_401">用户名或密码错误（HTTP 401）</string>
     <string name="err_webdav_403">没有访问权限（HTTP 403）</string>
     <string name="err_webdav_404">目标路径或文件夹不存在（HTTP 404）</string>
@@ -674,7 +675,8 @@
     <string name="remote_ph_path_webdav">可选，例如：dav</string>
     <string name="remote_section_auth">连接与认证</string>
     <string name="remote_https_title">HTTPS 加密连接</string>
-    <string name="remote_https_sub">公网或坚果云/Nextcloud 建议开启（默认端口 443）</string>
+    <string name="remote_https_sub">使用账号登录 WebDAV 时必须开启，默认端口为 443</string>
+    <string name="remote_http_sub">HTTP 不加密，仅限匿名访问</string>
     <string name="remote_anon_title">匿名访问</string>
     <string name="remote_anon_sub">不使用账号密码连接</string>
     <string name="remote_pasv_title">被动模式（PASV）</string>

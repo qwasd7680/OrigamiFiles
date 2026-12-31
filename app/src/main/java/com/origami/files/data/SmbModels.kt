@@ -16,7 +16,10 @@ enum class RemoteProtocol(
     SMB("SMB", "SB", 445, "smb"),
     FTP("FTP", "FT", 21, "ftp"),
     SFTP("SFTP", "SF", 22, "sftp"),
-    WEBDAV("WebDAV", "WD", 80, "webdav");
+    WEBDAV("WebDAV", "WD", 443, "webdav");
+
+    fun defaultPort(useHttps: Boolean): Int =
+        if (this == WEBDAV && !useHttps) 80 else defaultPort
 
     companion object {
         fun fromNameOrDefault(raw: String?): RemoteProtocol =
@@ -29,15 +32,15 @@ data class SmbConnectionConfig(
     val id: String = UUID.randomUUID().toString(),
     val name: String,
     val host: String,
-    val port: Int = 445,
+    val protocol: RemoteProtocol = RemoteProtocol.SMB,
+    val useHttps: Boolean = protocol == RemoteProtocol.WEBDAV,
+    val port: Int = protocol.defaultPort(useHttps),
     val shareName: String,
     val domain: String = "",
     val username: String = "",
     val password: String = "",
     val anonymous: Boolean = false,
-    val protocol: RemoteProtocol = RemoteProtocol.SMB,
     val passiveMode: Boolean = true,
-    val useHttps: Boolean = false,
 ) {
     // Keep accounts and endpoints separate, even when an existing connection is edited.
     val cacheSource: String by lazy {
@@ -61,7 +64,7 @@ data class SmbConnectionConfig(
 
     val endpointSubtitle: String
         get() = buildString {
-            val defaultPort = if (protocol == RemoteProtocol.WEBDAV && useHttps) 443 else protocol.defaultPort
+            val defaultPort = protocol.defaultPort(useHttps)
             append("${protocol.label} · ")
             if (protocol == RemoteProtocol.WEBDAV) {
                 append(if (useHttps) "https://" else "http://")
@@ -95,8 +98,9 @@ data class SmbConnectionConfig(
     companion object {
         fun fromJson(obj: JSONObject): SmbConnectionConfig {
             val protocol = RemoteProtocol.fromNameOrDefault(obj.optString("protocol", ""))
+            // Legacy profiles without an explicit scheme used HTTP. Never retarget a saved account.
             val useHttps = obj.optBoolean("useHttps", false)
-            val fallbackPort = if (protocol == RemoteProtocol.WEBDAV && useHttps) 443 else protocol.defaultPort
+            val fallbackPort = protocol.defaultPort(useHttps)
             return SmbConnectionConfig(
                 id = obj.optString("id", UUID.randomUUID().toString()),
                 name = obj.optString("name", ""),

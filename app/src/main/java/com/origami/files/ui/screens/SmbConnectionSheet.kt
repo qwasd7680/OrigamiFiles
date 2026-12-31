@@ -104,7 +104,9 @@ fun SmbConnectionSheet(
     var domain by remember(initial?.id) { mutableStateOf(initial?.domain ?: "") }
     var anonymous by remember(initial?.id) { mutableStateOf(initial?.anonymous ?: false) }
     var passiveMode by remember(initial?.id) { mutableStateOf(initial?.passiveMode ?: true) }
-    var useHttps by remember(initial?.id) { mutableStateOf(initial?.useHttps ?: false) }
+    var useHttps by remember(initial?.id) {
+        mutableStateOf(initial?.takeIf { it.protocol == RemoteProtocol.WEBDAV }?.useHttps ?: true)
+    }
     var username by remember(initial?.id) { mutableStateOf(initial?.username ?: "") }
     var password by remember(initial?.id) { mutableStateOf(initial?.password ?: "") }
     var passwordVisible by remember { mutableStateOf(false) }
@@ -113,22 +115,20 @@ fun SmbConnectionSheet(
     var showErrors by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
-    fun defPort(p: RemoteProtocol, https: Boolean) =
-        if (p == RemoteProtocol.WEBDAV && https) 443 else p.defaultPort
+    val requiresHttps = protocol == RemoteProtocol.WEBDAV && !useHttps && !anonymous
 
     fun switchProto(next: RemoteProtocol) {
         if (next == protocol) return
-        val cur = port.toIntOrNull()
-        protocol = next
-        if (cur == null || cur == 443 || RemoteProtocol.entries.any { it.defaultPort == cur }) {
-            port = defPort(next, useHttps).toString()
+        if (port.isEmpty() || port.toIntOrNull() == protocol.defaultPort(useHttps)) {
+            port = next.defaultPort(useHttps).toString()
         }
+        protocol = next
         if (next == RemoteProtocol.SFTP) anonymous = false
         testStatus = null
     }
 
     fun resolvedPort(): Int? = if (port.isEmpty()) {
-        defPort(protocol, useHttps)
+        protocol.defaultPort(useHttps)
     } else {
         port.toIntOrNull()?.takeIf { it in 1..65535 }
     }
@@ -136,7 +136,7 @@ fun SmbConnectionSheet(
     fun validatedConfig(): SmbConnectionConfig? {
         val number = resolvedPort()
         val serverError = host.isBlank() || (protocol == RemoteProtocol.SMB && shareName.isBlank())
-        if (number == null || serverError || (protocol == RemoteProtocol.SFTP && username.isBlank())) {
+        if (number == null || serverError || requiresHttps || (protocol == RemoteProtocol.SFTP && username.isBlank())) {
             showErrors = true
             scope.launch { listState.animateScrollToItem(if (number == null || serverError) 1 else 2) }
             return null
@@ -299,13 +299,12 @@ fun SmbConnectionSheet(
                             onValueChange = { input ->
                                 val parsed = SmbPathUtils.parseEndpoint(input)
                                 if (parsed != null) {
-                                    val np = parsed.protocol ?: protocol
-                                    val nh = parsed.useHttps ?: useHttps
                                     parsed.protocol?.let(::switchProto)
                                     parsed.useHttps?.let { useHttps = it }
                                     host = parsed.host
-                                    port = (parsed.port ?: defPort(np, nh)).toString()
+                                    port = (parsed.port ?: protocol.defaultPort(useHttps)).toString()
                                     parsed.shareName?.let { shareName = it }
+                                    testStatus = null
                                 } else {
                                     host = input
                                 }
@@ -325,7 +324,7 @@ fun SmbConnectionSheet(
                             value = port,
                             onValueChange = { port = it },
                             inputTransformation = PortInput,
-                            placeholder = defPort(protocol, useHttps).toString(),
+                            placeholder = protocol.defaultPort(useHttps).toString(),
                             labelWidth = lw,
                             stackVertically = stack,
                             keyboardType = KeyboardType.Number,
@@ -365,6 +364,14 @@ fun SmbConnectionSheet(
                     with(density) { activeLabels.maxOf { measurer.measure(it, labelStyle).size.width }.toDp() }
                 }
                 ListSectionHeader(stringResource(R.string.remote_section_auth), topPadding = AppSpace.space18)
+                if (requiresHttps) {
+                    Text(
+                        text = stringResource(R.string.err_webdav_https_required),
+                        color = AppTheme.status.destructive,
+                        style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                        modifier = Modifier.padding(horizontal = margin, vertical = AppSpace.space8),
+                    )
+                }
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     val stack = maxW > (maxWidth - margin * 2 - lead * 2).coerceAtLeast(AppSpace.space72) * 0.40f
                     val lw = maxW + AppSpace.space12
@@ -381,14 +388,15 @@ fun SmbConnectionSheet(
                                 title = stringResource(R.string.remote_https_title),
                                 checked = useHttps,
                                 onCheckedChange = { on ->
-                                    val c = port.toIntOrNull()
-                                    if (c == null || c == 80 || c == 443) {
-                                        port = if (on) "443" else "80"
+                                    if (port.isEmpty() || port.toIntOrNull() == protocol.defaultPort(useHttps)) {
+                                        port = protocol.defaultPort(on).toString()
                                     }
                                     useHttps = on
                                     testStatus = null
                                 },
-                                subtitle = stringResource(R.string.remote_https_sub),
+                                subtitle = stringResource(
+                                    if (useHttps) R.string.remote_https_sub else R.string.remote_http_sub,
+                                ),
                             )
                         }
                         if (protocol != RemoteProtocol.SFTP) {
@@ -396,7 +404,10 @@ fun SmbConnectionSheet(
                             PrismSwitchRow(
                                 title = stringResource(R.string.remote_anon_title),
                                 checked = anonymous,
-                                onCheckedChange = { anonymous = it },
+                                onCheckedChange = {
+                                    anonymous = it
+                                    testStatus = null
+                                },
                                 subtitle = stringResource(R.string.remote_anon_sub),
                             )
                         }

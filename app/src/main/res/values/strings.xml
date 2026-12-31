@@ -191,6 +191,7 @@
     <string name="err_thumb_decode">Unable to decode thumbnail</string>
     <string name="err_empty_name">Name cannot be empty</string>
     <string name="err_webdav_conn_failed">WebDAV connection failed</string>
+    <string name="err_webdav_https_required">Enable HTTPS to sign in to WebDAV, or select Anonymous login to connect without credentials.</string>
     <string name="err_webdav_401">Incorrect username or password (HTTP 401)</string>
     <string name="err_webdav_403">Permission denied (HTTP 403)</string>
     <string name="err_webdav_404">Target path or folder not found (HTTP 404)</string>
@@ -675,7 +676,8 @@
     <string name="remote_ph_path_webdav">Optional, e.g. dav</string>
     <string name="remote_section_auth">Connection &amp; auth</string>
     <string name="remote_https_title">HTTPS encryption</string>
-    <string name="remote_https_sub">Recommended for public networks or Nextcloud (default 443)</string>
+    <string name="remote_https_sub">Required for WebDAV sign-in. Default port 443.</string>
+    <string name="remote_http_sub">HTTP is unencrypted and allows anonymous access only.</string>
     <string name="remote_anon_title">Anonymous login</string>
     <string name="remote_anon_sub">Connect without username or password</string>
     <string name="remote_pasv_title">Passive mode (PASV)</string>
