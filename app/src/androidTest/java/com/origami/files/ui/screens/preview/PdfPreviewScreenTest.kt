@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -24,6 +25,7 @@ import com.origami.files.data.FileItem
 import com.origami.files.ui.theme.OrigamiTheme
 import com.origami.files.ui.theme.ThemeSettings
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -37,7 +39,7 @@ class PdfPreviewScreenTest {
         file.delete()
     }
 
-    private fun open(count: Int = 4) {
+    private fun open(count: Int = 4, onOpenExternal: ((FileItem) -> Unit)? = null) {
         val pdf = PdfDocument()
         try {
             repeat(count) { index ->
@@ -51,7 +53,7 @@ class PdfPreviewScreenTest {
         }
         val item = FileItem(file.path, file.name, false, file.length(), file.lastModified())
         compose.setContent {
-            OrigamiTheme(ThemeSettings()) { PdfPreviewScreen(item, onClose = {}) }
+            OrigamiTheme(ThemeSettings()) { PdfPreviewScreen(item, onClose = {}, onOpenExternal = onOpenExternal) }
         }
         page(1)
     }
@@ -86,7 +88,8 @@ class PdfPreviewScreenTest {
     @Test fun mangaModeReversesSwipesWithoutChangingPage() {
         open()
         button(R.string.office_next_page).performClick()
-        button(R.string.pdf_reading_direction).performClick()
+        button(R.string.common_more).performClick()
+        compose.onNodeWithText(context.getString(R.string.pdf_next_left)).assertIsSelected()
         compose.onNodeWithText(context.getString(R.string.pdf_next_right)).performClick()
         compose.onNodeWithText("2 / 4").assertIsDisplayed()
         page(2).performTouchInput { swipeRight() }
@@ -105,7 +108,7 @@ class PdfPreviewScreenTest {
         compose.onNodeWithText("2 / 4").assertIsDisplayed()
         page(2).performTouchInput { click() }
         compose.mainClock.advanceTimeBy(500)
-        button(R.string.pdf_reading_direction).assertDoesNotExist()
+        button(R.string.common_more).assertDoesNotExist()
         page(2).performTouchInput { swipeLeft() }
         page(3).performTouchInput { click() }
         compose.mainClock.advanceTimeBy(500)
@@ -117,7 +120,28 @@ class PdfPreviewScreenTest {
         page(1).performTouchInput { swipeLeft() }
         compose.onNodeWithText("1 / 1").assertIsDisplayed()
         button(R.string.office_next_page).assertDoesNotExist()
-        button(R.string.pdf_reading_direction).assertDoesNotExist()
+        button(R.string.common_more).assertDoesNotExist()
+    }
+
+    @Test fun moreMenuCombinesDirectionAndExternalOpen() {
+        val opened = mutableListOf<String>()
+        open { opened.add(it.path) }
+        button(R.string.office_open_external_cd).assertDoesNotExist()
+        button(R.string.common_more).performClick()
+        compose.onNodeWithText(context.getString(R.string.pdf_reading_direction)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.pdf_next_right)).performClick()
+        button(R.string.common_more).performClick()
+        compose.onNodeWithText(context.getString(R.string.pdf_next_right)).assertIsSelected()
+        compose.onNodeWithText(context.getString(R.string.office_open_external_btn)).performClick()
+        compose.onNodeWithText(context.getString(R.string.pdf_reading_direction)).assertDoesNotExist()
+        compose.runOnIdle { assertEquals(listOf(file.path), opened) }
+    }
+
+    @Test fun singlePageMoreMenuOnlyOffersExternalOpen() {
+        open(1) {}
+        button(R.string.common_more).performClick()
+        compose.onNodeWithText(context.getString(R.string.pdf_reading_direction)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.office_open_external_btn)).assertIsDisplayed()
     }
 
     @Test fun pinchAndPanDoNotTurnThePage() {

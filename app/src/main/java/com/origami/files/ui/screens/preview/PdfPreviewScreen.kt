@@ -29,11 +29,12 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PictureAsPdf
-import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
@@ -65,6 +66,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -115,24 +117,53 @@ private fun PdfRenderer.renderPage(index: Int): Bitmap = openPage(index).use { p
 }
 
 @Composable
-private fun PdfDirectionMenu(rightToLeft: Boolean, onSelect: (Boolean) -> Unit) {
+private fun PdfMoreMenu(
+    showDirection: Boolean,
+    rightToLeft: Boolean,
+    onSelectDirection: (Boolean) -> Unit,
+    onOpenExternal: (() -> Unit)?,
+) {
+    if (!showDirection && onOpenExternal == null) return
     var expanded by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { expanded = true }) {
-            Icon(
-                imageVector = Icons.Rounded.SwapHoriz,
-                contentDescription = stringResource(R.string.pdf_reading_direction),
-                tint = if (rightToLeft) AppTheme.colorScheme.primary else AppTheme.colorScheme.onSurface,
-            )
-        }
+        GlassCircleButton(
+            icon = Icons.Rounded.MoreHoriz,
+            contentDescription = stringResource(R.string.common_more),
+            onClick = { expanded = true },
+            active = expanded,
+        )
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, shape = AppShapes.Xl) {
-            listOf(false, true).forEach { rtl ->
+            if (showDirection) {
+                Text(
+                    text = stringResource(R.string.pdf_reading_direction),
+                    style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    color = AppTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = AppSpace.space16, vertical = AppSpace.space8),
+                )
+                listOf(false, true).forEach { rtl ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(if (rtl) R.string.pdf_next_right else R.string.pdf_next_left)) },
+                        modifier = Modifier.semantics { selected = rightToLeft == rtl },
+                        leadingIcon = {
+                            if (rightToLeft == rtl) {
+                                Icon(Icons.Rounded.Check, contentDescription = null, tint = AppTheme.colorScheme.primary)
+                            }
+                        },
+                        onClick = {
+                            expanded = false
+                            onSelectDirection(rtl)
+                        },
+                    )
+                }
+            }
+            if (onOpenExternal != null) {
+                if (showDirection) HorizontalDivider(color = AppTheme.colorScheme.outlineVariant)
                 DropdownMenuItem(
-                    text = { Text(stringResource(if (rtl) R.string.pdf_next_right else R.string.pdf_next_left)) },
-                    leadingIcon = { if (rightToLeft == rtl) Icon(Icons.Rounded.Check, contentDescription = null) },
+                    text = { Text(stringResource(R.string.office_open_external_btn)) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null) },
                     onClick = {
-                        onSelect(rtl)
                         expanded = false
+                        onOpenExternal()
                     },
                 )
             }
@@ -293,6 +324,10 @@ private fun PdfReader(
             .background(currentSurfaceColor(SurfaceLevel.PAGE)),
     ) {
         val currentError = error
+        val openExternal: (() -> Unit)? = if (onOpenExternal != null && !resolvedItem.isRemoteSmb) {
+            { onOpenExternal(resolvedItem) }
+        } else null
+        val canTurnPages = pageCount > 1 && currentError == null
         when {
             currentError != null -> Column(
                 modifier = Modifier
@@ -306,8 +341,8 @@ private fun PdfReader(
                     title = stringResource(R.string.pdf_err_title),
                     description = currentError,
                 )
-                if (onOpenExternal != null && !resolvedItem.isRemoteSmb) {
-                    Button(onClick = { onOpenExternal(resolvedItem) }, shape = AppShapes.Full) {
+                if (openExternal != null) {
+                    Button(onClick = openExternal, shape = AppShapes.Full) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
                             contentDescription = null,
@@ -383,17 +418,15 @@ private fun PdfReader(
                     )
                 }
             }
-            if (onOpenExternal != null && !resolvedItem.isRemoteSmb) {
-                GlassCircleButton(
-                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                    contentDescription = stringResource(R.string.office_open_external_cd),
-                    onClick = { onOpenExternal(resolvedItem) },
-                    useLiveBlur = false,
-                )
-            }
+            PdfMoreMenu(
+                showDirection = canTurnPages,
+                rightToLeft = rightToLeft,
+                onSelectDirection = { rightToLeft = it },
+                onOpenExternal = openExternal,
+            )
         }
 
-        if (pageCount > 1 && currentError == null) {
+        if (canTurnPages) {
             GlassSurface(
                 shape = AppShapes.Full,
                 modifier = Modifier
@@ -404,39 +437,36 @@ private fun PdfReader(
                 preset = GlassPreset.PILL,
                 useLiveBlur = false,
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AppSpace.space8, vertical = AppSpace.space4),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PdfDirectionMenu(rightToLeft) { rightToLeft = it }
-                    CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = { scope.launch { pager.animateScrollToPage(pageIndex - 1) } },
-                                enabled = pageIndex > 0,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                                    contentDescription = stringResource(R.string.office_prev_page),
-                                )
-                            }
-                            OrigamiSlider(
-                                value = pageIndex.toFloat(),
-                                onValueChange = { pager.requestScrollToPage(it.roundToInt().coerceIn(0, pageCount - 1)) },
-                                modifier = Modifier.weight(1f),
-                                valueRange = 0f..(pageCount - 1).toFloat(),
+                CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = AppSpace.space8, vertical = AppSpace.space4),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = { scope.launch { pager.animateScrollToPage(pageIndex - 1) } },
+                            enabled = pageIndex > 0,
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                contentDescription = stringResource(R.string.office_prev_page),
                             )
-                            IconButton(
-                                onClick = { scope.launch { pager.animateScrollToPage(pageIndex + 1) } },
-                                enabled = pageIndex < pageCount - 1,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                    contentDescription = stringResource(R.string.office_next_page),
-                                )
-                            }
+                        }
+                        OrigamiSlider(
+                            value = pageIndex.toFloat(),
+                            onValueChange = { pager.requestScrollToPage(it.roundToInt().coerceIn(0, pageCount - 1)) },
+                            modifier = Modifier.weight(1f),
+                            valueRange = 0f..(pageCount - 1).toFloat(),
+                        )
+                        IconButton(
+                            onClick = { scope.launch { pager.animateScrollToPage(pageIndex + 1) } },
+                            enabled = pageIndex < pageCount - 1,
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = stringResource(R.string.office_next_page),
+                            )
                         }
                     }
                 }

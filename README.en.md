@@ -56,7 +56,7 @@ Turn on **Player Mode** in Settings to switch to **Origami Player**. Choose fold
   - WebDAV defaults to HTTPS on port 443. If you used an account over HTTP, edit the saved server, enable HTTPS and check the port. HTTP is available only for anonymous access and leaves file transfers unencrypted.
 - **File transfers** — In a remote folder, tap **+ → Upload files** to select multiple files. Copy or cut files and folders, then paste them on your device or on another server. Name conflicts get a numeric suffix so existing files stay intact.
 - **Documents** — Preview PDFs, Office documents, and code. Read Markdown offline and switch to the source view to edit it. The EPUB reader loads bundled CSS, fonts, and images offline and supports chapter navigation, timed page turns, reading history, and automatic resume. Use the style button to switch between publisher and simple layouts.
-  - Swipe left to advance in a PDF. For manga, tap the double arrow at the bottom and choose “Swipe right for next page”. Tap the page to hide or show the controls, double-tap or pinch to zoom, and drag to pan while zoomed in.
+  - Swipe left to advance in a PDF. Tap **⋯** in the top right to choose “Swipe right for next page (manga)” or open the PDF in another app. Tap the page to hide or show the controls, double-tap or pinch to zoom, and drag to pan while zoomed in.
 
 ## Installation and updates
 
