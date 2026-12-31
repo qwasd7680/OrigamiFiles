@@ -147,7 +147,8 @@ internal fun InlineLyricsPreviewCard(
                 style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                 color = colors.onSecondary,
                 textAlign = align,
-                maxLines = 1,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         } else {
             if (!previewLine.romanization.isNullOrBlank()) {

@@ -58,6 +58,7 @@ import com.origami.files.ui.components.ListSectionHeader
 import com.origami.files.ui.components.OrigamiBottomSheet
 import com.origami.files.ui.components.PrismListRow
 import com.origami.files.ui.components.PrismSwitchRow
+import com.origami.files.ui.components.sheetVerticalScroll
 import com.origami.files.ui.theme.AppAccents
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppText
@@ -141,6 +142,7 @@ fun SettingsScreen(
                         },
                     ),
                     leadingIcon = Icons.Rounded.PlayCircle,
+                    leadingPlateColor = scheme.primary,
                 )
                 if (preferences.playerModeEnabled) {
                     ListRowDivider(hasLeadingIcon = true)
@@ -163,6 +165,7 @@ fun SettingsScreen(
                         onCheckedChange = onToggleFilterShortAudio,
                         subtitle = stringResource(R.string.settings_filter_short_audio_sub),
                         leadingIcon = Icons.Rounded.FilterList,
+                        leadingPlateColor = AppAccents.teal,
                     )
                 }
             }
@@ -183,7 +186,7 @@ fun SettingsScreen(
                     showChevron = true,
                     onClick = onOpenAppearance,
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismListRow(
                     title = stringResource(R.string.language_title),
                     subtitle = stringResource(R.string.language_subtitle),
@@ -205,6 +208,7 @@ fun SettingsScreen(
                         onCheckedChange = onToggleShowHidden,
                         subtitle = stringResource(R.string.settings_show_hidden_sub),
                         leadingIcon = Icons.Rounded.VisibilityOff,
+                        leadingPlateColor = AppAccents.indigo,
                     )
                     ListRowDivider(hasLeadingIcon = true)
                     PrismSwitchRow(
@@ -213,6 +217,7 @@ fun SettingsScreen(
                         onCheckedChange = { onToggleGridView() },
                         subtitle = stringResource(R.string.settings_grid_view_sub),
                         leadingIcon = Icons.Rounded.GridView,
+                        leadingPlateColor = AppAccents.green,
                     )
                     ListRowDivider(hasLeadingIcon = true)
                 }
@@ -222,6 +227,7 @@ fun SettingsScreen(
                     onCheckedChange = onToggleSmartNumericSort,
                     subtitle = stringResource(R.string.settings_smart_sort_sub),
                     leadingIcon = Icons.Rounded.FormatListNumbered,
+                    leadingPlateColor = AppAccents.teal,
                 )
                 if (!preferences.playerModeEnabled) {
                     ListRowDivider(hasLeadingIcon = true)
@@ -252,24 +258,27 @@ fun SettingsScreen(
                     onCheckedChange = onTogglePlaybackHistory,
                     subtitle = stringResource(R.string.settings_history_sub),
                     leadingIcon = Icons.Rounded.History,
+                    leadingPlateColor = AppAccents.purple,
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismSwitchRow(
                     title = stringResource(R.string.settings_online_lyrics_title),
                     checked = preferences.onlineLyricsEnabled,
                     onCheckedChange = onToggleOnlineLyrics,
                     subtitle = stringResource(R.string.settings_online_lyrics_sub),
                     leadingIcon = Icons.Rounded.Lyrics,
+                    leadingPlateColor = AppAccents.purple,
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismSwitchRow(
                     title = stringResource(R.string.settings_strict_ruby_title),
                     checked = preferences.strictRubyRomanization,
                     onCheckedChange = onToggleStrictRubyRomanization,
                     subtitle = stringResource(R.string.settings_strict_ruby_sub),
                     leadingIcon = Icons.Rounded.Translate,
+                    leadingPlateColor = AppAccents.indigo,
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismListRow(
                     title = stringResource(R.string.timing_title),
                     subtitle = stringResource(
@@ -283,7 +292,7 @@ fun SettingsScreen(
                     showChevron = true,
                     onClick = onOpenLyricTiming,
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismListRow(
                     title = stringResource(R.string.video_scrape_settings_title),
                     subtitle = if (!cfg.enabled) {
@@ -310,7 +319,7 @@ fun SettingsScreen(
                     showChevron = true,
                     onClick = onOpenVideoScrapeSettings,
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismListRow(
                     title = stringResource(R.string.settings_retention_title),
                     subtitle = stringResource(
@@ -326,7 +335,7 @@ fun SettingsScreen(
                     showChevron = true,
                     onClick = { showRetentionSheet = true },
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismListRow(
                     title = stringResource(R.string.settings_clear_history_title),
                     subtitle = if (playbackHistoryCount > 0) {
@@ -371,9 +380,10 @@ fun SettingsScreen(
                             },
                         ),
                         leadingIcon = Icons.Rounded.AdminPanelSettings,
+                        leadingPlateColor = if (preferences.rootModeEnabled) AppTheme.status.warning else AppAccents.gray,
                     )
                 }
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismListRow(
                     title = stringResource(R.string.settings_remote_title),
                     subtitle = stringResource(R.string.settings_remote_sub, preferences.smbConnections.size),
@@ -455,7 +465,7 @@ fun SettingsScreen(
                     showChevron = true,
                     onClick = onOpenAbout,
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismListRow(
                     title = stringResource(R.string.settings_update_title),
                     subtitle = upSub,
@@ -470,13 +480,14 @@ fun SettingsScreen(
                         if (openAboutForUpdate) onOpenAbout() else onCheckUpdate()
                     },
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismSwitchRow(
                     title = stringResource(R.string.settings_auto_update_title),
                     checked = preferences.autoCheckUpdates,
                     onCheckedChange = onToggleAutoCheckUpdates,
                     subtitle = stringResource(R.string.settings_auto_update_sub),
                     leadingIcon = Icons.Rounded.Schedule,
+                    leadingPlateColor = AppAccents.blue,
                 )
             }
             Spacer(Modifier.height(AppSpace.space16))
@@ -545,6 +556,7 @@ private fun <T> OptionPickerSheet(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .sheetVerticalScroll()
             .padding(bottom = AppSpace.space24),
     ) {
         Text(

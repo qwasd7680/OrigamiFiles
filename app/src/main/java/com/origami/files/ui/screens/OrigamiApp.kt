@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -51,7 +54,6 @@ import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -105,6 +107,7 @@ import com.origami.files.ui.theme.OrigamiTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.TabAnimation
 import com.origami.files.ui.theme.currentSurfaceColor
+import com.origami.files.ui.theme.toTabular
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -1111,54 +1114,66 @@ private fun BoxScope.UpdatePillHost(
     } else {
         spacing.navBarHeight + spacing.navBarBottomPadding + AppSpace.space12
     }
-    when {
-        activeTransfer != null && showTransferPill -> LiveProgressPill(
-            visible = true,
+    val pill = when {
+        activeTransfer != null && showTransferPill -> ProgressPillInfo(
             title = "${activeTransfer.type.label} · ${activeTransfer.title}",
             metric = "${activeTransfer.progressPercent}% · ${FileFormatters.formatSpeed(activeTransfer.speedBytesPerSec)}",
             progress = activeTransfer.progress,
-            bottomPadding = baseBottom,
             overflow = TextOverflow.MiddleEllipsis,
             onClick = viewModel::openTransferSheet,
         )
-        downloading != null && showUpdatePill && activeTransfer == null -> LiveProgressPill(
-            visible = true,
+        downloading != null && showUpdatePill && activeTransfer == null -> ProgressPillInfo(
             title = stringResource(R.string.update_notif_downloading_title, downloading.release.tagName),
             metric = "${(downloading.progress * 100f).toInt().coerceIn(0, 100)}%",
             progress = downloading.progress,
-            bottomPadding = baseBottom + if (miniPlayerVisible) 76.dp else 0.dp,
             overflow = TextOverflow.Ellipsis,
             onClick = viewModel::openUpdatePage,
         )
+        else -> null
     }
+    val miniInset = if (miniPlayerVisible) spacing.miniPlayerHeight + spacing.miniPlayerGap else AppSpace.space0
+    LiveProgressPill(pill, baseBottom + miniInset)
 }
 
+internal data class ProgressPillInfo(
+    val title: String,
+    val metric: String,
+    val progress: Float,
+    val overflow: TextOverflow,
+    val onClick: () -> Unit,
+)
+
 @Composable
-private fun BoxScope.LiveProgressPill(
-    visible: Boolean,
-    title: String,
-    metric: String,
-    progress: Float,
+internal fun BoxScope.LiveProgressPill(
+    pill: ProgressPillInfo?,
     bottomPadding: Dp,
-    overflow: TextOverflow,
-    onClick: () -> Unit,
 ) {
+    // Keep the last frame during exit. Byte updates must not restart the transition.
+    var outgoing by remember { mutableStateOf<ProgressPillInfo?>(null) }
+    if (pill != null) SideEffect { outgoing = pill }
+    val reducedMotion = AppTheme.reducedMotion
     AnimatedVisibility(
-        visible = visible,
-        enter = slideInVertically(AppSprings.navLensTravel()) { it } + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
-        exit = slideOutVertically(tween(AppDurations.OVERLAY_ENTER_MS)) { it } +
-            fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
+        visible = pill != null,
+        enter = if (reducedMotion) EnterTransition.None else {
+            slideInVertically(AppSprings.navLensTravel()) { it } + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS))
+        },
+        exit = if (reducedMotion) ExitTransition.None else {
+            slideOutVertically(tween(AppDurations.OVERLAY_ENTER_MS)) { it } +
+                fadeOut(tween(AppDurations.OVERLAY_EXIT_MS))
+        },
         modifier = Modifier
             .align(Alignment.BottomCenter)
             .navigationBarsPadding()
-            .padding(start = AppSpace.space20, end = AppSpace.space20, bottom = bottomPadding),
+            .padding(start = AppSpace.space20, end = AppSpace.space20, bottom = bottomPadding)
+            .widthIn(max = AppTheme.spacing.bannerMaxWidth),
     ) {
+        val frame = pill ?: outgoing ?: return@AnimatedVisibility
         GlassSurface(
             shape = AppShapes.Xl,
             preset = GlassPreset.PILL,
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick),
+                .clickable(enabled = pill != null, onClick = frame.onClick),
         ) {
             Column(
                 modifier = Modifier
@@ -1172,21 +1187,21 @@ private fun BoxScope.LiveProgressPill(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = title,
+                        text = frame.title,
                         style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                         color = AppTheme.colorScheme.onSurface,
                         maxLines = 1,
-                        overflow = overflow,
+                        overflow = frame.overflow,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        text = metric,
-                        style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        text = frame.metric,
+                        style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily).toTabular(),
                         color = AppTheme.colorScheme.primary,
                         maxLines = 1,
                     )
                 }
-                WavyMeter(progress = progress, amplitudeFraction = 0.8f)
+                WavyMeter(progress = frame.progress, amplitudeFraction = 0.8f)
             }
         }
     }

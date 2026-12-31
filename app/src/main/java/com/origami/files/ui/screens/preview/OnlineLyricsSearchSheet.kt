@@ -9,12 +9,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -23,7 +21,6 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
@@ -43,14 +40,13 @@ import com.origami.files.R
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.OnlineLyricCandidate
 import com.origami.files.media.OnlineLyricsSearchState
-import com.origami.files.ui.components.OrigamiBottomSheet
+import com.origami.files.ui.components.SheetLazyColumn
 import com.origami.files.ui.components.TagBadge
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.DashboardText
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun OnlineLyricsSearchSheet(
     state: OnlineLyricsSearchState,
@@ -62,22 +58,11 @@ internal fun OnlineLyricsSearchSheet(
     onRestoreLocal: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    OrigamiBottomSheet(onDismissRequest = onDismiss, dragHandle = null) {
+    AudioPlayerSheet(colors, onDismiss) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.bgMid)
-                .padding(horizontal = 20.dp)
-                .padding(top = 12.dp, bottom = 24.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .size(36.dp, 4.dp)
-                    .clip(AppShapes.Full)
-                    .background(colors.onSecondary.copy(alpha = 0.45f)),
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -155,28 +140,26 @@ internal fun OnlineLyricsSearchSheet(
                 ),
             )
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(340.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(
+                    min = if (state.isLoading || state.candidates.isEmpty()) 120.dp else 0.dp,
+                    max = 364.dp,
+                ),
+                contentAlignment = Alignment.Center,
             ) {
                 when {
-                    state.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        LoadingIndicator(Modifier.size(32.dp), color = colors.accent)
-                    }
-                    state.searchedOnce && state.candidates.isEmpty() -> Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
+                    state.isLoading -> LoadingIndicator(Modifier.size(32.dp), color = colors.accent)
+                    state.searchedOnce && state.candidates.isEmpty() -> {
                         Text(
                             text = stringResource(R.string.audio_lyrics_no_results),
                             style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
                             color = colors.onSecondary,
                         )
                     }
-                    else -> LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
+                    else -> SheetLazyColumn(
+                        background = colors.bgMid,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
-                        contentPadding = PaddingValues(vertical = 4.dp),
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
                         itemsIndexed(state.candidates, key = { _, c -> c.id }) { _, c ->
                             Column(

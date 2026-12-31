@@ -40,7 +40,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
@@ -137,12 +140,60 @@ private val LocalThumbCategories = setOf(
     FileCategory.APK,
 )
 
+/** A folded paper sleeve for missing artwork. Ordinary file rows keep their type badges. */
+@Composable
+private fun MediaArtworkPlaceholder(item: FileItem, modifier: Modifier) {
+    val scheme = AppTheme.colorScheme
+    val key = (item.mediaAlbum ?: item.path).hashCode()
+    val tint = when (key and 3) {
+        0 -> scheme.secondaryContainer
+        1 -> scheme.tertiaryContainer
+        else -> scheme.primaryContainer
+    }
+    val paper = currentSurfaceColor(SurfaceLevel.BLOCK)
+    val shade = scheme.onSurface.copy(alpha = 0.06f)
+    val sheen = Color.White.copy(alpha = if (AppTheme.isDark) 0.08f else 0.36f)
+    Box(
+        modifier = modifier.drawWithCache {
+            val w = size.width
+            val h = size.height
+            val edge = if (key and 4 == 0) 0.32f else 0.68f
+            val fold = Path().apply {
+                moveTo(0f, h * edge)
+                lineTo(w, h * (1f - edge))
+                lineTo(w, h)
+                lineTo(0f, h)
+                close()
+            }
+            val flap = Path().apply {
+                moveTo(w * edge, 0f)
+                lineTo(w, 0f)
+                lineTo(0f, h)
+                lineTo(0f, h * edge)
+                close()
+            }
+            val wash = Brush.linearGradient(listOf(tint, paper))
+            val light = Brush.linearGradient(listOf(sheen, Color.Transparent))
+            val depth = Brush.verticalGradient(listOf(Color.Transparent, shade))
+            onDrawBehind {
+                drawRect(wash)
+                drawPath(flap, light)
+                drawPath(fold, depth)
+            }
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        FileTypeBadge(category = item.category, size = AppTheme.spacing.categoryBadgeSize)
+    }
+}
+
 @Composable
 fun FileThumbnail(
     item: FileItem,
     size: Dp? = AppSpace.space40,
     shape: Shape = size?.let { AppShapes.badge(it) } ?: AppShapes.Md,
     modifier: Modifier = Modifier,
+    artwork: Boolean = false,
     onBitmapReady: ((Bitmap) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -164,11 +215,16 @@ fun FileThumbnail(
         item.category in LocalThumbCategories
     val sizeMod = if (size != null) modifier.size(size) else modifier
     val badgeSize = size ?: AppSpace.space48
-
-    if (!isSmbImage && !isRemoteMedia && !isRootImage && !canLoadLocal) {
-        Box(sizeMod, contentAlignment = Alignment.Center) {
+    val fallback: @Composable () -> Unit = {
+        if (artwork) {
+            MediaArtworkPlaceholder(item, Modifier.fillMaxSize().clip(shape))
+        } else {
             FileTypeBadge(category = item.category, size = badgeSize)
         }
+    }
+
+    if (!isSmbImage && !isRemoteMedia && !isRootImage && !canLoadLocal) {
+        Box(sizeMod, contentAlignment = Alignment.Center) { fallback() }
         return
     }
     val model = remember(item) {
@@ -233,9 +289,7 @@ fun FileThumbnail(
             },
             loading = { SkeletonBox(Modifier.fillMaxSize(), shape) },
             error = {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    FileTypeBadge(category = item.category, size = badgeSize)
-                }
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { fallback() }
             },
         )
         if (item.category == FileCategory.VIDEO && item.durationMs != null && item.durationMs > 0L) {

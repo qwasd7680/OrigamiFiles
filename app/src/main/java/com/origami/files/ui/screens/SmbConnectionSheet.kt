@@ -4,33 +4,38 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.text.input.byValue
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Visibility
@@ -63,12 +68,13 @@ import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.SmbPathUtils
 import com.origami.files.ui.components.ConfirmDeleteDialog
+import com.origami.files.ui.components.GlassCircleButton
 import com.origami.files.ui.components.GroupedListSection
 import com.origami.files.ui.components.ListRowDivider
 import com.origami.files.ui.components.ListSectionHeader
-import com.origami.files.ui.components.OrigamiBottomSheet
-import com.origami.files.ui.components.PillChip
 import com.origami.files.ui.components.PrismSwitchRow
+import com.origami.files.ui.components.Segment
+import com.origami.files.ui.components.SegmentedPicker
 import com.origami.files.ui.components.StatusPill
 import com.origami.files.ui.components.rememberSyncedTextFieldState
 import com.origami.files.ui.theme.AppDurations
@@ -77,6 +83,8 @@ import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
+import com.origami.files.ui.theme.SurfaceLevel
+import com.origami.files.ui.theme.currentSurfaceColor
 import java.util.UUID
 import kotlinx.coroutines.launch
 
@@ -84,7 +92,7 @@ private val PortInput = InputTransformation.byValue { _, text ->
     text.filter(Char::isDigit).take(5)
 }
 
-/** Modal editor for remote server connections (SMB / FTP / SFTP / WebDAV). */
+/** Full-screen editor hosted by the app’s animated connection overlay. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SmbConnectionSheet(
@@ -171,8 +179,16 @@ fun SmbConnectionSheet(
         )
     }
 
-    OrigamiBottomSheet(onDismissRequest = onDismiss) {
-        val scheme = AppTheme.colorScheme
+    val scheme = AppTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(currentSurfaceColor(SurfaceLevel.PAGE))
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding(),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         val margin = AppTheme.spacing.listInsets.margin
         val lead = AppTheme.spacing.listInsets.leading
         val labelStyle = AppText.BODY.style(emphasized = true, fontFamily = AppTheme.fontFamily)
@@ -181,39 +197,50 @@ fun SmbConnectionSheet(
 
         Row(
             modifier = Modifier
+                .widthIn(max = AppSizes.formMaxWidth)
                 .fillMaxWidth()
-                .padding(horizontal = margin, vertical = AppSpace.space8),
+                .padding(horizontal = margin, vertical = AppSpace.space10),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+            horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
         ) {
+            GlassCircleButton(
+                icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                contentDescription = stringResource(R.string.common_back),
+                onClick = onDismiss,
+            )
             Text(
                 text = stringResource(if (initial == null) R.string.remote_title_add else R.string.remote_title_edit),
-                style = AppText.TITLE3.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                style = AppText.PAGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                 color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = 2,
+                autoSize = TextAutoSize.StepBased(AppText.HEADLINE.size, AppText.PAGE_TITLE.size),
                 modifier = Modifier.weight(1f),
             )
-            AnimatedVisibility(
-                visible = testStatus != null,
-                enter = fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
-                exit = fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
-            ) {
-                testStatus?.let { r ->
-                    val statusLabel = if (r.isSuccess) {
-                        stringResource(R.string.remote_test_ok, r.getOrThrow())
-                    } else {
-                        r.exceptionOrNull()?.message?.take(20) ?: stringResource(R.string.remote_test_fail)
-                    }
-                    StatusPill(label = statusLabel, isWarning = r.isFailure)
+        }
+        AnimatedVisibility(
+            visible = testStatus != null,
+            enter = fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
+            exit = fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
+        ) {
+            testStatus?.let { result ->
+                val label = if (result.isSuccess) {
+                    stringResource(R.string.remote_test_ok, result.getOrThrow())
+                } else {
+                    stringResource(R.string.remote_test_fail)
                 }
+                StatusPill(
+                    label = label,
+                    isWarning = result.isFailure,
+                    modifier = Modifier.padding(bottom = AppSpace.space6),
+                )
             }
         }
         LazyColumn(
             state = listState,
             modifier = Modifier
+                .widthIn(max = AppSizes.formMaxWidth)
                 .fillMaxWidth()
-                .imePadding(),
+                .weight(1f),
             contentPadding = PaddingValues(top = AppSpace.space6, bottom = AppSpace.space28),
         ) {
             item(key = "protocol_picker") {
@@ -223,20 +250,11 @@ fun SmbConnectionSheet(
                         .padding(horizontal = margin),
                     verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
-                    ) {
-                        RemoteProtocol.entries.forEach { p ->
-                            PillChip(
-                                label = p.label,
-                                selected = p == protocol,
-                                onClick = { switchProto(p) },
-                            )
-                        }
-                    }
+                    SegmentedPicker(
+                        options = RemoteProtocol.entries.map { Segment(it, it.label) },
+                        selected = protocol,
+                        onSelect = ::switchProto,
+                    )
                     val descRes = when (protocol) {
                         RemoteProtocol.SMB -> R.string.remote_desc_smb
                         RemoteProtocol.FTP -> R.string.remote_desc_ftp
@@ -245,6 +263,7 @@ fun SmbConnectionSheet(
                     }
                     Text(
                         text = stringResource(descRes),
+                        modifier = Modifier.padding(horizontal = AppSpace.space6),
                         style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurfaceVariant,
                     )
@@ -267,8 +286,8 @@ fun SmbConnectionSheet(
                 }
                 ListSectionHeader(stringResource(R.string.remote_section_server), topPadding = AppSpace.space16)
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val stack = maxW > (maxWidth - margin * 2 - lead * 2).coerceAtLeast(AppSpace.space72) * 0.40f
                     val lw = maxW + AppSpace.space12
+                    val stack = AppTheme.spacing.compactLabels || lw > (maxWidth - margin * 2 - lead * 2) * 0.40f
                     val hostPhRes = when (protocol) {
                         RemoteProtocol.SMB -> R.string.remote_ph_host_smb
                         RemoteProtocol.FTP -> R.string.remote_ph_host_ftp
@@ -373,8 +392,8 @@ fun SmbConnectionSheet(
                     )
                 }
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                    val stack = maxW > (maxWidth - margin * 2 - lead * 2).coerceAtLeast(AppSpace.space72) * 0.40f
                     val lw = maxW + AppSpace.space12
+                    val stack = AppTheme.spacing.compactLabels || lw > (maxWidth - margin * 2 - lead * 2) * 0.40f
                     GroupedListSection {
                         var hasPreviousRow = false
                         @Composable
@@ -493,52 +512,73 @@ fun SmbConnectionSheet(
                     verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
-                    ) {
-                        FilledTonalButton(
-                            onClick = {
-                                validatedConfig()?.let { config ->
-                                    scope.launch {
-                                        testing = true
-                                        testStatus = null
-                                        testStatus = onTest(config)
-                                        testing = false
+                    testStatus?.exceptionOrNull()?.message?.takeIf(String::isNotBlank)?.let { message ->
+                        Text(
+                            text = message,
+                            style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                            color = AppTheme.status.destructive,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = AppSpace.space6),
+                        )
+                    }
+                    val testLabel = stringResource(R.string.remote_btn_test)
+                    val saveLabel = stringResource(R.string.remote_btn_save_open)
+                    val buttonStyle = AppText.CALLOUT.style(emphasized = true, fontFamily = AppTheme.fontFamily)
+                    BoxWithConstraints(Modifier.fillMaxWidth()) {
+                        val testWidth = measurer.measure(testLabel, buttonStyle, softWrap = false).size.width
+                        val saveWidth = measurer.measure(saveLabel, buttonStyle, softWrap = false).size.width
+                        val needed = with(density) { maxOf(testWidth.toDp() + AppSpace.space24, saveWidth.toDp()) }
+                        val stack = (maxWidth - AppSpace.space10) / 2 < needed + AppSpace.space32
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            maxItemsInEachRow = if (stack) 1 else 2,
+                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                            verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                        ) {
+                            FilledTonalButton(
+                                onClick = {
+                                    validatedConfig()?.let { config ->
+                                        scope.launch {
+                                            testing = true
+                                            testStatus = null
+                                            testStatus = onTest(config)
+                                            testing = false
+                                        }
                                     }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = AppSpace.space48),
+                                contentPadding = PaddingValues(horizontal = AppSpace.space16, vertical = AppSpace.space10),
+                                enabled = !testing,
+                                shape = AppShapes.Full,
+                            ) {
+                                if (testing) {
+                                    LoadingIndicator(modifier = Modifier.size(AppSpace.space18))
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.Rounded.NetworkCheck,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(AppSpace.space18),
+                                    )
                                 }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(AppSpace.space48),
-                            enabled = !testing,
-                            shape = AppShapes.Full,
-                        ) {
-                            if (testing) {
-                                LoadingIndicator(modifier = Modifier.size(AppSpace.space18))
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Rounded.NetworkCheck,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(AppSpace.space18),
-                                )
+                                Spacer(Modifier.width(AppSpace.space6))
+                                Text(testLabel, style = buttonStyle)
                             }
-                            Spacer(Modifier.width(AppSpace.space6))
-                            Text(stringResource(R.string.remote_btn_test))
-                        }
-                        Button(
-                            onClick = {
-                                validatedConfig()?.let { config ->
-                                    onSave(config, true)
-                                    onDismiss()
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(AppSpace.space48),
-                            shape = AppShapes.Full,
-                        ) {
-                            Text(stringResource(R.string.remote_btn_save_open))
+                            Button(
+                                onClick = {
+                                    validatedConfig()?.let { config ->
+                                        onSave(config, true)
+                                        onDismiss()
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = AppSpace.space48),
+                                contentPadding = PaddingValues(horizontal = AppSpace.space16, vertical = AppSpace.space10),
+                                shape = AppShapes.Full,
+                            ) {
+                                Text(saveLabel, style = buttonStyle)
+                            }
                         }
                     }
                     TextButton(
@@ -604,8 +644,8 @@ private fun FormInputRow(
                 Text(
                     text = placeholder,
                     style = AppText.BODY.style(fontFamily = AppTheme.fontFamily),
-                    color = scheme.onSurfaceVariant.copy(alpha = 0.65f),
-                    maxLines = 1,
+                    color = scheme.onSurfaceVariant.copy(alpha = 0.8f),
+                    maxLines = if (stackVertically) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

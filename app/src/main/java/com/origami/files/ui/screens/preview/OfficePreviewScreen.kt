@@ -110,13 +110,13 @@ import com.origami.files.data.office.SlideElement
 import com.origami.files.data.office.SpreadsheetLayout
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.components.EmptyStateView
+import com.origami.files.ui.components.FilePreviewTopBar
 import com.origami.files.ui.components.FloatingZoomPill
-import com.origami.files.ui.components.OrigamiSlider
 import com.origami.files.ui.components.GlassCircleButton
 import com.origami.files.ui.components.GlassPreset
 import com.origami.files.ui.components.GlassSurface
+import com.origami.files.ui.components.OrigamiSlider
 import com.origami.files.ui.components.PillChip
-import com.origami.files.ui.components.SubPageTopBar
 import com.origami.files.ui.components.TagBadge
 import com.origami.files.ui.components.WebViewHtmlViewer
 import com.origami.files.ui.components.ZoomMode
@@ -126,13 +126,13 @@ import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun OfficePreviewScreen(
@@ -181,11 +181,13 @@ fun OfficePreviewScreen(
             .background(currentSurfaceColor(SurfaceLevel.PAGE))
             .navigationBarsPadding(),
     ) {
-        SubPageTopBar(
+        FilePreviewTopBar(
             title = item.name,
             onBack = onClose,
             subtitle = badge,
-            sideMargin = AppSpace.space16,
+            typeBadge = true,
+            actionCount = (if (parsed != null) 1 else 0) +
+                (if (onOpenExternal != null && !resolvedItem.isRemoteSmb) 1 else 0),
             actions = {
                 when (parsed) {
                     is ParsedDocument.Word -> GlassCircleButton(
@@ -623,6 +625,7 @@ private fun SpreadsheetContent(
                     ) {
                         TagBadge(
                             text = "${OfficeXmlUtils.columnLabel(c)}${r + 1}",
+                            shape = AppShapes.Xs,
                             containerColor = scheme.primaryContainer,
                             contentColor = scheme.onPrimaryContainer,
                         )

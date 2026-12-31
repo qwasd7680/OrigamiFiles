@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.InsertDriveFile
@@ -64,6 +63,8 @@ import com.origami.files.ui.components.EmptyStateView
 import com.origami.files.ui.components.FileThumbnail
 import com.origami.files.ui.components.LazyGroupedRowContainer
 import com.origami.files.ui.components.OrigamiBottomSheet
+import com.origami.files.ui.components.SheetLazyColumn
+import com.origami.files.ui.components.sheetVerticalScroll
 import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSizes
@@ -108,8 +109,7 @@ fun StorageInsightSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = AppSizes.insightMaxHeight)
-                .padding(bottom = AppSpace.space24),
+                .heightIn(max = AppSizes.insightMaxHeight),
         ) {
             Row(
                 modifier = Modifier
@@ -185,6 +185,7 @@ fun StorageInsightSheet(
                     }
                 }
                 items.isEmpty() -> EmptyStateView(
+                    modifier = Modifier.sheetVerticalScroll(),
                     icon = if (kind == StorageInsightKind.LARGE_FILES) {
                         Icons.AutoMirrored.Rounded.InsertDriveFile
                     } else {
@@ -208,11 +209,14 @@ fun StorageInsightSheet(
                     onAction = onRescan,
                 )
                 else -> {
-                    LazyColumn(
+                    SheetLazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f, fill = false),
-                        contentPadding = PaddingValues(top = AppSpace.space8, bottom = AppSpace.space12),
+                        contentPadding = PaddingValues(
+                            top = AppSpace.space8,
+                            bottom = if (selectedPaths.isEmpty() && !isDeleting) AppSpace.space24 else AppSpace.space12,
+                        ),
                     ) {
                         itemsIndexed(
                             items = items,
@@ -346,6 +350,7 @@ fun StorageInsightSheet(
                                     start = AppSpace.space20,
                                     end = AppSpace.space20,
                                     top = AppSpace.space8,
+                                    bottom = AppSpace.space24,
                                 )
                                 .height(AppSizes.cleanupButton),
                         ) {

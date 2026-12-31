@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -41,6 +42,7 @@ import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
@@ -62,12 +64,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.origami.files.R
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
@@ -89,7 +97,7 @@ import com.origami.files.data.apk.ApkXmlBatchReplaceOptions
 import com.origami.files.data.apk.ApkXmlEditorEngine
 import com.origami.files.data.apk.LoadedSigningKey
 import com.origami.files.data.catchingUnlessCancelled
-import com.origami.files.ui.components.AsyncProgressBanner
+import com.origami.files.ui.components.DashboardCard
 import com.origami.files.ui.components.FileThumbnail
 import com.origami.files.ui.components.GroupedListSection
 import com.origami.files.ui.components.ListRowDivider
@@ -103,13 +111,14 @@ import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
+import com.origami.files.ui.theme.ElevatedSurfaceTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
+import java.io.File
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import java.io.File
-import java.util.Locale
 
 private enum class ApkToolkitTool(
     val titleRes: Int,
@@ -153,7 +162,7 @@ fun ApkToolkitScreen(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val sideMargin = if (AppTheme.spacing.viewMode.isDesktop) {
         AppSpace.space20
     } else {
@@ -177,7 +186,7 @@ fun ApkToolkitScreen(
         loading = true
         loadError = null
         signingProfiles = catchingUnlessCancelled { keystoreManager.listProfiles() }.getOrElse {
-            loadError = it.message ?: context.getString(R.string.apk_toolkit_err_load_keys)
+            loadError = it.message ?: resources.getString(R.string.apk_toolkit_err_load_keys)
             loading = false
             return@LaunchedEffect
         }
@@ -186,9 +195,9 @@ fun ApkToolkitScreen(
             outputDir = targetDir
             ApkResourceToolsEngine.inspectResourceProfile(File(prepared.path))
                 .onSuccess { profile = it }
-                .onFailure { loadError = it.message ?: context.getString(R.string.apk_toolkit_err_inspect) }
+                .onFailure { loadError = it.message ?: resources.getString(R.string.apk_toolkit_err_inspect) }
         }.onFailure {
-            loadError = it.message ?: context.getString(R.string.apk_toolkit_err_prepare)
+            loadError = it.message ?: resources.getString(R.string.apk_toolkit_err_prepare)
         }
         loading = false
     }
@@ -221,7 +230,7 @@ fun ApkToolkitScreen(
                 actionError = null
                 lastOutcome = null
                 val key = keystoreManager.loadSigningKey(selectedProfileId).getOrElse {
-                    actionError = it.message ?: context.getString(R.string.apk_toolkit_err_load_key)
+                    actionError = it.message ?: resources.getString(R.string.apk_toolkit_err_load_key)
                     return@launch
                 }
                 block(input, ApkSigningAndOptimizeEngine.buildOutputFile(dir, item.name, suffix), key)
@@ -230,7 +239,7 @@ fun ApkToolkitScreen(
                         onOutputCreated(it.outputFile)
                     }
                     .onFailure {
-                        actionError = it.message ?: context.getString(R.string.apk_toolkit_err_operation_failed)
+                        actionError = it.message ?: resources.getString(R.string.apk_toolkit_err_operation_failed)
                     }
             } catch (e: CancellationException) {
                 throw e
@@ -366,6 +375,7 @@ fun ApkToolkitScreen(
             }
         }
     }
+    if (running) ApkProcessingDialog(stringResource(activeTool.titleRes))
     if (showKeystoreSheet) {
         ApkKeystoreSheet(
             keystoreManager = keystoreManager,
@@ -503,9 +513,42 @@ private fun ToolkitHubContent(
                                 showChevron = true,
                                 onClick = { onSelectTool(tool) },
                             )
-                            if (idx < tools.lastIndex) ListRowDivider()
+                            if (idx < tools.lastIndex) ListRowDivider(hasLeadingIcon = true)
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** Modal so pointer, keyboard and accessibility actions cannot change an in-flight operation. */
+@Composable
+internal fun ApkProcessingDialog(title: String) {
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+    ) {
+        ElevatedSurfaceTheme {
+            DashboardCard(modifier = Modifier.widthIn(max = AppTheme.spacing.bannerMaxWidth)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                ) {
+                    ContainedLoadingIndicator(modifier = Modifier.size(AppSpace.space48))
+                    Text(
+                        text = title,
+                        style = apkStyle(AppText.HEADLINE, emphasized = true),
+                        color = AppTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = stringResource(R.string.apk_toolkit_processing),
+                        style = apkStyle(AppText.SUBHEADLINE),
+                        color = AppTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
                 }
             }
         }
@@ -521,13 +564,6 @@ private fun ToolkitToolScaffold(
     body: LazyListScope.() -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
-        if (env.running) {
-            AsyncProgressBanner(
-                title = stringResource(env.tool.titleRes),
-                subtitle = stringResource(R.string.apk_toolkit_processing),
-                modifier = Modifier.padding(horizontal = env.sideMargin, vertical = AppSpace.space6),
-            )
-        }
         LazyColumn(
             modifier = if (bottomBar != null) Modifier.weight(1f) else Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = env.sideMargin, vertical = AppSpace.space8),
@@ -1034,7 +1070,6 @@ private fun XmlTranslateToolPanel(
                 }
                 PillChip(
                     label = stringResource(R.string.apk_toolkit_tr_add_locale),
-                    selected = false,
                     onClick = { showAddLocale = true },
                     icon = Icons.Rounded.Add,
                 )

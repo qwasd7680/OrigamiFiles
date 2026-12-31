@@ -1,7 +1,11 @@
 package com.origami.files
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import com.origami.files.data.AlbumPaletteExtractor
 import com.origami.files.ui.theme.ColorStyle
+import com.origami.files.ui.theme.PresetSeedColors
+import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.buildAppColorScheme
 import com.origami.files.ui.theme.elevatedForDark
 import com.origami.files.ui.theme.toneOf
@@ -10,6 +14,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ColorSeedTest {
+    @Test fun primaryButtonsAndLabelsAreReadableAcrossPresets() {
+        for (seed in PresetSeedColors) {
+            for (style in ColorStyle.entries) {
+                for (dark in listOf(false, true)) {
+                    val scheme = buildAppColorScheme(seed, dark, style)
+                    val card = SurfaceLevel.CARD.colorOf(scheme, dark)
+                    for ((text, background) in listOf(scheme.onPrimary to scheme.primary, scheme.primary to card)) {
+                        val ratio = AlbumPaletteExtractor.contrastRatio(text.toArgb(), background.toArgb())
+                        assertTrue("$seed $style dark=$dark $text on $background has contrast $ratio", ratio >= 4.5)
+                    }
+                }
+            }
+        }
+    }
+
     @Test
     fun pureBlackShiftsSurfaceToZero() {
         val scheme = buildAppColorScheme(

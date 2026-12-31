@@ -15,11 +15,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
@@ -105,39 +108,52 @@ internal fun AlbumArtworkCard(
     scale: Float,
     colors: ImmersivePlayerColors,
     badgeSize: Dp,
+    compact: Boolean = false,
     onClick: () -> Unit,
 ) {
+    // Scale the halo and the shadow together, but clip only the artwork.
+    val haloSize = if (compact) size else size + 10.dp
+    val glowAlpha = if (compact) 0.44f else 0.42f
     Box(
         modifier = Modifier
-            .size(size)
+            .sizeIn(maxWidth = haloSize, maxHeight = haloSize)
+            .aspectRatio(1f)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
             }
             .drawBehind {
+                val radius = this.size.maxDimension * 0.72f
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(colors.glowPrimary.copy(alpha = 0.42f), Color.Transparent),
-                        radius = this.size.maxDimension * 0.72f,
+                        colors = listOf(colors.glowPrimary.copy(alpha = glowAlpha), Color.Transparent),
+                        radius = radius,
                     ),
+                    radius = radius,
                 )
-            }
-            .origamiShadow(AppShapes.Xl, ShadowLevel.E1, isDark = true)
-            .clip(AppShapes.Xl)
-            .background(colors.surfaceDock)
-            .border(1.dp, colors.surfaceRim, AppShapes.Xl)
-            .clickable(onClick = onClick),
+            },
         contentAlignment = Alignment.Center,
     ) {
-        if (bitmap != null) {
-            Image(
-                bitmap = remember(bitmap) { bitmap.asImageBitmap() },
-                contentDescription = title,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
-            )
-        } else {
-            FileTypeBadge(category = FileCategory.AUDIO, size = badgeSize)
+        Box(
+            modifier = Modifier
+                .size(size)
+                .origamiShadow(AppShapes.Xl, ShadowLevel.E1, isDark = true)
+                .clip(AppShapes.Xl)
+                .background(colors.surfaceDock)
+                .border(1.dp, colors.surfaceRim, AppShapes.Xl)
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = remember(bitmap) { bitmap.asImageBitmap() },
+                    contentDescription = title,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            } else {
+                FileTypeBadge(category = FileCategory.AUDIO, size = badgeSize)
+            }
         }
     }
 }
@@ -239,19 +255,21 @@ internal fun PlayerSeekAndDock(
             )
         }
         Spacer(Modifier.height(if (compact) AppSpace.space10 else AppSpace.space16))
+        // Preserve the regular dock width while sharing tighter layouts evenly around play.
         Row(
             modifier = Modifier
+                .widthIn(max = if (compact) 248.dp else 324.dp)
+                .fillMaxWidth()
                 .clip(AppShapes.Full)
                 .background(colors.surfaceDock)
                 .border(0.8.dp, colors.surfaceRim, AppShapes.Full)
                 .padding(
-                    horizontal = if (compact) AppSpace.space10 else AppSpace.space14,
+                    horizontal = AppSpace.space4,
                     vertical = if (compact) AppSpace.space6 else AppSpace.space8,
                 ),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(if (compact) AppSpace.space4 else AppSpace.space8),
         ) {
-            val btnMod = if (compact) Modifier.size(40.dp) else Modifier
+            val btnMod = Modifier.weight(1f).height(if (compact) 40.dp else 48.dp)
             val skipSize = if (compact) 25.dp else 28.dp
             IconButton(onClick = onCycleLoop, modifier = btnMod) {
                 Icon(
@@ -347,15 +365,17 @@ internal fun CoverStageContent(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            AlbumArtworkCard(
-                bitmap = bitmap,
-                title = title,
-                size = coverSize,
-                scale = coverScale,
-                colors = colors,
-                badgeSize = (coverSize * 0.36f).coerceIn(56.dp, 96.dp),
-                onClick = onToggleLyrics,
-            )
+            Box(Modifier.weight(1f, fill = false)) {
+                AlbumArtworkCard(
+                    bitmap = bitmap,
+                    title = title,
+                    size = coverSize,
+                    scale = coverScale,
+                    colors = colors,
+                    badgeSize = (coverSize * 0.36f).coerceIn(56.dp, 96.dp),
+                    onClick = onToggleLyrics,
+                )
+            }
             Spacer(Modifier.height(if (tight) 14.dp else AppSpace.space22))
             Text(
                 text = title,

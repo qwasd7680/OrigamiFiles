@@ -1,5 +1,6 @@
 package com.origami.files.ui.screens
 
+import androidx.annotation.PluralsRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -13,7 +14,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.Icon
@@ -24,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,7 +45,12 @@ import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
+import com.origami.files.ui.theme.SurfaceLevel
 import java.io.File
+
+@Composable
+internal fun countLabel(@PluralsRes resource: Int, count: Int): String =
+    pluralStringResource(resource, count, count)
 
 @Composable
 internal fun ScanProgressBanner(
@@ -49,7 +58,7 @@ internal fun ScanProgressBanner(
     onCancel: () -> Unit,
 ) {
     val title = if (progress.isReadingTags) {
-        stringResource(R.string.player_reading_tags_title)
+        stringResource(R.string.player_reading_tags_title, progress.folderLabel.orEmpty())
     } else {
         stringResource(R.string.player_scanning_folder, progress.folderLabel.orEmpty())
     }
@@ -75,35 +84,47 @@ internal fun MediaSourceChipRow(
     onAddFolder: () -> Unit,
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        PillChip(
-            label = stringResource(R.string.player_source_all),
-            selected = selectedKey == PlayerBrowseState.SOURCE_ALL,
-            onClick = { onSelectSource(PlayerBrowseState.SOURCE_ALL) },
-        )
-        if (showLocalChip) {
+        // Keep the add action reachable even when a long folder list scrolls.
+        Row(
+            modifier = Modifier
+                .weight(1f, fill = false)
+                .horizontalScroll(rememberScrollState())
+                .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
+        ) {
             PillChip(
-                label = localLabel,
-                selected = selectedKey == PlayerBrowseState.SOURCE_LOCAL,
-                onClick = { onSelectSource(PlayerBrowseState.SOURCE_LOCAL) },
+                label = stringResource(R.string.player_source_all),
+                selected = selectedKey == PlayerBrowseState.SOURCE_ALL,
+                horizontalPadding = AppSpace.space12,
+                onClick = { onSelectSource(PlayerBrowseState.SOURCE_ALL) },
             )
-        }
-        folders.forEach { folder ->
-            val key = MediaLibraryFolderStore.normalizeKey(folder.path)
-            val prefix = if (folder.isRemote) "${folder.protocol?.label ?: "NAS"} · " else ""
-            PillChip(
-                label = "$prefix${folder.label}",
-                selected = selectedKey == key,
-                onClick = { onSelectSource(key) },
-            )
+            if (showLocalChip) {
+                PillChip(
+                    label = localLabel,
+                    selected = selectedKey == PlayerBrowseState.SOURCE_LOCAL,
+                    horizontalPadding = AppSpace.space12,
+                    onClick = { onSelectSource(PlayerBrowseState.SOURCE_LOCAL) },
+                )
+            }
+            folders.forEach { folder ->
+                val key = MediaLibraryFolderStore.normalizeKey(folder.path)
+                val prefix = if (folder.isRemote) "${folder.protocol?.label ?: "NAS"} · " else ""
+                PillChip(
+                    label = "$prefix${folder.label}",
+                    selected = selectedKey == key,
+                    horizontalPadding = AppSpace.space12,
+                    onClick = { onSelectSource(key) },
+                )
+            }
         }
         PillChip(
-            label = "+ ${stringResource(R.string.player_add_folder_short)}",
-            selected = false,
+            label = stringResource(R.string.player_add_folder_short),
+            icon = Icons.Rounded.Add,
+            horizontalPadding = AppSpace.space12,
             onClick = onAddFolder,
         )
     }
@@ -214,6 +235,8 @@ internal fun PlayerSearchField(
     query = query,
     onQueryChange = onQueryChange,
     placeholder = placeholder,
+    shape = AppShapes.Full,
+    surface = SurfaceLevel.CARD,
 )
 
 @Composable

@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.origami.files.R
@@ -262,10 +263,11 @@ fun LyricTimingScreen(
                                     modifier = Modifier.size(30.dp),
                                 )
                             }
-                            Row(
+                            FlowRow(
                                 modifier = Modifier.weight(1f),
-                                verticalAlignment = Alignment.CenterVertically,
+                                itemVerticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                                verticalArrangement = Arrangement.spacedBy(AppSpace.space4),
                             ) {
                                 Text(
                                     text = stringResource(R.string.timing_hero_title),
@@ -274,9 +276,7 @@ fun LyricTimingScreen(
                                         fontFamily = AppTheme.fontFamily,
                                     ),
                                     color = scheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
+                                    maxLines = 2,
                                 )
                                 when {
                                     !info.supported -> StatusPill(
@@ -371,11 +371,15 @@ fun LyricTimingScreen(
                         ) {
                             TagBadge(
                                 text = stringResource(R.string.timing_chip_languages),
+                                textStyle = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                                padding = PaddingValues(horizontal = AppSpace.space10, vertical = AppSpace.space4),
                                 containerColor = scheme.primaryContainer,
                                 contentColor = scheme.onPrimaryContainer,
                             )
                             TagBadge(
                                 text = stringResource(R.string.timing_chip_duration),
+                                textStyle = AppText.CAPTION1.style(emphasized = false, fontFamily = AppTheme.fontFamily),
+                                padding = PaddingValues(horizontal = AppSpace.space10, vertical = AppSpace.space4),
                                 containerColor = currentSurfaceColor(SurfaceLevel.INSET),
                                 contentColor = scheme.onSurfaceVariant,
                             )
@@ -431,8 +435,7 @@ fun LyricTimingScreen(
                                     fontFamily = AppTheme.fontFamily,
                                 ),
                                 color = scheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                maxLines = 3,
                             )
                             val modelSub = if (info.modelsInstalled) {
                                 stringResource(
@@ -534,9 +537,11 @@ fun LyricTimingScreen(
                                         )
                                     }
                                 }
-                                Row(
+                                FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
+                                    maxItemsInEachRow = if (AppTheme.spacing.compactLabels) 1 else 2,
                                     horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                                    verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
                                 ) {
                                     if (!info.modelsInstalled) {
                                         ActionBtn(
@@ -616,14 +621,14 @@ fun LyricTimingScreen(
                     leadingPlateColor = if (info.cachedTracks > 0) AppTheme.status.warning else AppAccents.gray,
                     onClick = { if (info.cachedTracks > 0 && !isBusy) confirmClear = true },
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismListRow(
                     title = stringResource(R.string.timing_nas_policy_title),
                     subtitle = stringResource(R.string.timing_nas_policy_sub),
                     leadingIcon = Icons.Rounded.CloudDone,
                     leadingPlateColor = AppAccents.teal,
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismListRow(
                     title = stringResource(R.string.timing_privacy_title),
                     subtitle = stringResource(R.string.timing_privacy_sub),
@@ -645,7 +650,7 @@ fun LyricTimingScreen(
                     leadingIcon = Icons.Rounded.Memory,
                     leadingPlateColor = if (info.supported) AppAccents.blue else AppTheme.status.warning,
                 )
-                ListRowDivider()
+                ListRowDivider(hasLeadingIcon = true)
                 PrismListRow(
                     title = stringResource(R.string.timing_attribution_title),
                     subtitle = stringResource(R.string.timing_attribution_sub),
@@ -716,8 +721,7 @@ private fun ActionBtn(
         Text(
             text = label,
             style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
         )
     }
     when {
@@ -755,13 +759,15 @@ private fun LyricTimingLivePreview(active: Boolean) {
     val scheme = AppTheme.colorScheme
     val sample = stringResource(R.string.timing_preview_sample)
     val tokens = remember(sample) { sample.split('|').filter(String::isNotEmpty).ifEmpty { listOf(sample) } }
-    val sweep = if (active) {
-        rememberInfiniteTransition(label = "k").animateFloat(
+    val sweep = if (active && !AppTheme.reducedMotion) {
+        rememberInfiniteTransition(label = "karaokePreview").animateFloat(
             initialValue = 0f,
             targetValue = tokens.size + 1.2f,
             animationSpec = infiniteRepeatable(tween(3600, easing = LinearEasing), RepeatMode.Restart),
-            label = "s",
+            label = "karaokeSweep",
         ).value
+    } else if (active) {
+        tokens.size * 0.5f
     } else {
         -1f
     }
@@ -779,7 +785,7 @@ private fun LyricTimingLivePreview(active: Boolean) {
     val border by animateColorAsState(
         targetValue = if (active) scheme.primary.copy(alpha = 0.28f) else scheme.outlineVariant.copy(alpha = 0.28f),
         animationSpec = tween(260),
-        label = "b",
+        label = "previewBorder",
     )
     Column(
         modifier = Modifier
@@ -790,10 +796,11 @@ private fun LyricTimingLivePreview(active: Boolean) {
             .padding(horizontal = AppSpace.space16, vertical = AppSpace.space14),
         verticalArrangement = Arrangement.spacedBy(AppSpace.space10),
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            itemVerticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(AppSpace.space4),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,

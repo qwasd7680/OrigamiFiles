@@ -465,7 +465,9 @@
     <string name="appearance_icon_sample_name">季度报告.pdf</string>
     <string name="appearance_icon_sample_meta">2.4 MB · 今天</string>
     <string name="home_subtitle_devices">%1$d 个存储设备</string>
-    <string name="home_subtitle_remotes">%1$d 个远程服务器</string>
+    <plurals name="home_subtitle_remotes">
+        <item quantity="other">%1$d 个远程服务器</item>
+    </plurals>
     <string name="home_subtitle_devices_and_remotes">%1$d 个存储设备 · %2$d 个远程</string>
     <string name="home_insight_large_title">大文件</string>
     <string name="home_not_scanned">尚未扫描</string>
@@ -946,7 +948,13 @@
     <string name="player_manage_short">管理</string>
     <string name="player_folder_added">已添加媒体文件夹：%1$s</string>
     <string name="player_home_subtitle">%1$d 个视频 · %2$d 首歌曲</string>
-    <string name="player_home_subtitle_folders">%1$d 个视频 · %2$d 首歌曲 · %3$d 个媒体文件夹</string>
+    <string name="player_home_subtitle_folders">%1$s · %2$s · %3$s</string>
+    <plurals name="player_home_songs">
+        <item quantity="other">%1$d 首歌曲</item>
+    </plurals>
+    <plurals name="player_home_folders">
+        <item quantity="other">%1$d 个媒体文件夹</item>
+    </plurals>
     <string name="player_manage_folders">管理媒体文件夹</string>
     <string name="player_grant_access_hint">授予存储权限以扫描本机视频与音乐</string>
     <string name="player_recent_videos">视频</string>
@@ -963,8 +971,12 @@
     <string name="player_source_local">本地</string>
     <string name="player_source_local_videos">本地视频</string>
     <string name="player_source_local_music">本地音乐</string>
-    <string name="player_videos_count">%1$d 个视频</string>
-    <string name="player_tracks_count">%1$d 首歌曲</string>
+    <plurals name="player_videos_count">
+        <item quantity="other">%1$d 个视频</item>
+    </plurals>
+    <plurals name="player_tracks_count">
+        <item quantity="other">%1$d 首歌曲</item>
+    </plurals>
     <string name="player_search_videos">搜索视频…</string>
     <string name="player_search_music">搜索歌曲…</string>
     <string name="player_view_tracks">歌曲</string>
@@ -1001,11 +1013,17 @@
     <string name="player_unknown_artist">未知歌手</string>
     <string name="player_view_albums_meta">专辑</string>
     <string name="player_view_artists">歌手</string>
-    <string name="player_albums_count">%1$d 张专辑</string>
-    <string name="player_artists_count">%1$d 位歌手</string>
-    <string name="player_artist_summary">%1$d 张专辑 · %2$d 首歌曲</string>
+    <plurals name="player_albums_count">
+        <item quantity="other">%1$d 张专辑</item>
+    </plurals>
+    <plurals name="player_artists_count">
+        <item quantity="other">%1$d 位歌手</item>
+    </plurals>
+    <string name="player_artist_summary">%1$s · %2$s</string>
     <string name="player_view_playlists">歌单</string>
-    <string name="player_playlists_count">%1$d 个歌单</string>
+    <plurals name="player_playlists_count">
+        <item quantity="other">%1$d 个歌单</item>
+    </plurals>
     <string name="player_playlist_new">新建歌单</string>
     <string name="player_playlist_create">创建</string>
     <string name="player_playlist_rename">重命名歌单</string>
@@ -1029,7 +1047,9 @@
     <string name="player_stat_year">年份</string>
     <string name="player_contributing_artists">参与创作的艺术家</string>
     <string name="player_album_copyright">版权</string>
-    <string name="player_video_folders_count">%1$d 个文件夹</string>
+    <plurals name="player_video_folders_count">
+        <item quantity="other">%1$d 个文件夹</item>
+    </plurals>
     <string name="audio_source_online_lyrics">在线 · %1$s</string>
     <string name="settings_online_lyrics_title">自动匹配在线歌词</string>
     <string name="settings_online_lyrics_sub">从 AMLL、LrcShare、网易云与 LRCLIB 自动匹配歌词（支持缓存与手动切换）</string>
@@ -1051,8 +1071,12 @@
     <string name="player_scan_done_partial_offline">扫描完成：共 %1$d 个视频，%2$d 首歌曲（「%3$s」离线）</string>
     <string name="player_folder_offline">离线 · 无法连接</string>
     <string name="video_view_posters">海报墙</string>
-    <string name="video_library_items_count">%1$d 部影视</string>
-    <string name="video_episodes_badge">%1$d 集</string>
+    <plurals name="video_library_items_count">
+        <item quantity="other">%1$d 部影视</item>
+    </plurals>
+    <plurals name="video_episodes_badge">
+        <item quantity="other">%1$d 集</item>
+    </plurals>
     <string name="video_type_movie">电影</string>
     <string name="video_type_tv">剧集</string>
     <string name="video_season_label">第 %1$d 季</string>

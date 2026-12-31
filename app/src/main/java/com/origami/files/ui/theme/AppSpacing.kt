@@ -63,6 +63,14 @@ data class AppSpacing(
             },
         )
     val mobileSideMargin: Dp get() = max(16f, (screenWidth.value - 560f) / 2f).dp
+    // A large type scale can leave less usable space than a narrow handset.
+    val compactLabels: Boolean get() = screenWidth < 360.dp * fontScale
+    val albumColumns: Int get() = if (viewMode.isDesktop) (screenWidth / ap(184.dp)).toInt().coerceIn(2, 6) else 2
+    val posterColumns: Int get() = when {
+        viewMode.isDesktop -> (screenWidth / ap(148.dp)).toInt().coerceIn(3, 6)
+        compactLabels -> 2
+        else -> 3
+    }
     val largeCardPadding: PaddingValues = PaddingValues(AppSpace.space18)
     val smallCardPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 12.dp)
     val cardHeaderHeight: Dp get() = (if (viewMode == ViewMode.MOBILE) 26.dp else 24.dp) * max(1f, adaptiveScale)
@@ -164,6 +172,9 @@ object AppSpace {
 }
 
 object AppSizes {
+    val formMaxWidth = 640.dp
+    val filenameWidth = 144.dp
+    val albumRailCover = 126.dp
     val videoPreviewWidth = 124.dp
     val videoPreviewHeight = 72.dp
     val playerProgressHeight = 3.dp

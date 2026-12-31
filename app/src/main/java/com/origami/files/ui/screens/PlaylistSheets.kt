@@ -6,17 +6,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -47,6 +46,7 @@ import com.origami.files.data.UserPlaylist
 import com.origami.files.ui.components.DashboardCard
 import com.origami.files.ui.components.OrigamiBottomSheet
 import com.origami.files.ui.components.OrigamiSearchField
+import com.origami.files.ui.components.SheetLazyColumn
 import com.origami.files.ui.components.TextInputDialog
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSpace
@@ -86,8 +86,8 @@ fun AddTrackToPlaylistSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = AppSpace.space20, vertical = AppSpace.space8),
+                .padding(horizontal = AppSpace.space20)
+                .padding(top = AppSpace.space8),
             verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
         ) {
             Text(
@@ -129,10 +129,10 @@ fun AddTrackToPlaylistSheet(
                 }
             }
             if (playlists.isNotEmpty()) {
-                LazyColumn(
+                SheetLazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 320.dp),
+                        .heightIn(max = 348.dp),
                     verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
                 ) {
                     items(playlists, key = { it.id }) { pl ->
@@ -176,7 +176,7 @@ fun AddTrackToPlaylistSheet(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                     Text(
-                                        text = stringResource(R.string.player_tracks_count, pl.trackPaths.size),
+                                        text = countLabel(R.plurals.player_tracks_count, pl.trackPaths.size),
                                         style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                                         color = scheme.onSurfaceVariant,
                                     )
@@ -185,8 +185,9 @@ fun AddTrackToPlaylistSheet(
                         }
                     }
                 }
+            } else {
+                Spacer(Modifier.height(AppSpace.space12))
             }
-            Spacer(Modifier.height(AppSpace.space8))
         }
     }
 }
@@ -219,14 +220,15 @@ internal fun PlaylistTracksPickerSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = AppSpace.space20, vertical = AppSpace.space8),
+                .padding(horizontal = AppSpace.space20)
+                .padding(top = AppSpace.space8),
             verticalArrangement = Arrangement.spacedBy(AppSpace.space10),
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                itemVerticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
             ) {
                 Text(
                     text = stringResource(R.string.player_playlist_add_songs),
@@ -246,12 +248,20 @@ internal fun PlaylistTracksPickerSheet(
                 onQueryChange = { query = it },
                 placeholder = stringResource(R.string.player_search_music),
             )
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 180.dp, max = 380.dp),
+            SheetLazyColumn(
+                modifier = Modifier.fillMaxWidth().heightIn(max = 406.dp),
                 verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
             ) {
+                if (filtered.isEmpty()) {
+                    item {
+                        Text(
+                            text = stringResource(R.string.browser_empty_search_title),
+                            style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = AppSpace.space12),
+                        )
+                    }
+                }
                 items(filtered, key = { it.path }) { track ->
                     val checked = track.path in selected
                     Row(
@@ -309,7 +319,6 @@ internal fun PlaylistTracksPickerSheet(
                     }
                 }
             }
-            Spacer(Modifier.height(AppSpace.space8))
         }
     }
 }

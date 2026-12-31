@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Analytics
@@ -51,6 +50,7 @@ import com.origami.files.ui.components.ListSectionHeader
 import com.origami.files.ui.components.OrigamiBottomSheet
 import com.origami.files.ui.components.PrismListRow
 import com.origami.files.ui.components.TextInputDialog
+import com.origami.files.ui.components.sheetVerticalScroll
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppText
@@ -115,7 +115,7 @@ fun FileDetailSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(scrollState)
+                .sheetVerticalScroll(scrollState)
                 .padding(bottom = AppSpace.space32),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {

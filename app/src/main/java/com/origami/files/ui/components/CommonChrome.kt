@@ -5,23 +5,39 @@ import android.view.ViewGroup
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -33,9 +49,10 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.TextDecrease
 import androidx.compose.material.icons.rounded.TextIncrease
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.Button
@@ -44,6 +61,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -70,16 +88,28 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.origami.files.R
 import com.origami.files.data.office.SpreadsheetLayout
+import com.origami.files.ui.theme.AppDurations
+import com.origami.files.ui.theme.AppOpacity
 import com.origami.files.ui.theme.AppShapes
+import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppSpace
+import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.ElevatedSurfaceTheme
@@ -103,6 +133,8 @@ fun OrigamiBottomSheet(
     ),
     shape: Shape = AppShapes.SheetTop,
     dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
+    containerColor: Color = Color.Unspecified,
+    contentColor: Color = Color.Unspecified,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     ElevatedSurfaceTheme {
@@ -110,8 +142,8 @@ fun OrigamiBottomSheet(
             onDismissRequest = onDismissRequest,
             sheetState = sheetState,
             shape = shape,
-            containerColor = currentSurfaceColor(SurfaceLevel.PAGE),
-            contentColor = AppTheme.colorScheme.onSurface,
+            containerColor = containerColor.takeOrElse { currentSurfaceColor(SurfaceLevel.PAGE) },
+            contentColor = contentColor.takeOrElse { AppTheme.colorScheme.onSurface },
             dragHandle = dragHandle,
             modifier = modifier,
             content = content,
@@ -122,21 +154,46 @@ fun OrigamiBottomSheet(
 @Composable
 fun PillChip(
     label: String,
-    selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    selected: Boolean? = null,
     icon: ImageVector? = null,
     count: Int? = null,
+    prominent: Boolean = false,
+    emphasized: Boolean = selected == true,
+    horizontalPadding: Dp = AppSpace.space14,
 ) {
     val scheme = AppTheme.colorScheme
-    val background = if (selected) scheme.secondaryContainer else currentSurfaceColor(SurfaceLevel.INSET)
-    val foreground = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant
+    val effects = MaterialTheme.motionScheme.fastEffectsSpec<Color>()
+    val background by animateColorAsState(
+        targetValue = when {
+            prominent && emphasized -> scheme.primary
+            prominent -> currentSurfaceColor(SurfaceLevel.CARD)
+            emphasized -> scheme.secondaryContainer
+            else -> currentSurfaceColor(SurfaceLevel.INSET)
+        },
+        animationSpec = effects,
+        label = "chipBackground",
+    )
+    val foreground by animateColorAsState(
+        targetValue = when {
+            prominent && emphasized -> scheme.onPrimary
+            prominent -> scheme.onSurface
+            emphasized -> scheme.onSecondaryContainer
+            else -> scheme.onSurfaceVariant
+        },
+        animationSpec = effects,
+        label = "chipLabel",
+    )
     Row(
         modifier = modifier
             .clip(AppShapes.Full)
             .background(background)
-            .clickable(onClick = onClick)
-            .padding(horizontal = AppSpace.space12, vertical = AppSpace.space7),
+            .then(
+                if (selected == null) Modifier.clickable(role = Role.Button, onClick = onClick)
+                else Modifier.selectable(selected = selected, onClick = onClick),
+            )
+            .padding(horizontal = horizontalPadding, vertical = AppSpace.space7),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AppSpace.space6),
     ) {
@@ -151,7 +208,7 @@ fun PillChip(
         Text(
             text = if (count != null) "$label $count" else label,
             style = AppText.CAPTION1.style(
-                emphasized = selected,
+                emphasized = emphasized,
                 fontFamily = AppTheme.fontFamily,
             ).toTabular(),
             color = foreground,
@@ -168,12 +225,15 @@ fun TagBadge(
     containerColor: Color = AppTheme.colorScheme.secondaryContainer,
     contentColor: Color = AppTheme.colorScheme.onSecondaryContainer,
     icon: ImageVector? = null,
+    shape: Shape = AppShapes.Full,
+    textStyle: TextStyle = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily).toTabular(),
+    padding: PaddingValues = PaddingValues(horizontal = AppSpace.space8, vertical = AppSpace.space3),
 ) {
     Row(
         modifier = modifier
-            .clip(AppShapes.Full)
+            .clip(shape)
             .background(containerColor)
-            .padding(horizontal = AppSpace.space8, vertical = AppSpace.space3),
+            .padding(padding),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
     ) {
@@ -187,10 +247,7 @@ fun TagBadge(
         }
         Text(
             text = text,
-            style = AppText.CAPTION2.style(
-                emphasized = true,
-                fontFamily = AppTheme.fontFamily,
-            ).toTabular(),
+            style = textStyle,
             color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -205,13 +262,16 @@ fun OrigamiSearchField(
     placeholder: String,
     modifier: Modifier = Modifier,
     onSearch: (() -> Unit)? = null,
+    shape: Shape = AppShapes.Md,
+    surface: SurfaceLevel = SurfaceLevel.INSET,
 ) {
     val scheme = AppTheme.colorScheme
+    val keyboard = LocalSoftwareKeyboardController.current
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
         singleLine = true,
-        shape = AppShapes.Md,
+        shape = shape,
         placeholder = { Text(text = placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingIcon = {
             Icon(
@@ -234,12 +294,19 @@ fun OrigamiSearchField(
             null
         },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSearch?.invoke() }),
+        keyboardActions = KeyboardActions(onSearch = {
+            onSearch?.invoke()
+            keyboard?.hide()
+        }),
         colors = OutlinedTextFieldDefaults.colors(
             focusedBorderColor = scheme.primary,
-            unfocusedBorderColor = scheme.outlineVariant,
-            focusedContainerColor = currentSurfaceColor(SurfaceLevel.INSET),
-            unfocusedContainerColor = currentSurfaceColor(SurfaceLevel.INSET),
+            unfocusedBorderColor = if (surface == SurfaceLevel.CARD) {
+                scheme.outlineVariant.copy(alpha = 0.6f)
+            } else {
+                scheme.outlineVariant
+            },
+            focusedContainerColor = currentSurfaceColor(surface),
+            unfocusedContainerColor = currentSurfaceColor(surface),
         ),
         modifier = modifier.fillMaxWidth(),
     )
@@ -253,21 +320,30 @@ fun PrismSwitchRow(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     leadingIcon: ImageVector? = null,
+    leadingPlateColor: Color? = null,
     enabled: Boolean = true,
 ) {
     PrismListRow(
         title = title,
         subtitle = subtitle,
         leadingIcon = leadingIcon,
+        leadingPlateColor = leadingPlateColor,
+        titleMaxLines = 2,
         trailing = {
             Switch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 enabled = enabled,
+                // Keep the thumb draggable. TalkBack can toggle the entire row.
+                modifier = Modifier.clearAndSetSemantics {},
             )
         },
-        onClick = if (enabled) ({ onCheckedChange(!checked) }) else null,
-        modifier = modifier,
+        modifier = modifier.toggleable(
+            value = checked,
+            enabled = enabled,
+            role = Role.Switch,
+            onValueChange = onCheckedChange,
+        ),
     )
 }
 
@@ -369,6 +445,7 @@ fun SubPageTopBar(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     sideMargin: Dp = AppTheme.spacing.mobileSideMargin,
+    backDescription: String = stringResource(R.string.common_back),
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val scheme = AppTheme.colorScheme
@@ -382,7 +459,7 @@ fun SubPageTopBar(
     ) {
         GlassCircleButton(
             icon = Icons.AutoMirrored.Rounded.ArrowBack,
-            contentDescription = stringResource(R.string.common_back),
+            contentDescription = backDescription,
             onClick = onBack,
         )
         Column(modifier = Modifier.weight(1f)) {
@@ -390,7 +467,7 @@ fun SubPageTopBar(
                 text = title,
                 style = AppText.PAGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                 color = scheme.onSurface,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!subtitle.isNullOrBlank()) {
@@ -398,7 +475,7 @@ fun SubPageTopBar(
                     text = subtitle,
                     style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurfaceVariant,
-                    maxLines = 1,
+                    maxLines = if (AppTheme.spacing.compactLabels) 4 else 2,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
@@ -407,48 +484,105 @@ fun SubPageTopBar(
     }
 }
 
+/** Prefer a second action row to crowding a long filename down to a few characters. */
 @Composable
-fun AsyncProgressBanner(
+internal fun FilePreviewTopBar(
     title: String,
     subtitle: String,
-    modifier: Modifier = Modifier,
-    onStop: (() -> Unit)? = null,
+    onBack: () -> Unit,
+    actionCount: Int,
+    typeBadge: Boolean = false,
+    actions: @Composable RowScope.() -> Unit,
 ) {
     val scheme = AppTheme.colorScheme
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(AppShapes.Md)
-            .background(scheme.secondaryContainer.copy(alpha = 0.7f))
-            .padding(horizontal = AppSpace.space12, vertical = AppSpace.space10),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+    val spacing = AppTheme.spacing
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = AppSpace.space16, vertical = AppSpace.space8),
     ) {
-        LoadingIndicator(modifier = Modifier.size(AppSpace.space24))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                color = scheme.onSecondaryContainer,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily).toTabular(),
-                color = scheme.onSecondaryContainer.copy(alpha = 0.8f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        if (onStop != null) {
-            IconButton(onClick = onStop, modifier = Modifier.size(AppSpace.space32)) {
-                Icon(
-                    imageVector = Icons.Rounded.Stop,
-                    contentDescription = stringResource(R.string.common_cancel),
-                    tint = scheme.onSecondaryContainer,
-                    modifier = Modifier.size(AppSpace.space18),
+        val buttonSpace = spacing.minTouchTarget + AppSpace.space4
+        val stacked = actionCount > 0 && maxWidth < buttonSpace * (actionCount + 1) + spacing.ap(AppSizes.filenameWidth)
+        Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space4)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+            ) {
+                GlassCircleButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = stringResource(R.string.common_back),
+                    onClick = onBack,
                 )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(AppSpace.space2),
+                ) {
+                    Text(
+                        text = title,
+                        style = AppText.HEADLINE.style(fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.MiddleEllipsis,
+                    )
+                    if (typeBadge) {
+                        TagBadge(subtitle, containerColor = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer)
+                    } else {
+                        Text(
+                            text = subtitle,
+                            style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily).toTabular(),
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                if (!stacked) actions()
+            }
+            if (stacked) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8, Alignment.End),
+                    content = actions,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AsyncProgressBanner(
+    title: String,
+    subtitle: String,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = AppTheme.colorScheme
+    DashboardCard(
+        modifier = modifier,
+        padding = PaddingValues(horizontal = AppSpace.space16, vertical = AppSpace.space12),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
+        ) {
+            LoadingIndicator(modifier = Modifier.size(AppSpace.space24), color = scheme.primary)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(AppSpace.space2)) {
+                Text(
+                    text = title,
+                    style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    color = scheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
+                Text(
+                    text = subtitle,
+                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily).toTabular(),
+                    color = scheme.onSurfaceVariant,
+                )
+            }
+            TextButton(onClick = onStop, shape = AppShapes.Full) {
+                Text(stringResource(R.string.player_stop_scan))
             }
         }
     }
@@ -597,46 +731,68 @@ fun MediaCoverCard(
 }
 
 @Composable
-fun EditModeCardOverlay(
+internal fun BoxScope.EditModeCardOverlay(
+    visible: Boolean,
+    hidden: Boolean,
+    cardTitle: String,
     onMoveUp: (() -> Unit)?,
     onMoveDown: (() -> Unit)?,
-    onRemove: (() -> Unit)?,
-    modifier: Modifier = Modifier,
+    onToggleVisibility: () -> Unit,
 ) {
-    Row(
-        modifier = modifier
-            .clip(AppShapes.Full)
-            .background(AppTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.92f))
-            .padding(horizontal = AppSpace.space4, vertical = AppSpace.space2),
-        verticalAlignment = Alignment.CenterVertically,
+    if (visible) {
+        // Only the editor should handle taps, while vertical drags still reach the list.
+        Box(Modifier.matchParentSize().pointerInput(Unit) {})
+    }
+    AnimatedVisibility(
+        visible = visible,
+        enter = scaleIn(AppSprings.dialog()) + fadeIn(tween(AppDurations.SHORT_MS)),
+        exit = scaleOut(tween(AppDurations.OVERLAY_EXIT_MS)) + fadeOut(tween(AppDurations.FAST_FADE_MS)),
+        modifier = Modifier.align(Alignment.TopEnd).padding(top = AppSpace.space8, end = AppSpace.space12),
     ) {
-        if (onMoveUp != null) {
-            IconButton(onClick = onMoveUp, modifier = Modifier.size(AppSpace.space32)) {
-                Icon(
-                    imageVector = Icons.Rounded.ArrowUpward,
-                    contentDescription = null,
-                    modifier = Modifier.size(AppSpace.space16),
+        val scheme = AppTheme.colorScheme
+        Box(Modifier.semantics { isTraversalGroup = true }) {
+            Box(
+                Modifier.matchParentSize()
+                    .padding(vertical = AppSpace.space4)
+                    .background(currentSurfaceColor(SurfaceLevel.INSET), AppShapes.Full),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                EditButton(Icons.Rounded.ArrowUpward, stringResource(R.string.common_move_up), cardTitle, onMoveUp)
+                EditButton(Icons.Rounded.ArrowDownward, stringResource(R.string.common_move_down), cardTitle, onMoveDown)
+                EditButton(
+                    icon = if (hidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                    action = stringResource(if (hidden) R.string.common_show else R.string.common_hide),
+                    cardTitle = cardTitle,
+                    onClick = onToggleVisibility,
+                    tint = if (hidden) scheme.onSurfaceVariant else scheme.onPrimaryContainer,
+                    container = if (hidden) Color.Transparent else scheme.primaryContainer,
                 )
             }
         }
-        if (onMoveDown != null) {
-            IconButton(onClick = onMoveDown, modifier = Modifier.size(AppSpace.space32)) {
-                Icon(
-                    imageVector = Icons.Rounded.ArrowDownward,
-                    contentDescription = null,
-                    modifier = Modifier.size(AppSpace.space16),
-                )
-            }
-        }
-        if (onRemove != null) {
-            IconButton(onClick = onRemove, modifier = Modifier.size(AppSpace.space32)) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.common_remove),
-                    tint = AppTheme.status.destructive,
-                    modifier = Modifier.size(AppSpace.space16),
-                )
-            }
+    }
+}
+
+@Composable
+private fun EditButton(
+    icon: ImageVector,
+    action: String,
+    cardTitle: String,
+    onClick: (() -> Unit)?,
+    tint: Color = AppTheme.colorScheme.onSurface,
+    container: Color = Color.Transparent,
+) {
+    IconButton(
+        onClick = { onClick?.invoke() },
+        enabled = onClick != null,
+        modifier = Modifier.size(AppTheme.spacing.minTouchTarget),
+    ) {
+        Box(Modifier.size(AppSpace.space36).background(container, AppShapes.Full), contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = "$action · $cardTitle",
+                tint = if (onClick != null) tint else tint.copy(alpha = AppOpacity.DISABLED),
+                modifier = Modifier.size(AppSpace.space20),
+            )
         }
     }
 }
@@ -711,74 +867,58 @@ internal fun FloatingZoomPill(
     }
 }
 
+/** The header, banners and filters scroll with the library, including when the IME is open. */
 @Composable
-fun PlayerLibraryScreenShell(
+internal fun PlayerLibraryScreenShell(
     title: String,
     subtitle: String,
-    searchQuery: String,
-    onSearchQueryChange: (String) -> Unit,
-    searchPlaceholder: String,
+    listState: LazyListState,
+    contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
-    headerActions: @Composable RowScope.() -> Unit = {},
-    topBanner: @Composable ColumnScope.() -> Unit = {},
-    filterRow: @Composable ColumnScope.() -> Unit = {},
-    content: @Composable ColumnScope.() -> Unit,
+    headerActions: @Composable RowScope.() -> Unit,
+    topBanner: @Composable ColumnScope.() -> Unit,
+    filterRow: @Composable ColumnScope.() -> Unit,
+    content: LazyListScope.() -> Unit,
 ) {
     val scheme = AppTheme.colorScheme
-    val sideMargin = if (AppTheme.spacing.viewMode.isDesktop) {
-        AppSpace.space20
-    } else {
-        AppTheme.spacing.mobileSideMargin
-    }
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .statusBarsPadding(),
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxSize().imePadding(),
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = sideMargin, vertical = AppSpace.space10),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = AppText.LARGE_TITLE.style(
-                        emphasized = true,
-                        fontFamily = AppTheme.fontFamily,
-                    ),
-                    color = scheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (subtitle.isNotBlank()) {
+        item(key = "library_header") {
+            Row(
+                modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(top = AppSpace.space8),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = subtitle,
-                        style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily).toTabular(),
-                        color = scheme.onSurfaceVariant,
+                        text = title,
+                        style = AppText.LARGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        autoSize = TextAutoSize.StepBased(AppText.PAGE_TITLE.size, AppText.LARGE_TITLE.size),
                     )
+                    if (subtitle.isNotBlank()) {
+                        Text(
+                            text = subtitle,
+                            style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily).toTabular(),
+                            color = scheme.onSurfaceVariant,
+                        )
+                    }
                 }
+                headerActions()
             }
-            headerActions()
         }
-        Column(
-            modifier = Modifier.padding(horizontal = sideMargin),
-            verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
-        ) {
-            topBanner()
-            filterRow()
-        }
-        if (searchQuery.isNotEmpty()) {
-            Box(modifier = Modifier.padding(horizontal = sideMargin, vertical = AppSpace.space6)) {
-                OrigamiSearchField(
-                    query = searchQuery,
-                    onQueryChange = onSearchQueryChange,
-                    placeholder = searchPlaceholder,
-                )
+        item(key = "library_controls") {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(AppSpace.space10),
+            ) {
+                topBanner()
+                filterRow()
             }
         }
         content()

@@ -16,13 +16,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.TextObfuscationMode
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -60,6 +57,7 @@ import com.origami.files.data.apk.ImportKeystoreRequest
 import com.origami.files.ui.components.ConfirmDeleteDialog
 import com.origami.files.ui.components.OrigamiBottomSheet
 import com.origami.files.ui.components.rememberSyncedTextFieldState
+import com.origami.files.ui.components.sheetVerticalScroll
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppSpace
@@ -67,11 +65,11 @@ import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 private enum class KeystoreFormMode { NONE, CREATE, IMPORT }
 
@@ -143,9 +141,9 @@ internal fun ApkKeystoreSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(horizontal = AppSpace.space16, vertical = AppSpace.space8),
+                .sheetVerticalScroll()
+                .padding(horizontal = AppSpace.space16)
+                .padding(top = AppSpace.space8, bottom = AppSpace.space16),
             verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
         ) {
             Text(

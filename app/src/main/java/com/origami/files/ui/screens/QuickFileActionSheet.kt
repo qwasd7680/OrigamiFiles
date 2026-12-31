@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -35,6 +33,7 @@ import com.origami.files.ui.components.GroupedListSection
 import com.origami.files.ui.components.ListRowDivider
 import com.origami.files.ui.components.OrigamiBottomSheet
 import com.origami.files.ui.components.PrismListRow
+import com.origami.files.ui.components.sheetVerticalScroll
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppText
@@ -62,7 +61,7 @@ internal fun QuickFileActionSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .sheetVerticalScroll()
                 .padding(bottom = AppSpace.space28),
         ) {
             Row(

@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Analytics
 import androidx.compose.material.icons.rounded.Android
@@ -61,6 +59,7 @@ import com.origami.files.ui.components.ListSectionHeader
 import com.origami.files.ui.components.OrigamiBottomSheet
 import com.origami.files.ui.components.PrismListRow
 import com.origami.files.ui.components.TagBadge
+import com.origami.files.ui.components.sheetVerticalScroll
 import com.origami.files.ui.theme.AppAccents
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSpace
@@ -227,7 +226,7 @@ internal fun ApkSheetHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
+            .sheetVerticalScroll()
             .padding(bottom = AppSpace.space32),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {

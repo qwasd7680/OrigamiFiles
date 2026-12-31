@@ -2,12 +2,12 @@ package com.origami.files.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cancel
@@ -33,7 +33,9 @@ import com.origami.files.ui.components.EmptyStateView
 import com.origami.files.ui.components.FileTypeBadge
 import com.origami.files.ui.components.LazyGroupedRowContainer
 import com.origami.files.ui.components.OrigamiBottomSheet
+import com.origami.files.ui.components.SheetLazyColumn
 import com.origami.files.ui.components.WavyMeter
+import com.origami.files.ui.components.sheetVerticalScroll
 import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppText
@@ -50,16 +52,12 @@ fun TransferSheet(
 ) {
     OrigamiBottomSheet(onDismissRequest = onDismiss) {
         val scheme = AppTheme.colorScheme
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = AppSpace.space28),
-        ) {
-            Row(
+        Column(modifier = Modifier.fillMaxWidth()) {
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = AppSpace.space20, vertical = AppSpace.space8),
-                verticalAlignment = Alignment.CenterVertically,
+                itemVerticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
@@ -80,9 +78,10 @@ fun TransferSheet(
                     icon = Icons.Rounded.SwapVert,
                     title = stringResource(R.string.transfer_empty_title),
                     description = stringResource(R.string.transfer_empty_desc),
+                    modifier = Modifier.sheetVerticalScroll(),
                 )
             } else {
-                LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                SheetLazyColumn(modifier = Modifier.fillMaxWidth()) {
                     itemsIndexed(tasks, key = { _, t -> t.id }) { i, task ->
                         LazyGroupedRowContainer(
                             index = i,

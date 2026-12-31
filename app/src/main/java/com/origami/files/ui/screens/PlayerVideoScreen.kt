@@ -105,9 +105,10 @@ import com.origami.files.ui.components.DashboardCard
 import com.origami.files.ui.components.EmptyStateView
 import com.origami.files.ui.components.FileThumbnail
 import com.origami.files.ui.components.GlassCircleButton
-import com.origami.files.ui.components.OrigamiSearchField
 import com.origami.files.ui.components.PillChip
 import com.origami.files.ui.components.PlayerLibraryScreenShell
+import com.origami.files.ui.components.Segment
+import com.origami.files.ui.components.SegmentedPicker
 import com.origami.files.ui.components.TagBadge
 import com.origami.files.ui.theme.AppEasing
 import com.origami.files.ui.theme.AppShapes
@@ -300,7 +301,18 @@ fun PlayerVideoScreen(
         top = AppSpace.space8,
         bottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance,
     )
-    val posterColumns = if (spacing.viewMode.isDesktop) 5 else 3
+    val posterColumns = spacing.posterColumns
+
+    val posterRows = remember(libraryGroups, posterColumns) { libraryGroups.chunked(posterColumns) }
+    val hasMixedSources = remember(libraryGroups) {
+        libraryGroups.map {
+            if (it.coverItem.isRemoteSmb) {
+                "r:${it.coverItem.remoteProtocol?.name}:${it.coverItem.smbConnectionId}"
+            } else {
+                "local"
+            }
+        }.toSet().size > 1
+    }
 
     SharedTransitionLayout(
         modifier = modifier
@@ -366,13 +378,12 @@ fun PlayerVideoScreen(
                 null -> PlayerLibraryScreenShell(
                     title = stringResource(R.string.nav_videos),
                     subtitle = when (viewMode) {
-                        VideoViewMode.LIBRARY -> stringResource(R.string.video_library_items_count, libraryGroups.size)
-                        VideoViewMode.FOLDERS -> stringResource(R.string.player_video_folders_count, folderBuckets.size)
-                        VideoViewMode.ALL -> stringResource(R.string.player_videos_count, videos.size)
+                        VideoViewMode.LIBRARY -> countLabel(R.plurals.video_library_items_count, libraryGroups.size)
+                        VideoViewMode.FOLDERS -> countLabel(R.plurals.player_video_folders_count, folderBuckets.size)
+                        VideoViewMode.ALL -> countLabel(R.plurals.player_videos_count, videos.size)
                     },
-                    searchQuery = "",
-                    onSearchQueryChange = onSearchQueryChange,
-                    searchPlaceholder = stringResource(R.string.player_search_videos),
+                    listState = listState,
+                    contentPadding = detailPadding,
                     headerActions = {
                         var showMoreMenu by remember { mutableStateOf(false) }
                         GlassCircleButton(
@@ -467,7 +478,7 @@ fun PlayerVideoScreen(
                             enter = expandVertically() + fadeIn(),
                             exit = shrinkVertically() + fadeOut(),
                         ) {
-                            OrigamiSearchField(
+                            PlayerSearchField(
                                 query = browse.searchQuery,
                                 onQueryChange = onSearchQueryChange,
                                 placeholder = stringResource(R.string.player_search_videos),
@@ -509,7 +520,6 @@ fun PlayerVideoScreen(
                                     text = stringResource(R.string.video_scrape_setup_banner),
                                     style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
                                     color = scheme.onSurface,
-                                    maxLines = 2,
                                     modifier = Modifier.weight(1f),
                                 )
                                 Text(
@@ -521,33 +531,19 @@ fun PlayerVideoScreen(
                         }
                     },
                     filterRow = {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(AppShapes.Full)
-                                .background(currentSurfaceColor(SurfaceLevel.CARD))
-                                .padding(AppSpace.space4),
-                            horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
-                        ) {
-                            val tabs = listOf(
-                                Triple(VideoViewMode.LIBRARY, R.string.video_view_posters, Icons.Rounded.GridView),
-                                Triple(VideoViewMode.FOLDERS, R.string.player_view_albums, Icons.Rounded.Folder),
-                                Triple(VideoViewMode.ALL, R.string.player_source_all, Icons.Rounded.Movie),
-                            )
-                            tabs.forEach { (mode, labelRes, icon) ->
-                                MusicViewModeChip(
-                                    label = stringResource(labelRes),
-                                    icon = icon,
-                                    selected = viewMode == mode,
-                                    onClick = {
-                                        viewMode = mode
-                                        selectedGroupKey = null
-                                        selectedFolderKey = null
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
+                        SegmentedPicker(
+                            options = listOf(
+                                Segment(VideoViewMode.LIBRARY, stringResource(R.string.video_view_posters), Icons.Rounded.GridView),
+                                Segment(VideoViewMode.FOLDERS, stringResource(R.string.player_view_albums), Icons.Rounded.Folder),
+                                Segment(VideoViewMode.ALL, stringResource(R.string.player_source_all), Icons.Rounded.Movie),
+                            ),
+                            selected = viewMode,
+                            onSelect = { mode ->
+                                viewMode = mode
+                                selectedGroupKey = null
+                                selectedFolderKey = null
+                            },
+                        )
                         MediaSourceChipRow(
                             selectedKey = browse.selectedSourceKey,
                             showLocalChip = hasLocalVideoFolder,
@@ -562,106 +558,89 @@ fun PlayerVideoScreen(
                         )
                     },
                 ) {
-                    val posterRows = remember(libraryGroups, posterColumns) { libraryGroups.chunked(posterColumns) }
-                    val hasMixedSources = remember(libraryGroups) {
-                        libraryGroups.map {
-                            if (it.coverItem.isRemoteSmb) {
-                                "r:${it.coverItem.remoteProtocol?.name}:${it.coverItem.smbConnectionId}"
-                            } else {
-                                "local"
-                            }
-                        }.toSet().size > 1
+                    val isEmpty = if (viewMode == VideoViewMode.LIBRARY) {
+                        libraryGroups.isEmpty()
+                    } else {
+                        videos.isEmpty()
                     }
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        contentPadding = detailPadding,
-                        verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
-                    ) {
-                        val isEmpty = if (viewMode == VideoViewMode.LIBRARY) {
-                            libraryGroups.isEmpty()
-                        } else {
-                            videos.isEmpty()
+                    if (isEmpty && !scanProgress.isScanning) {
+                        item(key = "vid_empty") {
+                            EmptyStateView(
+                                icon = Icons.Rounded.Movie,
+                                title = stringResource(R.string.player_empty_videos_title),
+                                description = stringResource(R.string.player_empty_videos_whitelist_desc),
+                                actionLabel = stringResource(R.string.player_add_folder),
+                                onAction = onOpenFolderPicker,
+                            )
                         }
-                        if (isEmpty && !scanProgress.isScanning) {
-                            item(key = "vid_empty") {
-                                EmptyStateView(
-                                    icon = Icons.Rounded.Movie,
-                                    title = stringResource(R.string.player_empty_videos_title),
-                                    description = stringResource(R.string.player_empty_videos_whitelist_desc),
-                                    actionLabel = stringResource(R.string.player_add_folder),
-                                    onAction = onOpenFolderPicker,
-                                )
-                            }
-                        } else if (viewMode == VideoViewMode.LIBRARY) {
-                            items(posterRows, key = { "prow_${it.first().key}" }) { rowGroups ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
-                                ) {
-                                    rowGroups.forEach { group ->
-                                        key(group.key) {
-                                            VideoPosterWallCard(
-                                                group = group,
-                                                metadata = metadataState.metadataByKey[group.key],
-                                                showSourceBadge = hasMixedSources,
-                                                sharedTransitionScope = this@SharedTransitionLayout,
-                                                animatedVisibilityScope = scope,
-                                                onClick = { selectedGroupKey = group.key },
-                                                onLongClick = { onOpenManualMatch(group) },
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                        }
+                    } else if (viewMode == VideoViewMode.LIBRARY) {
+                        items(posterRows, key = { "prow_${it.first().key}" }) { rowGroups ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                            ) {
+                                rowGroups.forEach { group ->
+                                    key(group.key) {
+                                        VideoPosterWallCard(
+                                            group = group,
+                                            metadata = metadataState.metadataByKey[group.key],
+                                            showSourceBadge = hasMixedSources,
+                                            sharedTransitionScope = this@SharedTransitionLayout,
+                                            animatedVisibilityScope = scope,
+                                            onClick = { selectedGroupKey = group.key },
+                                            onLongClick = { onOpenManualMatch(group) },
+                                            modifier = Modifier.weight(1f),
+                                        )
                                     }
-                                    repeat(posterColumns - rowGroups.size) { Spacer(Modifier.weight(1f)) }
                                 }
+                                repeat(posterColumns - rowGroups.size) { Spacer(Modifier.weight(1f)) }
                             }
-                        } else if (viewMode == VideoViewMode.FOLDERS) {
-                            items(folderBuckets, key = { "vfolder_${it.key}" }) { bucket ->
-                                val seriesMeta = catalog.byPath[bucket.coverItem.path]
-                                    ?.takeIf { it.isSeries }
-                                    ?.let { metadataState.metadataByKey[it.key] }
-                                val displayTitle = seriesMeta?.title?.takeIf { it.isNotBlank() } ?: bucket.name
-                                val meta = buildList {
-                                    seriesMeta?.year?.let { add(it.toString()) }
-                                    add(stringResource(R.string.player_videos_count, bucket.videos.size))
-                                    if (bucket.totalBytes > 0L) add(FileFormatters.formatBytes(bucket.totalBytes))
-                                    bucket.parentPathHint
-                                        .takeIf { it.isNotBlank() && it != bucket.coverItem.remoteProtocol?.label }
-                                        ?.let(::add)
-                                }.joinToString(" · ")
-                                with(this@SharedTransitionLayout) {
-                                    VideoHorizontalCard(
-                                        title = displayTitle,
-                                        metaLine = meta,
-                                        artworkRef = seriesMeta?.backdropRef ?: seriesMeta?.posterRef,
-                                        fallbackItem = bucket.coverItem,
-                                        thumbWidth = 120.dp,
-                                        topLeftBadge = bucket.coverItem.remoteProtocol?.label,
-                                        bottomRightText = bucket.videos.size.toString(),
-                                        onClick = { selectedFolderKey = bucket.key },
-                                        onPlay = { onPlayVideo(bucket.videos.first()) },
-                                        thumbModifier = Modifier.sharedElement(
-                                            sharedContentState = rememberSharedContentState("vcover_${bucket.key}"),
-                                            animatedVisibilityScope = scope,
-                                            boundsTransform = { _, _ -> spring(0.84f, 360f) },
-                                        ),
-                                        titleModifier = Modifier.sharedBounds(
-                                            sharedContentState = rememberSharedContentState("vtitle_${bucket.key}"),
-                                            animatedVisibilityScope = scope,
-                                            boundsTransform = { _, _ -> spring(0.86f, 360f) },
-                                        ),
-                                    )
-                                }
-                            }
-                        } else {
-                            items(videos, key = { "v_${it.path}" }) { video ->
-                                VideoListRow(
-                                    video = video,
-                                    metadata = catalog.byPath[video.path]?.let { metadataState.metadataByKey[it.key] },
-                                    onClick = { onPlayVideo(video) },
+                        }
+                    } else if (viewMode == VideoViewMode.FOLDERS) {
+                        items(folderBuckets, key = { "vfolder_${it.key}" }) { bucket ->
+                            val seriesMeta = catalog.byPath[bucket.coverItem.path]
+                                ?.takeIf { it.isSeries }
+                                ?.let { metadataState.metadataByKey[it.key] }
+                            val displayTitle = seriesMeta?.title?.takeIf { it.isNotBlank() } ?: bucket.name
+                            val meta = buildList {
+                                seriesMeta?.year?.let { add(it.toString()) }
+                                add(countLabel(R.plurals.player_videos_count, bucket.videos.size))
+                                if (bucket.totalBytes > 0L) add(FileFormatters.formatBytes(bucket.totalBytes))
+                                bucket.parentPathHint
+                                    .takeIf { it.isNotBlank() && it != bucket.coverItem.remoteProtocol?.label }
+                                    ?.let(::add)
+                            }.joinToString(" · ")
+                            with(this@SharedTransitionLayout) {
+                                VideoHorizontalCard(
+                                    title = displayTitle,
+                                    metaLine = meta,
+                                    artworkRef = seriesMeta?.backdropRef ?: seriesMeta?.posterRef,
+                                    fallbackItem = bucket.coverItem,
+                                    thumbWidth = 120.dp,
+                                    topLeftBadge = bucket.coverItem.remoteProtocol?.label,
+                                    bottomRightText = bucket.videos.size.toString(),
+                                    onClick = { selectedFolderKey = bucket.key },
+                                    onPlay = { onPlayVideo(bucket.videos.first()) },
+                                    thumbModifier = Modifier.sharedElement(
+                                        sharedContentState = rememberSharedContentState("vcover_${bucket.key}"),
+                                        animatedVisibilityScope = scope,
+                                        boundsTransform = { _, _ -> spring(0.84f, 360f) },
+                                    ),
+                                    titleModifier = Modifier.sharedBounds(
+                                        sharedContentState = rememberSharedContentState("vtitle_${bucket.key}"),
+                                        animatedVisibilityScope = scope,
+                                        boundsTransform = { _, _ -> spring(0.86f, 360f) },
+                                    ),
                                 )
                             }
+                        }
+                    } else {
+                        items(videos, key = { "v_${it.path}" }) { video ->
+                            VideoListRow(
+                                video = video,
+                                metadata = catalog.byPath[video.path]?.let { metadataState.metadataByKey[it.key] },
+                                onClick = { onPlayVideo(video) },
+                            )
                         }
                     }
                 }
@@ -898,7 +877,7 @@ private fun VideoPosterWallCard(
                 }
                 if (group.isSeries && group.videos.size > 1) {
                     TagBadge(
-                        text = stringResource(R.string.video_episodes_badge, group.videos.size),
+                        text = countLabel(R.plurals.video_episodes_badge, group.videos.size),
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(AppSpace.space5),
@@ -1030,7 +1009,7 @@ private fun VideoMediaDetailView(
                                             Brush.verticalGradient(
                                                 listOf(
                                                     heroTintPrimary.copy(alpha = if (isDark) 0.25f else 0.16f),
-                                                    cardSurface.copy(alpha = 0.79f),
+                                                    cardSurface.copy(alpha = if (isDark) 0.78f else 0.80f),
                                                     cardSurface,
                                                 ),
                                             ),
@@ -1044,8 +1023,8 @@ private fun VideoMediaDetailView(
                                         .background(
                                             Brush.linearGradient(
                                                 listOf(
-                                                    heroTintPrimary.copy(alpha = 0.42f),
-                                                    heroTintSecondary.copy(alpha = 0.23f),
+                                                    heroTintPrimary.copy(alpha = if (isDark) 0.40f else 0.44f),
+                                                    heroTintSecondary.copy(alpha = if (isDark) 0.22f else 0.24f),
                                                     cardSurface,
                                                 ),
                                             ),
@@ -1127,7 +1106,7 @@ private fun VideoMediaDetailView(
                                                 add(stringResource(R.string.video_runtime_min, it))
                                             }
                                             if (group.isSeries) {
-                                                add(stringResource(R.string.video_episodes_badge, group.videos.size))
+                                                add(countLabel(R.plurals.video_episodes_badge, group.videos.size))
                                             }
                                             if (group.totalBytes > 0L) add(FileFormatters.formatBytes(group.totalBytes))
                                             group.coverItem.remoteProtocol?.let { add(it.label) }
@@ -1252,6 +1231,8 @@ private fun VideoMediaDetailView(
                                     ) { _, actor ->
                                         TagBadge(
                                             text = actor,
+                                            textStyle = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                                            padding = PaddingValues(horizontal = AppSpace.space10, vertical = AppSpace.space5),
                                             modifier = Modifier.border(
                                                 width = AppSizes.hairline,
                                                 color = scheme.outlineVariant.copy(alpha = 0.6f),
@@ -1448,7 +1429,7 @@ private fun VideoFolderDetailView(
                                         ),
                                     )
                                     val folderMeta = buildList {
-                                        add(stringResource(R.string.player_videos_count, folderBucket.videos.size))
+                                        add(countLabel(R.plurals.player_videos_count, folderBucket.videos.size))
                                         if (folderBucket.totalBytes > 0L) {
                                             add(FileFormatters.formatBytes(folderBucket.totalBytes))
                                         }

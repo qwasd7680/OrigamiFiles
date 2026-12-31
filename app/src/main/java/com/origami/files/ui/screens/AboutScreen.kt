@@ -51,6 +51,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,7 +67,6 @@ import com.origami.files.ui.components.ListRowDivider
 import com.origami.files.ui.components.ListSectionHeader
 import com.origami.files.ui.components.PrismListRow
 import com.origami.files.ui.components.SubPageTopBar
-import com.origami.files.ui.components.TagBadge
 import com.origami.files.ui.theme.AppAccents
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppText
@@ -209,21 +209,9 @@ fun AboutScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                TagBadge(
-                                    text = "v${BuildConfig.VERSION_NAME}",
-                                    containerColor = scheme.primaryContainer,
-                                    contentColor = scheme.onPrimaryContainer,
-                                )
-                                TagBadge(
-                                    text = "Build ${BuildConfig.VERSION_CODE}",
-                                    containerColor = currentSurfaceColor(SurfaceLevel.INSET),
-                                    contentColor = scheme.onSurfaceVariant,
-                                )
-                                TagBadge(
-                                    text = "Android ${Build.VERSION.RELEASE}",
-                                    containerColor = currentSurfaceColor(SurfaceLevel.INSET),
-                                    contentColor = scheme.onSurfaceVariant,
-                                )
+                                MetaPill(text = "v${BuildConfig.VERSION_NAME}", emphasized = true)
+                                MetaPill(text = "Build ${BuildConfig.VERSION_CODE}")
+                                MetaPill(text = "Android ${Build.VERSION.RELEASE}")
                             }
                             UpdateActionPanel(
                                 updateState = updateState,
@@ -251,7 +239,7 @@ fun AboutScreen(
                         title = stringResource(R.string.about_github_repo),
                         subtitle = "${AppUpdateRepository.REPO_OWNER}/${AppUpdateRepository.REPO_NAME}",
                         leadingIcon = Icons.Rounded.Code,
-                        leadingPlateColor = AppAccents.gray,
+                        leadingPlateColor = Color(0xFF1C1C1E),
                         trailing = {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
@@ -372,5 +360,33 @@ fun AboutScreen(
                 Spacer(Modifier.height(16.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun MetaPill(
+    text: String,
+    emphasized: Boolean = false,
+) {
+    val scheme = AppTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .background(
+                color = if (emphasized) scheme.primaryContainer else currentSurfaceColor(SurfaceLevel.INSET),
+                shape = AppShapes.Full,
+            )
+            .border(
+                width = 0.75.dp,
+                color = if (emphasized) scheme.primary.copy(alpha = 0.2f) else scheme.outlineVariant.copy(alpha = 0.25f),
+                shape = AppShapes.Full,
+            )
+            .padding(horizontal = 11.dp, vertical = 4.dp),
+    ) {
+        Text(
+            text = text,
+            style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+            color = if (emphasized) scheme.onPrimaryContainer else scheme.onSurfaceVariant,
+            maxLines = 1,
+        )
     }
 }

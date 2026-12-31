@@ -6,8 +6,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,6 +15,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +28,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AdminPanelSettings
@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.origami.files.R
 import com.origami.files.data.CategorySummary
@@ -195,7 +196,7 @@ fun HomeScreen(
                     stringResource(R.string.home_subtitle_devices_and_remotes, volumes.size, smbConnections.size)
                 }
                 volumes.size > 1 -> stringResource(R.string.home_subtitle_devices, volumes.size)
-                smbConnections.isNotEmpty() -> stringResource(R.string.home_subtitle_remotes, smbConnections.size)
+                smbConnections.isNotEmpty() -> countLabel(R.plurals.home_subtitle_remotes, smbConnections.size)
                 else -> null
             }
             Row(
@@ -206,13 +207,13 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).padding(end = AppSpace.space8)) {
                     Text(
                         text = "Origami Files",
                         style = AppText.LARGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = if (spacing.fontScale > 1.4f) 2 else 1,
+                        autoSize = TextAutoSize.StepBased(AppText.HEADLINE.size, AppText.LARGE_TITLE.size),
                     )
                     AnimatedVisibility(
                         visible = headerSubtitle != null,
@@ -391,45 +392,14 @@ fun HomeScreen(
                                     onShowAll = onShowAllRecent,
                                 )
                             }
-                            androidx.compose.animation.AnimatedVisibility(
+                            EditModeCardOverlay(
                                 visible = editMode,
-                                enter = scaleIn(AppSprings.dialog()) + fadeIn(tween(AppDurations.SHORT_MS)),
-                                exit = scaleOut(tween(AppDurations.OVERLAY_EXIT_MS)) +
-                                    fadeOut(tween(AppDurations.FAST_FADE_MS)),
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(AppSpace.space10),
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
-                                ) {
-                                    EditModeCardOverlay(
-                                        onMoveUp = { onMoveCard(cardId, -1) },
-                                        onMoveDown = { onMoveCard(cardId, 1) },
-                                        onRemove = null,
-                                    )
-                                    IconButton(
-                                        onClick = { onToggleCardVisibility(cardId) },
-                                        modifier = Modifier
-                                            .size(AppSpace.space34)
-                                            .background(currentSurfaceColor(SurfaceLevel.BLOCK), AppShapes.Full),
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isHidden) {
-                                                Icons.Rounded.VisibilityOff
-                                            } else {
-                                                Icons.Rounded.Visibility
-                                            },
-                                            contentDescription = stringResource(
-                                                if (isHidden) R.string.common_show else R.string.common_hide,
-                                            ),
-                                            tint = if (isHidden) scheme.onSurfaceVariant else scheme.primary,
-                                            modifier = Modifier.size(AppSpace.space16),
-                                        )
-                                    }
-                                }
-                            }
+                                hidden = isHidden,
+                                cardTitle = stringResource(cardId.titleRes),
+                                onMoveUp = if (cardId == visibleCards.first()) null else ({ onMoveCard(cardId, -1) }),
+                                onMoveDown = if (cardId == visibleCards.last()) null else ({ onMoveCard(cardId, 1) }),
+                                onToggleVisibility = { onToggleCardVisibility(cardId) },
+                            )
                         }
                     }
                     if (spacing.viewMode.isDesktop && rowIds.size == 1 && !rowIds.first().fillsRow) {
@@ -508,6 +478,7 @@ private fun StorageHeroCard(
                 verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
             ) {
                 DashboardCardHeader(
+                    editing = editMode,
                     title = volume?.label ?: stringResource(R.string.common_internal_storage),
                     icon = Icons.Rounded.Storage,
                     leading = {
@@ -562,10 +533,10 @@ private fun StorageHeroCard(
                 }
                 ProportionBar(segments = barEntries.map { it.second })
                 if (barEntries.isNotEmpty()) {
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
                     ) {
                         barEntries.forEach { (cat, seg) ->
                             Row(
@@ -605,6 +576,7 @@ private fun StorageInsightsCard(
     DashboardCard(editMode = editMode, isDimmed = isDimmed, wigglePhase = wigglePhase) {
         Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space12)) {
             DashboardCardHeader(
+                editing = editMode,
                 title = stringResource(R.string.card_insights),
                 icon = Icons.Rounded.Insights,
                 trailing = {
@@ -629,9 +601,11 @@ private fun StorageInsightsCard(
                     }
                 },
             )
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(AppTheme.spacing.space8),
+                maxItemsInEachRow = if (AppTheme.spacing.compactLabels) 1 else 2,
+                horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
             ) {
                 InsightSubBlock(
                     title = stringResource(R.string.home_insight_large_title),
@@ -700,8 +674,7 @@ private fun InsightSubBlock(
                 text = title,
                 style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                 color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                maxLines = 2,
                 modifier = Modifier.weight(1f),
             )
             Icon(
@@ -721,7 +694,7 @@ private fun InsightSubBlock(
             text = footer,
             style = DashboardText.label(AppTheme.fontFamily),
             color = scheme.onSurfaceVariant,
-            maxLines = 1,
+            maxLines = 2,
         )
     }
 }
@@ -743,10 +716,12 @@ private fun CategoriesGridCard(
     DashboardCard(editMode = editMode, isDimmed = isDimmed, wigglePhase = wigglePhase) {
         Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space14)) {
             DashboardCardHeader(
+                editing = editMode,
                 title = stringResource(R.string.nav_categories),
                 icon = Icons.Rounded.Category,
             )
-            list.chunked(4).forEach { rowItems ->
+            val columns = if (AppTheme.spacing.compactLabels) 2 else 4
+            list.chunked(columns).forEach { rowItems ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -782,13 +757,15 @@ private fun CategoriesGridCard(
                                 text = summary.category.displayName,
                                 style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                                 color = scheme.onSurface,
-                                maxLines = 1,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
                             )
                             Text(
                                 text = stringResource(R.string.common_items_count, summary.count),
                                 style = DashboardText.label(AppTheme.fontFamily),
                                 color = scheme.onSurfaceVariant,
-                                maxLines = 1,
+                                textAlign = TextAlign.Center,
+                                maxLines = 2,
                             )
                         }
                     }
@@ -813,6 +790,7 @@ private fun QuickTogglesCard(
     DashboardCard(editMode = editMode, isDimmed = isDimmed, wigglePhase = wigglePhase) {
         Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space12)) {
             DashboardCardHeader(
+                editing = editMode,
                 title = stringResource(R.string.card_quick_toggles),
                 icon = Icons.Rounded.ToggleOn,
             )
@@ -861,6 +839,7 @@ private fun StorageVolumesCard(
     DashboardCard(editMode = editMode, isDimmed = isDimmed, wigglePhase = wigglePhase) {
         Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space14)) {
             DashboardCardHeader(
+                editing = editMode,
                 title = stringResource(R.string.card_volumes),
                 icon = Icons.Rounded.Storage,
                 showChevron = true,
@@ -952,6 +931,7 @@ private fun NetworkSmbCard(
     DashboardCard(editMode = editMode, isDimmed = isDimmed, wigglePhase = wigglePhase) {
         Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space10)) {
             DashboardCardHeader(
+                editing = editMode,
                 title = stringResource(R.string.home_remote_servers),
                 icon = Icons.Rounded.Dns,
                 leading = { if (connections.isNotEmpty()) CountPill(connections.size) },
@@ -1072,6 +1052,7 @@ private fun TransfersSummaryCard(
     DashboardCard(editMode = editMode, isDimmed = isDimmed, wigglePhase = wigglePhase, onClick = onClick) {
         Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space10)) {
             DashboardCardHeader(
+                editing = editMode,
                 title = stringResource(R.string.card_transfers),
                 icon = Icons.Rounded.SwapVert,
                 leading = { CountPill(tasks.count { it.active }.takeIf { it > 0 } ?: tasks.size) },
@@ -1169,6 +1150,7 @@ private fun RecentFilesCard(
     DashboardCard(editMode = editMode, isDimmed = isDimmed, wigglePhase = wigglePhase, onClick = onShowAll) {
         Column(verticalArrangement = Arrangement.spacedBy(AppSpace.space10)) {
             DashboardCardHeader(
+                editing = editMode,
                 title = stringResource(R.string.card_recent),
                 icon = Icons.Rounded.History,
                 leading = { CountPill(files.size) },

@@ -70,9 +70,9 @@ import com.origami.files.data.readForcedTextPreview
 import com.origami.files.data.readTextPreview
 import com.origami.files.data.saveLocalText
 import com.origami.files.i18n.AppStrings
+import com.origami.files.ui.components.FilePreviewTopBar
 import com.origami.files.ui.components.FloatingZoomPill
 import com.origami.files.ui.components.GlassCircleButton
-import com.origami.files.ui.components.SubPageTopBar
 import com.origami.files.ui.components.WebViewHtmlViewer
 import com.origami.files.ui.theme.AppAccents
 import com.origami.files.ui.theme.AppShapes
@@ -82,15 +82,15 @@ import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.CompactText
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileInputStream
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun CodeTextPreviewScreen(
@@ -204,7 +204,7 @@ fun CodeTextPreviewScreen(
             .background(currentSurfaceColor(SurfaceLevel.PAGE))
             .navigationBarsPadding(),
     ) {
-        SubPageTopBar(
+        FilePreviewTopBar(
             title = item.name,
             onBack = onClose,
             subtitle = if (isMarkdown && renderMarkdown && !editing) {
@@ -212,7 +212,11 @@ fun CodeTextPreviewScreen(
             } else {
                 stringResource(R.string.text_lines_fmt, lines.size, item.extension.uppercase().ifBlank { "TXT" })
             },
-            sideMargin = AppSpace.space16,
+            actionCount = when {
+                editing -> 1
+                isMarkdown && !renderMarkdown -> 4
+                else -> 3
+            },
             actions = {
                 if (isMarkdown && !editing) {
                     GlassCircleButton(

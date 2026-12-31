@@ -576,6 +576,7 @@ fun MediaPreviewScreen(
                                                 scale = coverScale,
                                                 colors = colors,
                                                 badgeSize = (coverSize * 0.40f).coerceIn(48.dp, 84.dp),
+                                                compact = true,
                                             ) { showLyricsFull = !showLyricsFull }
                                         }
                                         seekAndDock(true)

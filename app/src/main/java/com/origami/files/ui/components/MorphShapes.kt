@@ -236,14 +236,14 @@ fun MorphToggleTile(
                 text = title,
                 style = AppText.CALLOUT.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                 color = scheme.onSurface,
-                maxLines = 1,
+                maxLines = if (AppTheme.spacing.compactLabels) 3 else 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = subtitle,
                 style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                 color = scheme.onSurfaceVariant,
-                maxLines = subtitleMaxLines,
+                maxLines = if (AppTheme.spacing.compactLabels) maxOf(subtitleMaxLines, 4) else subtitleMaxLines,
                 overflow = TextOverflow.Ellipsis,
             )
         }

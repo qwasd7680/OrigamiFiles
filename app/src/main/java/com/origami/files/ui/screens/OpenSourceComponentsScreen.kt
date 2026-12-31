@@ -279,6 +279,7 @@ internal fun OpenSourceComponentsScreen(
             SubPageTopBar(
                 title = stringResource(R.string.about_oss_title),
                 onBack = onBack,
+                backDescription = stringResource(R.string.about_oss_back_cd),
                 subtitle = stringResource(R.string.about_oss_header_sub, CoreOss.size),
                 sideMargin = margin,
             )
@@ -295,6 +296,7 @@ internal fun OpenSourceComponentsScreen(
                     PillChip(
                         label = stringResource(cat.labelRes),
                         selected = cat == selected,
+                        prominent = true,
                         onClick = { selected = cat },
                     )
                 }
@@ -304,12 +306,14 @@ internal fun OpenSourceComponentsScreen(
             Spacer(Modifier.height(4.dp))
             GroupedListSection {
                 filtered.forEachIndexed { idx, comp ->
-                    if (idx > 0) ListRowDivider()
+                    if (idx > 0) ListRowDivider(hasLeadingIcon = true)
                     val ver = comp.versionRes?.let { stringResource(it) } ?: comp.version
                     val lic = comp.licenseRes?.let { stringResource(it) } ?: comp.license
                     PrismListRow(
-                        title = "${comp.name}  ·  $ver",
-                        subtitle = "$lic — ${stringResource(comp.descRes)}",
+                        title = comp.name,
+                        titleMaxLines = 2,
+                        subtitle = "$ver · $lic\n${stringResource(comp.descRes)}",
+                        subtitleMaxLines = Int.MAX_VALUE,
                         leadingIcon = when (comp.category) {
                             OssCat.UI -> Icons.Rounded.Palette
                             OssCat.MEDIA -> Icons.Rounded.AutoAwesome

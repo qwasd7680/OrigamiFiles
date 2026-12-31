@@ -37,6 +37,7 @@ import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
+import com.origami.files.ui.theme.ColorStyle
 import com.origami.files.ui.theme.FileTypeStyle
 import com.origami.files.ui.theme.ListIconStyle
 import com.origami.files.ui.theme.SurfaceLevel
@@ -196,12 +197,16 @@ fun PrismListRow(
     leadingPlateColor: Color? = null,
     showChevron: Boolean = false,
     titleColor: Color = AppTheme.colorScheme.onSurface,
+    titleMaxLines: Int = 1,
+    subtitleMaxLines: Int = 2,
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val spacing = AppTheme.spacing
     val scheme = AppTheme.colorScheme
     val iconStyle = AppTheme.settings.listIconStyle
+    val allowWrap = leadingIcon != null && spacing.compactLabels
+    val valueBelow = allowWrap && !value.isNullOrBlank()
     val verticalPad = if (subtitle == null) {
         spacing.listRowSingleVerticalPadding
     } else {
@@ -216,7 +221,11 @@ fun PrismListRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (leadingIcon != null) {
-            val plateColor = leadingPlateColor
+            val plateColor = if (leadingPlateColor != null && AppTheme.colors.colorStyle == ColorStyle.MONOCHROME) {
+                scheme.onSurfaceVariant
+            } else {
+                leadingPlateColor
+            }
             val usePlate = plateColor != null && iconStyle != ListIconStyle.LINEAR
             val plateBg = when {
                 plateColor == null || !usePlate -> Color.Transparent
@@ -256,7 +265,7 @@ fun PrismListRow(
                 text = title,
                 style = AppText.BODY.style(fontFamily = AppTheme.fontFamily),
                 color = titleColor,
-                maxLines = 1,
+                maxLines = if (allowWrap) maxOf(3, titleMaxLines) else titleMaxLines,
                 overflow = TextOverflow.Ellipsis,
             )
             if (!subtitle.isNullOrBlank()) {
@@ -264,12 +273,19 @@ fun PrismListRow(
                     text = subtitle,
                     style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurfaceVariant,
-                    maxLines = 2,
+                    maxLines = if (allowWrap) maxOf(4, subtitleMaxLines) else subtitleMaxLines,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            if (valueBelow) {
+                Text(
+                    text = value.orEmpty(),
+                    style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                    color = scheme.onSurfaceVariant,
+                )
+            }
         }
-        if (!value.isNullOrBlank()) {
+        if (!valueBelow && !value.isNullOrBlank()) {
             Spacer(Modifier.width(AppSpace.space8))
             Text(
                 text = value,

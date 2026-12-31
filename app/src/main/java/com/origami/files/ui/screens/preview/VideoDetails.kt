@@ -58,6 +58,7 @@ import com.origami.files.ui.components.FileThumbnail
 import com.origami.files.ui.components.LazyGroupedRowContainer
 import com.origami.files.ui.components.OrigamiBottomSheet
 import com.origami.files.ui.components.PillChip
+import com.origami.files.ui.components.SheetLazyColumn
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppSpace
@@ -393,11 +394,16 @@ internal fun VideoOptions(
     }
 
     OrigamiBottomSheet(onDismissRequest = dismiss) {
-        LazyColumn(
+        SheetLazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = AppSizes.videoSheetHeight),
-            contentPadding = PaddingValues(horizontal = AppSpace.space16, vertical = AppSpace.space12),
+            contentPadding = PaddingValues(
+                start = AppSpace.space16,
+                end = AppSpace.space16,
+                top = AppSpace.space12,
+                bottom = AppSpace.space24,
+            ),
         ) {
             item(key = "title") {
                 Text(

@@ -1,11 +1,5 @@
 package com.origami.files.ui.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -34,12 +28,14 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Done
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Movie
@@ -94,13 +90,13 @@ import com.origami.files.ui.components.PillChip
 import com.origami.files.ui.components.StatusPill
 import com.origami.files.ui.components.TagBadge
 import com.origami.files.ui.theme.AppAccents
-import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppSprings
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
+import com.origami.files.ui.theme.ColorStyle
 import com.origami.files.ui.theme.PlayerHomeCardId
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
@@ -363,21 +359,21 @@ fun PlayerHomeScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).padding(end = AppSpace.space8)) {
                     Text(
                         text = stringResource(R.string.player_app_name),
                         style = AppText.LARGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        maxLines = if (spacing.fontScale > 1.4f) 2 else 1,
+                        autoSize = TextAutoSize.StepBased(AppText.HEADLINE.size, AppText.LARGE_TITLE.size),
                     )
                     val subtitle = when {
                         editMode -> stringResource(R.string.home_edit_subtitle)
                         mediaFolders.isNotEmpty() -> stringResource(
                             R.string.player_home_subtitle_folders,
-                            state.allVideos.size,
-                            state.allMusic.size,
-                            mediaFolders.size,
+                            countLabel(R.plurals.player_videos_count, state.allVideos.size),
+                            countLabel(R.plurals.player_home_songs, state.allMusic.size),
+                            countLabel(R.plurals.player_home_folders, mediaFolders.size),
                         )
                         else -> stringResource(R.string.player_whitelist_subtitle_empty)
                     }
@@ -385,18 +381,18 @@ fun PlayerHomeScreen(
                         text = subtitle,
                         style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily).toTabular(),
                         color = if (editMode) scheme.primary else scheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (editMode) {
-                    GlassCircleButton(
-                        icon = Icons.Rounded.Done,
-                        contentDescription = stringResource(R.string.common_done),
-                        onClick = onToggleEditMode,
-                        active = true,
-                    )
-                } else {
+                GlassCircleButton(
+                    icon = if (editMode) Icons.Rounded.Done else Icons.Rounded.Edit,
+                    contentDescription = stringResource(if (editMode) R.string.common_done else R.string.home_edit_cards),
+                    onClick = onToggleEditMode,
+                    active = editMode,
+                )
+                if (!editMode) {
+                    Spacer(Modifier.width(AppSpace.space8))
                     GlassCircleButton(
                         icon = if (state.scanProgress.isScanning) Icons.Rounded.Stop else Icons.Rounded.Refresh,
                         contentDescription = stringResource(
@@ -472,7 +468,6 @@ fun PlayerHomeScreen(
                         editMode = editMode,
                         isDimmed = editMode && isHidden,
                         wigglePhase = idx.toFloat(),
-                        onClick = if (editMode && isHidden) ({ onToggleCardVisibility(cardId) }) else null,
                         onLongClick = enterEdit,
                     ) {
                         when (cardId) {
@@ -480,6 +475,7 @@ fun PlayerHomeScreen(
                                 verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
                             ) {
                                 DashboardCardHeader(
+                                    editing = editMode,
                                     title = stringResource(R.string.player_recent_videos),
                                     modifier = Modifier.padding(horizontal = AppSpace.space18),
                                     icon = Icons.Rounded.Movie,
@@ -535,6 +531,7 @@ fun PlayerHomeScreen(
                                 verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
                             ) {
                                 DashboardCardHeader(
+                                    editing = editMode,
                                     title = stringResource(R.string.player_music_picks),
                                     modifier = Modifier.padding(horizontal = AppSpace.space18),
                                     icon = Icons.Rounded.MusicNote,
@@ -546,7 +543,7 @@ fun PlayerHomeScreen(
                                             ) {
                                                 PillChip(
                                                     label = stringResource(R.string.player_shuffle),
-                                                    selected = true,
+                                                    emphasized = true,
                                                     onClick = onShuffleMusic,
                                                     icon = Icons.Rounded.Shuffle,
                                                 )
@@ -585,6 +582,7 @@ fun PlayerHomeScreen(
                             }
                             PlayerHomeCardId.MEDIA_FOLDERS -> Column {
                                 DashboardCardHeader(
+                                    editing = editMode,
                                     title = stringResource(R.string.player_media_folders),
                                     modifier = Modifier.padding(horizontal = AppSpace.space18),
                                     icon = Icons.Rounded.FolderOpen,
@@ -662,20 +660,14 @@ fun PlayerHomeScreen(
                             }
                         }
                     }
-                    AnimatedVisibility(
+                    EditModeCardOverlay(
                         visible = editMode,
-                        enter = scaleIn(AppSprings.dialog()) + fadeIn(tween(AppDurations.SHORT_MS)),
-                        exit = scaleOut(tween(AppDurations.OVERLAY_EXIT_MS)) + fadeOut(tween(AppDurations.FAST_FADE_MS)),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(AppSpace.space10),
-                    ) {
-                        EditModeCardOverlay(
-                            onMoveUp = { onMoveCard(cardId, -1) },
-                            onMoveDown = { onMoveCard(cardId, 1) },
-                            onRemove = if (isHidden) null else ({ onToggleCardVisibility(cardId) }),
-                        )
-                    }
+                        hidden = isHidden,
+                        cardTitle = stringResource(cardId.titleRes),
+                        onMoveUp = if (cardId == visibleCards.first()) null else ({ onMoveCard(cardId, -1) }),
+                        onMoveDown = if (cardId == visibleCards.last()) null else ({ onMoveCard(cardId, 1) }),
+                        onToggleVisibility = { onToggleCardVisibility(cardId) },
+                    )
                 }
             }
         }
@@ -763,7 +755,7 @@ private fun VideoPosterRailCard(
     val item = group.coverItem
     val title = metadata?.title?.takeIf(String::isNotBlank) ?: group.displayName
     val subDetail = if (group.isSeries && group.videos.size > 1) {
-        stringResource(R.string.video_episodes_badge, group.videos.size)
+        countLabel(R.plurals.video_episodes_badge, group.videos.size)
     } else {
         metadata?.genres?.firstOrNull() ?: buildMediaItemMeta(item)
     }
@@ -813,14 +805,14 @@ private fun MusicAlbumRailCard(
         ?: item.mediaAlbum?.takeIf(String::isNotBlank)
         ?: buildMediaItemMeta(item)
     RailCardFrame(
-        width = 126.dp,
+        width = AppSizes.albumRailCover,
         title = item.displayMediaTitle,
         subtitle = subtitle,
         onClick = onClick,
         onLongClick = onLongClick,
     ) {
         Box {
-            FileThumbnail(item = item, size = 126.dp, shape = AppShapes.Md)
+            FileThumbnail(item = item, size = AppSizes.albumRailCover, shape = AppShapes.Md, artwork = true)
             SourceBadgeOverlay(item = item, show = showSourceBadge)
         }
     }
@@ -863,6 +855,7 @@ private fun MediaFolderRow(
     val scheme = AppTheme.colorScheme
     val tint = when {
         isOffline -> AppTheme.status.warning
+        AppTheme.colors.colorStyle == ColorStyle.MONOCHROME -> scheme.onSurfaceVariant
         folder.isRemote -> AppAccents.blue
         else -> AppAccents.teal
     }
@@ -901,12 +894,12 @@ private fun MediaFolderRow(
             } else {
                 listOfNotNull(
                     if (folder.matchesVideo() && videoCount > 0) {
-                        stringResource(R.string.player_videos_count, videoCount)
+                        countLabel(R.plurals.player_videos_count, videoCount)
                     } else {
                         null
                     },
                     if (folder.matchesMusic() && musicCount > 0) {
-                        stringResource(R.string.player_tracks_count, musicCount)
+                        countLabel(R.plurals.player_tracks_count, musicCount)
                     } else {
                         null
                     },

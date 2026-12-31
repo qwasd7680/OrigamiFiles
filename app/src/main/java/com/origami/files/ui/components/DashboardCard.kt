@@ -23,6 +23,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -40,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -47,6 +49,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import com.origami.files.ui.theme.AppDurations
@@ -126,7 +129,6 @@ fun DashboardCard(
                     scaleX = pressScale
                     scaleY = pressScale
                     rotationZ = (wiggle?.value ?: 0f) * 0.85f
-                    alpha = cardAlpha
                 }
                 .then(
                     if (pureBlackCard) {
@@ -139,6 +141,8 @@ fun DashboardCard(
                         )
                     },
                 )
+                .then(if (editMode) Modifier.clearAndSetSemantics {} else Modifier)
+                .alpha(cardAlpha)
                 .background(cardColor, shape)
                 .then(
                     if (pureBlackCard) {
@@ -180,6 +184,7 @@ fun DashboardCardHeader(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
     showChevron: Boolean = false,
+    editing: Boolean = false,
     leading: @Composable RowScope.() -> Unit = {},
     trailing: @Composable RowScope.() -> Unit = {},
 ) {
@@ -190,46 +195,49 @@ fun DashboardCardHeader(
     } else {
         DashboardText.cardTitle(AppTheme.fontFamily).copy(color = scheme.onSurfaceVariant)
     }
-    Row(
+    FlowRow(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = spacing.cardHeaderHeight),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(spacing.cardHeaderGap),
+            .heightIn(min = spacing.cardHeaderHeight)
+            .then(if (editing) Modifier.padding(end = spacing.minTouchTarget * 3) else Modifier),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(spacing.cardHeaderGlyphSize),
-            )
-        }
         Row(
-            modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(spacing.cardHeaderGap),
         ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(spacing.cardHeaderGlyphSize),
+                )
+            }
             Text(
                 text = title,
                 style = titleStyle,
-                maxLines = 1,
+                maxLines = if (editing) 3 else 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            leading()
+            if (!editing) leading()
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(spacing.space6),
-        ) {
-            trailing()
-            if (showChevron) {
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                    tint = scheme.onSurfaceVariant,
-                    modifier = Modifier.size(AppSpace.space18),
-                )
+        if (!editing) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(spacing.space6),
+            ) {
+                trailing()
+                if (showChevron) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronRight,
+                        contentDescription = null,
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(AppSpace.space18),
+                    )
+                }
             }
         }
     }

@@ -7,6 +7,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import com.materialkolor.PaletteStyle
@@ -82,6 +83,22 @@ internal fun toneColorOf(argb: Int, tone: Double, maxChroma: Double = Double.MAX
         lchToColor(it.copy(l = tone.coerceIn(0.0, 100.0), c = min(it.c, maxChroma)))
     }
 
+private const val MIN_TEXT_CONTRAST = 4.5
+
+/** Adjust only low-contrast text pairs, once when the palette is built. */
+private fun Color.readableOn(background: Color, toward: Color): Color {
+    val bg = background.toArgb()
+    fun readable(color: Color) = AlbumPaletteExtractor.contrastRatio(color.toArgb(), bg) >= MIN_TEXT_CONTRAST
+    if (readable(this)) return this
+    var low = 0f
+    var high = 1f
+    repeat(8) {
+        val mid = (low + high) / 2f
+        if (readable(lerp(this, toward, mid))) high = mid else low = mid
+    }
+    return lerp(this, toward, high)
+}
+
 fun buildAppColorScheme(
     seedColor: Color,
     isDark: Boolean,
@@ -116,26 +133,24 @@ fun buildAppColorScheme(
         )
     }
 
+    val neutralContainer = neutral(base.surfaceContainer, 3.0, darkTone = 15.0)
     val (adjustedPrimary, adjustedOnPrimary) = if (style == ColorStyle.VIVID || style == ColorStyle.TINTED) {
         val targetTone = if (isDark) {
             (seedLch.l + 3.0).coerceIn(50.0, 75.0)
         } else {
             seedLch.l.coerceIn(35.0, 60.0)
         }
-        val primary = if (abs(targetTone - seedLch.l) < 0.5) {
+        val accent = if (abs(targetTone - seedLch.l) < 0.5) {
             seedColor
         } else {
             lchToColor(seedLch.copy(l = targetTone))
         }
-        val argb = primary.toArgb()
-        val dark = lchToColor(seedLch.copy(l = 10.0))
-        val onPrimary = if (
-            AlbumPaletteExtractor.contrastRatio(0xFFFFFFFF.toInt(), argb) >=
-            AlbumPaletteExtractor.contrastRatio(dark.toArgb(), argb)
-        ) {
-            Color.White
+        // Primary is both a fill and the ink of text buttons on neutral surfaces.
+        val primary = accent.readableOn(neutralContainer, if (isDark) Color.White else Color.Black)
+        val onPrimary = if (isDark) {
+            lchToColor(seedLch.copy(l = 10.0)).readableOn(primary, Color.Black)
         } else {
-            dark
+            Color.White
         }
         primary to onPrimary
     } else {
@@ -169,7 +184,7 @@ fun buildAppColorScheme(
         surfaceBright = neutral(base.surfaceBright, paperChroma),
         surfaceContainerLowest = neutral(base.surfaceContainerLowest, 3.0),
         surfaceContainerLow = neutral(base.surfaceContainerLow, 3.0),
-        surfaceContainer = neutral(base.surfaceContainer, 3.0, darkTone = 15.0),
+        surfaceContainer = neutralContainer,
         surfaceContainerHigh = neutral(base.surfaceContainerHigh, 3.0, darkTone = 21.0),
         surfaceContainerHighest = neutral(base.surfaceContainerHighest, 3.0, darkTone = 27.0),
         outlineVariant = neutral(base.outlineVariant, 4.0),

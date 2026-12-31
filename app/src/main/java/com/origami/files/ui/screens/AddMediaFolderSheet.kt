@@ -6,17 +6,15 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
@@ -57,7 +55,9 @@ import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.ui.components.DashboardCard
 import com.origami.files.ui.components.OrigamiBottomSheet
 import com.origami.files.ui.components.PillChip
+import com.origami.files.ui.components.SheetLazyColumn
 import com.origami.files.ui.components.TagBadge
+import com.origami.files.ui.components.sheetVerticalScroll
 import com.origami.files.ui.theme.AppAccents
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSizes
@@ -94,13 +94,15 @@ fun AddMediaFolderSheet(
         mutableStateOf(pickerState.defaultKind)
     }
 
+    val canAdd = !pickerState.isRemote || pickerState.selectedServer != null
     OrigamiBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .weight(1f, fill = false)
+                .sheetVerticalScroll()
                 .padding(horizontal = AppSpace.space16)
-                .padding(bottom = AppSpace.space20),
+                .padding(bottom = if (canAdd) AppSpace.space12 else AppSpace.space20),
             verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
         ) {
             Text(
@@ -276,7 +278,6 @@ fun AddMediaFolderSheet(
                         }
                         PillChip(
                             label = "+ ${stringResource(R.string.player_add_server_short)}",
-                            selected = false,
                             onClick = onAddRemoteServer,
                         )
                     }
@@ -297,7 +298,7 @@ fun AddMediaFolderSheet(
                     }
                 }
             }
-            if (!pickerState.isRemote || pickerState.selectedServer != null) {
+            if (canAdd) {
                 val displayPath = if (pickerState.isRemote) {
                     val srv = pickerState.selectedServer?.displayLabel.orEmpty()
                     if (pickerState.currentRemotePath.isBlank()) {
@@ -385,7 +386,11 @@ fun AddMediaFolderSheet(
                             color = scheme.onSurfaceVariant,
                             modifier = Modifier.align(Alignment.Center),
                         )
-                        else -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        else -> SheetLazyColumn(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(vertical = AppSpace.space8),
+                            background = currentSurfaceColor(SurfaceLevel.CARD),
+                        ) {
                             items(pickerState.folders, key = { "pk_${it.path}" }) { dir ->
                                 SubfolderItemRow(
                                     name = dir.name,
@@ -396,37 +401,45 @@ fun AddMediaFolderSheet(
                         }
                     }
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.player_folder_type),
-                        style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
-                        color = scheme.onSurfaceVariant,
-                    )
-                    MediaFolderKind.entries.forEach { kind ->
-                        PillChip(
-                            label = stringResource(kind.labelRes()),
-                            selected = selectedKind == kind,
-                            onClick = { selectedKind = kind },
-                        )
-                    }
-                }
-                Button(
-                    onClick = { onConfirmAdd(selectedKind) },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = AppShapes.Full,
-                    contentPadding = PaddingValues(vertical = AppSpace.space12),
-                ) {
-                    Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(AppSpace.space6))
-                    Text(
-                        text = stringResource(R.string.player_add_and_scan_folder),
-                        style = AppText.BODY.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+            }
+        }
+        if (canAdd) {
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AppSpace.space16)
+                    .padding(top = AppSpace.space4, bottom = AppSpace.space12),
+                horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.player_folder_type),
+                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                    color = scheme.onSurfaceVariant,
+                )
+                MediaFolderKind.entries.forEach { kind ->
+                    PillChip(
+                        label = stringResource(kind.labelRes()),
+                        selected = selectedKind == kind,
+                        onClick = { selectedKind = kind },
                     )
                 }
+            }
+            Button(
+                onClick = { onConfirmAdd(selectedKind) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = AppSpace.space16, end = AppSpace.space16, bottom = AppSpace.space20),
+                shape = AppShapes.Full,
+                contentPadding = PaddingValues(vertical = AppSpace.space12),
+            ) {
+                Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(AppSpace.space6))
+                Text(
+                    text = stringResource(R.string.player_add_and_scan_folder),
+                    style = AppText.BODY.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                )
             }
         }
     }

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -58,6 +57,7 @@ import com.origami.files.ui.components.ListRowDivider
 import com.origami.files.ui.components.ListSectionHeader
 import com.origami.files.ui.components.OrigamiBottomSheet
 import com.origami.files.ui.components.PrismListRow
+import com.origami.files.ui.components.SheetLazyColumn
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSizes
 import com.origami.files.ui.theme.AppSpace
@@ -88,11 +88,7 @@ internal fun ManagePinnedFoldersSheet(
 
     OrigamiBottomSheet(onDismissRequest = onDismiss) {
         val scheme = AppTheme.colorScheme
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = AppSpace.space24),
-        ) {
+        SheetLazyColumn(modifier = Modifier.fillMaxWidth()) {
             item(key = "pin_header") {
                 Text(
                     text = stringResource(R.string.browser_pin_sheet_title),

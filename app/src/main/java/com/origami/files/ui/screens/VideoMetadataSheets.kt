@@ -16,15 +16,14 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextObfuscationMode
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -90,8 +89,10 @@ import com.origami.files.ui.components.OrigamiBottomSheet
 import com.origami.files.ui.components.OrigamiSearchField
 import com.origami.files.ui.components.PillChip
 import com.origami.files.ui.components.PrismSwitchRow
+import com.origami.files.ui.components.SheetLazyColumn
 import com.origami.files.ui.components.TagBadge
 import com.origami.files.ui.components.rememberSyncedTextFieldState
+import com.origami.files.ui.components.sheetVerticalScroll
 import com.origami.files.ui.theme.AppAccents
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSizes
@@ -170,6 +171,7 @@ private fun ArtworkFallback(
     val scheme = AppTheme.colorScheme
     if (fallbackItem != null) {
         FileThumbnail(
+            artwork = true,
             item = fallbackItem,
             size = null,
             shape = shape,
@@ -257,8 +259,7 @@ internal fun VideoMetadataSearchSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = AppSpace.space18)
-                .padding(bottom = AppSpace.space24),
+                .padding(horizontal = AppSpace.space18),
             verticalArrangement = Arrangement.spacedBy(AppSpace.space12),
         ) {
             Row(
@@ -352,6 +353,7 @@ internal fun VideoMetadataSearchSheet(
                 }
             }
             Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -368,14 +370,17 @@ internal fun VideoMetadataSearchSheet(
                     )
                 }
             }
+            val busy = searchState.isApplying || searchState.isLoading
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(380.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(
+                    min = if (busy || searchState.candidates.isEmpty()) 120.dp else 0.dp,
+                    max = 404.dp,
+                ),
+                contentAlignment = Alignment.Center,
             ) {
                 when {
-                    searchState.isApplying || searchState.isLoading -> Column(
-                        modifier = Modifier.fillMaxSize(),
+                    busy -> Column(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -389,20 +394,17 @@ internal fun VideoMetadataSearchSheet(
                             )
                         }
                     }
-                    searchState.searchedOnce && searchState.candidates.isEmpty() -> Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
+                    searchState.searchedOnce && searchState.candidates.isEmpty() -> {
                         Text(
                             text = stringResource(R.string.video_match_no_results),
                             style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
                             color = scheme.onSurfaceVariant,
                         )
                     }
-                    else -> LazyColumn(
-                        modifier = Modifier.fillMaxSize(),
+                    else -> SheetLazyColumn(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
-                        contentPadding = PaddingValues(vertical = AppSpace.space4),
+                        contentPadding = PaddingValues(top = AppSpace.space4, bottom = AppSpace.space24),
                     ) {
                         items(searchState.candidates, key = { it.uniqueId }) { candidate ->
                             VideoCandidateRow(
@@ -581,7 +583,7 @@ internal fun VideoScrapeSettingsSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .sheetVerticalScroll()
                 .padding(horizontal = AppSpace.space18)
                 .padding(bottom = AppSpace.space28),
             verticalArrangement = Arrangement.spacedBy(AppSpace.space14),

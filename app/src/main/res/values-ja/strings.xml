@@ -465,7 +465,9 @@
     <string name="appearance_icon_sample_name">レポート.pdf</string>
     <string name="appearance_icon_sample_meta">2.4 MB · 今日</string>
     <string name="home_subtitle_devices">%1$d 台のストレージ</string>
-    <string name="home_subtitle_remotes">%1$d 台のリモートサーバー</string>
+    <plurals name="home_subtitle_remotes">
+        <item quantity="other">%1$d 台のリモートサーバー</item>
+    </plurals>
     <string name="home_subtitle_devices_and_remotes">%1$d 台のストレージ · %2$d 台のリモート</string>
     <string name="home_insight_large_title">大きなファイル</string>
     <string name="home_not_scanned">未スキャン</string>
@@ -946,7 +948,13 @@
     <string name="player_manage_short">管理</string>
     <string name="player_folder_added">メディアフォルダを追加しました：%1$s</string>
     <string name="player_home_subtitle">動画 %1$d 件 · 音楽 %2$d 曲</string>
-    <string name="player_home_subtitle_folders">動画 %1$d 件 · 音楽 %2$d 曲 · フォルダ %3$d 件</string>
+    <string name="player_home_subtitle_folders">%1$s · %2$s · %3$s</string>
+    <plurals name="player_home_songs">
+        <item quantity="other">音楽 %1$d 曲</item>
+    </plurals>
+    <plurals name="player_home_folders">
+        <item quantity="other">フォルダ %1$d 件</item>
+    </plurals>
     <string name="player_manage_folders">メディアフォルダ管理</string>
     <string name="player_grant_access_hint">ローカル動画・音楽をスキャンするにはストレージ権限を許可してください</string>
     <string name="player_recent_videos">動画</string>
@@ -963,8 +971,12 @@
     <string name="player_source_local">ローカル</string>
     <string name="player_source_local_videos">ローカル動画</string>
     <string name="player_source_local_music">ローカル音楽</string>
-    <string name="player_videos_count">%1$d 件の動画</string>
-    <string name="player_tracks_count">%1$d 曲</string>
+    <plurals name="player_videos_count">
+        <item quantity="other">%1$d 件の動画</item>
+    </plurals>
+    <plurals name="player_tracks_count">
+        <item quantity="other">%1$d 曲</item>
+    </plurals>
     <string name="player_search_videos">動画を検索…</string>
     <string name="player_search_music">曲を検索…</string>
     <string name="player_view_tracks">曲</string>
@@ -1001,11 +1013,17 @@
     <string name="player_unknown_artist">不明なアーティスト</string>
     <string name="player_view_albums_meta">アルバム</string>
     <string name="player_view_artists">アーティスト</string>
-    <string name="player_albums_count">%1$d 枚のアルバム</string>
-    <string name="player_artists_count">%1$d 組のアーティスト</string>
-    <string name="player_artist_summary">%1$d 枚のアルバム · %2$d 曲</string>
+    <plurals name="player_albums_count">
+        <item quantity="other">%1$d 枚のアルバム</item>
+    </plurals>
+    <plurals name="player_artists_count">
+        <item quantity="other">%1$d 組のアーティスト</item>
+    </plurals>
+    <string name="player_artist_summary">%1$s · %2$s</string>
     <string name="player_view_playlists">プレイリスト</string>
-    <string name="player_playlists_count">%1$d 件のプレイリスト</string>
+    <plurals name="player_playlists_count">
+        <item quantity="other">%1$d 件のプレイリスト</item>
+    </plurals>
     <string name="player_playlist_new">新規プレイリスト</string>
     <string name="player_playlist_create">作成</string>
     <string name="player_playlist_rename">名前を変更</string>
@@ -1029,7 +1047,9 @@
     <string name="player_stat_year">年</string>
     <string name="player_contributing_artists">参加アーティスト</string>
     <string name="player_album_copyright">著作権</string>
-    <string name="player_video_folders_count">%1$d 個のフォルダ</string>
+    <plurals name="player_video_folders_count">
+        <item quantity="other">%1$d 個のフォルダ</item>
+    </plurals>
     <string name="audio_source_online_lyrics">オンライン · %1$s</string>
     <string name="settings_online_lyrics_title">オンライン歌詞を自動取得</string>
     <string name="settings_online_lyrics_sub">AMLL・LrcShare・NetEase・LRCLIB から同期歌詞を自動検索</string>
@@ -1051,8 +1071,12 @@
     <string name="player_scan_done_partial_offline">スキャン完了：動画 %1$d 件、音楽 %2$d 曲（「%3$s」オフライン）</string>
     <string name="player_folder_offline">オフライン · 接続不可</string>
     <string name="video_view_posters">ポスター</string>
-    <string name="video_library_items_count">%1$d 作品</string>
-    <string name="video_episodes_badge">全 %1$d 話</string>
+    <plurals name="video_library_items_count">
+        <item quantity="other">%1$d 作品</item>
+    </plurals>
+    <plurals name="video_episodes_badge">
+        <item quantity="other">全 %1$d 話</item>
+    </plurals>
     <string name="video_type_movie">映画</string>
     <string name="video_type_tv">シリーズ</string>
     <string name="video_season_label">シーズン %1$d</string>
