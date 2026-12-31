@@ -14,6 +14,7 @@
 </p>
 
 <p align="center">
+  <a href="https://qwasd7680.github.io/OrigamiFiles/?lang=en">Website</a> ·
   <a href="https://github.com/qwasd7680/OrigamiFiles/releases/latest"><strong>Download APK</strong></a> ·
   <a href="https://github.com/qwasd7680/OrigamiFiles/releases">Release notes</a> ·
   <a href="https://github.com/qwasd7680/OrigamiFiles/issues">Report an issue</a>

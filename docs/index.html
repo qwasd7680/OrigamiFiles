@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f1ebff">
+  <title>Origami Files · 在 Android 手机上直接播放 NAS 音乐和视频</title>
+  <meta name="description" content="在 Android 手机上直接听 NAS 里的歌、看 NAS 里的剧，无需提前下载。支持 SMB、FTP、SFTP、WebDAV、逐字歌词、选集连播和断点续播。免费下载 Android 安装包。">
+  <link rel="canonical" href="https://qwasd7680.github.io/OrigamiFiles/">
+  <meta property="og:title" content="Origami Files · NAS 里的歌和剧，手机点开就播。">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:url" content="https://qwasd7680.github.io/OrigamiFiles/">
+  <meta property="og:description" content="用 Origami Files 直连 NAS，像播放本地文件一样听歌、看剧。支持逐字歌词和断点续播。">
+  <meta property="og:image" content="https://qwasd7680.github.io/OrigamiFiles/images/share.jpg?v=7">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Origami Files 折纸文件夹、唱片和电影票。手机直连 NAS，听歌、看剧。">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/svg+xml" href="images/origami-files.svg">
+  <link rel="stylesheet" href="site.css?v=8">
+  <link rel="stylesheet" href="tour.css?v=8">
+  <link rel="stylesheet" href="palette.css?v=7">
+  <link rel="stylesheet" href="history.css?v=7">
+  <script>
+    try {
+      const saved = localStorage.getItem('theme');
+      document.documentElement.dataset.theme = saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    } catch {}
+  </script>
+  <script defer src="releases.js?v=7"></script>
+  <script defer src="motion.js?v=7"></script>
+  <script defer src="palette.js?v=7"></script>
+  <script defer src="history.js?v=7"></script>
+  <script defer src="tour.js?v=8"></script>
+  <script defer src="player.js?v=8"></script>
+  <script defer src="site.js?v=9"></script>
+</head>
+<body>
+  <a class="skip" href="#download" data-en="Skip to downloads">跳到下载</a>
+  <header>
+    <div class="wrap topbar">
+      <a class="brand" href="#home"><img src="images/origami-files.svg" width="40" height="40" alt="">Origami Files</a>
+      <nav id="nav" aria-label="导航" data-label="Navigation">
+        <a href="#lyrics" data-en="Music">听歌</a>
+        <a href="#video" data-en="Video">看剧</a>
+        <a href="#nas" data-en="Connect">连接 NAS</a>
+        <a href="#palette" data-en="Themes">外观</a>
+        <a href="#download" data-en="Download">下载</a>
+        <a href="#history" data-en="Changelog">更新日志</a>
+      </nav>
+      <div class="actions">
+        <button class="circle" id="language" type="button" title="English" aria-label="English">EN</button>
+        <button class="circle" id="theme" type="button" aria-label="切换深色模式"><svg class="icon light" aria-hidden="true"><use href="images/icons.svg#moon"/></svg><svg class="icon dark" aria-hidden="true"><use href="images/icons.svg#sun"/></svg></button>
+        <a class="github" href="https://github.com/qwasd7680/OrigamiFiles" target="_blank" rel="noopener" aria-label="GitHub" title="GitHub"><svg class="icon" aria-hidden="true"><use href="images/icons.svg#github"/></svg><span>GitHub</span></a>
+        <button class="circle" type="button" id="toggle" aria-expanded="false" aria-controls="nav" aria-label="菜单" data-label="Menu"><svg class="icon" aria-hidden="true"><use href="images/icons.svg#menu"/></svg></button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section id="home" aria-label="Origami Files" data-step="0">
+      <span class="waypoint" id="player" aria-hidden="true"></span>
+      <span class="waypoint" id="lyrics" aria-hidden="true"></span>
+      <span class="waypoint" id="video" aria-hidden="true"></span>
+      <div class="pin">
+        <div class="turn" aria-hidden="true"></div>
+        <div class="wrap cover">
+          <div class="intro">
+            <h1 class="word" aria-label="Origami Files">
+              <svg aria-hidden="true" viewBox="-5 -6 510 232">
+                <g class="word-top">
+                  <g transform="translate(0,0)"><path d="M49 10C-3 10 -3 91 49 91S101 10 49 10Z"/></g>
+                  <g transform="translate(106,0)"><path d="M10 34V90M10 60Q12 33 40 33"/></g>
+                  <g transform="translate(165,0)"><path d="M10 34V90M10 9h.01"/></g>
+                  <g transform="translate(195,0)"><path d="M66 34V89Q66 118 37 118Q21 118 14 111M66 62a28 29 0 1 1-56 0 28 29 0 1 1 56 0Z"/></g>
+                  <g transform="translate(280,0)"><path d="M15 39Q24 32 38 32Q62 32 62 55V90M62 64Q54 58 34 58C1 58 4 92 29 92Q50 92 62 73"/></g>
+                  <g transform="translate(361,0)"><path d="M10 34V90M10 58C10 25 54.5 24 54.5 54V90M54.5 58C54.5 25 99 24 99 54V90"/></g>
+                  <g transform="translate(480,0)"><path d="M10 34V90M10 9h.01"/></g>
+                </g>
+                <g class="word-bottom">
+                  <g transform="translate(0,115)"><path d="M62 11H22Q10 11 10 23V90M10 51H53"/></g>
+                  <g transform="translate(81,115)"><path d="M10 34V90M10 9h.01"/></g>
+                  <g transform="translate(110,115)"><path d="M10 9V90"/></g>
+                  <g transform="translate(140,115)"><path d="M58 84C38 100 10 89 10 63C10 25 61 21 64 57Q64 61 60 61H11"/></g>
+                  <g transform="translate(223,115)"><path d="M49 40C29 23 0 38 15 54C23 62 52 59 52 76C52 96 21 95 10 83"/></g>
+                </g>
+                <g class="sound-line">
+                  <path d="M321 181q13 0 22-19t22-19q13 0 22 19t22 19q13 0 22-19t22-19q13 0 22 19t22 19"/>
+                </g>
+              </svg>
+            </h1>
+            <p class="pitch" data-en="Play music and video from your NAS as easily as local files.">手机直连 NAS，听歌看剧<br>就像播放本地文件一样。</p>
+            <div class="cta">
+              <a class="button primary" href="#download"><svg class="icon" aria-hidden="true"><use href="images/icons.svg#download"/></svg><span data-en="Get APK">下载 APK</span></a>
+              <button class="button listen" type="button" data-demo="music">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V6l11-3v12M9 10l11-3M9 17a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0M20 15a3.5 3 0 1 1-7 0 3.5 3 0 1 1 7 0"/></svg>
+                <span data-en="Listen">试听</span>
+              </button>
+              <button class="button watch" type="button" data-demo="film"><svg class="icon" aria-hidden="true"><use href="images/icons.svg#play"/></svg><span data-en="Watch">试看</span></button>
+            </div>
+            <div class="meta">
+              <a href="#history" class="release"><span data-version>v1.5.1</span></a>
+              <span data-android>Android 9.0+</span>
+              <a href="https://github.com/qwasd7680/OrigamiFiles/blob/main/LICENSE" target="_blank" rel="noopener"><span data-en="Open source">免费开源</span></a>
+            </div>
+          </div>
+          <div class="player-copy" inert>
+            <a class="back-to-files" href="#home"><svg class="icon" aria-hidden="true"><use href="images/icons.svg#next"/></svg><span data-en="Back to start">回到首页</span></a>
+            <div class="descriptions">
+              <div class="moment">
+                <h2 data-en="Folders in.&#10;Library ready.">文件夹变身<br>影音库。</h2>
+                <p data-en="Enable Player mode in Settings. Pick folders on your phone or NAS to browse by artist, album or series.">在「设置」里开启播放器模式，选中 NAS 上的音乐和视频文件夹。Origami Player 扫描子目录，把歌曲和剧集分别整理好。</p>
+              </div>
+              <div class="moment">
+                <h2 data-en="That line.&#10;Once more.">喜欢的那句，<br>再听一遍。</h2>
+                <p data-en="Play an album straight from your NAS. Follow the lyrics as they light up, then tap a line in the app to hear it again.">按歌手或专辑播放 NAS 里的音乐。歌词随歌声逐字亮起，轻点就能跳到想听的那一刻。</p>
+              </div>
+              <div class="moment">
+                <h2 data-en="Right where&#10;you left off.">没看完的剧，<br>随时接着看。</h2>
+                <p data-en="Resume a show from your NAS. Browse in portrait, watch in landscape and switch subtitles or audio.">打开 NAS 里的剧集，从上次停下的地方继续。竖屏选集，横屏连播，音轨和字幕随时切换。</p>
+              </div>
+            </div>
+            <div class="steps" role="group" aria-label="播放器体验" data-label="Explore the player">
+              <button type="button" aria-pressed="true">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>
+                <span data-en="Library">媒体库</span>
+              </button>
+              <button type="button" aria-pressed="false">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/></svg>
+                <span data-en="Music">听歌</span>
+              </button>
+              <button type="button" aria-pressed="false">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="4"/><path d="m10 9 5 3-5 3Z"/></svg>
+                <span data-en="Video">追剧</span>
+              </button>
+            </div>
+            <div class="playback" hidden>
+              <button class="transport" type="button" aria-label="播放示例">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+                  <path class="play-glyph" fill="currentColor" stroke="none" d="M6 5q0-2.6 2.4-1.2l12 7q2 1.2 0 2.4l-12 7Q6 21.6 6 19Z"/>
+                  <path class="pause-glyph" stroke-width="4.4" d="M8 5v14M16 5v14"/>
+                </svg>
+              </button>
+              <div class="timeline">
+                <div><span class="sample-title"></span><small class="elapsed"></small></div>
+                <div class="seek-bar">
+                  <div class="played" aria-hidden="true">
+                    <svg viewBox="0 0 300 20" preserveAspectRatio="none">
+                      <path d="M0 10q6-8 12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0t12 0"/>
+                    </svg>
+                  </div>
+                  <input id="seek" type="range" value="0" min="0" max="15" step=".1" data-label="Preview position" aria-label="试播进度">
+                </div>
+              </div>
+              <button type="button" class="silence circle" aria-label="静音">
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3Z"/><path class="waves" d="M16 8q3 4 0 8m3-11q5 7 0 14"/><path class="cross" d="m16 9 6 6m-6 0 6-6"/></svg>
+              </button>
+              <span class="error" role="status"></span>
+            </div>
+            <button class="alternate" type="button" aria-pressed="false">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16l-4-4M20 16H4l4 4"/></svg>
+              <img src="images/more-than-words.jpg" width="28" height="28" alt="" fetchpriority="low">
+              <span data-en="View album">看专辑曲目</span>
+            </button>
+            <button class="replay" type="button" hidden>
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5a8 8 0 1 1-7.7 6M12 2 8 5l4 3"/></svg>
+              <span data-en="Replay">重听</span>
+            </button>
+          </div>
+          <div class="art">
+            <svg class="paper-shape" viewBox="0 0 100 100" aria-hidden="true"><path/></svg>
+            <div class="sleeve">
+              <svg class="case" viewBox="0 0 600 430" aria-hidden="true">
+                <path fill="#bb2938" d="M5 66Q5 3 63 3h106q31 0 49 20l25 27q14 16 40 16h249q56 0 56 55v242q0 59-55 59H71Q13 422 12 365Z"/>
+                <path fill="#e23440" d="M5 66Q5 3 63 3h106q31 0 49 20l25 27q14 16 40 16h248Q112 193 7 217Z"/>
+              </svg>
+              <div class="record">
+                <div class="grooves" aria-hidden="true">
+                  <svg viewBox="0 0 200 200">
+                    <g fill="none" stroke-width="1.1" stroke="#71668d" opacity=".65">
+                      <circle cx="100" cy="100" r="41"/><circle cx="100" cy="100" r="45"/><circle cx="100" cy="100" r="50"/><circle cx="100" cy="100" r="52"/><circle cx="100" cy="100" r="61"/><circle cx="100" cy="100" r="67"/><circle cx="100" cy="100" r="70"/><circle cx="100" cy="100" r="78"/><circle cx="100" cy="100" r="87"/><circle cx="100" cy="100" r="91"/><circle cx="100" cy="100" r="96"/>
+                    </g>
+                    <g fill="none" stroke-linecap="round">
+                      <path d="M49 49Q69 28 100 28" stroke="#ab9cce" stroke-width="4.5"/>
+                      <path d="M31 51Q42 34 64 24M155 158Q168 146 174 130" stroke="#786b94" stroke-width="3"/>
+                    </g>
+                  </svg>
+                </div>
+                <button class="disc-center" type="button" data-demo="music" aria-label="试听音乐" data-label="Listen to music">
+                  <svg viewBox="0 0 100 100" aria-hidden="true" fill="currentColor">
+                    <path d="M41 71V24Q41 18 48 17L82 10Q90 9 90 16V61C90 77 61 80 61 66Q61 55 78 54V33L53 38V72C53 91 23 94 23 78Q23 67 41 67Z" transform="translate(-5 0)"/>
+                  </svg>
+                </button>
+              </div>
+              <svg class="pocket" aria-hidden="true" viewBox="0 0 600 310">
+                <defs><clipPath id="face">
+                  <path d="M0 82Q0 30 51 30H194Q219 30 232 19L244 10Q256 0 286 0H544Q602 0 599 51L584 250Q580 309 522 309H78Q18 309 14 253Z"/>
+                </clipPath></defs>
+                <g clip-path="url(#face)">
+                  <path fill="#ff594c" d="M0 0H600V310H0Z"/>
+                  <path fill="#fa423a" d="M-8 291 407-23H603L490 312H0Z"/>
+                  <path fill="#e92534" d="M353 309 600 43V318Z"/>
+                  <path fill="#ff8675" d="M0 0h284L1 157Z"/>
+                  <path d="m1 157 283-157M0 288 378 0" fill="none" stroke="#ff9583" stroke-width="2"/>
+                </g>
+                <g transform="translate(145 85) rotate(-5 112 76) scale(1.25)">
+                  <path d="M94 91 60 2l69 90-26 20Z" fill="#ffbea9"/>
+                  <path d="M60 2 105 84 94 91Z" fill="#fff5df"/>
+                  <path d="M2 54 99 86l11 33Z" fill="#ffd6b8"/>
+                  <path d="M2 54 83 93l16-7Z" fill="#fffaf0"/>
+                  <path d="m82 94 24-21 24 17-19 30Z" fill="#ffebd1"/>
+                  <path d="m106 73 24 17-14 4Z" fill="#ffb69e"/>
+                  <path d="m111 120 24-9 52-68-12 1-51 42Z" fill="#ffceb6"/>
+                  <path d="m128 99 47-55 12-1Z" fill="#fffbee"/>
+                  <path d="m175 44 12-1 27 27Z" fill="#fff5e4"/>
+                  <path d="m175 44 7 14 32 12Z" fill="#ffad9a"/>
+                  <path d="m86 94 42 3-17 23Z" fill="#ffac97"/>
+                  <path d="M15 151 85 89l44 7Z" fill="#ffe1c5"/>
+                  <path d="M15 151 85 89l18 3Z" fill="#fff9e9"/>
+                </g>
+              </svg>
+              <button type="button" class="ticket" data-demo="film" aria-label="试看视频" data-label="Watch the video">
+                <svg viewBox="0 0 180 140" aria-hidden="true">
+                  <path fill="currentColor" d="M26 2H154Q178 2 178 26V56a14 14 0 0 0 0 28v30q0 24-24 24H26Q2 138 2 114V84a14 14 0 0 0 0-28V26Q2 2 26 2Z"/>
+                  <path d="M27 22H155M27 118H155" stroke="#32214b" stroke-width="9" stroke-dasharray="8 15" stroke-linecap="round"/>
+                  <path d="M69 47q0-10 10-5l40 22q10 6 0 12L79 98q-10 5-10-5Z" fill="#302042"/>
+                </svg>
+              </button>
+            </div>
+            <svg class="flare" viewBox="0 0 100 100" aria-hidden="true">
+              <path d="M50 1C55 35 63 42 99 50 64 56 56 65 50 99 43 64 36 57 1 50 35 43 43 36 50 1Z" fill="currentColor"/>
+            </svg>
+            <svg class="fold-mark" viewBox="0 0 70 62" stroke="currentColor" stroke-linecap="round" stroke-width="9" aria-hidden="true">
+              <path d="M6 27 25 39m4-32 11 19M58 6l-2 15"/>
+            </svg>
+            <svg class="beats" aria-hidden="true" viewBox="0 0 600 168" fill="none" stroke="currentColor" stroke-width="9" stroke-linecap="round"></svg>
+            <div class="phone" aria-hidden="true">
+              <div class="glass">
+                <div class="display player" data-screen="player">
+                  <svg aria-hidden="true" viewBox="0 0 210 19"><use href="images/icons.svg#status"/></svg>
+                  <img src="images/screenshots/player.webp" width="900" height="1826" alt="Origami Player" fetchpriority="low">
+                </div>
+                <div class="display album" data-screen="album">
+                  <svg aria-hidden="true" viewBox="0 0 210 19"><use href="images/icons.svg#status"/></svg>
+                  <img src="images/screenshots/album.webp" width="900" height="1826" alt="Album" fetchpriority="low">
+                </div>
+                <div class="display lyrics" data-screen="lyrics">
+                  <svg aria-hidden="true" viewBox="0 0 210 19"><use href="images/icons.svg#status"/></svg>
+                  <img src="images/lyrics-poster.webp" width="432" height="876" alt="more than words" fetchpriority="low">
+                </div>
+                <div class="display audio" data-screen="audio">
+                  <svg aria-hidden="true" viewBox="0 0 210 19"><use href="images/icons.svg#status"/></svg>
+                  <div class="album-view">
+                    <img src="images/more-than-words.jpg" width="600" height="600" alt="羊文学 · more than words – EP" fetchpriority="low">
+                    <svg viewBox="0 0 432 876" fill="currentColor" aria-hidden="true">
+                      <g stroke="#87604a" fill="#583726">
+                        <circle cx="43" cy="38" r="23"/><circle cx="389" cy="38" r="23"/>
+                        <rect x="172" y="20" width="88" height="36" rx="18"/>
+                      </g>
+                      <g stroke="currentColor" fill="none" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="m38 36 5 5 5-5m331-3h14m-14 5h8m-8 5h6m10-6v9m-4-4h8"/>
+                        <path stroke="#ffab89" d="M191 33h12m-12 5h9m-9 5h7"/>
+                      </g>
+                      <text x="212" y="43" font-size="14" data-en="Lyrics">歌词</text>
+                      <g text-anchor="middle">
+                        <text x="216" y="485" font-size="31" font-weight="650">more than words</text>
+                        <text x="216" y="521" font-size="19" fill="#f4dfd3">羊文学 · more than words – EP</text>
+                        <rect x="118" y="547" width="196" height="32" rx="16" fill="#683b2d"/>
+                        <text x="216" y="569" font-size="16" fill="#ffb598">SMB · MP3 · 48 kHz</text>
+                        <path d="M186 625v6m10-12v18m10-25v32m10-38v44m10-33v22m10-27v32m10-20v8" stroke="#ffa586" stroke-width="5" stroke-linecap="round"/>
+                      </g>
+                      <rect x="31" y="691" width="370" height="20" rx="10" fill="#ffffff36"/>
+                      <rect class="album-played" x="31" y="691" width="153" height="20" rx="10" fill="#f39a78"/>
+                      <rect class="album-head" x="182" y="675" width="5" height="52" rx="2.5" fill="#ffa586"/>
+                      <g font-size="15" fill="#ecd6cb">
+                        <text x="30" y="745" class="album-time">2:00</text>
+                        <text x="216" y="745" text-anchor="middle">11 / 77</text>
+                        <text x="401" y="745" text-anchor="end">4:49</text>
+                      </g>
+                      <rect x="31" y="769" width="370" height="87" rx="43" stroke="#754834" fill="#42271c"/>
+                      <circle cx="216" cy="812" r="35" fill="#f79b79"/>
+                      <path d="M139 812l12-8v16zm-4-8h3v16h-3zm158 8-12-8v16zm4-8h-3v16h3z"/>
+                      <path stroke="currentColor" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round" d="M68 810v-5h17l-3-3m3 3-3 3m3 6v5H68l3 3m-3-3 3-3m275-10h12m-12 5h9m-9 5h6m11-10v12m0-12h4"/>
+                      <circle cx="360" cy="818" r="4"/>
+                      <path class="play-glyph" fill="#281611" d="m209 800 19 12-19 12z"/>
+                      <path class="pause-glyph" stroke="#281611" stroke-linecap="round" stroke-width="6" d="M211 804v16m10-16v16"/>
+                    </svg>
+                  </div>
+                </div>
+                <div class="display video" data-screen="video">
+                  <svg aria-hidden="true" viewBox="0 0 210 19"><use href="images/icons.svg#status"/></svg>
+                  <img src="images/screenshots/video.webp" width="900" height="1826" alt="Episodes" fetchpriority="low">
+                </div>
+                <div class="display lyrics" data-screen="music">
+                  <svg aria-hidden="true" viewBox="0 0 210 19"><use href="images/icons.svg#status"/></svg>
+                  <video playsinline preload="none" width="432" height="876" data-seconds="8.32"
+                    poster="images/lyrics-poster.webp" src="media/more-than-words.mp4"></video>
+                </div>
+                <div class="landscape" data-screen="film">
+                  <video playsinline preload="none" width="1280" height="720" data-seconds="15"
+                    poster="images/episode-01.webp" src="media/episode-01.mp4"></video>
+                </div>
+                <div class="landscape" data-screen="fullscreen">
+                  <img src="images/screenshots/fullscreen.webp" width="2000" height="910" alt="Video" fetchpriority="low">
+                </div>
+              </div>
+            </div>
+
+          </div>
+          <a class="scroll-cue" href="#player"><svg class="icon" aria-hidden="true"><use href="images/icons.svg#next"/></svg><span data-en="Explore the library">往下看</span></a>
+        </div>
+      </div>
+    </section>
+    <section id="nas" class="chapter" aria-labelledby="nas-title">
+      <div class="wrap nas-layout">
+        <div class="instructions">
+          <h2 id="nas-title" data-en="Three steps&#10;to play.">直连 NAS，<br>三步开播。</h2>
+          <ol>
+            <li data-en="With your phone connected to the NAS network, open Files and choose Add remote server.">让手机能访问 NAS，在「文件」里点「添加远程服务器」。</li>
+            <li data-en="Choose SMB, WebDAV, SFTP or FTP. Enter the connection details, test the connection, then save and open.">选择 SMB、WebDAV、SFTP 或 FTP，填好服务器信息。「测试连接」通过后，点「保存并打开」。</li>
+            <li data-en="Open a song or episode to stream it. Add the folder to your media library to keep browsing by album or series.">点开歌曲或剧集就能播放。把常看的文件夹加入媒体库，下次就能按专辑或剧集找。</li>
+          </ol>
+        </div>
+        <div class="library-demo">
+          <div class="share">
+            <div class="network"><img src="images/nas.svg" width="72" height="62" alt=""><span data-en="Home NAS">家庭 NAS</span><small>SMB</small></div>
+            <div class="directory">
+              <img src="images/folder.svg" width="24" height="24" alt="">
+              <span data-en="Shared">共享目录</span><svg class="icon" aria-hidden="true"><use href="images/icons.svg#chevron"/></svg><strong data-en="Media">影音</strong>
+            </div>
+            <button type="button" data-demo="music" class="media-file">
+              <img src="images/more-than-words.jpg" width="54" height="54" alt="" fetchpriority="low">
+              <span><strong>more than words</strong><small>羊文学 · 00:08</small></span>
+              <span class="file-play"><svg class="icon" aria-hidden="true"><use href="images/icons.svg#play"/></svg><span data-en="Listen">试听</span></span>
+            </button>
+            <button type="button" data-demo="film" class="media-file">
+              <img src="images/episode-01.webp" width="54" height="54" alt="">
+              <span><strong data-en="Lycoris Recoil · Ep. 1">莉可丽丝 · 第 1 集</strong><small>MP4 · 00:15</small></span>
+              <span class="file-play"><svg class="icon" aria-hidden="true"><use href="images/icons.svg#play"/></svg><span data-en="Watch">试看</span></span>
+            </button>
+          </div>
+          <p data-en="This demo plays samples from the website. It never connects to your NAS.">演示文件来自官网，不会连接你的 NAS。</p>
+        </div>
+      </div>
+    </section>
+    <section id="palette" class="chapter" aria-labelledby="palette-title">
+      <div class="wrap">
+        <div class="palette-title">
+          <h2 id="palette-title" data-en="Pick your color.">换个颜色。</h2>
+          <p data-en="Try a color, style and brightness. The app preview changes as you go.">八种主题色，四种配色风格。点一下，看看应用首页的变化。</p>
+        </div>
+        <div class="editor"></div>
+      </div>
+    </section>
+    <section id="download" class="chapter" aria-labelledby="download-title">
+      <div class="wrap">
+      <div class="section-heading">
+        <h2 id="download-title"><svg class="icon android" aria-hidden="true"><use href="images/icons.svg#android"/></svg><span data-en="Download">下载</span><a class="version" href="https://github.com/qwasd7680/OrigamiFiles/releases/latest" target="_blank" rel="noopener"><span data-version>v1.5.1</span><svg class="icon" aria-hidden="true"><use href="images/icons.svg#external"/></svg></a></h2>
+        <div class="abi" hidden>
+          <label id="abi-label" for="abi-trigger" data-en="Architecture">设备架构</label>
+          <button type="button" id="abi-trigger" role="combobox" aria-haspopup="listbox" aria-expanded="false"
+            aria-controls="abi-list" aria-labelledby="abi-label abi-value">
+            <span id="abi-value"></span>
+            <svg class="icon" aria-hidden="true"><use href="images/icons.svg#chevron"/></svg>
+          </button>
+          <div id="abi-list" role="listbox" aria-labelledby="abi-label" hidden>
+            <div role="option" id="abi-choice-arm64-v8a" data-abi="arm64-v8a">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="2" width="13" height="20" rx="3"/><path d="M10 18.5h4"/></svg>
+              <strong>arm64-v8a</strong><small data-en="Most phones">大多数手机</small>
+            </div>
+            <div role="option" id="abi-choice-universal" data-abi="universal">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5"/><ellipse cx="12" cy="12" rx="4" ry="9.5"/><path d="M3 12h18"/></svg>
+              <strong>universal</strong><small data-en="All devices">通用版</small>
+            </div>
+            <div role="option" id="abi-choice-armeabi-v7a" data-abi="armeabi-v7a">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5.5" y="2" width="13" height="20" rx="2"/><path d="M6 17h12m-6 2.5h.01"/></svg>
+              <strong>armeabi-v7a</strong><small data-en="32-bit ARM">32 位 ARM</small>
+            </div>
+            <div role="option" id="abi-choice-x86_64" data-abi="x86_64">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2.5"/><path d="M12 17v3m-4 0h8"/></svg>
+              <strong>x86_64</strong><small data-en="64-bit x86">64 位 x86</small>
+            </div>
+            <div role="option" id="abi-choice-x86" data-abi="x86">
+              <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="3"/><path d="M9 2v3m6-3v3m-6 14v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M10 10h4v4h-4z"/></svg>
+              <strong>x86</strong><small data-en="32-bit x86">32 位 x86</small>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="builds">
+        <article class="edition" data-edition="lite">
+          <svg class="stamp" viewBox="0 0 100 100" aria-hidden="true">
+            <path/>
+            <g fill="none" stroke="#261a3b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M34 61 26 45l21 3 14-14q5-5 9-4 1 4-4 9L52 54l2 20-16-8-5 4-3-4Z"/>
+            </g>
+          </svg>
+          <h3>Origami Files <span>Lite</span></h3>
+          <p data-en="Manage files, play music and video, and find lyrics online. Lyrics with word timestamps light up as you listen.">管理文件、听歌看剧、在线匹配歌词。歌词已有逐字时间戳时，播放时会逐字点亮。</p>
+          <a class="package" href="https://github.com/qwasd7680/OrigamiFiles/releases/latest">
+            <svg class="icon" aria-hidden="true"><use href="images/icons.svg#download"/></svg><span data-en="Download Lite">下载 Lite 版</span><small></small>
+          </a>
+        </article>
+        <article class="edition" data-edition="full">
+          <svg class="stamp" viewBox="0 0 100 100" aria-hidden="true">
+            <path/>
+            <g fill="none" stroke="#261a3b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M50 26q3 21 23 24-20 3-23 24-3-21-23-24 20-3 23-24Z"/>
+            </g>
+          </svg>
+          <h3>Origami Files <span>Full</span></h3>
+          <p data-en="Everything in Lite, plus the APK toolkit and on-device lyric timing. Timing requires a separate model download.">包含 Lite 版的全部功能，另有 APK 工具箱和设备端自动逐字打轴。打轴需另行下载模型。</p>
+          <a class="package" href="https://github.com/qwasd7680/OrigamiFiles/releases/latest">
+            <svg class="icon" aria-hidden="true"><use href="images/icons.svg#download"/></svg><span data-en="Download Full">下载 Full 版</span><small></small>
+          </a>
+        </article>
+      </div>
+      <div class="release-links">
+        <span data-android>Android 9.0+</span>
+        <a id="checksums" href="https://github.com/qwasd7680/OrigamiFiles/releases/download/v1.5.1/SHA256SUMS.txt">SHA256SUMS</a>
+        <a href="https://github.com/qwasd7680/OrigamiFiles/releases" target="_blank" rel="noopener" data-en="All releases on GitHub">查看所有版本</a>
+      </div>
+      </div>
+    </section>
+    <section class="wrap chapter" id="history" aria-label="更新日志" data-label="Release notes"></section>
+
+    <section class="wrap questions" id="faq" aria-labelledby="faq-title">
+      <div>
+        <h2 id="faq-title" data-en="FAQ">常见问题</h2>
+        <a class="link" href="https://github.com/qwasd7680/OrigamiFiles/issues" target="_blank" rel="noopener"><span data-en="Report an issue">在 GitHub 上反馈问题</span> <svg class="icon" aria-hidden="true"><use href="images/icons.svg#external"/></svg></a>
+      </div>
+      <div class="answers">
+        <details>
+          <summary data-en="Which APK should I install?">我的手机应该下载哪个 APK？</summary>
+          <p data-en="Choose arm64-v8a for most recent Android phones or universal if you are unsure. Open the APK on your device and follow the prompts to install it.">大多数 Android 手机选择 arm64-v8a 即可。不确定设备架构时，选择通用版 universal。打开下载好的 APK，按系统提示安装。</p>
+          <a class="link" href="#download"><span data-en="Choose a package">选择安装包</span><svg class="icon" aria-hidden="true"><use href="images/icons.svg#next"/></svg></a>
+        </details>
+        <details>
+          <summary data-en="Should I choose Lite or Full?">Lite 和 Full 怎么选？</summary>
+          <p data-en="Lite handles files, music, videos and online lyrics. Full adds the APK toolkit and automatic word timing for lyrics. Choose Full to keep all features from v1.5.0. You can switch editions without losing settings, but only one can be installed at a time.">日常管理文件、听歌看剧、在线匹配歌词，选 Lite 就够了。需要 APK 工具箱、自动逐字打轴，或从 v1.5.0 升级并保留全部功能，选 Full。两个版本可以覆盖切换、沿用设置，不能同时安装。</p>
+        </details>
+        <details>
+          <summary data-en="How do I switch to Origami Player?">怎么切换到 Origami Player？</summary>
+          <p data-en="Turn on Player mode in Settings, then select the folders where you keep music or videos. Turn it off to return to the file manager.">在「设置」里打开「播放器模式」，选择手机或 NAS 上存放音乐和视频的文件夹。扫描结束后，就能在媒体库里按专辑、歌手或文件夹浏览。关闭播放器模式即可切回文件管理。</p>
+        </details>
+        <details>
+          <summary data-en="Do I need to download files from my NAS first?">播放 NAS 上的音乐和视频需要先下载吗？</summary>
+          <p data-en="No. Add a remote server under Files, select a protocol and enter its address and credentials. Open a file to stream it. For offline use, copy it to your phone first.">可以直接在线播放。在「文件」中添加远程服务器，选好协议，填写服务器地址和登录信息。连接后点开文件就能播放。离线使用前，先把需要的文件复制到手机上。</p>
+        </details>
+        <details>
+          <summary data-en="How do I get word-by-word lyrics?">如何让歌词逐字点亮？</summary>
+          <p data-en="Both editions highlight lyrics that already have word timestamps. In Full, enable automatic alignment in Playback and media to generate word timing. This requires a compatible 64-bit device and a separate model download.">歌词已有逐字时间戳时，两个版本都能逐字高亮。只有逐行歌词时，可在 Full 版的「设置 → 播放与媒体」中开启「自动逐字打轴」。这项功能需要兼容的 64 位设备，并另行下载模型。</p>
+          <a class="link" href="https://github.com/qwasd7680/OrigamiFiles/blob/main/docs/lyric-alignment.md" target="_blank" rel="noopener"><span data-en="Alignment guide (Chinese)">查看打轴说明</span><svg class="icon" aria-hidden="true"><use href="images/icons.svg#external"/></svg></a>
+        </details>
+        <details>
+          <summary data-en="Does it require root?">管理文件需要 Root 吗？</summary>
+          <p data-en="Regular file management works with Android storage permissions. Root access is optional for protected system directories.">日常使用无需 Root。按系统提示授予存储访问权限后，就能管理手机共享存储中的文件。只有访问部分受保护的系统目录时才需要 Root 授权。</p>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap">
+    <div class="foot-links">
+      <a class="brand" href="#home"><img src="images/origami-files.svg" width="32" height="32" alt="">Origami Files</a>
+      <a href="https://github.com/qwasd7680/OrigamiFiles">GitHub</a>
+      <a href="#download" data-en="Download">下载</a>
+      <a href="#faq" data-en="FAQ">常见问题</a>
+      <a class="to-top" href="#home"><span data-en="Back to top">回到顶部</span><svg class="icon" aria-hidden="true"><use href="images/icons.svg#next"/></svg></a>
+      <a href="https://github.com/qwasd7680/OrigamiFiles/issues" data-en="Feedback">问题反馈</a>
+      <a href="https://github.com/qwasd7680/OrigamiFiles/blob/main/LICENSE">GPL-3.0</a>
+    </div>
+    <p><span data-en="Artwork, lyrics and media belong to their respective owners.">封面、歌词及影音内容归各自权利人所有。</span>
+      <a href="https://music.apple.com/us/album/more-than-words-ep/1702627143" target="_blank" rel="noopener" data-en="Cover art · Hitsujibungaku, more than words – EP">专辑封面 · 羊文学《more than words》</a>
+    </p>
+  </footer>
+</body>
+</html>

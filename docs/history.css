@@ -1,0 +1,167 @@
+#history {
+  --row-pad: clamp(1rem, 2.4vw, 2rem);
+  --version-width: 6.25rem;
+  color: var(--ink);
+}
+
+#history .history-top,
+#history .history-actions,
+#history .history-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+#history .history-top {justify-content: space-between; margin-bottom: 1.65rem}
+#history .history-heading {align-items: baseline; gap: .45rem 1rem}
+#history [role="status"] {color: var(--muted); font-size: .9rem; font-variant-numeric: tabular-nums}
+#history label {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  background: var(--card);
+  color: var(--muted);
+  padding: 0 .85rem 0 1.2rem;
+  width: min(100%, 21rem);
+  border-radius: 2rem;
+}
+#history label:focus-within {outline: 2px solid var(--active); outline-offset: 2px}
+#history input {
+  flex: 1;
+  min-width: 0;
+  min-height: 3.25rem;
+  background: transparent;
+  color: var(--ink);
+  border: 0;
+  outline: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 1rem;
+}
+#history input::placeholder {color: var(--muted); opacity: 1}
+#history kbd {
+  background: var(--page);
+  padding: .25rem .6rem;
+  border-radius: .55rem;
+  font-size: .85rem;
+}
+#history label:focus-within kbd {display: none}
+
+#history #history-list {background: var(--card); border-radius: 1.65rem; padding-inline: var(--row-pad)}
+#history #history-list > p {padding-block: 1.5rem; color: var(--body)}
+#history details {border: none}
+#history details + details {border-top: 1px solid var(--hairline)}
+#history summary {
+  display: grid;
+  grid-template-columns: var(--version-width) minmax(0, 1fr) auto 1rem;
+  align-items: center;
+  gap: .5rem 1rem;
+  padding: 1.3rem 0;
+  min-height: 4.25rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+  line-height: 1.45;
+  color: var(--ink);
+  list-style: none;
+  cursor: pointer;
+}
+#history summary::-webkit-details-marker {display: none}
+#history summary:focus-visible {
+  outline: 2px solid var(--active);
+  outline-offset: .2rem;
+  border-radius: .85rem;
+}
+#history summary::after {
+  content: "";
+  grid-column: 4;
+  justify-self: center;
+  width: .6rem;
+  height: .6rem;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  background: none;
+  transform: translateY(-.12rem) rotate(45deg);
+  transition: transform var(--fade);
+}
+#history details[open] summary::after {transform: translateY(.12rem) rotate(225deg)}
+#history summary:hover .history-subject {color: var(--active)}
+#history .history-version {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  font: 600 .95rem/1.4 ui-monospace, "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+#history .history-version::before {
+  content: "";
+  flex: 0 0 .5rem;
+  height: .5rem;
+  border-radius: 50%;
+  background: var(--accent);
+}
+#history .history-subject {overflow-wrap: anywhere}
+#history small {
+  display: inline-block;
+  margin-left: .65rem;
+  padding: .18rem .58rem;
+  color: var(--active);
+  background: var(--wash);
+  border-radius: 1rem;
+  font-size: .75rem;
+  line-height: 1.35;
+  vertical-align: .1rem;
+}
+#history time {
+  color: var(--muted);
+  font-size: .875rem;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+#history .history-notes {
+  padding: 0 2rem .85rem calc(var(--version-width) + 1rem);
+  font-size: .96rem;
+  color: var(--body);
+  line-height: 1.75;
+  text-wrap: pretty;
+}
+#history .history-notes p + p {margin-top: .5rem}
+#history a {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  min-height: 3rem;
+  font-size: .9rem;
+  font-weight: 600;
+  color: var(--active);
+}
+#history a:hover {text-decoration: underline; text-underline-offset: .25rem}
+#history .history-actions {justify-content: center; margin-top: 1rem; gap: .35rem 1.6rem}
+#history .history-actions a {color: var(--body)}
+#history button {
+  min-height: 3rem;
+  padding: .8rem 1.4rem;
+  font-size: .93rem;
+  font-weight: 600;
+  color: var(--ink);
+  border-radius: 2rem;
+  background: var(--card);
+}
+#history button:hover {background: var(--wash); color: var(--active)}
+
+@media (max-width: 49rem) {
+  #history .history-top {margin-bottom: 1rem}
+  #history label {width: 100%}
+  #history summary {
+    grid-template-columns: minmax(0, 1fr) auto 1rem;
+    gap: .5rem .65rem;
+    padding: 1.1rem 0;
+  }
+  #history .history-version {gap: .55rem}
+  #history .history-subject {grid-column: 1 / 3; grid-row: 2}
+  #history time {grid-column: 2; grid-row: 1; font-size: .8rem}
+  #history summary::after {grid-column: 3; grid-row: 1 / 3}
+  #history .history-notes {padding-inline: 0; font-size: .94rem}
+}
+@media (hover: none) {
+  #history kbd {display: none}
+}

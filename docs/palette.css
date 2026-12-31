@@ -1,0 +1,206 @@
+/* Only the dashboard follows the sample theme. Editor controls follow the website. */
+#palette {
+  container-type: inline-size;
+  --pa-hue: var(--pa-color);
+  background-color: color-mix(in srgb, var(--pa-hue, #f44847) 19%, var(--page));
+  transition: background-color var(--dissolve);
+  --palette-strong: var(--pa-contrast);
+  --pa-surface: #efeff0;
+  --pa-paper: #fdfdfd;
+  --pa-text: #1a1a1c;
+  --pa-sub: #535357;
+  --pa-blend: 2%;
+  --pa-page: color-mix(in srgb, var(--pa-hue) var(--pa-blend), var(--pa-surface));
+  --pa-card: color-mix(in srgb, var(--pa-hue) calc(var(--pa-blend) * .48), var(--pa-paper));
+  --pa-tint: color-mix(in srgb, var(--pa-hue) 18%, var(--pa-card));
+  --pa-change: var(--fade);
+  --pa-shift: var(--spring);
+}
+#palette[data-tone=dark] {
+  --pa-surface: #131315;
+  --pa-paper: #272729;
+  --pa-text: #fafafa;
+  --pa-sub: #c9c9ce;
+}
+#palette[data-style=tinted] { --pa-blend: 14% }
+#palette[data-style=soft] {
+  --pa-hue: color-mix(in srgb, var(--pa-color) 48%, #aaa8ab);
+  --palette-strong: color-mix(in srgb, var(--pa-contrast) 53%, var(--pa-sub));
+}
+#palette[data-style=mono] { --pa-hue: #888; --palette-strong: var(--pa-text) }
+#palette .wrap {
+  display:grid; grid-template-areas:"device intro" "device controls";
+  grid-template-columns:53% 41%; gap:2.1rem 6%; align-items:center;
+}
+#palette .palette-title {grid-area:intro; align-self:end; margin:0}
+#palette .palette-title p {font-size:clamp(1.05rem,1.4vw,1.45rem); line-height:1.7; color:var(--body); max-width:24em; margin-top:1rem}
+#palette .editor {display:contents}
+#palette .pa-canvas {
+  grid-area:device; display:grid; place-items:center; position:relative;
+  isolation:isolate; min-height:100%; padding:0;
+}
+#palette .pa-canvas::before {
+  content:""; position:absolute; z-index:-1;
+  background:color-mix(in srgb, var(--pa-hue) 43%, var(--page));
+  width:112%;aspect-ratio:1;rotate:22deg;
+  border-radius:35% 48% 28% 45%;
+  transition:background-color var(--pa-change),rotate var(--slow),border-radius var(--slow);
+}
+#palette[data-style="tinted"] .pa-canvas::before {rotate:55deg;border-radius:48% 29% 54% 33%}
+#palette[data-style="soft"] .pa-canvas::before {rotate:90deg;border-radius:47%}
+#palette[data-style="mono"] .pa-canvas::before {rotate:110deg;border-radius:23%}
+#palette .wash {
+  position: absolute; inset: -16%; z-index: -1; pointer-events: none; border-radius:50%;
+  background: color-mix(in srgb, var(--pa-hue) 36%, var(--page));
+}
+#palette .pa-controls {
+  grid-area: controls; align-self: start; border-radius:2.5rem; background:var(--card);
+  display: grid; gap: 1.4rem;
+  padding: clamp(1.6rem, 2.3vw, 2.5rem);
+}
+#palette .pa-head, #palette .pa-head button, #palette .pa-label, #palette .pa-segment span {
+  display: flex; align-items: center; justify-content: space-between; gap: .45em;
+}
+#palette .pa-head { border-bottom: 1px solid var(--hairline); padding-bottom: .9rem }
+#palette .pa-head strong { font-size: 1.35rem; line-height: 1.25; letter-spacing: -.025em }
+#palette .pa-head button { font-size: .86rem; font-weight: 550; color: var(--active); min-height: 2.65rem }
+#palette .pa-head button:disabled { color: var(--muted); cursor: default }
+#palette .pa-controls svg { width: 1.18em; height: 1.18em; flex-shrink: 0 }
+#palette .pa-label { font-weight: 650; font-size: .98rem; line-height: 1.45; margin-bottom: .65rem }
+#palette .pa-label output { color: var(--muted); font-size: .84rem; font-weight: 500 }
+#palette .pa-controls label { position: relative; cursor: pointer }
+#palette .pa-controls input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 1 }
+#palette .pa-controls input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 4px }
+#palette .pa-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+#palette .pa-colors { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); margin-inline: -1.3% }
+#palette .pa-colors label { display: grid; place-items: center; min-height: 2.65rem }
+#palette .pa-colors input + span {
+  display: grid; place-items: center; border-radius: 50%;
+  width: min(73%, 2.65rem); aspect-ratio: 1; background: var(--swatch);
+  box-shadow: inset 0 0 0 1px #00000008;
+  transition: transform var(--pa-shift), border-radius var(--fast), box-shadow var(--pa-change);
+}
+#palette .pa-colors input:checked + span {
+  border-radius: 31%; transform: rotate(10deg);
+  box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--swatch);
+}
+#palette .pa-colors svg { color: white; stroke-width: 3; width: 55%; transform: scale(0); transition: transform var(--pa-shift) }
+#palette .pa-colors label:nth-child(n+5) svg { color: #19181b }
+#palette .pa-colors input:checked + span svg { transform: scale(1) rotate(-10deg) }
+#palette .pa-colors input:active + span { transform: scale(.92) }
+#palette .pa-segment {
+  display: flex; padding: .25rem; border-radius: 1.8rem; position: relative; isolation: isolate;
+  background: color-mix(in srgb, var(--ink) 5%, var(--card));
+}
+#palette .pa-segment::before {
+  content: ""; position: absolute; top: .25rem; bottom: .25rem; left: .25rem; z-index: -1;
+  width: calc((100% - .5rem) / var(--tabs)); border-radius: 1.6rem;
+  transform: translateX(calc(var(--selected, 0) * 100%));
+  background: var(--pa-tint); transition: transform var(--pa-shift), background-color var(--pa-change);
+}
+#palette .pa-segment label { flex: 1; min-width: 0 }
+#palette .pa-segment span {
+  justify-content: center; min-height: 2.5rem; border-radius: .75rem;
+  color: var(--body); font-size: .9rem; font-weight: 500;
+  transition: background-color var(--pa-change), color var(--pa-change);
+}
+#palette .pa-segment input:checked + span {
+  color: var(--palette-strong); font-weight: 670;
+}
+@media (hover: hover) {
+  #palette .pa-colors label:hover input:not(:checked) + span { transform: scale(1.1) }
+  #palette .pa-segment input:not(:checked):hover + span { color: var(--active) }
+  #palette .pa-head button:enabled:hover { text-decoration: underline; text-underline-offset: .3em }
+}
+
+/* Keep the app's dashboard proportions independent of the editor width. */
+#palette .pa-tablet {
+  container-type: inline-size;
+  width: min(94%, 670px);
+  min-width: 0;
+  border-radius: 5.83% / 7%;
+  box-shadow: 0 22px 42px -18px #39222228, 0 4px 12px #2913180a, 0 0 0 1px #3c19140a;
+}
+#palette .pa-dashboard {
+  display: grid; grid-template-columns: 1fr 1fr; gap: .82em;
+  padding: 1.8em; font-size: 2.12cqw; font-weight: 500; line-height: 1.35;
+  color: var(--pa-text); background: var(--pa-page); border-radius: 2.75em;
+  font-variant-numeric: tabular-nums;
+}
+#palette .pa-dashboard svg { width: 1.35em; height: 1.35em }
+#palette .pa-dashboard, #palette .pa-dashboard :is(div, span, i, svg) {
+  transition: background-color var(--pa-change), color var(--pa-change);
+}
+#palette .pa-top, #palette .pa-storage, #palette .pa-nav { grid-column: 1 / -1 }
+#palette .pa-top, #palette .pa-title, #palette .pa-legend, #palette .pa-types, #palette .pa-nav { display: flex; align-items: center }
+#palette .pa-top { gap: .6em; margin: 0 .4em .45em }
+#palette .pa-top div { margin-right: auto; font-size: .95em; color: var(--pa-sub) }
+#palette .pa-top strong { display: block; color: var(--pa-text); font-size: 2em; font-weight: 700; letter-spacing: -.035em }
+#palette .pa-top span { display: grid; place-items: center; width: 3em; height: 3em; background: var(--pa-card); border-radius: 50% }
+#palette .pa-card { background: var(--pa-card); border-radius: 2.2em; padding: 1.24em }
+#palette .pa-title { color: var(--pa-text); gap: .55em; font-weight: 650; min-height: 1.9em }
+#palette .pa-title span { margin-left: auto; font-size: .87em; background: var(--pa-tint); color: var(--palette-strong); padding: .28em .9em; border-radius: 2em }
+#palette .pa-storage { position: relative; overflow: hidden; color: var(--pa-sub) }
+#palette .pa-storage .pa-title span { margin-left: .35em; color: #1a7739; background: #d9f5df }
+#palette[data-tone=dark] .pa-storage .pa-title span { color: #9ef3aa; background: #24442d }
+#palette .pa-space { margin-block: .35em .16em }
+#palette .pa-space b { color: var(--pa-text); font-size: 2.9em; line-height: 1.2; letter-spacing: -.025em }
+#palette .pa-scan {
+  position: absolute; width: 34%; right: -2%; top: 50%; transform: translateY(-50%);
+  aspect-ratio: 1; display: grid; place-items: center;
+}
+#palette .pa-scan > svg { width: 100%; height: 100%; opacity: .125; color: var(--pa-hue) }
+#palette .pa-scan span {
+  display: grid; place-items: center; position: absolute; width: 41%; aspect-ratio: 1;
+  background: var(--palette-strong); color: var(--pa-paper); border-radius: 50%;
+}
+#palette .pa-scan span svg { width: 49%; height: 49% }
+#palette .pa-bar, #palette .pa-legend { width: 66%; gap: .15em }
+#palette .pa-bar { display: flex; background: var(--pa-page); height: .55em; border-radius: 2em; overflow: hidden; margin: 1em 0 .65em }
+#palette .pa-bar i { background: var(--type-color) }
+#palette .pa-legend { font-size: .88em; gap: 1em }
+#palette .pa-legend span::before { content: ""; display: inline-block; height: .68em; width: .68em; background: var(--type-color); border-radius: 50%; margin-right: .28em }
+#palette .pa-bar i:nth-child(1) { width: 24% }
+#palette .pa-bar i:nth-child(2) { width: 43% }
+#palette .pa-bar i:nth-child(3) { width: 11% }
+#palette .pa-bar i:nth-child(4) { width: 7% }
+#palette :is(.pa-types,.pa-bar,.pa-legend) > :first-child { --type-color: #34c759 }
+#palette :is(.pa-types,.pa-bar,.pa-legend) > :nth-child(2) { --type-color: #ff2d55 }
+#palette :is(.pa-types,.pa-bar,.pa-legend) > :nth-child(3) { --type-color: #ff9e18 }
+#palette :is(.pa-bar,.pa-legend) > :nth-child(4) { --type-color: #8e8e93 }
+#palette .pa-types > :nth-child(4) { --type-color: #ff3b30 }
+#palette[data-style=mono] .pa-card { filter: grayscale(1) }
+#palette .pa-insights { display: grid; grid-template-columns: 1fr 1fr; margin-top: .8em; gap: .55em }
+#palette .pa-insights span { background: var(--pa-page); padding: .95em .8em; border-radius: 1.1em; color: var(--pa-sub); font-size: .92em }
+#palette .pa-insights b { display: block; color: var(--pa-text); font-size: 1.8em; margin-top: .35em }
+#palette .pa-insights small { font-size: .54em; color: var(--pa-sub) }
+#palette .pa-types { justify-content: space-between; margin-top: 1.35em; font-size: .92em; text-align: center }
+#palette .pa-types svg { display: block; color: #fff; background: var(--type-color); border-radius: 27%; width: 3.2em; height: 3.2em; padding: .72em; margin: 0 auto .6em }
+#palette .pa-nav { justify-self: center; width: 68%; margin-top: .45em; border-radius: 8em; background: var(--pa-card); padding: .35em }
+#palette .pa-nav span { display: grid; justify-items: center; gap: .25em; padding: .5em 0; flex: 1; color: var(--pa-sub); font-size: .85em }
+#palette .pa-nav svg { width: 1.75em; height: 1.75em }
+#palette .pa-nav span:first-child { color: var(--palette-strong); background: var(--pa-tint); border-radius: 4em }
+@container (max-width: 1040px) {
+  #palette .wrap { grid-template-columns: 49% 46%; column-gap:5% }
+  #palette .pa-controls { padding-inline: 2.6cqw }
+  #palette .pa-segment span { font-size: .85rem }
+}
+@container (max-width: 790px) {
+  #palette .wrap { grid-template-areas:"intro" "device" "controls";grid-template-columns:100%;gap:1.2rem}
+  #palette .pa-canvas::before {width:90%;rotate:-14deg}
+  #palette .palette-title p {font-size:1.02rem;margin-top:.65rem}
+  #palette .pa-canvas { padding: 1.6rem 0 }
+  #palette .pa-controls { width: min(100%, 30rem); justify-self: center; padding: 1.35rem 5% 1.5rem; gap: .95rem }
+  #palette .pa-head { padding-bottom: .5rem }
+  #palette .pa-head strong { font-size: 1.15rem }
+  #palette .pa-label { margin-bottom: .4rem; font-size: .91rem }
+  #palette .pa-label output { font-size: .76rem }
+}
+@container (max-width: 328px) {
+  #palette .pa-segment span { font-size: .8rem; gap: .25em }
+  #palette .pa-colors input + span { width: 66% }
+  #palette .pa-colors input:checked + span { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--swatch) }
+}
+@media (prefers-reduced-motion: reduce) {
+  #palette { --pa-change: 0s; --pa-shift: 0s }
+}
