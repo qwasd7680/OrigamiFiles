@@ -59,7 +59,6 @@
     <string name="common_anonymous">Anonymous</string>
     <string name="common_switch_view">Switch view</string>
     <string name="language_title">Language</string>
-    <string name="language_subtitle">Choose the display language for Origami Files</string>
     <string name="language_follow_system">Follow system</string>
     <string name="language_follow_system_desc">Use the device default language</string>
     <string name="media_play">Play</string>
@@ -386,9 +385,23 @@
     <string name="cat_empty_title">No matching files</string>
     <string name="cat_empty_desc_search">Try another keyword</string>
     <string name="cat_empty_desc_none">No files in this category yet</string>
-    <string name="settings_section_personalization">Personalization</string>
     <string name="settings_appearance_title">Appearance &amp; Theme</string>
-    <string name="settings_appearance_subtitle">%1$s · %2$s · Glass: %3$s</string>
+    <string name="settings_mode_player_short">Player</string>
+    <string name="settings_mode_files">File manager</string>
+    <string name="settings_files_access">Files &amp; permissions</string>
+    <string name="settings_library_access">Library &amp; permissions</string>
+    <string name="settings_playback_lyrics">Playback &amp; lyrics</string>
+    <string name="settings_about_updates">About &amp; updates</string>
+    <string name="settings_media_library">Media library</string>
+    <string name="settings_history_group">Playback history</string>
+    <plurals name="settings_folder_count">
+        <item quantity="one">%1$d folder</item>
+        <item quantity="other">%1$d folders</item>
+    </plurals>
+    <plurals name="settings_connection_count">
+        <item quantity="one">%1$d saved</item>
+        <item quantity="other">%1$d saved</item>
+    </plurals>
     <string name="settings_section_browsing">Browsing</string>
     <string name="settings_show_hidden_title">Show hidden files</string>
     <string name="settings_show_hidden_sub">Display system files and folders starting with .</string>
@@ -397,8 +410,6 @@
     <string name="settings_smart_sort_title">Natural numeric sort</string>
     <string name="settings_smart_sort_sub">Sort 1.jpg, 2.jpg, 10.jpg in numeric order</string>
     <string name="settings_transfers_title">Transfer queue</string>
-    <string name="settings_transfers_sub">Track copy, move, compress, and extract progress</string>
-    <string name="settings_section_playback">Playback</string>
     <string name="settings_history_title">Playback history &amp; auto-resume</string>
     <string name="settings_history_sub">Save progress for local and remote media and resume automatically</string>
     <string name="settings_retention_title">History retention</string>
@@ -419,22 +430,10 @@
     <string name="settings_root_title">Full ROOT access</string>
     <string name="settings_root_sub_on">Enabled · browse /, /data, and Android/data</string>
     <string name="settings_root_sub_off">Requires a rooted device with su permission</string>
-    <string name="settings_remote_title">Remote servers (SMB / FTP / SFTP / WebDAV)</string>
-    <string name="settings_remote_sub">%1$d connections configured · direct image preview</string>
-    <string name="settings_section_about">About</string>
     <string name="settings_about_tagline">Material You + M3 Expressive · Multi-format file manager</string>
     <string name="settings_update_title">Check for updates</string>
-    <string name="settings_update_idle">Check GitHub Releases for the latest version</string>
-    <string name="settings_update_checking">Checking for updates…</string>
-    <string name="settings_update_uptodate">Up to date (%1$s)</string>
     <string name="settings_update_none">No releases published yet</string>
-    <string name="settings_update_avail">New version %1$s available · tap for release notes</string>
-    <string name="settings_update_downloading">Downloading update %1$d%%</string>
-    <string name="settings_update_ready">Update ready to install (%1$s)</string>
-    <string name="settings_update_val_check">Check</string>
     <string name="settings_update_val_checking">Checking</string>
-    <string name="settings_update_val_latest">Latest</string>
-    <string name="settings_update_val_none">None</string>
     <string name="settings_update_val_install">Install</string>
     <string name="settings_auto_update_title">Auto-check updates on launch</string>
     <string name="settings_auto_update_sub">Silently check GitHub Releases for new versions at startup</string>
@@ -518,6 +517,7 @@
     <string name="about_oss_prism_desc">Reference for visual language, corner layering, and list spacing.</string>
     <string name="about_title">About</string>
     <string name="about_developer">Developer</string>
+    <string name="about_wave_animation">Wave animation</string>
     <string name="about_avatar_cd">%1$s avatar</string>
     <string name="about_github_profile">GitHub Profile</string>
     <string name="about_project_feedback">Project &amp; Feedback</string>
@@ -939,11 +939,8 @@
     <string name="nav_videos">Videos</string>
     <string name="nav_music">Music</string>
     <string name="player_app_name" translatable="false">Origami Player</string>
-    <string name="player_about_tagline">Expressive Local &amp; Remote Media Player</string>
     <string name="settings_section_mode">App Mode</string>
     <string name="settings_player_mode_title">Player Mode</string>
-    <string name="settings_player_mode_sub_on">Origami Player active · file tools hidden</string>
-    <string name="settings_player_mode_sub_off">Switch to Origami Player for music &amp; video</string>
     <string name="settings_media_folders_title">Media library folders</string>
     <string name="settings_media_folders_sub">%1$d remote / local folders added</string>
     <string name="settings_filter_short_audio_title">Filter short audio</string>

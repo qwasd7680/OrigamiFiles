@@ -52,13 +52,14 @@ internal fun <T> SegmentedPicker(
     selected: T,
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
+    labelToken: AppText? = null,
 ) {
     val scheme = AppTheme.colorScheme
     val spacing = AppTheme.spacing
     val reducedMotion = AppTheme.reducedMotion
     val density = LocalDensity.current
     val textOnly = options.all { it.icon == null }
-    val token = if (textOnly) AppText.FOOTNOTE else AppText.CAPTION1
+    val token = labelToken ?: if (textOnly) AppText.FOOTNOTE else AppText.CAPTION1
     val labelStyle = token.style(emphasized = true, fontFamily = AppTheme.fontFamily)
     val measurer = rememberTextMeasurer()
     val minWidths = remember(options, labelStyle, density, measurer) {

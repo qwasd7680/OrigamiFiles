@@ -58,7 +58,6 @@
     <string name="common_anonymous">匿名</string>
     <string name="common_switch_view">切换视图</string>
     <string name="language_title">语言</string>
-    <string name="language_subtitle">选择 Origami Files 的界面显示语言</string>
     <string name="language_follow_system">跟随系统</string>
     <string name="language_follow_system_desc">使用设备当前系统语言</string>
     <string name="media_play">播放</string>
@@ -385,9 +384,21 @@
     <string name="cat_empty_title">暂无匹配文件</string>
     <string name="cat_empty_desc_search">换个关键词试试看</string>
     <string name="cat_empty_desc_none">当前分类下还没有文件</string>
-    <string name="settings_section_personalization">个性化</string>
     <string name="settings_appearance_title">外观与主题</string>
-    <string name="settings_appearance_subtitle">%1$s · %2$s · 玻璃%3$s</string>
+    <string name="settings_mode_player_short">播放器</string>
+    <string name="settings_mode_files">文件管理</string>
+    <string name="settings_files_access">文件与权限</string>
+    <string name="settings_library_access">媒体库与权限</string>
+    <string name="settings_playback_lyrics">播放与歌词</string>
+    <string name="settings_about_updates">关于与更新</string>
+    <string name="settings_media_library">媒体库</string>
+    <string name="settings_history_group">播放历史</string>
+    <plurals name="settings_folder_count">
+        <item quantity="other">%1$d 个文件夹</item>
+    </plurals>
+    <plurals name="settings_connection_count">
+        <item quantity="other">已添加 %1$d 个</item>
+    </plurals>
     <string name="settings_section_browsing">浏览偏好</string>
     <string name="settings_show_hidden_title">显示隐藏文件</string>
     <string name="settings_show_hidden_sub">显示以 . 开头的系统文件和目录</string>
@@ -396,8 +407,6 @@
     <string name="settings_smart_sort_title">数字文件名按序号排序</string>
     <string name="settings_smart_sort_sub">自动识别 1.jpg、2.jpg、10.jpg 按数值顺序排列</string>
     <string name="settings_transfers_title">传输任务队列</string>
-    <string name="settings_transfers_sub">查看复制、移动、压缩与解压进度</string>
-    <string name="settings_section_playback">播放设置</string>
     <string name="settings_history_title">播放历史与自动续播</string>
     <string name="settings_history_sub">记录本地与远程音视频进度，下次播放自动续播</string>
     <string name="settings_retention_title">历史保存时间</string>
@@ -418,22 +427,10 @@
     <string name="settings_root_title">ROOT 完整访问</string>
     <string name="settings_root_sub_on">已开启，可浏览 / 与 /data 及 Android/data</string>
     <string name="settings_root_sub_off">需要已 Root 的设备并授予 su 权限</string>
-    <string name="settings_remote_title">远程服务器（SMB / FTP / SFTP / WebDAV）</string>
-    <string name="settings_remote_sub">已配置 %1$d 个连接，支持图片免下载滑动预览</string>
-    <string name="settings_section_about">关于</string>
     <string name="settings_about_tagline">Material You + M3 Expressive · 多格式文件管理器</string>
     <string name="settings_update_title">检查更新</string>
-    <string name="settings_update_idle">从 GitHub Releases 检查最新版本</string>
-    <string name="settings_update_checking">正在检查更新…</string>
-    <string name="settings_update_uptodate">已是最新版本（%1$s）</string>
     <string name="settings_update_none">仓库暂未发布 Release</string>
-    <string name="settings_update_avail">发现新版本 %1$s，点击查看更新日志</string>
-    <string name="settings_update_downloading">正在下载更新包 %1$d%%</string>
-    <string name="settings_update_ready">更新包已就绪（%1$s）</string>
-    <string name="settings_update_val_check">检查</string>
     <string name="settings_update_val_checking">检查中</string>
-    <string name="settings_update_val_latest">最新</string>
-    <string name="settings_update_val_none">无发布</string>
     <string name="settings_update_val_install">安装</string>
     <string name="settings_auto_update_title">启动时自动检查更新</string>
     <string name="settings_auto_update_sub">打开应用时静默检查 GitHub Releases 新版本</string>
@@ -516,6 +513,7 @@
     <string name="about_oss_prism_desc">视觉规范、圆角分层与列表留白体系参考。</string>
     <string name="about_title">关于</string>
     <string name="about_developer">开发者</string>
+    <string name="about_wave_animation">波浪动画</string>
     <string name="about_avatar_cd">%1$s 头像</string>
     <string name="about_github_profile">GitHub 主页</string>
     <string name="about_project_feedback">项目与反馈</string>
@@ -936,11 +934,8 @@
     <string name="video_enter_fs_cd">全屏</string>
     <string name="nav_videos">视频</string>
     <string name="nav_music">音乐</string>
-    <string name="player_about_tagline">高颜值本地与远程影音播放器</string>
     <string name="settings_section_mode">应用模式</string>
     <string name="settings_player_mode_title">播放器模式</string>
-    <string name="settings_player_mode_sub_on">已切换为 Origami Player，隐藏文件管理功能</string>
-    <string name="settings_player_mode_sub_off">切换为 Origami Player，专注音乐与视频播放</string>
     <string name="settings_media_folders_title">媒体库文件夹</string>
     <string name="settings_media_folders_sub">已添加 %1$d 个远程 / 本地媒体文件夹</string>
     <string name="settings_filter_short_audio_title">过滤短音频与提示音</string>

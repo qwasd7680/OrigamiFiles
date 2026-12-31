@@ -44,6 +44,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -113,8 +114,6 @@ import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
-private enum class SettingsSubPage { NONE, APPEARANCE, LYRIC_TIMING, ABOUT }
-
 @Composable
 fun OrigamiApp(
     viewModel: MainViewModel,
@@ -147,11 +146,12 @@ fun OrigamiApp(
         viewModel.playerLibrary.state.map { it.folderPicker.isOpen }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = false)
 
+    var settingsPage by rememberSaveable(destination) { mutableStateOf(SettingsSubPage.NONE) }
     val settingsSubPage = when {
         showAppearance -> SettingsSubPage.APPEARANCE
         showLyricTiming -> SettingsSubPage.LYRIC_TIMING
         showAbout -> SettingsSubPage.ABOUT
-        else -> SettingsSubPage.NONE
+        else -> settingsPage
     }
     val playerMode = prefs.playerModeEnabled
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -185,6 +185,8 @@ fun OrigamiApp(
         val browserGridState = rememberLazyGridState()
         val categoryScrollStates = rememberSaveableStateHolder()
         val settingsListState = rememberLazyListState()
+        val browsingSettingsState = rememberLazyListState()
+        val playbackSettingsState = rememberLazyListState()
         val playerHomeListState = rememberLazyListState()
         val playerVideoListState = rememberLazyListState()
         val playerMusicListState = rememberLazyListState()
@@ -208,6 +210,9 @@ fun OrigamiApp(
                 showAppearance -> viewModel.settings.closeAppearanceScreen()
                 showLyricTiming -> viewModel.settings.closeLyricTimingScreen()
                 showAbout -> viewModel.settings.closeAboutScreen()
+                destination == AppDestination.SETTINGS && settingsPage != SettingsSubPage.NONE -> {
+                    settingsPage = SettingsSubPage.NONE
+                }
                 playerMode && (destination == AppDestination.FILES || destination == AppDestination.CATEGORIES) -> {
                     viewModel.navigateTo(AppDestination.HOME)
                 }
@@ -246,7 +251,8 @@ fun OrigamiApp(
                                         (
                                             targetState.first == initialState.first &&
                                                 targetState.second != SettingsSubPage.NONE &&
-                                                initialState.second == SettingsSubPage.NONE
+                                                (initialState.second == SettingsSubPage.NONE ||
+                                                    targetState.second == SettingsSubPage.LYRIC_TIMING)
                                             )
                                     val enter = slideInHorizontally(
                                         tween(AppDurations.OVERLAY_ENTER_MS, easing = AppEasing.emphasizedDecelerate),
@@ -279,7 +285,7 @@ fun OrigamiApp(
                                     )
                                 }
                                 dest == AppDestination.SETTINGS && subPage == SettingsSubPage.ABOUT -> {
-                                    AboutRouteHost(viewModel = viewModel, bottomPadding = contentBottomPadding)
+                                    AboutRouteHost(viewModel, prefs.autoCheckUpdates, contentBottomPadding)
                                 }
                                 dest == AppDestination.HOME && playerMode -> PlayerHomeRouteHost(
                                     viewModel = viewModel,
@@ -342,7 +348,13 @@ fun OrigamiApp(
                                     onSelectLanguage = onSelectLanguage,
                                     onRequestStoragePermission = onRequestStoragePermission,
                                     bottomPadding = contentBottomPadding,
-                                    listState = settingsListState,
+                                    page = subPage,
+                                    onNavigate = { settingsPage = it },
+                                    listState = when (subPage) {
+                                        SettingsSubPage.BROWSING -> browsingSettingsState
+                                        SettingsSubPage.PLAYBACK -> playbackSettingsState
+                                        else -> settingsListState
+                                    },
                                 )
                             }
                         }
@@ -737,12 +749,14 @@ private fun CategoriesRouteHost(
 }
 
 @Composable
-private fun AboutRouteHost(viewModel: MainViewModel, bottomPadding: PaddingValues) {
+private fun AboutRouteHost(viewModel: MainViewModel, autoCheckUpdates: Boolean, bottomPadding: PaddingValues) {
     val updateState by viewModel.updateState.collectAsStateWithLifecycle()
     AboutScreen(
         updateState = updateState,
         onBack = viewModel.settings::closeAboutScreen,
         onCheckUpdate = { viewModel.checkForUpdates(openAboutIfAvailable = false) },
+        autoCheckUpdates = autoCheckUpdates,
+        onToggleAutoCheckUpdates = viewModel.settings::setAutoCheckUpdates,
         onDownloadUpdate = viewModel::downloadAndInstallUpdate,
         onCancelDownload = viewModel::cancelUpdateDownload,
         onInstallUpdate = viewModel::installPackage,
@@ -755,6 +769,8 @@ private fun AboutRouteHost(viewModel: MainViewModel, bottomPadding: PaddingValue
 @Composable
 private fun SettingsRouteHost(
     viewModel: MainViewModel,
+    page: SettingsSubPage,
+    onNavigate: (SettingsSubPage) -> Unit,
     prefs: AppPreferences,
     hasAccess: Boolean,
     hasActiveTrack: Boolean,
@@ -797,8 +813,8 @@ private fun SettingsRouteHost(
         onRequestStoragePermission = onRequestStoragePermission,
         onOpenTransfers = viewModel::openTransferSheet,
         onOpenAbout = viewModel.settings::openAboutScreen,
-        onCheckUpdate = { viewModel.checkForUpdates(openAboutIfAvailable = true) },
-        onToggleAutoCheckUpdates = viewModel.settings::setAutoCheckUpdates,
+        page = page,
+        onNavigate = onNavigate,
         bottomPadding = bottomPadding,
         listState = listState,
     )

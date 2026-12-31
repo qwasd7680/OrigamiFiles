@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -66,6 +67,7 @@ import com.origami.files.ui.components.HeroBackdropLobedShape
 import com.origami.files.ui.components.ListRowDivider
 import com.origami.files.ui.components.ListSectionHeader
 import com.origami.files.ui.components.PrismListRow
+import com.origami.files.ui.components.PrismSwitchRow
 import com.origami.files.ui.components.SubPageTopBar
 import com.origami.files.ui.theme.AppAccents
 import com.origami.files.ui.theme.AppShapes
@@ -87,6 +89,8 @@ fun AboutScreen(
     onCopyText: (String, String) -> Unit,
     bottomPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    autoCheckUpdates: Boolean = true,
+    onToggleAutoCheckUpdates: (Boolean) -> Unit = {},
 ) {
     var showOss by remember { mutableStateOf(false) }
     BackHandler(enabled = showOss) { showOss = false }
@@ -258,6 +262,15 @@ fun AboutScreen(
                         leadingPlateColor = scheme.primary,
                         showChevron = true,
                         onClick = { onOpenUrl(AppUpdateRepository.RELEASES_URL) },
+                    )
+                    ListRowDivider(hasLeadingIcon = true)
+                    PrismSwitchRow(
+                        title = stringResource(R.string.settings_auto_update_title),
+                        subtitle = stringResource(R.string.settings_auto_update_sub),
+                        checked = autoCheckUpdates,
+                        onCheckedChange = onToggleAutoCheckUpdates,
+                        leadingIcon = Icons.Rounded.Schedule,
+                        leadingPlateColor = AppAccents.blue,
                     )
                     ListRowDivider(hasLeadingIcon = true)
                     PrismListRow(

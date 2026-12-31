@@ -80,6 +80,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
@@ -434,7 +436,9 @@ private fun ControlsPlayground(
                     onValueChange = onSliderChange,
                     modifier = Modifier.weight(1f),
                 )
+                val waveLabel = stringResource(R.string.about_wave_animation)
                 Switch(
+                    modifier = Modifier.semantics { contentDescription = waveLabel },
                     checked = wavyActive,
                     onCheckedChange = onWaveChange,
                 )

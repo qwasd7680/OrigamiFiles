@@ -21,8 +21,8 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
-import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -30,6 +30,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
@@ -85,16 +86,43 @@ class PlayerAndAboutTest {
         compose.onNodeWithContentDescription(avatar).performScrollTo().performClick()
         val slider = compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress))
         slider.performScrollTo().assertIsDisplayed()
-        compose.onNode(isToggleable()).assertIsOn()
+        val wave = compose.onNodeWithContentDescription(context.getString(R.string.about_wave_animation))
+        wave.assertIsOn()
         slider.performSemanticsAction(SemanticsActions.SetProgress) { it(0.25f) }
-        compose.onNode(isToggleable()).assertIsOff()
+        wave.assertIsOff()
         compose.onNodeWithContentDescription(hide).performClick().assertDoesNotExist()
         compose.onNodeWithContentDescription(avatar).performClick()
-        compose.onNode(isToggleable()).assertIsOff().performClick().assertIsOn()
+        wave.assertIsOff().performClick().assertIsOn()
         compose.onNodeWithContentDescription(hide).performClick().assertDoesNotExist()
         compose.runOnIdle { assertTrue(openedUrl == null) }
         compose.onNodeWithText(context.getString(R.string.about_github_profile)).performClick()
         compose.runOnIdle { assertTrue(openedUrl?.endsWith("/" + AppUpdateRepository.REPO_OWNER) == true) }
+    }
+
+    @Test fun automaticUpdateCheckCanBeChangedFromAbout() {
+        var enabled = false
+        compose.setContent {
+            OrigamiTheme(ThemeSettings()) {
+                AboutScreen(
+                    updateState = AppUpdateState.Idle,
+                    onBack = {},
+                    onCheckUpdate = {},
+                    onDownloadUpdate = {},
+                    onCancelDownload = {},
+                    onInstallUpdate = {},
+                    onOpenUrl = {},
+                    onCopyText = { _, _ -> },
+                    bottomPadding = PaddingValues(0.dp),
+                    autoCheckUpdates = false,
+                    onToggleAutoCheckUpdates = { enabled = it },
+                )
+            }
+        }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val label = context.getString(R.string.settings_auto_update_title)
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(label))
+        compose.onNodeWithText(label).assertIsOff().performClick()
+        compose.runOnIdle { assertTrue(enabled) }
     }
 
     @Test fun albumPlayButtonAndDetailsAreSeparateActions() {
