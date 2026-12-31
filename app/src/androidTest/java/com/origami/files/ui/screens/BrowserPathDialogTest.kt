@@ -3,6 +3,7 @@ package com.origami.files.ui.screens
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
@@ -11,7 +12,9 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.pressKey
 import androidx.test.platform.app.InstrumentationRegistry
 import com.origami.files.OrigamiApplication
 import com.origami.files.R
@@ -61,6 +64,29 @@ class BrowserPathDialogTest {
             assertEquals("/Books", opened)
             assertFalse(visible)
         }
+    }
+
+    @Test fun hardwareEnterAndNumpadEnterSubmitOnceWithoutInsertingNewlines() {
+        val attempts = mutableListOf<String>()
+        compose.setContent {
+            OrigamiTheme(ThemeSettings()) {
+                BrowserPathDialog(
+                    initialPath = "/Music",
+                    scoped = false,
+                    onJump = { path ->
+                        attempts.add(path)
+                        false
+                    },
+                    onDismiss = {},
+                )
+            }
+        }
+        val editor = compose.onNode(hasSetTextAction())
+        editor.performTextReplacement("../Documents")
+        editor.performKeyInput { pressKey(Key.Enter) }
+        compose.runOnIdle { assertEquals(listOf("../Documents"), attempts) }
+        editor.performKeyInput { pressKey(Key.NumPadEnter) }
+        compose.runOnIdle { assertEquals(listOf("../Documents", "../Documents"), attempts) }
     }
 
     @Test fun resolvesRealFoldersFilesAndArchiveEntriesWithoutChangingTheOrigin() = runBlocking {

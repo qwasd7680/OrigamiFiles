@@ -474,8 +474,8 @@
     <string name="browser_jump_title">跳转到路径</string>
     <string name="browser_jump_path">路径</string>
     <string name="browser_jump_action">跳转</string>
-    <string name="browser_jump_hint">输入文件或文件夹路径，输入 .. 返回上级。</string>
-    <string name="browser_jump_scoped">输入 / 返回当前服务器或压缩包的根目录。</string>
+    <string name="browser_jump_hint">支持文件和目录，.. 返回上级。</string>
+    <string name="browser_jump_scoped">输入 / 返回当前来源的根目录。</string>
     <string name="browser_jump_error">路径不存在或没有访问权限。</string>
     <string name="browser_menu_view">视图</string>
     <string name="browser_view_list">列表</string>
