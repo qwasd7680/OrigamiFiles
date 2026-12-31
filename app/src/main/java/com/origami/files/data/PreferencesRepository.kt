@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.origami.files.BuildConfig
+import com.origami.files.data.install.InstallMethod
 import com.origami.files.ui.theme.AppFontFamily
 import com.origami.files.ui.theme.ColorStyle
 import com.origami.files.ui.theme.DashboardCardId
@@ -50,6 +51,7 @@ data class AppPreferences(
     val hiddenCards: Set<DashboardCardId> = emptySet(),
     val ftpQuickToggle: Boolean = false,
     val rootModeEnabled: Boolean = false,
+    val installMethod: InstallMethod = InstallMethod.SYSTEM,
     val playbackHistoryEnabled: Boolean = true,
     val playbackHistoryRetentionDays: Int = PlaybackHistoryRetention.DAYS_30.days,
     val pinnedFolders: List<PinnedFolder> = emptyList(),
@@ -92,6 +94,7 @@ class PreferencesRepository(private val context: Context) {
         val HIDDEN_CARDS = stringSetPreferencesKey("hidden_cards")
         val FTP_TOGGLE = booleanPreferencesKey("ftp_toggle")
         val ROOT_MODE = booleanPreferencesKey("root_mode_enabled")
+        val INSTALL_METHOD = stringPreferencesKey("apk_install_method")
         val PLAYBACK_HISTORY_ENABLED = booleanPreferencesKey("playback_history_enabled")
         val PLAYBACK_HISTORY_RETENTION_DAYS = intPreferencesKey("playback_history_retention_days")
         val PINNED_FOLDERS = stringPreferencesKey("pinned_folders_tsv")
@@ -168,6 +171,7 @@ class PreferencesRepository(private val context: Context) {
             hiddenCards = prefs.enumSet(Keys.HIDDEN_CARDS),
             ftpQuickToggle = prefs[Keys.FTP_TOGGLE] ?: false,
             rootModeEnabled = prefs[Keys.ROOT_MODE] ?: false,
+            installMethod = prefs[Keys.INSTALL_METHOD].toEnumOrDefault(InstallMethod.SYSTEM),
             playbackHistoryEnabled = prefs[Keys.PLAYBACK_HISTORY_ENABLED] ?: true,
             playbackHistoryRetentionDays = prefs[Keys.PLAYBACK_HISTORY_RETENTION_DAYS]
                 ?: PlaybackHistoryRetention.DAYS_30.days,
@@ -237,6 +241,8 @@ class PreferencesRepository(private val context: Context) {
     suspend fun toggleCardVisibility(id: DashboardCardId) = toggleSet(Keys.HIDDEN_CARDS, id.name)
     suspend fun setFtpQuickToggle(enabled: Boolean) = setPref(Keys.FTP_TOGGLE, enabled)
     suspend fun setRootModeEnabled(enabled: Boolean) = setPref(Keys.ROOT_MODE, enabled)
+
+    suspend fun setInstallMethod(method: InstallMethod) = setPref(Keys.INSTALL_METHOD, method.name)
     suspend fun setPlaybackHistoryEnabled(enabled: Boolean) = setPref(Keys.PLAYBACK_HISTORY_ENABLED, enabled)
     suspend fun setPlaybackHistoryRetentionDays(days: Int) = setPref(Keys.PLAYBACK_HISTORY_RETENTION_DAYS, days)
     suspend fun setPinnedFolders(folders: List<PinnedFolder>) =

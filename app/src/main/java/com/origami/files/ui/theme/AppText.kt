@@ -93,6 +93,13 @@ enum class AppText(
 
 fun TextStyle.toTabular(): TextStyle = copy(fontFeatureSettings = "tnum")
 
+/** Specimen size is independent of the app's interface font setting. */
+internal object FontSampleSize {
+    val range = 12f..96f
+    val initial = AppText.LARGE_TITLE.size.value
+    const val lineHeightScale = 1.4f
+}
+
 object DashboardText {
     fun cardTitle(
         fontFamily: FontFamily = FontFamily.Default,

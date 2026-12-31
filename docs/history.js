@@ -3,6 +3,15 @@
   const releases = 'https://github.com/qwasd7680/OrigamiFiles/releases';
   // Release tag, publication date (UTC), then bilingual highlights from GitHub Releases.
   const versions = [
+    ['v1.5.2', '2026-12-31',
+      ['字体预览与分包安装',
+        '直接试写 TTF、OTF、TTC、OTC、WOFF 和 WOFF2，切换字体集中的字体，在字符表查找和复制字形。',
+        '支持 APKS、XAPK 和未加密的 APKM。安装成功后自动解压 OBB，写入失败可单独重试。',
+        '可在「设置 → 文件与权限」选择系统安装器、Shizuku / Sui、Dhizuku 或 Root。'],
+      ['Font preview and split APK installation',
+        'Try TTF, OTF, TTC, OTC, WOFF and WOFF2 fonts. Compare faces in a collection, then search and copy characters.',
+        'Install APKS, XAPK and unencrypted APKM files. OBB files are extracted after installation and can be retried separately.',
+        'Choose the system installer, Shizuku / Sui, Dhizuku or Root under Settings → Files & permissions.']],
     ['v1.5.1', '2026-12-31',
       ['Lite 与 Full',
         '两个版本都能管理文件、听歌和看剧。Full 另含 APK 工具箱和设备端自动逐字打轴。两个版本均需 Android 9 或更高版本。',

@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.PlayCircle
@@ -53,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.origami.files.BuildConfig
 import com.origami.files.R
 import com.origami.files.data.AppPreferences
+import com.origami.files.data.install.InstallMethod
 import com.origami.files.data.AppUpdateState
 import com.origami.files.data.PlaybackHistoryRetention
 import com.origami.files.i18n.AppLanguage
@@ -99,6 +101,7 @@ internal fun SettingsScreen(
     onSelectPlaybackHistoryRetention: (Int) -> Unit,
     onClearPlaybackHistory: () -> Unit,
     onToggleRootMode: (Boolean) -> Unit,
+    onSelectInstallMethod: (InstallMethod) -> Unit,
     onAddSmb: () -> Unit,
     onRequestStoragePermission: () -> Unit,
     onOpenTransfers: () -> Unit,
@@ -113,6 +116,7 @@ internal fun SettingsScreen(
     val scheme = AppTheme.colorScheme
     var showRetentionSheet by remember { mutableStateOf(false) }
     var showLanguageSheet by remember { mutableStateOf(false) }
+    var showInstallerDialog by remember { mutableStateOf(false) }
     var showClearHistoryDialog by remember { mutableStateOf(false) }
     val retention = PlaybackHistoryRetention.fromDays(preferences.playbackHistoryRetentionDays)
     val player = preferences.playerModeEnabled
@@ -256,6 +260,16 @@ internal fun SettingsScreen(
                             leadingIcon = Icons.Rounded.AdminPanelSettings,
                             leadingPlateColor = if (preferences.rootModeEnabled) AppTheme.status.warning else AppAccents.gray,
                         )
+                        ListRowDivider(hasLeadingIcon = true)
+                        PrismListRow(
+                            title = stringResource(R.string.installer_method),
+                            subtitle = stringResource(R.string.installer_method_desc),
+                            value = stringResource(preferences.installMethod.label),
+                            leadingIcon = Icons.Rounded.InstallMobile,
+                            leadingPlateColor = AppAccents.teal,
+                            showChevron = true,
+                            onClick = { showInstallerDialog = true },
+                        )
                     }
                 }
             }
@@ -367,6 +381,16 @@ internal fun SettingsScreen(
         }
     }
 
+    if (showInstallerDialog) {
+        InstallMethodDialog(
+            selected = preferences.installMethod,
+            onSelect = {
+                onSelectInstallMethod(it)
+                showInstallerDialog = false
+            },
+            onDismiss = { showInstallerDialog = false },
+        )
+    }
     if (showLanguageSheet) {
         OptionPickerSheet(
             title = stringResource(R.string.language_title),

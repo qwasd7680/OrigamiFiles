@@ -16,6 +16,9 @@ import com.origami.files.data.SmbPathUtils
 import com.origami.files.data.SortField
 import com.origami.files.data.StorageRepository
 import com.origami.files.data.VideoLibrary
+import com.origami.files.data.install.SplitArchiveException
+import com.origami.files.data.install.ObbRequest
+import com.origami.files.data.install.SplitIssue
 import com.origami.files.data.office.OfficeFormats
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.FileCategory
@@ -24,6 +27,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,9 +46,17 @@ sealed interface PreviewRequest {
     data class Video(val item: FileItem, val library: VideoLibrary) : PreviewRequest
     data class Pdf(val item: FileItem, val remoteLoader: (suspend () -> Result<FileItem>)? = null) : PreviewRequest
     data class Epub(val item: FileItem, val load: suspend () -> FileItem) : PreviewRequest
+    data class Font(val item: FileItem, val load: suspend () -> FileItem) : PreviewRequest
     data class Office(val item: FileItem, val remoteLoader: (suspend () -> Result<FileItem>)? = null) : PreviewRequest
     data class TextCode(val item: FileItem, val forcePreview: Boolean = false) : PreviewRequest
-    data class Apk(val item: FileItem, val metadata: ApkMetadata?) : PreviewRequest
+    data class Apk(
+        val item: FileItem,
+        val metadata: ApkMetadata?,
+        val parts: List<File> = emptyList(),
+        val splitNames: List<String> = emptyList(),
+        val obbs: ObbRequest? = null,
+        val problemRes: Int? = null,
+    ) : PreviewRequest
     data class ApkAnalysis(
         val item: FileItem,
         val loader: suspend () -> Result<Pair<FileItem, ApkAnalysisReport>>,
@@ -182,7 +194,8 @@ internal class PreviewController(
                 )
                 cache.load(file, item.sizeBytes) { temp ->
                     showBanner(AppStrings.get(R.string.banner_preparing_open, item.name), BannerTone.INFO)
-                    temp.writeBytes(rootRepository.readFileBytes(item.path).getOrThrow())
+                    if (item.category == FileCategory.APK) rootRepository.stagePackage(item.path, temp)
+                    else temp.writeBytes(rootRepository.readFileBytes(item.path).getOrThrow())
                 }
             }
             ensureActive()
@@ -319,6 +332,15 @@ internal class PreviewController(
 
     fun openFileItem(item: FileItem, siblings: List<FileItem> = browser.value.items) {
         invalidatePending()
+        if (item.isPreviewableFont) {
+            val cfg = if (item.isRemoteSmb) remoteFiles.configFor(item, browser.value.activeSmbConfig) else null
+            setPreview(PreviewRequest.Font(item) {
+                withContext(Dispatchers.IO) {
+                    stageFileLocally(item, cfg, refresh = item.lastModifiedMs <= 0 || item.sizeBytes <= 0)
+                }
+            })
+            return
+        }
         if (item.extension == "epub") {
             openEpub(item, fromHistory = false)
             return
@@ -337,6 +359,7 @@ internal class PreviewController(
                 FileCategory.AUDIO -> openMedia(item, siblings, isVideo = false)
                 FileCategory.CODE -> setPreview(PreviewRequest.TextCode(item))
                 FileCategory.PDF -> openRemoteDocumentForPreview(item, cfg)
+                FileCategory.APK -> openRemoteViaTempCache(item, cfg)
                 FileCategory.SPREADSHEET, FileCategory.PRESENTATION -> {
                     if (OfficeFormats.isPreviewable(item.extension)) openRemoteDocumentForPreview(item, cfg)
                     else showDetails(item)
@@ -357,6 +380,7 @@ internal class PreviewController(
             }
             when (item.category) {
                 FileCategory.IMAGE -> openImages(item, siblings) { it.isRootProtected }
+                FileCategory.APK -> openRootViaTempCache(item)
                 FileCategory.CODE -> setPreview(PreviewRequest.TextCode(item))
                 FileCategory.DOCUMENT -> {
                     if (!OfficeFormats.isPreviewable(item.extension) && item.extension != "pages") {
@@ -473,6 +497,14 @@ internal class PreviewController(
         }
         FileCategory.APK -> {
             previewJob = scope.launch {
+                if (item.extension == "aab") {
+                    setPreview(PreviewRequest.Apk(item, null, problemRes = R.string.installer_aab))
+                    return@launch
+                }
+                if (item.isSplitApkArchive) {
+                    previewSplitPackage(item)
+                    return@launch
+                }
                 if (FileCategory.isApk1FileName(item.name)) {
                     showBanner(AppStrings.get(R.string.banner_preparing_open, item.name), BannerTone.INFO)
                 }
@@ -493,6 +525,31 @@ internal class PreviewController(
             }
         }
         else -> openExternalOrWarn(item.path, R.string.banner_no_app_format)
+    }
+
+    private suspend fun previewSplitPackage(item: FileItem) {
+        showBanner(AppStrings.get(R.string.banner_preparing_open, item.name), BannerTone.INFO)
+        try {
+            storageRepository.withSplitPackage(item) { set, metadata ->
+                withContext(Dispatchers.Main.immediate) {
+                    setPreview(PreviewRequest.Apk(item, metadata, set.files, set.splitNames, set.obbs))
+                    // closePreview / invalidatePending releases the staged files in useArchive's finally.
+                    awaitCancellation()
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val problem = when ((e as? SplitArchiveException)?.issue) {
+                SplitIssue.INCOMPATIBLE -> R.string.installer_incompatible
+                SplitIssue.UNSUPPORTED -> R.string.installer_unsupported
+                SplitIssue.TOO_LARGE -> R.string.installer_too_large
+                SplitIssue.SPACE -> R.string.installer_space
+                SplitIssue.OBB -> R.string.installer_obb_invalid
+                else -> R.string.installer_invalid
+            }
+            setPreview(PreviewRequest.Apk(item, null, problemRes = problem))
+        }
     }
 
     private suspend fun stageFileLocally(
@@ -527,7 +584,8 @@ internal class PreviewController(
                     modified = item.lastModifiedMs,
                 )
                 val file = cache.load(target, item.sizeBytes) {
-                    it.writeBytes(rootRepository.readFileBytes(item.path).getOrThrow())
+                    if (item.category == FileCategory.APK) rootRepository.stagePackage(item.path, it)
+                    else it.writeBytes(rootRepository.readFileBytes(item.path).getOrThrow())
                 }
                 item.copy(path = file.absolutePath, isRootProtected = false)
             }

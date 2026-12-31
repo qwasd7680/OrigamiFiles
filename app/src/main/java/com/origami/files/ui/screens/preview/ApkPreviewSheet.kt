@@ -1,5 +1,10 @@
 package com.origami.files.ui.screens.preview
 
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,10 +36,16 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
@@ -45,9 +56,9 @@ import com.origami.files.R
 import com.origami.files.data.ApkArchiveInspector
 import com.origami.files.data.ApkInstallRelation
 import com.origami.files.data.ApkInstalledCompare
-import com.origami.files.data.ApkMetadata
 import com.origami.files.data.FileFormatters
-import com.origami.files.data.FileItem
+import com.origami.files.data.install.InstallMethod
+import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.components.DashboardCard
 import com.origami.files.ui.components.FileThumbnail
 import com.origami.files.ui.components.GroupedListSection
@@ -58,23 +69,75 @@ import com.origami.files.ui.components.PrismListRow
 import com.origami.files.ui.components.TagBadge
 import com.origami.files.ui.components.sheetVerticalScroll
 import com.origami.files.ui.screens.ApkExtraAction
+import com.origami.files.ui.screens.InstallMethodDialog
+import com.origami.files.ui.screens.PreviewRequest
 import com.origami.files.ui.theme.AppAccents
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 @Composable
 fun ApkPreviewSheet(
-    item: FileItem,
-    metadata: ApkMetadata?,
-    onInstall: () -> Unit,
+    apk: PreviewRequest.Apk,
+    defaultMethod: InstallMethod,
+    onInstall: suspend (InstallMethod) -> Unit,
     onAnalyze: () -> Unit = {},
     apkExtraAction: ApkExtraAction? = null,
     onBrowseArchive: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
+    val item = apk.item
+    val metadata = apk.metadata
+    val scope = rememberCoroutineScope()
+    var method by remember(apk) { mutableStateOf(defaultMethod) }
+    var choosing by remember(apk) { mutableStateOf(false) }
+    var busy by remember(apk) { mutableStateOf(false) }
+    var failure by remember(apk) { mutableStateOf<String?>(null) }
+    fun submit() {
+        if (busy) return
+        busy = true
+        failure = null
+        scope.launch {
+            try {
+                onInstall(method)
+                onDismiss()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = AppStrings.get(
+                    R.string.installer_failure,
+                    e.message?.take(240) ?: AppStrings.get(R.string.common_unknown_error),
+                )
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    val context = LocalContext.current
+    val allowSource = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (method == InstallMethod.SYSTEM && context.packageManager.canRequestPackageInstalls()) submit()
+        else failure = AppStrings.get(R.string.installer_allow_source)
+    }
+    if (choosing) {
+        InstallMethodDialog(
+            selected = method,
+            onSelect = {
+                method = it
+                failure = null
+                choosing = false
+            },
+            onDismiss = { choosing = false },
+        )
+    }
     val infoRows = buildList {
+        if (apk.splitNames.isNotEmpty()) {
+            val splits = apk.splitNames.joinToString(" · ", limit = 10, truncated = "…")
+            add(Triple(stringResource(R.string.installer_parts), null, splits))
+        }
         add(
             Triple(
                 first = stringResource(R.string.apk_version),
@@ -119,17 +182,21 @@ fun ApkPreviewSheet(
             )
         }
     }
-    OrigamiBottomSheet(onDismissRequest = onDismiss) {
+    OrigamiBottomSheet(onDismissRequest = { if (!busy) onDismiss() }) {
         ApkSheetHeader(
             hero = {
                 FileThumbnail(
-                    item = item,
+                    item = if (apk.parts.isEmpty()) item else item.copy(path = apk.parts.first().absolutePath),
                     size = AppSpace.space76,
                     shape = AppShapes.badge(AppSpace.space76),
                 )
             },
             title = metadata?.appName ?: item.name,
-            subtitle = metadata?.packageName ?: stringResource(R.string.apk_default_sub),
+            subtitle = metadata?.packageName ?: if (item.isApkPackage) {
+                stringResource(R.string.apk_default_sub)
+            } else {
+                item.extension.uppercase()
+            },
             badge = metadata?.let {
                 {
                     ApkInstallCompareBadges(
@@ -139,37 +206,96 @@ fun ApkPreviewSheet(
                     )
                 }
             },
-            primaryLabel = stringResource(R.string.apk_install_btn),
+            primaryLabel = stringResource(
+                when {
+                    busy -> R.string.installer_working
+                    method != InstallMethod.SYSTEM -> R.string.installer_direct
+                    else -> R.string.apk_install_btn
+                },
+            ),
+            showPrimary = apk.problemRes == null,
+            primaryEnabled = !busy,
             primaryIcon = Icons.Rounded.InstallMobile,
             onPrimary = {
-                onInstall()
-                onDismiss()
+                if (method == InstallMethod.SYSTEM && apk.parts.isNotEmpty() &&
+                    !context.packageManager.canRequestPackageInstalls()
+                ) {
+                    runCatching {
+                        allowSource.launch(
+                            Intent(
+                                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                Uri.fromParts("package", context.packageName, null),
+                            ),
+                        )
+                    }.onFailure { failure = AppStrings.get(R.string.banner_installer_fail) }
+                } else {
+                    submit()
+                }
             },
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AppSpace.space20),
-                horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
-            ) {
-                ApkPillAction(
-                    label = stringResource(R.string.apk_analyze_btn),
-                    icon = Icons.Rounded.Analytics,
-                    onClick = onAnalyze,
-                    modifier = Modifier.weight(1f),
-                    tonal = true,
+            if (busy) {
+                LoadingIndicator()
+                return@ApkSheetHeader
+            }
+            val warning = apk.problemRes?.let { stringResource(it) } ?: failure
+            if (warning != null) {
+                Text(
+                    text = warning,
+                    color = AppTheme.status.destructive,
+                    style = apkStyle(AppText.FOOTNOTE),
+                    modifier = Modifier.padding(horizontal = AppSpace.space24, vertical = AppSpace.space8),
                 )
-                apkExtraAction?.let { action ->
+            }
+            if (apk.problemRes == null) {
+                GroupedListSection {
+                    PrismListRow(
+                        title = stringResource(R.string.installer_method),
+                        value = stringResource(method.label),
+                        subtitle = if (apk.parts.isEmpty()) null else stringResource(
+                            R.string.installer_selection, item.extension.uppercase(), apk.parts.size,
+                        ),
+                        showChevron = true,
+                        onClick = { choosing = true },
+                    )
+                    apk.obbs?.let { obbs ->
+                        ListRowDivider()
+                        PrismListRow(
+                            title = stringResource(R.string.installer_obb, obbs.parts.size),
+                            subtitle = stringResource(R.string.installer_obb_path, obbs.packageName),
+                            subtitleMaxLines = 4,
+                            value = FileFormatters.formatBytes(obbs.parts.sumOf { it.size }),
+                            titleMaxLines = 2,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(AppSpace.space8))
+            }
+            if (item.isApkPackage) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = AppSpace.space20),
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                ) {
                     ApkPillAction(
-                        label = stringResource(action.label),
-                        icon = Icons.Rounded.Build,
-                        onClick = { action.open(item) },
+                        label = stringResource(R.string.apk_analyze_btn),
+                        icon = Icons.Rounded.Analytics,
+                        onClick = onAnalyze,
                         modifier = Modifier.weight(1f),
                         tonal = true,
                     )
+                    apkExtraAction?.let { action ->
+                        ApkPillAction(
+                            label = stringResource(action.label),
+                            icon = Icons.Rounded.Build,
+                            onClick = { action.open(item) },
+                            modifier = Modifier.weight(1f),
+                            tonal = true,
+                        )
+                    }
                 }
+                Spacer(Modifier.height(AppSpace.space8))
             }
-            Spacer(Modifier.height(AppSpace.space8))
             ApkPillAction(
                 label = stringResource(R.string.apk_browse_contents_btn),
                 icon = Icons.Rounded.FolderZip,
@@ -178,7 +304,7 @@ fun ApkPreviewSheet(
                     .fillMaxWidth()
                     .padding(horizontal = AppSpace.space20),
             )
-            SheetInfoSection(titleRes = R.string.apk_section_info, rows = infoRows)
+            if (apk.problemRes == null) SheetInfoSection(titleRes = R.string.apk_section_info, rows = infoRows)
             if (metadata != null && metadata.permissions.isNotEmpty()) {
                 val permRows = metadata.permissions.take(10).map { perm ->
                     val desc = permissionDescriptionRes(
@@ -217,6 +343,8 @@ internal fun ApkSheetHeader(
     primaryLabel: String,
     primaryIcon: ImageVector,
     onPrimary: () -> Unit,
+    primaryEnabled: Boolean = true,
+    showPrimary: Boolean = true,
     badge: (@Composable () -> Unit)? = null,
     body: @Composable ColumnScope.() -> Unit,
 ) {
@@ -253,19 +381,22 @@ internal fun ApkSheetHeader(
             modifier = Modifier.padding(horizontal = AppSpace.space24),
         )
         Spacer(Modifier.height(AppSpace.space16))
-        Button(
-            onClick = onPrimary,
-            shape = AppShapes.Full,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = AppSpace.space20)
-                .height(AppSpace.space52),
-        ) {
-            Icon(primaryIcon, contentDescription = null, modifier = Modifier.size(AppSpace.space20))
-            Spacer(Modifier.width(AppSpace.space6))
-            Text(primaryLabel, style = apkStyle(AppText.CALLOUT, emphasized = true))
+        if (showPrimary) {
+            Button(
+                onClick = onPrimary,
+                enabled = primaryEnabled,
+                shape = AppShapes.Full,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = AppSpace.space20)
+                    .height(AppSpace.space52),
+            ) {
+                Icon(primaryIcon, contentDescription = null, modifier = Modifier.size(AppSpace.space20))
+                Spacer(Modifier.width(AppSpace.space6))
+                Text(primaryLabel, style = apkStyle(AppText.CALLOUT, emphasized = true))
+            }
+            Spacer(Modifier.height(AppSpace.space10))
         }
-        Spacer(Modifier.height(AppSpace.space10))
         body()
     }
 }

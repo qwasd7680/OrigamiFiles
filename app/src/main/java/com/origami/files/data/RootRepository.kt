@@ -120,8 +120,11 @@ class RootRepository {
         input: ByteArray? = null,
         timeoutMessage: Int = R.string.err_root_timeout,
         failureMessage: Int? = null,
+        redirectTo: File? = null,
     ): ByteArray {
-        val process = ProcessBuilder("su", "-c", command).start()
+        val process = ProcessBuilder("su", "-c", command).apply {
+            if (redirectTo != null) redirectOutput(redirectTo)
+        }.start()
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(timeoutSec)
         fun remaining() = (deadline - System.nanoTime()).coerceAtLeast(1L)
         val output = ioPool.submit<ByteArray> {
@@ -220,6 +223,19 @@ class RootRepository {
             }
             FileSorter.sort(items, sortField, sortAscending, smartNumericSort).items
         }
+    }
+
+    /** APKs can be much larger than the in-memory preview limit. Only the app opens the cache file. */
+    internal suspend fun stagePackage(path: String, destination: File) = withContext(Dispatchers.IO) {
+        val quoted = shellQuote(path)
+        runSu(
+            command = "[ -f $quoted ] && cat $quoted",
+            timeoutSec = 180,
+            timeoutMessage = R.string.err_read_timeout,
+            failureMessage = R.string.err_root_read_failed,
+            redirectTo = destination,
+        )
+        Unit
     }
 
     suspend fun readFileBytes(path: String, maxBytes: Int = 64 * 1024 * 1024): Result<ByteArray> =

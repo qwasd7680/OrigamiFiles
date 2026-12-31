@@ -172,9 +172,9 @@ enum class FileCategory(
                     "txt json xml kt kts java py js jsx tsx html htm css scss c cpp h rs go sh yaml yml toml ini log sql gradle properties dart",
                 ),
             )
-            addAll(exts(APK, "apk apk.1 apks xapk aab"))
+            addAll(exts(APK, "apk apk.1 apks apkm xapk aab"))
             addAll(exts(EBOOK, "epub mobi azw3 fb2"))
-            addAll(exts(FONT, "ttf otf woff woff2"))
+            addAll(exts(FONT, "ttf otf ttc otc woff woff2"))
         }.toMap()
 
         val browseCategories: List<FileCategory> = listOf(
@@ -196,6 +196,11 @@ enum class FileCategory(
 
         fun isApkPackageFileName(name: String): Boolean =
             name.endsWith(".apk", ignoreCase = true) || isApk1FileName(name)
+
+        fun isSplitApkArchive(name: String): Boolean = when (extensionOf(name)) {
+            "apks", "apkm", "xapk" -> true
+            else -> false
+        }
 
         fun extensionOf(name: String): String =
             if (isApk1FileName(name)) "apk.1" else name.substringAfterLast('.', "").lowercase()

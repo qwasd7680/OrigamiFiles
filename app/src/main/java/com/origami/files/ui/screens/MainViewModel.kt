@@ -40,6 +40,9 @@ import com.origami.files.data.UpdateDownloadEvent
 import com.origami.files.data.UserPlaylistStore
 import com.origami.files.data.VideoMetadataCacheStore
 import com.origami.files.data.VideoMetadataScraper
+import com.origami.files.data.install.ApkInstaller
+import com.origami.files.data.install.InstallMethod
+import com.origami.files.data.install.SplitPackage
 import com.origami.files.data.validLeaf
 import com.origami.files.i18n.AppStrings
 import com.origami.files.media.AudioPlaybackManager
@@ -220,6 +223,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         registerNetworkMonitor(application)
         viewModelScope.launch(Dispatchers.IO) {
+            runCatching { SplitPackage.removeStale(application) }
             runCatching { storageRepository.previewCache.trim() }
             runCatching {
                 val retentionDays = preferencesRepository.currentSettings().playbackHistoryRetentionDays
@@ -245,7 +249,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 when (event) {
                     is UpdateDownloadEvent.Completed -> if (event.autoInstall) {
                         showBanner(AppStrings.get(R.string.banner_update_ready), BannerTone.SUCCESS)
-                        installPackage(event.apkPath)
+                        installUpdate(event.apkPath)
                     }
                     is UpdateDownloadEvent.Failed -> showBanner(event.message, BannerTone.ERROR)
                     UpdateDownloadEvent.Cancelled -> {
@@ -408,8 +412,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun handleNotificationInstallUpdate(apkPath: String) {
         AppUpdateDownloadCoordinator.clearResultNotification(getApplication())
-        if (File(apkPath).isFile) {
-            installPackage(apkPath)
+        val updates = File(getApplication<Application>().cacheDir, "updates")
+        val file = runCatching { File(apkPath).canonicalFile }.getOrNull()
+        if (file != null && file.parentFile == updates.canonicalFile && file.extension.equals("apk", true) && file.isFile) {
+            installUpdate(file.path)
         } else {
             openUpdatePage()
             showBanner(AppStrings.get(R.string.banner_installer_fail), BannerTone.WARNING)
@@ -421,11 +427,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         AppUpdateDownloadCoordinator.startDownload(getApplication(), release)
     }
 
-    fun installPackage(path: String) {
+    // Notification intents can reach the exported launcher. They never enter an authorized service.
+    fun installUpdate(path: String) {
         AppUpdateDownloadCoordinator.clearResultNotification(getApplication())
         if (!storageRepository.installApk(path)) {
             showBanner(AppStrings.get(R.string.banner_installer_fail), BannerTone.WARNING)
         }
+    }
+
+    fun installFromTools(file: File) {
+        if (preferences.value.installMethod == InstallMethod.SYSTEM) {
+            if (!storageRepository.installApk(file.absolutePath)) {
+                showBanner(AppStrings.get(R.string.banner_installer_fail), BannerTone.WARNING)
+            }
+        } else {
+            previews.openFileItem(FileItem(file.absolutePath, file.name, false, file.length(), file.lastModified()))
+        }
+    }
+
+    internal suspend fun installPreview(apk: PreviewRequest.Apk, method: InstallMethod) {
+        val context = getApplication<Application>()
+        check(previews.activePreview.value === apk && apk.problemRes == null)
+        if (method == InstallMethod.SYSTEM && apk.item.isApkPackage) {
+            check(storageRepository.installApk(apk.item.path)) { AppStrings.get(R.string.banner_installer_fail) }
+            return
+        }
+        val meta = apk.metadata
+        check(meta != null && (apk.parts.isNotEmpty() || meta.sha256.isNotEmpty())) {
+            AppStrings.get(R.string.installer_invalid)
+        }
+        ApkInstaller.submit(
+            context, method, meta.packageName,
+            apk.parts.ifEmpty { listOf(File(apk.item.path)) }, meta.sha256, apk.obbs,
+        )
     }
 
     fun onFileCreated(file: File) {

@@ -24,8 +24,19 @@ commonsNet = "3.11.1"
 jsch = "0.2.26"
 okhttp = "4.12.0"
 jsoup = "1.22.1"
+shizuku = "13.1.5"
+dhizuku = "2.9.0"
+libsu = "6.0.0"
 
 [libraries]
+woff2-decoder = { module = "io.github.khoben.woff2-android:decoder", version = "0.0.3" }
+libsu-core = { module = "com.github.topjohnwu.libsu:core", version.ref = "libsu" }
+libsu-service = { module = "com.github.topjohnwu.libsu:service", version.ref = "libsu" }
+androidx-work-runtime = { module = "androidx.work:work-runtime", version = "2.11.2" }
+shizuku-api = { module = "dev.rikka.shizuku:api", version.ref = "shizuku" }
+shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizuku" }
+dhizuku-api = { module = "io.github.iamr0s:Dhizuku-API", version.ref = "dhizuku" }
+kotlinx-serialization-protobuf = { module = "org.jetbrains.kotlinx:kotlinx-serialization-protobuf", version = "1.13.0" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
 media3-ffmpeg = { group = "io.put", name = "media3-ffmpeg-decoder", version = "1.11.1+2" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -69,5 +80,6 @@ jsch = { group = "com.github.mwiede", name = "jsch", version.ref = "jsch" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 
 [plugins]
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

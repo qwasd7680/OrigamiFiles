@@ -75,7 +75,9 @@ jobs:
         run: >-
           ./gradlew :app:testFullDebugUnitTest :app:testLiteDebugUnitTest
           :app:assembleFullRelease :app:assembleLiteRelease
-          -PenableAbiSplits=true --no-daemon --stacktrace
+          -PenableAbiSplits=true --no-daemon --stacktrace --max-workers=2
+          -Pkotlin.compiler.execution.strategy=in-process
+          "-Dorg.gradle.jvmargs=-Xmx5120m -Dfile.encoding=UTF-8"
 
       - name: Package release assets & SHA-256 checksums
         env:

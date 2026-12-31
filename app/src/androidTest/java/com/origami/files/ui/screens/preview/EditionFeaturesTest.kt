@@ -28,7 +28,9 @@ import com.origami.files.data.LyricLine
 import com.origami.files.data.LyricWord
 import com.origami.files.data.ParsedLyrics
 import com.origami.files.data.StorageRepository
+import com.origami.files.data.install.InstallMethod
 import com.origami.files.ui.screens.ApkExtraAction
+import com.origami.files.ui.screens.PreviewRequest
 import com.origami.files.ui.theme.OrigamiTheme
 import com.origami.files.ui.theme.ThemeSettings
 import kotlinx.coroutines.runBlocking
@@ -69,8 +71,8 @@ class EditionFeaturesTest {
         compose.setContent {
             OrigamiTheme(ThemeSettings()) {
                 ApkPreviewSheet(
-                    item = apk,
-                    metadata = info,
+                    apk = PreviewRequest.Apk(apk, info),
+                    defaultMethod = InstallMethod.SYSTEM,
                     onInstall = {},
                     onBrowseArchive = { opened = true },
                     onDismiss = {},
@@ -85,6 +87,27 @@ class EditionFeaturesTest {
         assertTrue("Action under navigation bar: $clearance", clearance >= 16.dp)
         action.performClick()
         compose.runOnIdle { assertTrue(opened) }
+    }
+
+    @Test fun splitArchiveNeverOffersSingleApkToolsOrAnUnrequestedInstall() {
+        val apk = FileItem(context.applicationInfo.sourceDir, "App.apks", false, 2048, 0)
+        var installed: InstallMethod? = null
+        compose.setContent {
+            OrigamiTheme(ThemeSettings()) {
+                ApkPreviewSheet(
+                    apk = PreviewRequest.Apk(apk, null, parts = listOf(java.io.File(apk.path))),
+                    defaultMethod = InstallMethod.SHIZUKU,
+                    onInstall = { installed = it },
+                    apkExtraAction = ApkExtraAction(R.string.common_more) {},
+                    onDismiss = {},
+                )
+            }
+        }
+        compose.onNodeWithText(context.getString(R.string.apk_analyze_btn)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.common_more)).assertDoesNotExist()
+        compose.runOnIdle { assertNull(installed) }
+        compose.onNodeWithText(context.getString(R.string.installer_direct)).performClick()
+        compose.runOnIdle { assertEquals(InstallMethod.SHIZUKU, installed) }
     }
 
     @Test fun compactAnalyzerKeepsItsTitleAndAllActions() {

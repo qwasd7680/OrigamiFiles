@@ -47,7 +47,7 @@ internal fun EditionPreview(preview: PreviewRequest, viewModel: MainViewModel) {
         item = preview.item,
         keystoreManager = manager,
         prepareLocalApk = preview.prepare,
-        onInstallOutput = { viewModel.installPackage(it.absolutePath) },
+        onInstallOutput = viewModel::installFromTools,
         onAnalyzeOutput = { file ->
             viewModel.previews.openApkAnalysis(
                 FileItem(file.absolutePath, file.name, false, file.length(), file.lastModified(), FileCategory.APK),

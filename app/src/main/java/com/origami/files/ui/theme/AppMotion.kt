@@ -16,6 +16,8 @@ object AppEasing {
 }
 
 object AppDurations {
+    const val PREVIEW_LOADING_MIN_MS = 400L
+    const val PREVIEW_SLOW_MS = 3_000L
     const val VIDEO_CONTROLS_MS = 3200L
     const val STAGGER_STEP_MS = 60L
     const val TAB_EXIT_MS = 110

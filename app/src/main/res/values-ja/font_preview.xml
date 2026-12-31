@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="font_preview_try">試し書き</string>
+    <string name="font_preview_characters">文字一覧（%1$d）</string>
+    <string name="font_preview_edit">サンプルを編集</string>
+    <string name="font_preview_reset">文字とサイズをリセット</string>
+    <string name="font_preview_size">サイズ</string>
+    <string name="font_preview_sp">%1$d sp</string>
+    <string name="font_preview_fallback">フォントにない文字はシステムフォントで表示される場合があります。</string>
+    <string name="font_preview_info">フォント情報</string>
+    <string name="font_preview_family">ファミリー</string>
+    <string name="font_preview_style">スタイル</string>
+    <string name="font_preview_weight">ウェイト</string>
+    <string name="font_preview_version">バージョン</string>
+    <string name="font_preview_glyphs">グリフ数</string>
+    <string name="font_preview_search">文字またはコード（U+0041）</string>
+    <string name="font_preview_no_characters">このフォントには一致する文字がありません。</string>
+    <string name="font_preview_copy">タップして文字をコピーできます。</string>
+    <string name="font_preview_sample">サンプル</string>
+    <string name="font_preview_failed">フォントをプレビューできません</string>
+    <string name="font_preview_read_error">ファイルの場所とアクセス権を確認して再試行してください。</string>
+    <string name="font_preview_invalid">ファイルが破損しているか、非対応の形式です。他のアプリで開いてみてください。</string>
+    <string name="font_preview_face_number">書体 %1$d/%2$d</string>
+    <string name="font_preview_choose_face">書体を選択</string>
+    <string name="font_preview_oss_woff2">WOFF2 ウェブフォントのデコード</string>
+</resources>

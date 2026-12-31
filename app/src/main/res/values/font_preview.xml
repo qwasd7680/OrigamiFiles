@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="font_preview_try">Try text</string>
+    <string name="font_preview_characters">Characters (%1$d)</string>
+    <string name="font_preview_edit">Edit sample text</string>
+    <string name="font_preview_reset">Reset text and size</string>
+    <string name="font_preview_size">Size</string>
+    <string name="font_preview_sp">%1$d sp</string>
+    <string name="font_preview_fallback">Some characters are missing from this font. Android may use a fallback font.</string>
+    <string name="font_preview_info">Font details</string>
+    <string name="font_preview_family">Family</string>
+    <string name="font_preview_style">Style</string>
+    <string name="font_preview_weight">Weight</string>
+    <string name="font_preview_version">Version</string>
+    <string name="font_preview_glyphs">Glyphs</string>
+    <string name="font_preview_search">Character or code point (U+0041)</string>
+    <string name="font_preview_no_characters">No matching character in this font.</string>
+    <string name="font_preview_copy">Tap a character to copy it.</string>
+    <string name="font_preview_sample">Sample</string>
+    <string name="font_preview_failed">Cannot preview this font</string>
+    <string name="font_preview_read_error">Could not read the font. Check the file location and access, then retry.</string>
+    <string name="font_preview_invalid">This font may be damaged or unsupported. Try opening it in another app.</string>
+    <string name="font_preview_face_number">Face %1$d/%2$d</string>
+    <string name="font_preview_choose_face">Choose a typeface</string>
+    <string name="font_preview_oss_woff2">WOFF2 web font decoding</string>
+</resources>

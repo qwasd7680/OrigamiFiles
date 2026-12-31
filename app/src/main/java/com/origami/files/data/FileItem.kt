@@ -51,6 +51,12 @@ data class FileItem(
     val isApkPackage: Boolean
         get() = !isDirectory && FileCategory.isApkPackageFileName(name)
 
+    val isSplitApkArchive: Boolean
+        get() = !isDirectory && FileCategory.isSplitApkArchive(name)
+
+    val isPreviewableFont: Boolean
+        get() = !isDirectory && FileCategory.fromExtension(extension) == FileCategory.FONT
+
     val displayMediaTitle: String
         get() = mediaTitle?.takeIf { it.isNotBlank() } ?: name.substringBeforeLast('.').ifBlank { name }
 
@@ -198,6 +204,7 @@ data class ApkMetadata(
     val abis: List<String> = emptyList(),
     val installedCompare: ApkInstalledCompare = ApkInstalledCompare(ApkInstallRelation.NOT_INSTALLED),
     val permissions: List<String>,
+    val sha256: String = "",
 )
 
 internal fun List<FileItem>.matchingNames(query: String): List<FileItem> {

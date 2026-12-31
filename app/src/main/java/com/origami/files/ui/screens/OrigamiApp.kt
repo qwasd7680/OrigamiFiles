@@ -89,6 +89,7 @@ import com.origami.files.ui.screens.preview.ApkAnalyzerScreen
 import com.origami.files.ui.screens.preview.ApkPreviewSheet
 import com.origami.files.ui.screens.preview.CodeTextPreviewScreen
 import com.origami.files.ui.screens.preview.EpubPreviewScreen
+import com.origami.files.ui.screens.preview.FontPreviewScreen
 import com.origami.files.ui.screens.preview.ImagePreviewScreen
 import com.origami.files.ui.screens.preview.MediaPreviewScreen
 import com.origami.files.ui.screens.preview.OfficePreviewScreen
@@ -387,6 +388,7 @@ fun OrigamiApp(
                     }
                 }
 
+                ObbTransferHost()
                 PreviewOverlayHost(
                     viewModel = viewModel,
                     activePreview = activePreview,
@@ -752,7 +754,7 @@ private fun AboutRouteHost(viewModel: MainViewModel, autoCheckUpdates: Boolean, 
         onToggleAutoCheckUpdates = viewModel.settings::setAutoCheckUpdates,
         onDownloadUpdate = viewModel::downloadAndInstallUpdate,
         onCancelDownload = viewModel::cancelUpdateDownload,
-        onInstallUpdate = viewModel::installPackage,
+        onInstallUpdate = viewModel::installUpdate,
         onOpenUrl = viewModel::openExternalUrl,
         onCopyText = viewModel::copyTextToSystemClipboard,
         bottomPadding = bottomPadding,
@@ -802,6 +804,7 @@ private fun SettingsRouteHost(
         onSelectPlaybackHistoryRetention = viewModel.settings::setPlaybackHistoryRetentionDays,
         onClearPlaybackHistory = viewModel.settings::clearPlaybackHistory,
         onToggleRootMode = viewModel::setRootModeEnabled,
+        onSelectInstallMethod = viewModel.settings::setInstallMethod,
         onAddSmb = viewModel.connections::openAddSmbSheet,
         onRequestStoragePermission = onRequestStoragePermission,
         onOpenTransfers = viewModel::openTransferSheet,
@@ -971,7 +974,7 @@ private fun DetailSheetHost(
             exif = detailExif,
             mediaMeta = detailMediaMeta,
             onPreview = {
-                if (item.extension == "epub") {
+                if (item.extension == "epub" || item.category == FileCategory.APK || item.isPreviewableFont) {
                     viewModel.previews.openFileItem(item)
                 } else if (item.category != FileCategory.IMAGE) {
                     viewModel.previews.openTextPreview(item)
@@ -1055,7 +1058,7 @@ private fun StartupUpdateDialogHost(viewModel: MainViewModel, release: AppReleas
         onDownloadUpdate = viewModel::downloadAndInstallUpdate,
         onCancelDownload = viewModel::cancelUpdateDownload,
         onRunInBackground = viewModel::runUpdateDownloadInBackground,
-        onInstallUpdate = viewModel::installPackage,
+        onInstallUpdate = viewModel::installUpdate,
         onOpenUrl = viewModel::openExternalUrl,
         onDismiss = viewModel::dismissStartupUpdatePrompt,
     )
@@ -1311,6 +1314,13 @@ private fun PreviewOverlayHost(
                             },
                             onAddToPlaylist = if (playerMode) ({ onAddToPlaylist(it.path) }) else null,
                         )
+                        is PreviewRequest.Font -> FontPreviewScreen(
+                            item = preview.item,
+                            load = preview.load,
+                            onClose = viewModel.previews::closePreview,
+                            onOpenExternal = viewModel.previews::openExternally,
+                            onCopy = viewModel::copyTextToSystemClipboard,
+                        )
                         is PreviewRequest.Epub -> EpubPreviewScreen(
                             item = preview.item,
                             load = preview.load,
@@ -1354,7 +1364,7 @@ private fun PreviewOverlayHost(
                         is PreviewRequest.ApkAnalysis -> ApkAnalyzerScreen(
                             item = preview.item,
                             analyzeLocal = { _ -> preview.loader() },
-                            onInstall = { viewModel.installPackage(it.path) },
+                            onInstall = { viewModel.installFromTools(java.io.File(it.path)) },
                             apkExtraAction = viewModel.apkExtraAction,
                             onBrowseArchive = { viewModel.previews.openZipDirect(it) },
                             onCopyText = { label, text -> viewModel.copyTextToSystemClipboard(label, text) },
@@ -1368,9 +1378,9 @@ private fun PreviewOverlayHost(
     }
     (activePreview as? PreviewRequest.Apk)?.let { apk ->
         ApkPreviewSheet(
-            item = apk.item,
-            metadata = apk.metadata,
-            onInstall = { viewModel.installPackage(apk.item.path) },
+            apk = apk,
+            defaultMethod = prefs.installMethod,
+            onInstall = { method -> viewModel.installPreview(apk, method) },
             onAnalyze = { viewModel.previews.openApkAnalysis(apk.item) },
             apkExtraAction = viewModel.apkExtraAction,
             onBrowseArchive = { viewModel.previews.openZipDirect(apk.item) },

@@ -12,6 +12,7 @@ import com.origami.files.data.PlaybackHistoryStore
 import com.origami.files.data.PreferencesRepository
 import com.origami.files.data.SortField
 import com.origami.files.data.VideoScrapeConfig
+import com.origami.files.data.install.InstallMethod
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.DashboardCardId
 import com.origami.files.ui.theme.PlayerHomeCardId
@@ -103,6 +104,10 @@ internal class SettingsController(
     fun setShowHiddenFiles(show: Boolean) = scope.launch {
         preferencesRepository.setShowHiddenFiles(show)
         refreshBrowser()
+    }
+
+    fun setInstallMethod(method: InstallMethod) = scope.launch {
+        preferencesRepository.setInstallMethod(method)
     }
 
     fun setFtpQuickToggle(enabled: Boolean) = scope.launch {

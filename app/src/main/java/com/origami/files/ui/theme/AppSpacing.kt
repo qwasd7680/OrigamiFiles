@@ -192,6 +192,7 @@ object AppSizes {
     val connectionLabel = 82.dp
     val emptyBackdrop = 112.dp
     val appearancePreview = 164.dp
+    val fontSpecimenHeight = 224.dp
     val dashboardBackdrop = 168.dp
     val emptyInsightHeight = 240.dp
     val navMaxWidth = 440.dp

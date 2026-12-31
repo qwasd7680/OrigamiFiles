@@ -57,6 +57,7 @@ class SettingsScreenTest {
                         onSelectPlaybackHistoryRetention = { prefs = prefs.copy(playbackHistoryRetentionDays = it) },
                         onClearPlaybackHistory = { cleared = true },
                         onToggleRootMode = {},
+                        onSelectInstallMethod = { prefs = prefs.copy(installMethod = it) },
                         onAddSmb = { opened = "remote" },
                         onRequestStoragePermission = {},
                         onOpenTransfers = { opened = "transfers" },
@@ -94,6 +95,17 @@ class SettingsScreenTest {
         compose.onNodeWithText(label(R.string.settings_root_title)).assertDoesNotExist()
         tap(R.string.settings_media_folders_title)
         compose.runOnIdle { assertEquals("folders", opened) }
+    }
+
+    @Test fun installerPickerOffersBothProvidersWithoutRequestingPermissionOnOpen() {
+        start()
+        tap(R.string.settings_files_access)
+        tap(R.string.installer_method)
+        compose.onNodeWithText(label(R.string.installer_shizuku)).assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.installer_dhizuku)).assertIsDisplayed()
+        compose.onNodeWithText(label(R.string.installer_root)).assertIsDisplayed()
+        compose.onNode(hasText(label(R.string.installer_system)) and hasAnyAncestor(isDialog())).performClick()
+        compose.onNode(isDialog()).assertDoesNotExist()
     }
 
     @Test fun playbackSettingsKeepHistoryConfirmationAndVideoActions() {

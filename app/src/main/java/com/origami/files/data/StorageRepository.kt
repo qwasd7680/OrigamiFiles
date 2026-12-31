@@ -15,6 +15,7 @@ import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import com.origami.files.R
+import com.origami.files.data.install.SplitPackage
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.FileCategory
 import java.io.BufferedOutputStream
@@ -172,6 +173,15 @@ class StorageRepository(private val context: Context) {
             "gz" to "application/gzip",
             "apk" to "application/vnd.android.package-archive",
             "apk.1" to "application/vnd.android.package-archive",
+            "apks" to "application/zip",
+            "apkm" to "application/zip",
+            "xapk" to "application/zip",
+            "ttf" to "font/ttf",
+            "otf" to "font/otf",
+            "ttc" to "font/collection",
+            "otc" to "font/collection",
+            "woff" to "font/woff",
+            "woff2" to "font/woff2",
             "md" to "text/markdown",
             "markdown" to "text/markdown",
             "txt" to "text/plain",
@@ -827,7 +837,13 @@ class StorageRepository(private val context: Context) {
         item.copy(path = previewCache.stageApk(File(item.path)).absolutePath)
     }
 
-    suspend fun readApkInfo(path: String): ApkMetadata? = withContext(Dispatchers.IO) {
+    internal suspend fun <T> withSplitPackage(item: FileItem, block: suspend (SplitPackage, ApkMetadata) -> T): T =
+        SplitPackage.useArchive(context, File(item.path)) { set ->
+            val meta = readApkInfo(set.files.first().absolutePath, set) ?: error("Invalid base APK")
+            block(set, meta)
+        }
+
+    internal suspend fun readApkInfo(path: String, set: SplitPackage? = null): ApkMetadata? = withContext(Dispatchers.IO) {
         runCatching {
             val sigFlag = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 PackageManager.GET_SIGNING_CERTIFICATES
@@ -835,14 +851,14 @@ class StorageRepository(private val context: Context) {
                 @Suppress("DEPRECATION")
                 PackageManager.GET_SIGNATURES
             }
-            val info = readPackageInfo(path, PackageManager.GET_PERMISSIONS or sigFlag)
+            val info = set?.info ?: readPackageInfo(path, PackageManager.GET_PERMISSIONS or sigFlag)
                 ?: readPackageInfo(path, PackageManager.GET_PERMISSIONS)
                 ?: return@runCatching null
             val appInfo = info.applicationInfo?.apply {
                 sourceDir = path
                 publicSourceDir = path
             }
-            val label = appInfo?.let { context.packageManager.getApplicationLabel(it).toString() }
+            val label = runCatching { appInfo?.let { context.packageManager.getApplicationLabel(it).toString() } }.getOrNull()
                 ?: info.packageName
             val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 info.longVersionCode
@@ -851,6 +867,7 @@ class StorageRepository(private val context: Context) {
                 info.versionCode.toLong()
             }
             val apkFile = File(path)
+            val snapshot = if (set == null) ApkArchiveInspector.inspectArchive(apkFile) else null
             val certs = ApkAnalyzer.extractCertificates(info)
                 .ifEmpty { ApkAnalyzer.readJarFallbackCertificates(apkFile) }
             ApkMetadata(
@@ -860,7 +877,8 @@ class StorageRepository(private val context: Context) {
                 versionCode = versionCode,
                 minSdk = appInfo?.minSdkVersion ?: 0,
                 targetSdk = appInfo?.targetSdkVersion ?: 0,
-                abis = ApkArchiveInspector.inspectArchive(apkFile, computeSha256 = false).abis,
+                abis = set?.abis ?: snapshot?.abis.orEmpty(),
+                sha256 = snapshot?.fileSha256.orEmpty(),
                 installedCompare = ApkAnalyzer.compareWithInstalled(
                     context = context,
                     packageName = info.packageName,

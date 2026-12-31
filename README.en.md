@@ -60,6 +60,15 @@ Turn on **Player Mode** in Settings to switch to **Origami Player**. Choose fold
 - **File transfers** — In a remote folder, tap **+ → Upload files** to select multiple files. Copy or cut files and folders, then paste them on your device or on another server. Name conflicts get a numeric suffix so existing files stay intact.
 - **Documents** — Preview PDFs, Office documents, and code. Read Markdown offline and switch to the source view to edit it. The EPUB reader loads bundled CSS, fonts, and images offline and supports chapter navigation, timed page turns, reading history, and automatic resume. Use the style button to switch between publisher and simple layouts.
   - Swipe left to advance in a PDF. Tap **⋯** in the top right to choose “Swipe right for next page (manga)” or open the PDF in another app. Tap the page to hide or show the controls, double-tap or pinch to zoom, and drag to pan while zoomed in.
+- **Font preview** — Open TTF, OTF, TTC, OTC, WOFF or WOFF2 files to try your own text, adjust its size and inspect font details. Use the face selector at the top right to compare fonts in a collection with the same text. In **Characters**, search by character or Unicode code point (such as `U+0041`) and tap a glyph to copy it. Works with local files, ZIP entries and remote folders.
+
+## Installing apps
+
+Both editions open `.apk`, `.apk.1`, `.apks`, `.xapk` and unencrypted `.apkm` files. Review the package ID, version, signature comparison and selected splits before installing. For common bundletool APK sets, the app selects splits for the Android version, CPU architecture, display density and system languages. Convert AAB files to signed APKs first.
+
+The system installer is the default. Under **Settings → Files & permissions → APK installer**, choose [Shizuku](https://shizuku.rikka.app/) 13 or later, a compatible Sui service, an activated [Dhizuku](https://github.com/iamr0s/Dhizuku) or **Root**. Root installation requires `su` access from your superuser manager and works independently of root browsing. Open a trusted package and tap **Install directly**. Switching methods in the preview only affects that installation. Device policy may still require confirmation. Origami Files updates continue to use the system installer.
+
+**XAPK expansion files** — After a successful install, the app extracts OBB files to the current user’s `Android/obb/<package-name>/`. It verifies the data before replacing matching files, preserving other files. Keep the original XAPK until extraction finishes. If Android blocks access, choose **Retry OBB only** and authorize Shizuku or Root to finish without reinstalling the app.
 
 ## Installation and updates
 
