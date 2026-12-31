@@ -32,6 +32,7 @@ Turn on **Player Mode** in Settings to switch to **Origami Player**. Choose fold
 - **Music** — Browse by album, artist, or folder and build your own playlists. Music keeps playing when you close the player screen. Use the mini player to skip tracks.
 - **Lyrics** — Words light up in time with the vocals, rising and glowing on sustained notes. Find lyrics online, follow translations and Japanese romanization, or tap a line to jump to it.
 - **Video** — Browse episodes by folder, play the next one automatically, and resume where you left off. Switch audio tracks and subtitles, press and hold to speed up playback, or use picture-in-picture.
+  - To exclude a movie or series from metadata lookups, open its details and choose **⋯ → Don’t scrape**. The choice survives rescans and cache clears. Choose **Resume scraping** in the same menu to undo it.
 
 <p align="center">
   <img src="docs/images/screenshots/fullscreen.webp" width="100%" alt="Full-screen SMB video with episode, audio track, subtitle, speed, and aspect ratio controls">
@@ -51,6 +52,7 @@ Turn on **Player Mode** in Settings to switch to **Origami Player**. Choose fold
 ## File management
 
 - **Local storage** — Browse by file type, pin folders, find large files, and open or extract ZIP archives. On rooted devices, grant root access to browse protected directories.
+  - On the Files tab, tap the folder title or choose **⋯ → Go to path**. Enter a file or folder path, including a relative path or `..`. On a remote server or in an archive, `/` means the root of that source.
   - Each category remembers your scroll position. Pull down at the top of the category to see files added or changed by other apps.
 - **Remote access** — Connect over SMB, FTP, SFTP, or WebDAV to preview images, stream media, or download entire folders.
   - WebDAV defaults to HTTPS on port 443. If you used an account over HTTP, edit the saved server, enable HTTPS and check the port. HTTP is available only for anonymous access and leaves file transfers unencrypted.
@@ -60,7 +62,16 @@ Turn on **Player Mode** in Settings to switch to **Origami Player**. Choose fold
 
 ## Installation and updates
 
-Requires **Android 9 (API 28) or later**. The interface is available in English, Simplified Chinese, and Japanese. Download the APK from [GitHub Releases](https://github.com/qwasd7680/OrigamiFiles/releases/latest). Choose `arm64-v8a` for most phones or `universal` if unsure. You can enable automatic update checks on startup under **Settings → About**.
+Requires **Android 9 (API 28) or later**. The interface is available in English, Simplified Chinese, and Japanese. Download the APK from [GitHub Releases](https://github.com/qwasd7680/OrigamiFiles/releases/latest). Choose `arm64-v8a` for most phones or `universal` if unsure. You can enable automatic update checks on startup under **Settings → About & updates**.
+
+| Edition | Features |
+| --- | --- |
+| **Lite** | File management, APK analysis and browsing, media playback, online lyrics and playback of existing word-level timestamps |
+| **Full** | All Lite features plus the APK Toolkit and [on-device automatic lyric timing](docs/lyric-alignment.md) |
+
+Both editions use the same application ID. The updater matches your current edition and device architecture. You can switch editions with a compatible package signed by the same key and keep your settings. Only one edition can be installed at a time. Automatic lyric timing requires a supported 64-bit device and a separate model download.
+
+Build from source with `./gradlew :app:assembleLiteDebug` or `./gradlew :app:assembleFullDebug`. To produce both release editions, run `./gradlew :app:assembleLiteRelease :app:assembleFullRelease -PenableAbiSplits=true` and look in `app/build/outputs/apk/<lite|full>/release/`.
 
 ---
 

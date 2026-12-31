@@ -2,7 +2,7 @@
 
 ## 使用
 
-前往「设置 → 播放与媒体 → 自动逐字打轴」专用页面开启功能。支持在设置页直接在线下载约 8.7 MB 的模型和读音表，或导入 [NeriPlayer 官方 v3 离线包](https://github.com/cwuom/NeriPlayer/releases/download/lyric-alignment-v3/nla-offline-v3-arm64-v8a.zip)（请保留 ZIP 原样），也可查看与清空打轴缓存、移除已安装模型。应用只从校验通过的包中读取两个模型和读音表。ARM64 与 x86_64 共用模型，推理运行库来自应用自身。
+在 Full 版前往「设置 → 播放与歌词 → 自动逐字打轴」开启功能。Lite 版可以显示已有的逐字歌词。支持在设置页直接在线下载约 8.7 MB 的模型和读音表，或导入 [NeriPlayer 官方 v3 离线包](https://github.com/cwuom/NeriPlayer/releases/download/lyric-alignment-v3/nla-offline-v3-arm64-v8a.zip)（请保留 ZIP 原样），也可查看与清空打轴缓存、移除已安装模型。应用只从校验通过的包中读取两个模型和读音表。ARM64 与 x86_64 共用模型，推理运行库来自应用自身。
 
 开启后，打开本地或 NAS（SMB / FTP / SFTP / WebDAV）歌曲的播放页，会自动处理 15 分钟内、有至少两行文本且没有逐字时间的歌曲（NAS 歌曲上限 256 MiB）。支持普通话、粤语、日语和英语。需要提供歌词，可使用同名 TXT 或 LRC、内嵌歌词或已匹配的在线歌词。模型不会听写歌词。打轴本身不上传音频或文本，播放器原有的联网搜索设置独立生效。
 
@@ -14,7 +14,7 @@ NAS 歌曲严格复用播放器已经取回的音频缓存，不会向 NAS 发�
 
 ## 构建与测试
 
-使用 JDK 17、Android NDK 28.2.13676358 和 CMake 3.22.1。运行 `gradlew :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest`。测试用音频和模型不入库。
+使用 JDK 17、Android NDK 28.2.13676358 和 CMake 3.22.1。运行 `gradlew :app:assembleFullDebug :app:testFullDebugUnitTest :app:assembleFullDebugAndroidTest`。测试用音频和模型不入库。
 
 设备测试类为 `com.origami.files.media.alignment.OnDeviceAlignmentTest`。在安装 debug APK 和测试 APK 后，将自有测试录音 `sample.wav` 和每行一句的 `sample.txt` 放入应用私有的 files 目录。通过 instrumentation 参数 `-e nlaFixture sample` 启用推理和缓存回读测试，音频扩展名可用 `-e nlaFormat flac` 等参数替换。若使用离线包，将其作为 `files/nla-offline.zip` 并加 `-e nlaImport true`。未指定样本时仅测试原生桥接。
 
@@ -22,5 +22,5 @@ NAS 歌曲严格复用播放器已经取回的音频缓存，不会向 NAS 发�
 
 - [NeriPlayer，cwuom 和贡献者，提交 4c3756d](https://github.com/cwuom/NeriPlayer/tree/4c3756dd80223b08a156e87f6a14d318ec2160b8)，按 [GPL-3.0](../LICENSE) 引用和修改。2026-12-26 移植。
 - 原生文件来自 `modules/native/src/main/cpp/lyricalign` 和 `vocalsep/neri_vocalsep_fft.*`，独立构建并修改了 JNI 包名。Kotlin 代码来自 `modules/lyrics` 的 align 和 LyricCreditFilter、`modules/playback/runtime` 的 lyrics/align/engine、insight 和 OfflineFfmpegDecoder。修改了分包、时间映射、本地解码和运行时加载，适配 Origami 的歌词结构。模型安装、缓存和界面由 Origami 实现。
-- [NeriPlayer NLA v3](https://github.com/cwuom/NeriPlayer/releases/tag/lyric-alignment-v3)，[DOI 10.5281/zenodo.25461416](https://doi.org/10.5281/zenodo.25461416)。两份未修改的权重由 cwuom 提供，采用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)，仅供非商业使用。模型和读音表不随 APK 分发。[模型、训练数据和词典署名](../app/src/main/assets/licenses/nla-NOTICE.txt)。
-- [ExecuTorch 1.5.1](https://github.com/pytorch/executorch/tree/v1.5.1) 使用 [BSD 许可](../app/src/main/assets/licenses/executorch-LICENSE.txt)。fbjni 和 NativeLoader 采用 Apache-2.0。
+- [NeriPlayer NLA v3](https://github.com/cwuom/NeriPlayer/releases/tag/lyric-alignment-v3)，[DOI 10.5281/zenodo.25461416](https://doi.org/10.5281/zenodo.25461416)。两份未修改的权重由 cwuom 提供，采用 [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)，仅供非商业使用。模型和读音表不随 APK 分发。[模型、训练数据和词典署名](../app/src/full/assets/licenses/nla-NOTICE.txt)。
+- [ExecuTorch 1.5.1](https://github.com/pytorch/executorch/tree/v1.5.1) 使用 [BSD 许可](../app/src/full/assets/licenses/executorch-LICENSE.txt)。fbjni 和 NativeLoader 采用 Apache-2.0。

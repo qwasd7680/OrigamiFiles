@@ -32,6 +32,7 @@
 - **音乐**　按专辑、歌手或文件夹找歌，创建歌单。收起播放页后，音乐继续播放，随时可用迷你播放条切歌。
 - **歌词**　歌词随演唱逐字点亮，长音轻轻浮起，泛出辉光。支持在线匹配、翻译和日文罗马音对齐，点按歌词即可跳转。
 - **视频**　按文件夹选集、连播，记住上次看到的位置。全屏时可切换音轨和字幕、长按加速，或切到画中画。
+  - 电影或剧集不需要自动匹配时，打开详情页，点「⋯ → 不刮削」。重新扫描或清空缓存后选择仍然有效，可从同一菜单恢复。
 
 <p align="center">
   <img src="docs/images/screenshots/fullscreen.webp" width="100%" alt="横屏播放 SMB 视频，底部可选集、切换音轨和字幕、调整倍速及画面比例">
@@ -51,6 +52,7 @@
 ## 文件管理
 
 - **本地存储**　按类型浏览文件，固定常用目录，查找大文件，浏览和解压 ZIP。已 Root 的设备可授权访问受保护目录。
+  - 在「文件」页点目录标题或「⋯ → 跳转到路径」，输入文件或文件夹路径。支持相对路径和 `..`。在远程服务器或压缩包内，`/` 表示当前来源的根目录。
   - 切换分类时会保留各自的浏览位置。其他应用新建或修改文件后，可以在分类页顶部下拉刷新。
 - **远程访问**　通过 SMB、FTP、SFTP 或 WebDAV 连接服务器，直接预览图片、播放影音，或批量下载整个文件夹。
   - WebDAV 默认使用 HTTPS（端口 443）。如果之前用账号通过 HTTP 连接，请编辑服务器，开启 HTTPS 并确认端口。HTTP 仅支持匿名访问，传输的文件不会加密。
@@ -60,7 +62,16 @@
 
 ## 安装与更新
 
-支持 **Android 9 (API 28) 及以上**，提供简体中文、英语和日语界面。从 [GitHub Releases](https://github.com/qwasd7680/OrigamiFiles/releases/latest) 下载 APK，大多数手机可选 `arm64-v8a`，不确定时选 `universal`。可在「设置 → 关于」开启启动时自动检查更新。
+支持 **Android 9 (API 28) 及以上**，提供简体中文、英语和日语界面。从 [GitHub Releases](https://github.com/qwasd7680/OrigamiFiles/releases/latest) 下载 APK，大多数手机可选 `arm64-v8a`，不确定时选 `universal`。可在「设置 → 关于与更新」开启启动时自动检查更新。
+
+| 版本 | 功能 |
+| --- | --- |
+| **Lite** | 文件管理、APK 分析与浏览、影音播放、在线匹配歌词、按已有时间戳逐字点亮歌词 |
+| **Full** | 包含 Lite 的全部功能，另有 APK 工具箱和[设备端自动逐字打轴](docs/lyric-alignment.md) |
+
+两版使用相同包名，应用内更新会匹配当前版本和设备架构。使用相同签名的安装包可覆盖切换并沿用设置，无法同时安装。Full 在支持的 64 位设备上提供自动打轴，所需模型另行下载。
+
+从源码构建时，使用 `./gradlew :app:assembleLiteDebug` 或 `./gradlew :app:assembleFullDebug`。发布构建使用 `./gradlew :app:assembleLiteRelease :app:assembleFullRelease -PenableAbiSplits=true`，产物位于 `app/build/outputs/apk/<lite|full>/release/`。
 
 ---
 

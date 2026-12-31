@@ -127,7 +127,7 @@ This document catalogs **36 implicit invariants** across ordering/search, path &
 - **Scope**: `apk/ApkKeystoreManager.kt` (`JksKeyStoreReader`)
 - **Verdict**: **REFUTED (Counterexample)**: `keyLen = dis.readInt(); ByteArray(keyLen)` and `certLen = dis.readInt(); ByteArray(certLen)` lacked bounds checks; `0x7FFFFFFF` or `-1` threw `OutOfMemoryError` / `NegativeArraySizeException`.
 - **Fix**: Validate `len in 0..remaining` before every `ByteArray(len)` and `certCount` against `remaining / 4` using a tracked remaining-byte counter (or `ByteBuffer`).
-- **Regression test**: `InvariantVerificationTest.jksReader_rejectsOversizedOrNegativeLengths`
+- **Regression test**: `JksReaderTest.jksReader_rejectsOversizedOrNegativeLengths`
 
 ### INV-13: `ApkArchiveInspector.detectSigningBlockSchemes`
 - **Formal statement**: All EOCD, CD, Signing Block footer/header, and ID-value pair offsets stay strictly within `[0, fileLen)` and agree in header/footer size.
@@ -254,7 +254,7 @@ This document catalogs **36 implicit invariants** across ordering/search, path &
 - **Formal statement**:
   1. Every state in `StateChain` has at most one incoming detour.
   2. At frame 0, entering state 2 (the first symbol of line 0) applies `entrances[0].hint.cost(firstFrame_)`.
-- **Scope**: `app/src/main/cpp/lyricalign/neri_lyricalign_ctc.cpp`
+- **Scope**: `app/src/full/cpp/lyricalign/neri_lyricalign_ctc.cpp`
 - **Verdict**:
   1. Detour uniqueness: **PROVED** (`chain.size()` increases strictly monotonically; each aside/missing-line detour targets a newly appended blank/symbol/foreignVoice state).
   2. Frame-0 hint cost: **REFUTED (Counterexample)**: `Search::start()` copied `emission_[0..2]` directly without subtracting `entrances[0].hint.cost(firstFrame_)` for state `2`.
@@ -262,7 +262,7 @@ This document catalogs **36 implicit invariants** across ordering/search, path &
 
 ### INV-29: `neri_lyricalign_words.cpp` (`spreadOut` & `settleWords`)
 - **Formal statement**: Every settled unit satisfies `0 <= starts[i] < frames`, `starts[i] < starts[i+1]`, and `spans[u].first <= spans[u].last <= spans[u+1].first`.
-- **Scope**: `app/src/main/cpp/lyricalign/neri_lyricalign_words.cpp`
+- **Scope**: `app/src/full/cpp/lyricalign/neri_lyricalign_words.cpp`
 - **Verdict**: **REFUTED (2 Counterexamples)**:
   1. When `starts.size() > frames`, backward clamping in `spreadOut` drives `starts[0]` negative (colliding with the `-1` unaligned sentinel!).
   2. `settleWords` updated `span.last = max(span.last, span.first)` without clamping `span.last` against `next.first`, allowing overlapping spans (`spans[0] = [105, 120]`, `spans[1] = [115, 130]`).
@@ -270,7 +270,7 @@ This document catalogs **36 implicit invariants** across ordering/search, path &
 
 ### INV-30: `neri_lyricalign_mel.cpp` Finite-Sample Hygiene & Block Validity
 - **Formal statement**: Non-finite input samples (`NaN`, `±Inf`) never contaminate `energy_`, `rms`, or any emitted mel window; `MelRecorder::frame()` never dereferences a released block.
-- **Scope**: `app/src/main/cpp/lyricalign/neri_lyricalign_mel.cpp`
+- **Scope**: `app/src/full/cpp/lyricalign/neri_lyricalign_mel.cpp`
 - **Verdict**: **REFUTED (2 Counterexamples)**:
   1. `push()` sanitized `resampled_` *after* `resampler_.push()` (so one `NaN` poisoned `taps_` FIR outputs), and `finish()` never sanitized `resampler_.flush()` at all — a trailing `NaN` made every mel window value `NaN`!
   2. `frame()` returned `blocks_[b].data() + offset` without checking `blocks_[b].empty()`.
