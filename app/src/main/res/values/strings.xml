@@ -854,6 +854,9 @@
     <string name="pdf_err_open">Unable to open PDF file</string>
     <string name="pdf_err_title">Cannot preview PDF</string>
     <string name="pdf_page_cd">Page %1$d</string>
+    <string name="pdf_reading_direction">Page turn direction</string>
+    <string name="pdf_next_left">Swipe left for next page</string>
+    <string name="pdf_next_right">Swipe right for next page (manga)</string>
     <string name="video_menu_audio">Audio</string>
     <string name="video_menu_captions">Subtitles</string>
     <string name="video_menu_speed">Speed</string>

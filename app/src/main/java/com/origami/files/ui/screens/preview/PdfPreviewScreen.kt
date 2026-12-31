@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
-import android.util.LruCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -22,39 +21,54 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.createBitmap
 import com.origami.files.R
@@ -62,9 +76,9 @@ import com.origami.files.data.FileItem
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.components.EmptyStateView
 import com.origami.files.ui.components.GlassCircleButton
-import com.origami.files.ui.components.OrigamiSlider
 import com.origami.files.ui.components.GlassPreset
 import com.origami.files.ui.components.GlassSurface
+import com.origami.files.ui.components.OrigamiSlider
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppText
@@ -73,10 +87,120 @@ import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
+
+private fun PdfRenderer.renderPage(index: Int): Bitmap = openPage(index).use { page ->
+    val w = page.width.coerceAtLeast(1)
+    val h = page.height.coerceAtLeast(1)
+    // Keep the three ARGB pages within a quarter of the heap on smaller devices.
+    val maxPixels = minOf(3_900_000f, Runtime.getRuntime().maxMemory() / 48f)
+    val factor = minOf(
+        (w * 2f).coerceIn(1200f, 1800f) / w,
+        3000f / h,
+        sqrt(maxPixels / w / h),
+    )
+    createBitmap(
+        width = (w * factor).toInt().coerceAtLeast(1),
+        height = (h * factor).toInt().coerceAtLeast(1),
+        config = Bitmap.Config.ARGB_8888,
+    ).also { bitmap ->
+        bitmap.eraseColor(AndroidColor.WHITE)
+        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+    }
+}
+
+@Composable
+private fun PdfDirectionMenu(rightToLeft: Boolean, onSelect: (Boolean) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { expanded = true }) {
+            Icon(
+                imageVector = Icons.Rounded.SwapHoriz,
+                contentDescription = stringResource(R.string.pdf_reading_direction),
+                tint = if (rightToLeft) AppTheme.colorScheme.primary else AppTheme.colorScheme.onSurface,
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, shape = AppShapes.Xl) {
+            listOf(false, true).forEach { rtl ->
+                DropdownMenuItem(
+                    text = { Text(stringResource(if (rtl) R.string.pdf_next_right else R.string.pdf_next_left)) },
+                    leadingIcon = { if (rightToLeft == rtl) Icon(Icons.Rounded.Check, contentDescription = null) },
+                    onClick = {
+                        onSelect(rtl)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PdfPage(
+    bitmap: Bitmap,
+    index: Int,
+    active: Boolean,
+    controlsVisible: Boolean,
+    onToggleControls: () -> Unit,
+    onZoomChanged: (Boolean) -> Unit,
+) {
+    var scale by remember(active) { mutableFloatStateOf(1f) }
+    var offset by remember(active) { mutableStateOf(Offset.Zero) }
+    var viewport by remember { mutableStateOf(IntSize.Zero) }
+
+    fun transform(focus: Offset, next: Float, pan: Offset) {
+        if (!active || viewport == IntSize.Zero) return
+        val center = Offset(viewport.width / 2f, viewport.height / 2f)
+        val pivot = if (focus.isSpecified) focus - center else Offset.Zero
+        val moved = pivot + (offset - pivot) * (next / scale) + pan
+        val fit = minOf(viewport.width.toFloat() / bitmap.width, viewport.height.toFloat() / bitmap.height)
+        val mx = ((bitmap.width * fit * next - viewport.width) / 2f).coerceAtLeast(0f)
+        val my = ((bitmap.height * fit * next - viewport.height) / 2f).coerceAtLeast(0f)
+        offset = if (next == 1f) Offset.Zero else Offset(moved.x.coerceIn(-mx, mx), moved.y.coerceIn(-my, my))
+        scale = next
+        onZoomChanged(next > 1f)
+    }
+
+    val transformState = rememberTransformableState { centroid, zoomChange, panChange, _ ->
+        transform(centroid, (scale * zoomChange).coerceIn(1f, 4f), panChange)
+    }
+    val insets = if (controlsVisible) {
+        Modifier.statusBarsPadding().navigationBarsPadding().padding(vertical = AppSpace.space72)
+    } else Modifier
+    Box(
+        Modifier.fillMaxSize()
+            .then(insets)
+            .clipToBounds()
+            .onSizeChanged {
+                viewport = it
+                if (scale > 1f) transform(Offset.Unspecified, scale, Offset.Zero)
+            }
+            .pointerInput(active, controlsVisible) {
+                detectTapGestures(
+                    onTap = { onToggleControls() },
+                    onDoubleTap = { transform(it, if (scale > 1f) 1f else 2.2f, Offset.Zero) },
+                )
+            }
+            .transformable(state = transformState, canPan = { scale > 1f }),
+    ) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = stringResource(R.string.pdf_page_cd, index + 1),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationX = offset.x
+                translationY = offset.y
+            },
+        )
+    }
+}
 
 @Composable
 fun PdfPreviewScreen(
@@ -85,27 +209,29 @@ fun PdfPreviewScreen(
     onClose: () -> Unit,
     onOpenExternal: ((FileItem) -> Unit)? = null,
 ) {
-    var resolvedItem by remember(item.path) { mutableStateOf(item) }
-    var pageCount by remember(item.path) { mutableIntStateOf(0) }
-    var pageIndex by remember(item.path) { mutableIntStateOf(0) }
-    var pageBitmap by remember(item.path) { mutableStateOf<Bitmap?>(null) }
-    var error by remember(item.path) { mutableStateOf<String?>(null) }
-    var scale by remember(pageIndex) { mutableFloatStateOf(1f) }
-    var offset by remember(pageIndex) { mutableStateOf(Offset.Zero) }
-    var viewport by remember { mutableStateOf(IntSize.Zero) }
-    val transformState = rememberTransformableState { _, zoomChange, panChange, _ ->
-        val next = (scale * zoomChange).coerceIn(1f, 4f)
-        scale = next
-        pageBitmap?.let { bmp ->
-            val fit = minOf(viewport.width.toFloat() / bmp.width, viewport.height.toFloat() / bmp.height)
-            val mx = ((bmp.width * fit * next - viewport.width) / 2f).coerceAtLeast(0f)
-            val my = ((bmp.height * fit * next - viewport.height) / 2f).coerceAtLeast(0f)
-            offset = Offset(
-                x = (offset.x + panChange.x).coerceIn(-mx, mx),
-                y = (offset.y + panChange.y).coerceIn(-my, my),
-            )
-        }
+    key(item.path) {
+        PdfReader(item, remoteLoader, onClose, onOpenExternal)
     }
+}
+
+@Composable
+private fun PdfReader(
+    item: FileItem,
+    remoteLoader: (suspend () -> Result<FileItem>)?,
+    onClose: () -> Unit,
+    onOpenExternal: ((FileItem) -> Unit)?,
+) {
+    var resolvedItem by remember { mutableStateOf(item) }
+    var pageCount by remember { mutableIntStateOf(0) }
+    val pager = rememberPagerState { pageCount }
+    val pageIndex = pager.currentPage
+    val scope = rememberCoroutineScope()
+    val pages = remember { mutableStateMapOf<Int, Bitmap>() }
+    var error by remember { mutableStateOf<String?>(null) }
+    var controlsVisible by rememberSaveable { mutableStateOf(true) }
+    var rightToLeft by rememberSaveable { mutableStateOf(false) }
+    val direction = if (rightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr
+    var zoomed by remember(pageIndex) { mutableStateOf(false) }
 
     LaunchedEffect(item.path) {
         try {
@@ -128,30 +254,25 @@ fun PdfPreviewScreen(
                 }
                 renderer.use { pdf ->
                     check(pdf.pageCount > 0) { AppStrings.get(R.string.pdf_err_empty) }
-                    val cache = object : LruCache<Int, Bitmap>(16 * 1024 * 1024) {
-                        override fun sizeOf(key: Int, value: Bitmap): Int = value.allocationByteCount
-                    }
-                    withContext(Dispatchers.Main) { pageCount = pdf.pageCount }
-                    snapshotFlow { pageIndex }.collect { index ->
-                        val bitmap = cache.get(index) ?: pdf.openPage(index).use { page ->
-                            val w = page.width.coerceAtLeast(1)
-                            val h = page.height.coerceAtLeast(1)
-                            val f = minOf(
-                                (w * 2f).coerceIn(720f, 1800f) / w,
-                                3000f / h,
-                                sqrt(3_900_000f / w / h),
-                            )
-                            createBitmap(
-                                width = (w * f).toInt().coerceAtLeast(1),
-                                height = (h * f).toInt().coerceAtLeast(1),
-                                config = Bitmap.Config.ARGB_8888,
-                            ).also { bmp ->
-                                bmp.eraseColor(AndroidColor.WHITE)
-                                page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                cache.put(index, bmp)
+                    val count = pdf.pageCount
+                    withContext(Dispatchers.Main) {
+                        pageCount = count
+                        // PdfRenderer supports one open page at a time. Prioritize the visible page
+                        // and discard obsolete prefetch work when the user jumps through the book.
+                        snapshotFlow { pager.currentPage }.collectLatest { center ->
+                            val window = listOf(center, center + 1, center - 1).filter { it in 0 until count }
+                            pages.keys.toList().filterNot { it in window }.forEach { pages.remove(it) }
+                            for (index in window) {
+                                if (index in pages) continue
+                                try {
+                                    pages[index] = withContext(Dispatchers.IO) { pdf.renderPage(index) }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    if (index == center) throw e
+                                }
                             }
                         }
-                        withContext(Dispatchers.Main) { if (pageIndex == index) pageBitmap = bitmap }
                     }
                 }
             }
@@ -172,7 +293,6 @@ fun PdfPreviewScreen(
             .background(currentSurfaceColor(SurfaceLevel.PAGE)),
     ) {
         val currentError = error
-        val currentBitmap = pageBitmap
         when {
             currentError != null -> Column(
                 modifier = Modifier
@@ -198,40 +318,32 @@ fun PdfPreviewScreen(
                     }
                 }
             }
-            currentBitmap == null -> LoadingIndicator(Modifier.align(Alignment.Center))
-            else -> Image(
-                bitmap = currentBitmap.asImageBitmap(),
-                contentDescription = stringResource(R.string.pdf_page_cd, pageIndex + 1),
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(vertical = AppSpace.space72, horizontal = AppSpace.space12)
-                    .onSizeChanged {
-                        viewport = it
-                        offset = Offset.Zero
-                    }
-                    .pointerInput(pageIndex) {
-                        detectTapGestures(
-                            onDoubleTap = {
-                                if (scale > 1.15f) {
-                                    scale = 1f
-                                    offset = Offset.Zero
-                                } else {
-                                    scale = 2.2f
-                                }
-                            },
+            pageCount == 0 -> LoadingIndicator(Modifier.align(Alignment.Center))
+            else -> CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                HorizontalPager(
+                    state = pager,
+                    modifier = Modifier.fillMaxSize(),
+                    beyondViewportPageCount = 1,
+                    userScrollEnabled = !zoomed && pageCount > 1,
+                ) { index ->
+                    val bitmap = pages[index]
+                    if (bitmap == null) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator() }
+                    } else {
+                        PdfPage(
+                            bitmap = bitmap,
+                            index = index,
+                            active = index == pageIndex,
+                            controlsVisible = controlsVisible,
+                            onToggleControls = { controlsVisible = !controlsVisible },
+                            onZoomChanged = { if (index == pager.currentPage) zoomed = it },
                         )
                     }
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = offset.x
-                        translationY = offset.y
-                    }
-                    .transformable(transformState),
-            )
+                }
+            }
         }
 
+        if (!controlsVisible && currentError == null) return@Box
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -281,7 +393,7 @@ fun PdfPreviewScreen(
             }
         }
 
-        if (pageCount > 1) {
+        if (pageCount > 1 && currentError == null) {
             GlassSurface(
                 shape = AppShapes.Full,
                 modifier = Modifier
@@ -298,29 +410,34 @@ fun PdfPreviewScreen(
                         .padding(horizontal = AppSpace.space8, vertical = AppSpace.space4),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    IconButton(
-                        onClick = { pageIndex = (pageIndex - 1).coerceAtLeast(0) },
-                        enabled = pageIndex > 0,
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                            contentDescription = stringResource(R.string.office_prev_page),
-                        )
-                    }
-                    OrigamiSlider(
-                        value = pageIndex.toFloat(),
-                        onValueChange = { pageIndex = it.roundToInt().coerceIn(0, pageCount - 1) },
-                        modifier = Modifier.weight(1f),
-                        valueRange = 0f..(pageCount - 1).toFloat(),
-                    )
-                    IconButton(
-                        onClick = { pageIndex = (pageIndex + 1).coerceAtMost(pageCount - 1) },
-                        enabled = pageIndex < pageCount - 1,
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = stringResource(R.string.office_next_page),
-                        )
+                    PdfDirectionMenu(rightToLeft) { rightToLeft = it }
+                    CompositionLocalProvider(LocalLayoutDirection provides direction) {
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { scope.launch { pager.animateScrollToPage(pageIndex - 1) } },
+                                enabled = pageIndex > 0,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                    contentDescription = stringResource(R.string.office_prev_page),
+                                )
+                            }
+                            OrigamiSlider(
+                                value = pageIndex.toFloat(),
+                                onValueChange = { pager.requestScrollToPage(it.roundToInt().coerceIn(0, pageCount - 1)) },
+                                modifier = Modifier.weight(1f),
+                                valueRange = 0f..(pageCount - 1).toFloat(),
+                            )
+                            IconButton(
+                                onClick = { scope.launch { pager.animateScrollToPage(pageIndex + 1) } },
+                                enabled = pageIndex < pageCount - 1,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                    contentDescription = stringResource(R.string.office_next_page),
+                                )
+                            }
+                        }
                     }
                 }
             }

@@ -853,6 +853,9 @@
     <string name="pdf_err_open">无法打开 PDF 文件</string>
     <string name="pdf_err_title">无法预览 PDF</string>
     <string name="pdf_page_cd">第 %1$d 页</string>
+    <string name="pdf_reading_direction">翻页方向</string>
+    <string name="pdf_next_left">左滑看下一页</string>
+    <string name="pdf_next_right">右滑看下一页（日漫）</string>
     <string name="video_menu_audio">音轨</string>
     <string name="video_menu_captions">字幕</string>
     <string name="video_menu_speed">倍速</string>
