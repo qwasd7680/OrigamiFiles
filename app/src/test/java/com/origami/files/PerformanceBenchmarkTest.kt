@@ -15,9 +15,6 @@ import com.origami.files.data.VideoCatalog
 import com.origami.files.data.VideoLibraryGroup
 import com.origami.files.data.VideoMediaType
 import com.origami.files.data.office.XlsxParser
-import com.origami.files.media.alignment.AlignedLyricLine
-import com.origami.files.media.alignment.LyricAlignment
-import com.origami.files.media.alignment.withAlignment
 import java.io.File
 import java.nio.file.Files
 import java.util.zip.ZipEntry
@@ -218,24 +215,6 @@ class PerformanceBenchmarkTest {
         val speedup = naiveNs.toDouble() / fastNs.coerceAtLeast(1L)
         println("BENCH mergeTranslationLines (2000x2000): %.2f ms vs naive %.2f ms (%.1fx faster)".format(fastNs / 1e6, naiveNs / 1e6, speedup))
         assertTrue("Expected > 5x speedup, got ${speedup}x", speedup > 5.0)
-    }
-
-    @Test
-    fun benchmark_lyricAlignmentShiftBinarySearch() {
-        val lines = (0 until 2000).map { LyricLine(it * 1000L, "line $it") }
-        val base = ParsedLyrics(lines, isSynced = true)
-        val aligned = (0 until 2000 step 4).map { idx ->
-            val t = idx * 1000 + 500
-            AlignedLyricLine(idx, intArrayOf(lines[idx].text.length), intArrayOf(t), intArrayOf(t + 400), true)
-        }
-        val alignment = LyricAlignment(aligned, offsetMs = 500, timed = true)
-        base.withAlignment(alignment)
-        val ms = measureNanoTime {
-            val res = base.withAlignment(alignment)
-            assertTrue(res != null && res.lines.size == 2000)
-        } / 1_000_000.0
-        println("BENCH LyricAlignment.withAlignment (2000 lines, 500 placed): %.2f ms".format(ms))
-        assertTrue("Expected < 150 ms, got $ms ms", ms < 150.0)
     }
 
     @Test

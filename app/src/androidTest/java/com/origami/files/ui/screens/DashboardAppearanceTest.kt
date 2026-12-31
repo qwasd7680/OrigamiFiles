@@ -19,7 +19,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasScrollToIndexAction
-import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -36,7 +35,6 @@ import com.origami.files.ui.components.FilePreviewTopBar
 import com.origami.files.ui.components.GlassCircleButton
 import com.origami.files.ui.components.PlayerLibraryScreenShell
 import com.origami.files.ui.components.PrismSwitchRow
-import com.origami.files.ui.screens.preview.ApkProcessingDialog
 import com.origami.files.ui.theme.AppAccents
 import com.origami.files.ui.theme.OrigamiTheme
 import com.origami.files.ui.theme.PlayerHomeCardId
@@ -226,19 +224,5 @@ class DashboardAppearanceTest {
         val last = compose.onNodeWithContentDescription("Action 3").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         assertTrue("Actions crowded the title", first.top >= title.bottom && last.top >= title.bottom)
         assertTrue("No room for the extension", title.width > first.width * 3)
-    }
-
-    @Test fun processingUsesAModalWindowAndKeepsTheOperationLabel() {
-        var running by mutableStateOf(true)
-        compose.setContent {
-            OrigamiTheme(ThemeSettings()) {
-                if (running) ApkProcessingDialog("Build package")
-            }
-        }
-        compose.onNode(isDialog()).assertExists()
-        compose.onNodeWithText("Build package").assertIsDisplayed()
-        compose.onNodeWithText(context.getString(R.string.apk_toolkit_processing)).assertIsDisplayed()
-        compose.runOnIdle { running = false }
-        compose.onNode(isDialog()).assertDoesNotExist()
     }
 }

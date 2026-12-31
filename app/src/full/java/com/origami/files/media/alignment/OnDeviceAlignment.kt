@@ -10,6 +10,7 @@ import android.util.Log
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.FileDataSource
 import com.origami.files.data.ParsedLyrics
+import com.origami.files.media.MAX_TIMING_DURATION_MS
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -44,7 +45,7 @@ data class AlignmentStorageInfo(
 internal object OnDeviceAlignment {
     internal const val PREFS_NAME = "lyric_timing"
     internal const val PREF_AUTO = "auto"
-    internal const val MAX_DURATION_MS = 900_000L
+    internal const val MAX_DURATION_MS = MAX_TIMING_DURATION_MS
     private const val BASE = "https://github.com/cwuom/NeriPlayer/releases/download/lyric-alignment-v3/"
     internal const val OFFLINE_PACKAGE_URL = "${BASE}nla-offline-v3-arm64-v8a.zip"
     internal const val UPSTREAM_RELEASE_URL = "https://github.com/cwuom/NeriPlayer/releases/tag/lyric-alignment-v3"

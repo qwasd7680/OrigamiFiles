@@ -1,11 +1,9 @@
 package com.origami.files.data
 
-import kotlinx.coroutines.flow.first
 import androidx.test.platform.app.InstrumentationRegistry
-import com.origami.files.data.apk.ApkKeystoreManager
-import com.origami.files.data.apk.CreateKeystoreRequest
 import java.io.File
 import java.nio.file.Files
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -27,24 +25,6 @@ class StorageRegressionTest {
             assertFalse(tree.exists())
             assertFalse(Files.isSymbolicLink(dangling.toPath()))
             assertEquals("keep", marker.readText())
-        } finally {
-            deleteTreeNoFollow(root)
-        }
-    }
-
-    @Test fun encryptedProfilesCanBeReopenedAfterManagerRecreation() {
-        val root = Files.createTempDirectory(context.cacheDir.toPath(), "profile-").toFile()
-        try {
-            runBlocking {
-                val manager = ApkKeystoreManager(root)
-                val saved = manager.createKeystore(CreateKeystoreRequest(
-                    profileName = "Test", alias = "local", storePassword = "test-pass",
-                    commonName = "Device Test", organization = "Test",
-                )).getOrThrow()
-                val restored = ApkKeystoreManager(root).loadSigningKey(saved.id).getOrThrow()
-                assertEquals(saved.sha256, restored.sha256)
-                assertTrue(manager.loadSigningKey("missing").isFailure)
-            }
         } finally {
             deleteTreeNoFollow(root)
         }
@@ -80,5 +60,4 @@ class StorageRegressionTest {
         remote.register(listOf(first))
         assertNull(remote.configFor(item, first))
     }
-
 }

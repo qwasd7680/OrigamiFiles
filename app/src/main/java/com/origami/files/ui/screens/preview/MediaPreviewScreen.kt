@@ -95,6 +95,7 @@ import com.origami.files.data.AlbumPalette
 import com.origami.files.data.AlbumPaletteExtractor
 import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
+import com.origami.files.data.ParsedLyrics
 import com.origami.files.data.RemoteProtocol
 import com.origami.files.media.AudioPlaybackManager
 import com.origami.files.ui.theme.AppShapes
@@ -123,6 +124,8 @@ internal data class ImmersivePlayerColors(
     val onPrimary: Color,
     val onSecondary: Color,
 )
+
+internal data class LyricTimingState(val lyrics: ParsedLyrics, val statusLabel: String?)
 
 @Composable
 private fun animArgb(argb: Int, spec: AnimationSpec<Color>, label: String): Color =
@@ -204,7 +207,7 @@ fun MediaPreviewScreen(
         source = state.resolvedMeta.lyrics,
         durationMs = state.durationMs,
         enabled = autoLyricTiming,
-        remote = audioManager.remoteTiming?.takeIf { it.item == item && state.errorMessage == null },
+        session = audioManager.remoteTiming?.takeIf { it.item == item && state.errorMessage == null },
     )
     val locale = LocalConfiguration.current.locales[0]
     val lyrics = remember(timing.lyrics, lyricTranslation, locale) {

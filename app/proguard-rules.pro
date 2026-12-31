@@ -2,11 +2,6 @@
 
 -keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 
-# JNI entry points for on-device lyric alignment
--keep class com.origami.files.media.alignment.LyricAlignNativeBridge { *; }
--keep class org.pytorch.executorch.** { *; }
--keep class com.facebook.jni.** { *; }
-
 # MBassador EventBus (used reflectively by SMBJ)
 -keep class net.engio.mbassy.** { *; }
 -keep interface net.engio.mbassy.** { *; }
@@ -66,12 +61,6 @@
 # Coroutines & DataStore
 -keepclassmembers class kotlinx.coroutines.** { *; }
 -dontwarn kotlinx.coroutines.**
-
-# Google apksig & REAndroid ARSCLib (APK Toolkit)
--keep class com.android.apksig.** { *; }
--dontwarn com.android.apksig.**
--keep class com.reandroid.** { *; }
--dontwarn com.reandroid.**
 
 # Never allow R8 to obfuscate Android XML framework interfaces
 -keep class org.xmlpull.v1.** { *; }

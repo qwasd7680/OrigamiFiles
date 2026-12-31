@@ -40,7 +40,7 @@ import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
 
-private enum class OssCat(@StringRes val labelRes: Int) {
+internal enum class OssCat(@StringRes val labelRes: Int) {
     ALL(R.string.about_cat_all),
     UI(R.string.about_cat_ui),
     MEDIA(R.string.about_cat_media),
@@ -48,7 +48,7 @@ private enum class OssCat(@StringRes val labelRes: Int) {
     DESIGN(R.string.about_cat_design),
 }
 
-private data class OssComp(
+internal data class OssComp(
     val name: String,
     val version: String,
     val license: String,
@@ -223,24 +223,7 @@ private val CoreOss = listOf(
         url = "https://github.com/Kotlin/kotlinx.coroutines",
         accent = Color(0xFF7F52FF),
     ),
-    OssComp(
-        name = "Android apksig",
-        version = "9.4.1",
-        license = "Apache-2.0",
-        category = OssCat.NETWORK,
-        descRes = R.string.about_oss_apksig,
-        url = "https://android.googlesource.com/platform/tools/apksig",
-        accent = Color(0xFF34C759),
-    ),
-    OssComp(
-        name = "ARSCLib",
-        version = "1.4.0",
-        license = "Apache-2.0",
-        category = OssCat.NETWORK,
-        descRes = R.string.about_oss_arsclib,
-        url = "https://github.com/REAndroid/ARSCLib",
-        accent = Color(0xFFFF9500),
-    ),
+    *editionLibraries(),
     OssComp(
         name = "prism_ui",
         version = "",

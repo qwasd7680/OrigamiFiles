@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.net.toUri
+import com.origami.files.BuildConfig
 import com.origami.files.R
 import com.origami.files.i18n.AppStrings
 import java.io.BufferedOutputStream
@@ -250,6 +251,7 @@ class AppUpdateRepository(private val context: Context) {
 
         private const val DOWNLOAD_BUFFER_SIZE = 16 * 1024
         private val UNIVERSAL_APK_REGEX = Regex("(^|[^a-z0-9])(universal|all)([^a-z0-9]|$)")
+        private val EDITION_TOKEN = Regex("(^|[^a-z0-9])(full|lite)(?=[^a-z0-9]|$)", RegexOption.IGNORE_CASE)
         private val SAFE_NAME_REGEX = Regex("[^A-Za-z0-9._-]")
 
         fun parseReleaseObject(json: String, supportedAbis: List<String> = emptyList()): AppReleaseInfo? =
@@ -260,8 +262,16 @@ class AppUpdateRepository(private val context: Context) {
                 ?.mapNotNull { (it as? Map<*, *>)?.let { m -> mapToRelease(m, supportedAbis) } }
                 .orEmpty()
 
-        fun selectBestApkAsset(assets: List<AppReleaseAsset>, supportedAbis: List<String>): AppReleaseAsset? {
-            val apks = assets.filter { it.name.endsWith(".apk", true) }.ifEmpty { return null }
+        fun selectBestApkAsset(
+            assets: List<AppReleaseAsset>,
+            supportedAbis: List<String>,
+            edition: String = BuildConfig.FLAVOR,
+        ): AppReleaseAsset? {
+            // Choose the edition before the ABI. Releases predating flavors are Full builds.
+            val byEdition = assets
+                .filter { it.name.endsWith(".apk", true) && !it.name.endsWith("-unsigned.apk", true) }
+                .groupBy { EDITION_TOKEN.find(it.name)?.groupValues?.get(2)?.lowercase() }
+            val apks = byEdition[edition] ?: if (edition == "full") byEdition[null].orEmpty() else return null
             for (abi in supportedAbis) {
                 val pattern = Regex("(^|[^a-z0-9_])${Regex.escape(abi.lowercase())}([^a-z0-9_]|$)")
                 apks.firstOrNull { pattern.containsMatchIn(it.name.lowercase()) }?.let { return it }

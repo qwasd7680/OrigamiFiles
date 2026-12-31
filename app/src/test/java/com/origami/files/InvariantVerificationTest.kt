@@ -3,35 +3,31 @@ package com.origami.files
 import com.origami.files.data.AlbumPaletteExtractor
 import com.origami.files.data.BrowserLocation
 import com.origami.files.data.BrowserNavigationPolicy
+import com.origami.files.data.ChunkBlockCache
 import com.origami.files.data.ConnectionVault
 import com.origami.files.data.FileItem
 import com.origami.files.data.FileSorter
 import com.origami.files.data.LocalTransfers
 import com.origami.files.data.LyricsParser
 import com.origami.files.data.PipelinedChunkStream
-import com.origami.files.data.ChunkBlockCache
 import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.RubyLyricsAligner
 import com.origami.files.data.SimpleJson
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.SmbPathUtils
 import com.origami.files.data.SortField
+import com.origami.files.data.StorageRepository
 import com.origami.files.data.StorageScanPruner
 import com.origami.files.data.StorageScanResult
-import com.origami.files.data.StorageRepository
 import com.origami.files.data.StreamBlockCapture
-import com.origami.files.data.apk.JksKeyStoreReader
 import com.origami.files.data.office.LegacyOleParser
 import com.origami.files.data.validLeaf
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.screens.preview.SmoothLyricClock
-import java.io.ByteArrayOutputStream
-import java.io.DataOutputStream
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
-import java.security.MessageDigest
 import java.util.Base64
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -266,32 +262,6 @@ class InvariantVerificationTest {
             }
         } finally {
             dir.deleteRecursively()
-        }
-    }
-
-    // INV-12: JksKeyStoreReader rejects oversized/negative length fields safely
-    @Test
-    fun jksReader_rejectsOversizedOrNegativeLengths() {
-        val baos = ByteArrayOutputStream()
-        val dos = DataOutputStream(baos)
-        dos.writeInt(0xFEEDFEED.toInt())
-        dos.writeInt(2) // version
-        dos.writeInt(1) // 1 entry
-        dos.writeInt(1) // TAG_PRIVATE_KEY
-        dos.writeUTF("k")
-        dos.writeLong(0L)
-        dos.writeInt(0x7FFFFFFF) // malicious key length
-        val payload = baos.toByteArray()
-        val md = MessageDigest.getInstance("SHA-1")
-        md.update(ByteArray(0)) // empty password
-        md.update("Mighty Aphrodite".toByteArray(Charsets.UTF_8))
-        md.update(payload)
-        val full = payload + md.digest()
-        try {
-            JksKeyStoreReader.readPrivateKeyEntry(full, "", "k", "")
-            fail("Expected length rejection")
-        } catch (_: IllegalArgumentException) {
-            // expected (NOT OutOfMemoryError!)
         }
     }
 

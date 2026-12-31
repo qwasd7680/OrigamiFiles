@@ -214,6 +214,7 @@ fun AboutScreen(
                                 verticalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 MetaPill(text = "v${BuildConfig.VERSION_NAME}", emphasized = true)
+                                MetaPill(text = BuildConfig.EDITION_NAME)
                                 MetaPill(text = "Build ${BuildConfig.VERSION_CODE}")
                                 MetaPill(text = "Android ${Build.VERSION.RELEASE}")
                             }

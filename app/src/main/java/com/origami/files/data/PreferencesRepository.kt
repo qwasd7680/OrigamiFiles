@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.origami.files.BuildConfig
 import com.origami.files.ui.theme.AppFontFamily
 import com.origami.files.ui.theme.ColorStyle
 import com.origami.files.ui.theme.DashboardCardId
@@ -176,8 +177,10 @@ class PreferencesRepository(private val context: Context) {
             lyricTranslation = prefs[Keys.LYRIC_TRANSLATION] ?: "auto",
             onlineLyricsEnabled = prefs[Keys.ONLINE_LYRICS_ENABLED] ?: true,
             strictRubyRomanization = prefs[Keys.STRICT_RUBY_ROMANIZATION] ?: true,
-            autoLyricTiming = prefs[Keys.AUTO_LYRIC_TIMING]
-                ?: context.getSharedPreferences("lyric_timing", Context.MODE_PRIVATE).getBoolean("auto", false),
+            autoLyricTiming = BuildConfig.IS_FULL && (
+                prefs[Keys.AUTO_LYRIC_TIMING]
+                    ?: context.getSharedPreferences("lyric_timing", Context.MODE_PRIVATE).getBoolean("auto", false)
+                ),
             autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
             excludedVideoKeys = prefs[Keys.EXCLUDED_VIDEO_KEYS].orEmpty(),
             videoScrapeConfig = VideoScrapeConfig(

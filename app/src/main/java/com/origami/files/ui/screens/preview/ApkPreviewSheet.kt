@@ -60,6 +60,7 @@ import com.origami.files.ui.components.OrigamiBottomSheet
 import com.origami.files.ui.components.PrismListRow
 import com.origami.files.ui.components.TagBadge
 import com.origami.files.ui.components.sheetVerticalScroll
+import com.origami.files.ui.screens.ApkExtraAction
 import com.origami.files.ui.theme.AppAccents
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSpace
@@ -73,7 +74,7 @@ fun ApkPreviewSheet(
     metadata: ApkMetadata?,
     onInstall: () -> Unit,
     onAnalyze: () -> Unit = {},
-    onOpenToolkit: () -> Unit = {},
+    apkExtraAction: ApkExtraAction? = null,
     onBrowseArchive: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
@@ -163,13 +164,15 @@ fun ApkPreviewSheet(
                     modifier = Modifier.weight(1f),
                     tonal = true,
                 )
-                ApkPillAction(
-                    label = stringResource(R.string.apk_toolkit_btn),
-                    icon = Icons.Rounded.Build,
-                    onClick = onOpenToolkit,
-                    modifier = Modifier.weight(1f),
-                    tonal = true,
-                )
+                apkExtraAction?.let { action ->
+                    ApkPillAction(
+                        label = stringResource(action.label),
+                        icon = Icons.Rounded.Build,
+                        onClick = { action.open(item) },
+                        modifier = Modifier.weight(1f),
+                        tonal = true,
+                    )
+                }
             }
             Spacer(Modifier.height(AppSpace.space8))
             ApkPillAction(

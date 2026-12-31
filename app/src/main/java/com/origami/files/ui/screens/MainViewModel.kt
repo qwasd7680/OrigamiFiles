@@ -40,7 +40,6 @@ import com.origami.files.data.UpdateDownloadEvent
 import com.origami.files.data.UserPlaylistStore
 import com.origami.files.data.VideoMetadataCacheStore
 import com.origami.files.data.VideoMetadataScraper
-import com.origami.files.data.apk.ApkKeystoreManager
 import com.origami.files.data.validLeaf
 import com.origami.files.i18n.AppStrings
 import com.origami.files.media.AudioPlaybackManager
@@ -72,7 +71,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val rootRepository: RootRepository = origamiApp.rootRepository
     val playbackHistoryStore = origamiApp.playbackHistoryStore
     val appUpdateRepository = AppUpdateRepository(application)
-    val apkKeystoreManager = ApkKeystoreManager(application.filesDir)
+    internal val apkExtraAction = createApkAction()
 
     private val bannerIdGen = AtomicLong(1L)
     private val _banners = MutableStateFlow<List<AppBannerMessage>>(emptyList())
@@ -429,7 +428,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun onApkOutputCreated(file: File) {
+    fun onFileCreated(file: File) {
         file.parent?.let { refreshChangedDirectories(setOf(it)) }
     }
 

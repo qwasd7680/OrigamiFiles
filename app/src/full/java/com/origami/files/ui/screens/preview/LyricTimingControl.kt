@@ -12,14 +12,13 @@ import androidx.compose.ui.res.stringResource
 import com.origami.files.R
 import com.origami.files.data.FileItem
 import com.origami.files.data.ParsedLyrics
+import com.origami.files.media.RemoteTimingSession
 import com.origami.files.media.alignment.AlignmentStage
 import com.origami.files.media.alignment.OnDeviceAlignment
 import com.origami.files.media.alignment.RemoteAlignmentAudio
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import java.io.File
-
-internal data class LyricTimingState(val lyrics: ParsedLyrics, val statusLabel: String?)
 
 @Composable
 internal fun rememberLyricTiming(
@@ -27,8 +26,9 @@ internal fun rememberLyricTiming(
     source: ParsedLyrics,
     durationMs: Long,
     enabled: Boolean,
-    remote: RemoteAlignmentAudio? = null,
+    session: RemoteTimingSession? = null,
 ): LyricTimingState {
+    val remote = session as? RemoteAlignmentAudio
     val context = LocalContext.current.applicationContext
     val readable = if (track.isRemoteSmb) remote != null else track.path.startsWith('/')
     val eligible = readable &&

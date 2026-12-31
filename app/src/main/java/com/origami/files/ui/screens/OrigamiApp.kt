@@ -87,7 +87,6 @@ import com.origami.files.ui.components.OrigamiNavRail
 import com.origami.files.ui.components.WavyMeter
 import com.origami.files.ui.screens.preview.ApkAnalyzerScreen
 import com.origami.files.ui.screens.preview.ApkPreviewSheet
-import com.origami.files.ui.screens.preview.ApkToolkitScreen
 import com.origami.files.ui.screens.preview.CodeTextPreviewScreen
 import com.origami.files.ui.screens.preview.EpubPreviewScreen
 import com.origami.files.ui.screens.preview.ImagePreviewScreen
@@ -275,14 +274,7 @@ fun OrigamiApp(
                                     )
                                 }
                                 dest == AppDestination.SETTINGS && subPage == SettingsSubPage.LYRIC_TIMING -> {
-                                    LyricTimingScreen(
-                                        enabled = prefs.autoLyricTiming,
-                                        onToggleEnabled = viewModel.settings::setAutoLyricTiming,
-                                        onOpenUrl = viewModel::openExternalUrl,
-                                        onShowBanner = viewModel::showBanner,
-                                        onBack = viewModel.settings::closeLyricTimingScreen,
-                                        bottomPadding = contentBottomPadding,
-                                    )
+                                    TimingSettingsRoute(viewModel, prefs.autoLyricTiming, contentBottomPadding)
                                 }
                                 dest == AppDestination.SETTINGS && subPage == SettingsSubPage.ABOUT -> {
                                     AboutRouteHost(viewModel, prefs.autoCheckUpdates, contentBottomPadding)
@@ -1005,7 +997,7 @@ private fun DetailSheetHost(
             },
             onExtractZip = { viewModel.extractZipItem(item) },
             onAnalyzeApk = if (item.isApkPackage) ({ viewModel.previews.openApkAnalysis(item) }) else null,
-            onOpenApkToolkit = if (item.isApkPackage) ({ viewModel.previews.openApkToolkit(item) }) else null,
+            apkExtraAction = viewModel.apkExtraAction,
             onCopyPath = {
                 val label = viewModel.getApplication<Application>().getString(R.string.detail_path)
                 viewModel.copyTextToSystemClipboard(label, item.path)
@@ -1363,25 +1355,12 @@ private fun PreviewOverlayHost(
                             item = preview.item,
                             analyzeLocal = { _ -> preview.loader() },
                             onInstall = { viewModel.installPackage(it.path) },
-                            onOpenToolkit = { viewModel.previews.openApkToolkit(it) },
+                            apkExtraAction = viewModel.apkExtraAction,
                             onBrowseArchive = { viewModel.previews.openZipDirect(it) },
                             onCopyText = { label, text -> viewModel.copyTextToSystemClipboard(label, text) },
                             onClose = viewModel.previews::closePreview,
                         )
-                        is PreviewRequest.ApkToolkit -> ApkToolkitScreen(
-                            item = preview.item,
-                            keystoreManager = viewModel.apkKeystoreManager,
-                            prepareLocalApk = { preview.loader() },
-                            onInstallOutput = { viewModel.installPackage(it.absolutePath) },
-                            onAnalyzeOutput = { viewModel.previews.openApkAnalysisForFile(it) },
-                            onLocateOutput = { file ->
-                                viewModel.previews.closePreview()
-                                file.parent?.let { viewModel.openDirectory(it) }
-                            },
-                            onOutputCreated = viewModel::onApkOutputCreated,
-                            onClose = viewModel.previews::closePreview,
-                        )
-                        else -> Unit
+                        else -> EditionPreview(preview, viewModel)
                     }
                 }
             }
@@ -1393,7 +1372,7 @@ private fun PreviewOverlayHost(
             metadata = apk.metadata,
             onInstall = { viewModel.installPackage(apk.item.path) },
             onAnalyze = { viewModel.previews.openApkAnalysis(apk.item) },
-            onOpenToolkit = { viewModel.previews.openApkToolkit(apk.item) },
+            apkExtraAction = viewModel.apkExtraAction,
             onBrowseArchive = { viewModel.previews.openZipDirect(apk.item) },
             onDismiss = viewModel.previews::closePreview,
         )

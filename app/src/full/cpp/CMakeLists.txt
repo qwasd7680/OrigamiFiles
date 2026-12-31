@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(origami_alignment LANGUAGES CXX)
 
+if(NOT ORIGAMI_ALIGNMENT)
+    return()
+endif()
+
 add_library(origami_alignment SHARED
     vocalsep/neri_vocalsep_fft.cpp
     lyricalign/neri_lyricalign_ctc.cpp

@@ -74,7 +74,7 @@ fun FileDetailSheet(
     onDelete: () -> Unit,
     onExtractZip: () -> Unit,
     onAnalyzeApk: (() -> Unit)? = null,
-    onOpenApkToolkit: (() -> Unit)? = null,
+    apkExtraAction: ApkExtraAction? = null,
     onCopyPath: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -320,15 +320,15 @@ fun FileDetailSheet(
                         )
                         ListRowDivider(hasLeadingIcon = true)
                     }
-                    if (item.isApkPackage && onOpenApkToolkit != null) {
+                    if (item.isApkPackage && apkExtraAction != null) {
                         PrismListRow(
-                            title = stringResource(R.string.apk_toolkit_btn),
+                            title = stringResource(apkExtraAction.label),
                             leadingIcon = Icons.Rounded.Build,
                             leadingPlateColor = scheme.primary,
                             showChevron = true,
                             onClick = {
                                 onDismiss()
-                                onOpenApkToolkit()
+                                apkExtraAction.open(item)
                             },
                         )
                         ListRowDivider(hasLeadingIcon = true)

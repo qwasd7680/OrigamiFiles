@@ -35,7 +35,7 @@ android {
     ndkVersion = "28.2.13676358"
     externalNativeBuild {
         cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
+            path = file("src/full/cpp/CMakeLists.txt")
             version = "3.22.1"
         }
     }
@@ -60,6 +60,23 @@ android {
         versionName = "1.5.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    flavorDimensions += "edition"
+    productFlavors {
+        create("full") {
+            dimension = "edition"
+            buildConfigField("String", "EDITION_NAME", "\"Full\"")
+            buildConfigField("boolean", "IS_FULL", "true")
+            externalNativeBuild.cmake.arguments += "-DORIGAMI_ALIGNMENT=ON"
+            proguardFile("src/full/proguard-rules.pro")
+        }
+        create("lite") {
+            dimension = "edition"
+            buildConfigField("String", "EDITION_NAME", "\"Lite\"")
+            buildConfigField("boolean", "IS_FULL", "false")
+            externalNativeBuild.cmake.arguments += "-DORIGAMI_ALIGNMENT=OFF"
+        }
     }
 
     signingConfigs {
@@ -161,7 +178,7 @@ val stripArscFrameworkStubs = tasks.register<Jar>("stripArscFrameworkStubs") {
 
 dependencies {
     arscLibRaw(libs.arsclib)
-    implementation(files(stripArscFrameworkStubs))
+    "fullImplementation"(files(stripArscFrameworkStubs))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -187,15 +204,15 @@ dependencies {
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
     implementation(libs.media3.ffmpeg)
-    implementation("org.pytorch:executorch-android:1.5.1")
+    "fullImplementation"("org.pytorch:executorch-android:1.5.1")
 
     implementation(libs.smbj) {
         exclude(group = "org.bouncycastle", module = "bcprov-jdk15on")
         exclude(group = "org.bouncycastle", module = "bcprov-jdk15to18")
     }
     implementation(libs.bouncycastle.bcprov)
-    implementation(libs.bouncycastle.bcpkix)
-    implementation(libs.apksig)
+    "fullImplementation"(libs.bouncycastle.bcpkix)
+    "fullImplementation"(libs.apksig)
     implementation(libs.commons.net)
     implementation(libs.jsch)
     implementation(libs.okhttp)
@@ -204,6 +221,8 @@ dependencies {
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
+    // Shared WebDAV tests generate a local TLS certificate on the JVM.
+    testImplementation(libs.bouncycastle.bcpkix)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }

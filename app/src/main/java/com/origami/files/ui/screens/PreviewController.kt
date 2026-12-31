@@ -1,6 +1,5 @@
 package com.origami.files.ui.screens
 
-import android.os.Environment
 import com.origami.files.R
 import com.origami.files.data.ApkAnalysisReport
 import com.origami.files.data.ApkMetadata
@@ -32,6 +31,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+class ApkExtraAction(
+    @androidx.annotation.StringRes val label: Int,
+    val open: (FileItem) -> Unit,
+)
+
 sealed interface PreviewRequest {
     data class Image(val items: List<FileItem>, val initialIndex: Int) : PreviewRequest
     data class Media(val item: FileItem, val library: AudioLibrary) : PreviewRequest
@@ -44,10 +48,6 @@ sealed interface PreviewRequest {
     data class ApkAnalysis(
         val item: FileItem,
         val loader: suspend () -> Result<Pair<FileItem, ApkAnalysisReport>>,
-    ) : PreviewRequest
-    data class ApkToolkit(
-        val item: FileItem,
-        val loader: suspend () -> Result<Pair<FileItem, File>>,
     ) : PreviewRequest
     data class RootModule(val item: FileItem, val info: RootModuleInfo) : PreviewRequest
 }
@@ -541,53 +541,24 @@ internal class PreviewController(
         }
     }
 
-    private fun resolveToolkitOutputDir(item: FileItem): File {
-        if (!item.isRemoteSmb && !item.isRootProtected && !item.isVirtualZipEntry) {
-            File(item.path).parentFile
-                ?.takeIf { !storageRepository.previewCache.contains(it) && it.isDirectory && it.canWrite() }
-                ?.let { return it }
+    fun openApkAnalysis(item: FileItem) = openPreparedApk(item) { load ->
+        PreviewRequest.ApkAnalysis(item) {
+            runCatching {
+                val prepared = load()
+                prepared to storageRepository.analyzeApk(prepared.path)
+            }
         }
-        val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        return File(downloads, "OrigamiFiles").apply { mkdirs() }
     }
 
-    fun openApkAnalysis(item: FileItem) {
+    fun openPreparedApk(item: FileItem, create: (suspend () -> FileItem) -> PreviewRequest) {
         invalidatePending()
         val cfg = if (item.isRemoteSmb) remoteFiles.configFor(item, browser.value.activeSmbConfig) else null
         setPreview(
-            PreviewRequest.ApkAnalysis(item) {
+            create {
                 withContext(Dispatchers.IO) {
-                    runCatching {
-                        val prepared = storageRepository.prepareApk(stageFileLocally(item, cfg))
-                        prepared to storageRepository.analyzeApk(prepared.path)
-                    }
+                    storageRepository.prepareApk(stageFileLocally(item, cfg))
                 }
             },
         )
     }
-
-    fun openApkToolkit(item: FileItem) {
-        invalidatePending()
-        val cfg = if (item.isRemoteSmb) remoteFiles.configFor(item, browser.value.activeSmbConfig) else null
-        setPreview(
-            PreviewRequest.ApkToolkit(item) {
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        storageRepository.prepareApk(stageFileLocally(item, cfg)) to resolveToolkitOutputDir(item)
-                    }
-                }
-            },
-        )
-    }
-
-    fun openApkAnalysisForFile(file: File) = openApkAnalysis(
-        FileItem(
-            path = file.absolutePath,
-            name = file.name,
-            isDirectory = false,
-            sizeBytes = file.length(),
-            lastModifiedMs = file.lastModified(),
-            category = FileCategory.APK,
-        ),
-    )
 }

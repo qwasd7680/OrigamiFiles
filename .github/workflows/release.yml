@@ -72,7 +72,10 @@ jobs:
           fi
 
       - name: Run unit tests & build ABI-split release APKs
-        run: ./gradlew :app:testDebugUnitTest :app:assembleRelease -PenableAbiSplits=true --no-daemon --stacktrace
+        run: >-
+          ./gradlew :app:testFullDebugUnitTest :app:testLiteDebugUnitTest
+          :app:assembleFullRelease :app:assembleLiteRelease
+          -PenableAbiSplits=true --no-daemon --stacktrace
 
       - name: Package release assets & SHA-256 checksums
         env:
@@ -80,17 +83,14 @@ jobs:
           SIGNED: ${{ steps.meta.outputs.signed }}
         run: |
           mkdir -p release-assets
-          for abi in arm64-v8a armeabi-v7a x86 x86_64 universal; do
-            if [[ "$SIGNED" == "true" ]]; then
-              SRC="app/build/outputs/apk/release/app-${abi}-release.apk"
-            else
-              SRC="app/build/outputs/apk/release/app-${abi}-release-unsigned.apk"
-            fi
-            if [[ -f "$SRC" ]]; then
-              SUFFIX=""
-              [[ "$SIGNED" != "true" ]] && SUFFIX="-unsigned"
-              cp "$SRC" "release-assets/OrigamiFiles-v${VERSION}-${abi}${SUFFIX}.apk"
-            fi
+          suffix=""
+          if [[ "$SIGNED" != "true" ]]; then suffix="-unsigned"; fi
+          for edition in full lite; do
+            for abi in arm64-v8a armeabi-v7a x86 x86_64 universal; do
+              src="app/build/outputs/apk/$edition/release/app-$edition-$abi-release$suffix.apk"
+              test -s "$src" || { echo "::error::Missing release APK $src"; exit 1; }
+              cp "$src" "release-assets/OrigamiFiles-v$VERSION-$edition-$abi$suffix.apk"
+            done
           done
           (cd release-assets && sha256sum *.apk > SHA256SUMS.txt)
           ls -lh release-assets

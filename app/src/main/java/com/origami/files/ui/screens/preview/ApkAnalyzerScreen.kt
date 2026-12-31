@@ -65,6 +65,7 @@ import com.origami.files.ui.components.GlassCircleButton
 import com.origami.files.ui.components.OrigamiSearchField
 import com.origami.files.ui.components.PillChip
 import com.origami.files.ui.components.SubPageTopBar
+import com.origami.files.ui.screens.ApkExtraAction
 import com.origami.files.ui.theme.AppAccents
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSpace
@@ -83,7 +84,7 @@ fun ApkAnalyzerScreen(
     item: FileItem,
     analyzeLocal: suspend (FileItem) -> Result<Pair<FileItem, ApkAnalysisReport>>,
     onInstall: (FileItem) -> Unit,
-    onOpenToolkit: (FileItem) -> Unit = {},
+    apkExtraAction: ApkExtraAction? = null,
     onBrowseArchive: (FileItem) -> Unit,
     onCopyText: (label: String, text: String) -> Unit,
     onClose: () -> Unit,
@@ -129,11 +130,13 @@ fun ApkAnalyzerScreen(
             sideMargin = sideMargin,
             actions = {
                 if (!loading && r != null) {
-                    GlassCircleButton(
-                        icon = Icons.Rounded.Build,
-                        contentDescription = stringResource(R.string.apk_toolkit_btn),
-                        onClick = { onOpenToolkit(resolvedItem) },
-                    )
+                    apkExtraAction?.let { action ->
+                        GlassCircleButton(
+                            icon = Icons.Rounded.Build,
+                            contentDescription = stringResource(action.label),
+                            onClick = { action.open(resolvedItem) },
+                        )
+                    }
                     GlassCircleButton(
                         icon = Icons.Rounded.FolderZip,
                         contentDescription = stringResource(R.string.apk_browse_contents_btn),

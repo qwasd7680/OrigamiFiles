@@ -13,6 +13,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import com.origami.files.BuildConfig
 import com.origami.files.R
 import com.origami.files.data.AlbumPaletteExtractor
 import com.origami.files.data.AppPreferences
@@ -33,9 +34,6 @@ import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.ResolvedAudioMetadata
 import com.origami.files.data.SmbPathUtils
 import com.origami.files.i18n.AppStrings
-import com.origami.files.media.alignment.MAX_REMOTE_AUDIO_BYTES
-import com.origami.files.media.alignment.OnDeviceAlignment
-import com.origami.files.media.alignment.RemoteAlignmentAudio
 import com.origami.files.ui.screens.preview.codecLabel
 import com.origami.files.ui.screens.preview.mediaSource
 import com.origami.files.ui.screens.preview.newMediaPlayer
@@ -163,7 +161,7 @@ class AudioPlaybackManager(
 
     private val prebufferHeadCache = PrebufferHeadCache(maxTracks = 5)
     private val audioChunkCache = ChunkBlockCache(maxChunks = 64)
-    @Volatile internal var remoteTiming: RemoteAlignmentAudio? = null
+    @Volatile internal var remoteTiming: RemoteTimingSession? = null
         private set
     private val metaCacheLock = Any()
     private val metaCache = object : LinkedHashMap<String, ResolvedAudioMetadata>(8, 0.75f, true) {
@@ -171,13 +169,13 @@ class AudioPlaybackManager(
     }
 
     init {
-        scope.launch {
+        if (BuildConfig.IS_FULL) scope.launch {
             preferences.map { it.autoLyricTiming }.distinctUntilChanged().collect { enabled ->
                 val timing = remoteTiming ?: return@collect
                 val cur = _state.value
                 val dur = cur.durationMs.takeIf { it > 0L } ?: timing.item.durationMs
                 timing.collecting = enabled &&
-                    (dur == null || dur <= OnDeviceAlignment.MAX_DURATION_MS) &&
+                    (dur == null || dur <= MAX_TIMING_DURATION_MS) &&
                     !cur.resolvedMeta.lyrics.hasWordTiming
             }
         }
@@ -226,7 +224,7 @@ class AudioPlaybackManager(
                 if (playbackState == Player.STATE_ENDED) timing?.loadedToEnd = true
                 updateBufferingState(playbackState == Player.STATE_BUFFERING, trackGeneration)
                 val rawDur = player.duration
-                if (rawDur > OnDeviceAlignment.MAX_DURATION_MS) timing?.collecting = false
+                if (rawDur > MAX_TIMING_DURATION_MS) timing?.collecting = false
                 _state.update {
                     it.copy(
                         errorMessage = if (playbackState == Player.STATE_READY) null else it.errorMessage,
@@ -522,19 +520,10 @@ class AudioPlaybackManager(
             artworkSourceLabel = null,
             lyrics = ParsedLyrics(emptyList(), false),
         )
-        val canCollectTiming = item.isRemoteSmb &&
-            item.sizeBytes in 1..MAX_REMOTE_AUDIO_BYTES &&
-            item.smbConnectionId != null &&
-            item.smbRelativePath != null
-        remoteTiming = if (canCollectTiming) {
-            RemoteAlignmentAudio(item, prebufferHeadCache, audioChunkCache).apply {
-                collecting = autoTimingEnabled &&
-                    (item.durationMs == null || item.durationMs <= OnDeviceAlignment.MAX_DURATION_MS) &&
-                    !initialMeta.lyrics.hasWordTiming
-            }
-        } else {
-            null
-        }
+        remoteTiming = createRemoteTiming(
+            item, prebufferHeadCache, audioChunkCache,
+            enabled = autoTimingEnabled && !initialMeta.lyrics.hasWordTiming,
+        )
         _state.update {
             it.copy(
                 currentTrack = item,

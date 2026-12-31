@@ -18,14 +18,15 @@ import com.origami.files.data.PrebufferHeadCache
 import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.SmbPathUtils
 import com.origami.files.data.StreamBlockCapture
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
+import com.origami.files.media.RemoteTimingSession
 import java.io.EOFException
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 
 private const val DEFAULT_BLOCK_SIZE = PipelinedChunkStream.DEFAULT_CHUNK_SIZE
 private const val DEFAULT_MAX_RAM_BLOCKS = 48
@@ -42,7 +43,7 @@ internal class IncompletePlaybackCacheException : IOException("Playback cache is
 
 /** Session-scoped, read-only view of playback data. There is deliberately no NAS client here. */
 internal class RemoteAlignmentAudio internal constructor(
-    val item: FileItem,
+    override val item: FileItem,
     private val heads: PrebufferHeadCache,
     private val chunks: ChunkBlockCache,
     private val blockSize: Int = DEFAULT_BLOCK_SIZE,
@@ -52,7 +53,7 @@ internal class RemoteAlignmentAudio internal constructor(
     private val cacheUriFactory: (String) -> Uri = ::defaultCacheUri,
     private val fileUriFactory: (File) -> Uri = Uri::fromFile,
     private val verifyPartial: (DataSource, Uri) -> Unit = ::verifyAudioReadable,
-) {
+) : RemoteTimingSession {
     private val totalBytes = item.sizeBytes
     private val protocol = item.remoteProtocol ?: RemoteProtocol.SMB
     private val path = SmbPathUtils.normalize(requireNotNull(item.smbRelativePath))
@@ -60,15 +61,15 @@ internal class RemoteAlignmentAudio internal constructor(
         .joinToString("\u0000")
     private val key = if (protocol == RemoteProtocol.SMB) "${item.smbConnectionId}:$path:$totalBytes" else identity
 
-    @Volatile var ready = false
-    @Volatile var loadedToEnd = false
-    @Volatile var collecting = false
+    @Volatile override var ready = false
+    @Volatile override var loadedToEnd = false
+    @Volatile override var collecting = false
 
     private val streamCapture: StreamBlockCapture? = if (protocol == RemoteProtocol.SMB) null else {
         StreamBlockCapture(chunks, key, totalBytes, blockSize = blockSize)
     }
 
-    val capture: PlaybackByteCapture? = streamCapture?.let { writer ->
+    override val capture: PlaybackByteCapture? = streamCapture?.let { writer ->
         PlaybackByteCapture { position, buffer, offset, length ->
             if (collecting) writer.accept(position, buffer, offset, length)
         }

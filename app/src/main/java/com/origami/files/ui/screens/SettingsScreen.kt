@@ -323,20 +323,7 @@ internal fun SettingsScreen(
                         leadingIcon = Icons.Rounded.Translate,
                         leadingPlateColor = AppAccents.indigo,
                     )
-                    ListRowDivider(hasLeadingIcon = true)
-                    PrismListRow(
-                        title = stringResource(R.string.timing_title),
-                        subtitle = stringResource(
-                            if (preferences.autoLyricTiming) R.string.timing_settings_sub_on else R.string.timing_settings_sub_off,
-                        ),
-                        value = stringResource(
-                            if (preferences.autoLyricTiming) R.string.timing_state_on else R.string.timing_state_off,
-                        ),
-                        leadingIcon = Icons.Rounded.GraphicEq,
-                        leadingPlateColor = AppAccents.teal,
-                        showChevron = true,
-                        onClick = onOpenLyricTiming,
-                    )
+                    TimingSettingsEntry(preferences.autoLyricTiming, onOpenLyricTiming)
                 }
             }
             item(key = "video") {
@@ -551,7 +538,7 @@ private fun SettingsHome(
                     is AppUpdateState.Downloading -> "${(updateState.progress * 100).toInt()}%"
                     is AppUpdateState.ReadyToInstall -> stringResource(R.string.settings_update_val_install)
                     is AppUpdateState.Error -> stringResource(R.string.common_retry)
-                    else -> "v${BuildConfig.VERSION_NAME}"
+                    else -> "${BuildConfig.EDITION_NAME} · v${BuildConfig.VERSION_NAME}"
                 },
                 leadingIcon = Icons.Rounded.Info,
                 leadingPlateColor = when (updateState) {

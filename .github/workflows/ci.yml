@@ -13,7 +13,15 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: Unit Tests & Debug Build
+    name: Unit Tests & Debug Build (${{ matrix.edition }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - edition: full
+            variant: FullDebug
+          - edition: lite
+            variant: LiteDebug
     runs-on: ubuntu-latest
 
     steps:
@@ -39,19 +47,22 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests & build debug APK
-        run: ./gradlew :app:testDebugUnitTest :app:assembleDebug --no-daemon --stacktrace
+        run: >-
+          ./gradlew :app:test${{ matrix.variant }}UnitTest
+          :app:assemble${{ matrix.variant }} :app:assemble${{ matrix.variant }}AndroidTest
+          --no-daemon --stacktrace
 
       - name: Upload test report on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: test-results
-          path: app/build/reports/tests/testDebugUnitTest/
+          name: test-results-${{ matrix.edition }}
+          path: app/build/reports/tests/test${{ matrix.variant }}UnitTest/
           if-no-files-found: ignore
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: origami-files-debug
-          path: app/build/outputs/apk/debug/*.apk
+          name: origami-files-${{ matrix.edition }}-debug
+          path: app/build/outputs/apk/${{ matrix.edition }}/debug/*.apk
           retention-days: 7

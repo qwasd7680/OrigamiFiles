@@ -1,6 +1,7 @@
 package com.origami.files.data
 
 import androidx.compose.ui.graphics.Color
+import com.origami.files.BuildConfig
 import com.origami.files.ui.screens.formatReleaseNotes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -59,12 +60,12 @@ class AppUpdateRepositoryTest {
                   "size": 128
                 },
                 {
-                  "name": "origami-armeabi-v7a.apk",
+                  "name": "origami-${BuildConfig.FLAVOR}-armeabi-v7a.apk",
                   "browser_download_url": "https://example.com/armv7.apk",
                   "size": 7000000
                 },
                 {
-                  "name": "origami-arm64-v8a.apk",
+                  "name": "origami-${BuildConfig.FLAVOR}-arm64-v8a.apk",
                   "browser_download_url": "https://example.com/arm64.apk",
                   "size": 8000000
                 }
@@ -77,7 +78,7 @@ class AppUpdateRepositoryTest {
         assertEquals("v1.2.0", release!!.tagName)
         assertEquals("Origami Files v1.2.0", release.releaseName)
         assertEquals("Line 1\n- Added \"About\" page\n- 更新检查", release.body)
-        assertEquals("origami-arm64-v8a.apk", release.apkAsset?.name)
+        assertEquals("origami-${BuildConfig.FLAVOR}-arm64-v8a.apk", release.apkAsset?.name)
         assertEquals(8000000L, release.apkAsset?.sizeBytes)
         assertFalse(release.isPrerelease)
     }
@@ -112,11 +113,14 @@ class AppUpdateRepositoryTest {
 
     @Test
     fun selectBestApkAssetRejectsWrongAbiAndIgnoresNonApk() {
+        fun selectLegacy(assets: List<AppReleaseAsset>, abis: List<String>) =
+            AppUpdateRepository.selectBestApkAsset(assets, abis, edition = "full")
+
         val nonApkOnly = listOf(
             AppReleaseAsset("source.zip", "https://example.com/s.zip", 100L),
             AppReleaseAsset("notes.txt", "https://example.com/n.txt", 10L),
         )
-        assertNull(AppUpdateRepository.selectBestApkAsset(nonApkOnly, listOf("arm64-v8a")))
+        assertNull(selectLegacy(nonApkOnly, listOf("arm64-v8a")))
 
         val withUniversal = listOf(
             AppReleaseAsset("app-x86_64.apk", "https://example.com/x86.apk", 100L),
@@ -125,7 +129,7 @@ class AppUpdateRepositoryTest {
         )
         assertEquals(
             "app-universal.apk",
-            AppUpdateRepository.selectBestApkAsset(withUniversal, listOf("arm64-v8a"))?.name,
+            selectLegacy(withUniversal, listOf("arm64-v8a"))?.name,
         )
 
         val singleGeneric = listOf(
@@ -133,14 +137,14 @@ class AppUpdateRepositoryTest {
         )
         assertEquals(
             "OrigamiFiles-v1.0.1.apk",
-            AppUpdateRepository.selectBestApkAsset(singleGeneric, listOf("arm64-v8a"))?.name,
+            selectLegacy(singleGeneric, listOf("arm64-v8a"))?.name,
         )
 
         val abiMismatchFallback = listOf(
             AppReleaseAsset("app-armeabi-v7a.apk", "https://example.com/armv7.apk", 150L),
         )
-        assertNull(AppUpdateRepository.selectBestApkAsset(abiMismatchFallback, listOf("arm64-v8a")))
-        assertNull(AppUpdateRepository.selectBestApkAsset(
+        assertNull(selectLegacy(abiMismatchFallback, listOf("arm64-v8a")))
+        assertNull(selectLegacy(
             listOf(AppReleaseAsset("install-x86.apk", "https://example.com/x86.apk", 150L)), listOf("arm64-v8a"),
         ))
 
@@ -153,19 +157,43 @@ class AppUpdateRepositoryTest {
         )
         assertEquals(
             "OrigamiFiles-v1.1.0-x86.apk",
-            AppUpdateRepository.selectBestApkAsset(x86VsX8664, listOf("x86"))?.name,
+            selectLegacy(x86VsX8664, listOf("x86"))?.name,
         )
         assertEquals(
             "OrigamiFiles-v1.1.0-x86_64.apk",
-            AppUpdateRepository.selectBestApkAsset(x86VsX8664, listOf("x86_64", "x86"))?.name,
+            selectLegacy(x86VsX8664, listOf("x86_64", "x86"))?.name,
         )
         assertEquals(
             "OrigamiFiles-v1.1.0-arm64-v8a.apk",
-            AppUpdateRepository.selectBestApkAsset(x86VsX8664, listOf("arm64-v8a", "armeabi-v7a"))?.name,
+            selectLegacy(x86VsX8664, listOf("arm64-v8a", "armeabi-v7a"))?.name,
         )
         assertEquals(
             "OrigamiFiles-v1.1.0-armeabi-v7a.apk",
-            AppUpdateRepository.selectBestApkAsset(x86VsX8664, listOf("armeabi-v7a", "armeabi"))?.name,
+            selectLegacy(x86VsX8664, listOf("armeabi-v7a", "armeabi"))?.name,
+        )
+    }
+
+    @Test
+    fun updateKeepsEditionBeforeChoosingArchitectureAndFallback() {
+        fun asset(name: String) = AppReleaseAsset(name, "https://example.com/$name", 1)
+        val full = asset("OrigamiFiles-v2.0.0-Full-arm64-v8a.apk")
+        val lite = asset("OrigamiFiles-v2.0.0-Lite-arm64-v8a.apk")
+        val universal = asset("OrigamiFiles-v2.0.0-Lite-universal.apk")
+        val legacy = asset("OrigamiFiles-v1.5.0-arm64-v8a.apk")
+        val unsigned = asset("app-lite-arm64-v8a-release-unsigned.apk")
+        val abis = listOf("arm64-v8a")
+        fun pick(edition: String, vararg items: AppReleaseAsset) =
+            AppUpdateRepository.selectBestApkAsset(items.toList(), abis, edition)
+
+        assertEquals(full, pick("full", legacy, lite, full))
+        assertEquals(lite, pick("lite", full, unsigned, universal, lite))
+        assertEquals(universal, pick("lite", full, universal))
+        assertNull(pick("lite", legacy, full, unsigned))
+        assertNull(pick("full", lite, universal))
+        assertEquals(legacy, pick("full", legacy))
+        assertEquals(
+            if (BuildConfig.IS_FULL) full else lite,
+            AppUpdateRepository.selectBestApkAsset(listOf(full, lite), abis),
         )
     }
 
