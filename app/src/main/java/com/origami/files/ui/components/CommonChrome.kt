@@ -446,6 +446,7 @@ fun SubPageTopBar(
     subtitle: String? = null,
     sideMargin: Dp = AppTheme.spacing.mobileSideMargin,
     backDescription: String = stringResource(R.string.common_back),
+    singleLineTitle: Boolean = false,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val scheme = AppTheme.colorScheme
@@ -467,7 +468,12 @@ fun SubPageTopBar(
                 text = title,
                 style = AppText.PAGE_TITLE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                 color = scheme.onSurface,
-                maxLines = 2,
+                maxLines = if (singleLineTitle) 1 else 2,
+                autoSize = if (singleLineTitle) {
+                    TextAutoSize.StepBased(AppText.HEADLINE.size, AppText.PAGE_TITLE.size)
+                } else {
+                    null
+                },
                 overflow = TextOverflow.Ellipsis,
             )
             if (!subtitle.isNullOrBlank()) {

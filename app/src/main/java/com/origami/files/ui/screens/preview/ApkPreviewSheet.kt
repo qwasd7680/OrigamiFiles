@@ -25,14 +25,11 @@ import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.InstallMobile
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +64,6 @@ import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ApkPreviewSheet(
     item: FileItem,
@@ -78,7 +74,6 @@ fun ApkPreviewSheet(
     onBrowseArchive: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
-    val sheetState = rememberBottomSheetState(initialValue = SheetValue.Hidden)
     val infoRows = buildList {
         add(
             Triple(
@@ -124,7 +119,7 @@ fun ApkPreviewSheet(
             )
         }
     }
-    OrigamiBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
+    OrigamiBottomSheet(onDismissRequest = onDismiss) {
         ApkSheetHeader(
             hero = {
                 FileThumbnail(

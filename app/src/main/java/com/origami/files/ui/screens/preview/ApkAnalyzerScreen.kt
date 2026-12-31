@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -114,6 +115,8 @@ fun ApkAnalyzerScreen(
     }
 
     val r = report
+    val spacing = AppTheme.spacing
+    val compactInstall = spacing.screenWidth < spacing.ap(if (apkExtraAction == null) 360.dp else 416.dp)
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -128,36 +131,54 @@ fun ApkAnalyzerScreen(
             },
             onBack = onClose,
             sideMargin = sideMargin,
+            singleLineTitle = activeTab == ApkAnalyzerTab.OVERVIEW,
             actions = {
                 if (!loading && r != null) {
-                    apkExtraAction?.let { action ->
-                        GlassCircleButton(
-                            icon = Icons.Rounded.Build,
-                            contentDescription = stringResource(action.label),
-                            onClick = { action.open(resolvedItem) },
-                        )
-                    }
-                    GlassCircleButton(
-                        icon = Icons.Rounded.FolderZip,
-                        contentDescription = stringResource(R.string.apk_browse_contents_btn),
-                        onClick = { onBrowseArchive(resolvedItem) },
-                    )
-                    Button(
-                        onClick = { onInstall(resolvedItem) },
-                        shape = AppShapes.Full,
-                        contentPadding = PaddingValues(horizontal = AppSpace.space14, vertical = AppSpace.space6),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.InstallMobile,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
+                        apkExtraAction?.let { action ->
+                            GlassCircleButton(
+                                icon = Icons.Rounded.Build,
+                                contentDescription = stringResource(action.label),
+                                onClick = { action.open(resolvedItem) },
+                            )
+                        }
+                        GlassCircleButton(
+                            icon = Icons.Rounded.FolderZip,
+                            contentDescription = stringResource(R.string.apk_browse_contents_btn),
+                            onClick = { onBrowseArchive(resolvedItem) },
                         )
-                        Spacer(Modifier.width(AppSpace.space4))
-                        Text(
-                            text = stringResource(R.string.apk_install_btn),
-                            style = apkStyle(AppText.CAPTION1, emphasized = true),
-                            maxLines = 1,
-                        )
+                        if (compactInstall) {
+                            FilledIconButton(
+                                onClick = { onInstall(resolvedItem) },
+                                modifier = Modifier.size(AppSpace.space44),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.InstallMobile,
+                                    contentDescription = stringResource(R.string.apk_install_btn),
+                                )
+                            }
+                        } else {
+                            Button(
+                                onClick = { onInstall(resolvedItem) },
+                                shape = AppShapes.Full,
+                                contentPadding = PaddingValues(horizontal = AppSpace.space14, vertical = AppSpace.space6),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.InstallMobile,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(AppSpace.space4))
+                                Text(
+                                    text = stringResource(R.string.apk_install_btn),
+                                    style = apkStyle(AppText.CAPTION1, emphasized = true),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                 }
             },
