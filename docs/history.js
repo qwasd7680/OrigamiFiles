@@ -3,6 +3,15 @@
   const releases = 'https://github.com/qwasd7680/OrigamiFiles/releases';
   // Release tag, publication date (UTC), then bilingual highlights from GitHub Releases.
   const versions = [
+    ['v1.5.3', '2027-01-01',
+      ['快速共享与分卷解压',
+        '用蓝牙发现设备，通过同一 WLAN 或 WLAN 直连加密传输文件，短暂断线后可尝试续传。',
+        '普通解压取消 2 GiB 固定上限，支持 RAR 分卷。Full 新增边解压边删除。远程下载后可从底部浮窗直接打开本地文件。',
+        '改进 DOCX 字体、换行和分页。支持预览 IPA 签名、证书和描述文件。设置中可分类清理缓存。'],
+      ['Quick Share and multi-volume archives',
+        'Discover devices over Bluetooth and transfer files over a shared Wi-Fi network or Wi-Fi Direct. Transfers are encrypted and can resume after brief interruptions.',
+        'Extract RAR volumes and archives larger than 2 GiB. Full can free space as it extracts. Open local copies from the download panel.',
+        'Improved DOCX typography, line breaks and pagination. Inspect IPA signatures, certificates and provisioning profiles. Clear selected caches from Settings.']],
     ['v1.5.2', '2026-12-31',
       ['字体预览与分包安装',
         '直接试写 TTF、OTF、TTC、OTC、WOFF 和 WOFF2，切换字体集中的字体，在字符表查找和复制字形。',

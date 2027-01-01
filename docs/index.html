@@ -28,10 +28,10 @@
       document.documentElement.dataset.theme = saved || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
     } catch {}
   </script>
-  <script defer src="releases.js?v=7"></script>
+  <script defer src="releases.js?v=8"></script>
   <script defer src="motion.js?v=7"></script>
   <script defer src="palette.js?v=7"></script>
-  <script defer src="history.js?v=7"></script>
+  <script defer src="history.js?v=8"></script>
   <script defer src="tour.js?v=8"></script>
   <script defer src="player.js?v=8"></script>
   <script defer src="site.js?v=10"></script>
@@ -100,7 +100,7 @@
               <button class="button watch" type="button" data-demo="film"><svg class="icon" aria-hidden="true"><use href="images/icons.svg#play"/></svg><span data-en="Watch">试看</span></button>
             </div>
             <div class="meta">
-              <a href="#history" class="release"><span data-version>v1.5.2</span></a>
+              <a href="#history" class="release"><span data-version>v1.5.3</span></a>
               <span data-android>Android 9.0+</span>
               <a href="https://github.com/qwasd7680/OrigamiFiles/blob/main/LICENSE" target="_blank" rel="noopener"><span data-en="Open source">免费开源</span></a>
             </div>
@@ -356,7 +356,7 @@
     <section id="download" class="chapter" aria-labelledby="download-title">
       <div class="wrap">
       <div class="section-heading">
-        <h2 id="download-title"><svg class="icon android" aria-hidden="true"><use href="images/icons.svg#android"/></svg><span data-en="Download">下载</span><a class="version" href="https://github.com/qwasd7680/OrigamiFiles/releases/latest" target="_blank" rel="noopener"><span data-version>v1.5.2</span><svg class="icon" aria-hidden="true"><use href="images/icons.svg#external"/></svg></a></h2>
+        <h2 id="download-title"><svg class="icon android" aria-hidden="true"><use href="images/icons.svg#android"/></svg><span data-en="Download">下载</span><a class="version" href="https://github.com/qwasd7680/OrigamiFiles/releases/latest" target="_blank" rel="noopener"><span data-version>v1.5.3</span><svg class="icon" aria-hidden="true"><use href="images/icons.svg#external"/></svg></a></h2>
         <div class="abi" hidden>
           <label id="abi-label" for="abi-trigger" data-en="Architecture">设备架构</label>
           <button type="button" id="abi-trigger" role="combobox" aria-haspopup="listbox" aria-expanded="false"
@@ -410,7 +410,7 @@
             </g>
           </svg>
           <h3>Origami Files <span>Full</span></h3>
-          <p data-en="Everything in Lite, plus the APK toolkit and on-device lyric timing. Timing requires a separate model download.">包含 Lite 版的全部功能，另有 APK 工具箱和设备端自动逐字打轴。打轴需另行下载模型。</p>
+          <p data-en="Everything in Lite, plus in-place extraction, the APK toolkit and on-device lyric timing. Timing requires a separate model download.">包含 Lite 版的全部功能，另有边解压边删除、APK 工具箱和设备端自动逐字打轴。打轴需另行下载模型。</p>
           <a class="package" href="https://github.com/qwasd7680/OrigamiFiles/releases/latest">
             <svg class="icon" aria-hidden="true"><use href="images/icons.svg#download"/></svg><span data-en="Download Full">下载 Full 版</span><small></small>
           </a>
@@ -418,7 +418,7 @@
       </div>
       <div class="release-links">
         <span data-android>Android 9.0+</span>
-        <a id="checksums" href="https://github.com/qwasd7680/OrigamiFiles/releases/download/v1.5.2/SHA256SUMS.txt">SHA256SUMS</a>
+        <a id="checksums" href="https://github.com/qwasd7680/OrigamiFiles/releases/download/v1.5.3/SHA256SUMS.txt">SHA256SUMS</a>
         <a href="https://github.com/qwasd7680/OrigamiFiles/releases" target="_blank" rel="noopener" data-en="All releases on GitHub">查看所有版本</a>
       </div>
       </div>
@@ -438,7 +438,7 @@
         </details>
         <details>
           <summary data-en="Should I choose Lite or Full?">Lite 和 Full 怎么选？</summary>
-          <p data-en="Lite handles files, music, videos and online lyrics. Full adds the APK toolkit and automatic word timing for lyrics. Choose Full to keep all features from v1.5.0. You can switch editions without losing settings, but only one can be installed at a time.">日常管理文件、听歌看剧、在线匹配歌词，选 Lite 就够了。需要 APK 工具箱、自动逐字打轴，或从 v1.5.0 升级并保留全部功能，选 Full。两个版本可以覆盖切换、沿用设置，不能同时安装。</p>
+          <p data-en="Lite handles files, music, videos and online lyrics. Full adds in-place extraction, the APK toolkit and automatic word timing for lyrics. You can switch editions without losing settings, but only one can be installed at a time.">日常管理文件、听歌看剧、在线匹配歌词，选 Lite 就够了。需要边解压边删除、APK 工具箱或自动逐字打轴时，选 Full。两个版本可以覆盖切换、沿用设置，不能同时安装。</p>
         </details>
         <details>
           <summary data-en="How do I switch to Origami Player?">怎么切换到 Origami Player？</summary>
