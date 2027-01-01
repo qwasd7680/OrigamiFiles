@@ -84,6 +84,7 @@ internal fun SettingsScreen(
     hasAllFilesAccess: Boolean,
     updateState: AppUpdateState,
     playbackHistoryCount: Int,
+    cacheCleanup: CacheCleanupController,
     currentLanguage: AppLanguage = AppLanguage.SYSTEM,
     onSelectLanguage: (AppLanguage) -> Unit = {},
     onOpenAppearance: () -> Unit,
@@ -145,6 +146,7 @@ internal fun SettingsScreen(
             item(key = "index") {
                 SettingsHome(
                     preferences = preferences,
+                    cacheCleanup = cacheCleanup,
                     hasAllFilesAccess = hasAllFilesAccess,
                     currentLanguage = currentLanguage,
                     updateState = updateState,
@@ -244,6 +246,8 @@ internal fun SettingsScreen(
                         showChevron = !hasAllFilesAccess,
                         onClick = onRequestStoragePermission,
                     )
+                    ListRowDivider(hasLeadingIcon = true)
+                    CacheCleanupRow(cacheCleanup)
                     if (!player) {
                         ListRowDivider(hasLeadingIcon = true)
                         PrismSwitchRow(
@@ -442,6 +446,7 @@ internal fun SettingsScreen(
 @Composable
 private fun SettingsHome(
     preferences: AppPreferences,
+    cacheCleanup: CacheCleanupController,
     hasAllFilesAccess: Boolean,
     currentLanguage: AppLanguage,
     updateState: AppUpdateState,
@@ -525,6 +530,8 @@ private fun SettingsHome(
                 showChevron = true,
                 onClick = { onNavigate(SettingsSubPage.PLAYBACK) },
             )
+            ListRowDivider(hasLeadingIcon = true)
+            CacheCleanupRow(cacheCleanup)
         }
         GroupedListSection {
             PrismListRow(

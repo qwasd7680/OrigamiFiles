@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="archive_engine_unavailable">In-place extraction is unavailable on this device.</string>
+    <string name="archive_not_in_place">This archive cannot release space during extraction. Choose a different mode.</string>
+    <string name="archive_finish_instead">All files are already saved. Resume to finish cleanup.</string>
+    <string name="archive_restore_failed">Could not rebuild the remaining archive.</string>
+    <string name="archive_oss_hatchzip">In-place extraction, space estimates and recovery after interruption</string>
+</resources>

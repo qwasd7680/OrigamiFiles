@@ -14,6 +14,7 @@ import com.origami.files.data.TransferManager
 import com.origami.files.data.validLeaf
 import com.origami.files.i18n.AppStrings
 import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -86,13 +87,11 @@ internal class ConnectionController(
         if (paths.isEmpty()) return
         val byPath = browser.value.items.associateBy { it.path }
         val targets = paths.mapNotNull(byPath::get).filter { it.isRemoteSmb }
-        targets.forEach { downloadSmbFile(it, announce = targets.size == 1) }
-        if (targets.size > 1) {
-            showBanner(AppStrings.get(R.string.banner_dl_queued_multi, targets.size), BannerTone.INFO)
-        }
+        val batchId = if (targets.size > 1) UUID.randomUUID().toString() else null
+        targets.forEach { downloadSmbFile(it, batchId) }
     }
 
-    fun downloadSmbFile(item: FileItem, announce: Boolean = true) {
+    fun downloadSmbFile(item: FileItem, batchId: String? = null) {
         val cfg = remoteFiles.configFor(item, browser.value.activeSmbConfig) ?: return
         val relPath = item.smbRelativePath ?: return
         if (!validLeaf(item.name)) return
@@ -106,6 +105,7 @@ internal class ConnectionController(
                 category = item.category,
                 totalBytes = item.sizeBytes,
                 destFile = File(dlDir, item.name),
+                batchId = batchId,
             ) { temp, onBytes, cancelled ->
                 remoteFiles[cfg.protocol].downloadToLocal(
                     config = cfg,
@@ -115,12 +115,12 @@ internal class ConnectionController(
                     isCancelled = cancelled,
                 )
             }
-            if (announce) showBanner(AppStrings.get(R.string.banner_dl_queued_file, item.name), BannerTone.INFO)
             return
         }
         transferManager.downloadRemoteFolder(
             title = item.name,
             destDir = File(dlDir, item.name),
+            batchId = batchId,
         ) { rootDir, onTotalBytes, onBytes, isCancelled ->
             suspend fun checkActive() {
                 currentCoroutineContext().ensureActive()
@@ -160,7 +160,11 @@ internal class ConnectionController(
                 }
             }
             onTotalBytes(totalBytes)
-            dirs.forEach { it.mkdirs() }
+            dirs.forEach {
+                check(it.isDirectory || it.mkdirs() || it.isDirectory) {
+                    AppStrings.get(R.string.err_cannot_create_dir, it.name)
+                }
+            }
             files.forEach { (childRemote, target, expectedSize) ->
                 checkActive()
                 target.parentFile?.mkdirs()
@@ -181,7 +185,6 @@ internal class ConnectionController(
             }
             files.size
         }
-        if (announce) showBanner(AppStrings.get(R.string.banner_dl_queued_folder, item.name), BannerTone.INFO)
     }
 
     fun deleteSmbConnection(id: String) = scope.launch {

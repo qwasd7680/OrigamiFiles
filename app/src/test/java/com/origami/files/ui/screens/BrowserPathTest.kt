@@ -2,8 +2,11 @@ package com.origami.files.ui.screens
 
 import com.origami.files.data.RemoteProtocol
 import com.origami.files.data.SmbConnectionConfig
+import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BrowserPathTest {
@@ -47,5 +50,14 @@ class BrowserPathTest {
         assertEquals("", state.resolveTypedPath("../..", root))
         assertNull(state.resolveTypedPath("/data/different.zip!/index.md", root))
         assertNull(state.resolveTypedPath("/../escape", root))
+    }
+
+    @Test fun browsingAnArchiveKeepsOnlyTheOpenContainerOutOfCacheCleanup() {
+        val preview = File("cache/remote_preview/item/report.docx")
+        val container = File("cache/remote_preview/item/nested.rar")
+        assertFalse(BrowserState(activeZipPath = "/data/pack.zip").usesArchiveFile(preview))
+        val nested = BrowserState(activeZipPath = container.path)
+        assertFalse(nested.usesArchiveFile(preview))
+        assertTrue(nested.usesArchiveFile(container))
     }
 }

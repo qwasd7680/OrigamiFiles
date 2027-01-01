@@ -180,6 +180,38 @@ private fun PdfPage(
     onToggleControls: () -> Unit,
     onZoomChanged: (Boolean) -> Unit,
 ) {
+    DocumentPageViewport(
+        pageWidth = bitmap.width.toFloat(),
+        pageHeight = bitmap.height.toFloat(),
+        active = active,
+        controlsVisible = controlsVisible,
+        onToggleControls = onToggleControls,
+        onZoomChanged = onZoomChanged,
+    ) { scale, offset ->
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = stringResource(R.string.pdf_page_cd, index + 1),
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize().graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                translationX = offset.x
+                translationY = offset.y
+            },
+        )
+    }
+}
+
+@Composable
+internal fun DocumentPageViewport(
+    pageWidth: Float,
+    pageHeight: Float,
+    active: Boolean,
+    controlsVisible: Boolean,
+    onToggleControls: () -> Unit,
+    onZoomChanged: (Boolean) -> Unit,
+    content: @Composable (Float, Offset) -> Unit,
+) {
     var scale by remember(active) { mutableFloatStateOf(1f) }
     var offset by remember(active) { mutableStateOf(Offset.Zero) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
@@ -189,9 +221,9 @@ private fun PdfPage(
         val center = Offset(viewport.width / 2f, viewport.height / 2f)
         val pivot = if (focus.isSpecified) focus - center else Offset.Zero
         val moved = pivot + (offset - pivot) * (next / scale) + pan
-        val fit = minOf(viewport.width.toFloat() / bitmap.width, viewport.height.toFloat() / bitmap.height)
-        val mx = ((bitmap.width * fit * next - viewport.width) / 2f).coerceAtLeast(0f)
-        val my = ((bitmap.height * fit * next - viewport.height) / 2f).coerceAtLeast(0f)
+        val fit = minOf(viewport.width.toFloat() / pageWidth, viewport.height.toFloat() / pageHeight)
+        val mx = ((pageWidth * fit * next - viewport.width) / 2f).coerceAtLeast(0f)
+        val my = ((pageHeight * fit * next - viewport.height) / 2f).coerceAtLeast(0f)
         offset = if (next == 1f) Offset.Zero else Offset(moved.x.coerceIn(-mx, mx), moved.y.coerceIn(-my, my))
         scale = next
         onZoomChanged(next > 1f)
@@ -219,17 +251,7 @@ private fun PdfPage(
             }
             .transformable(state = transformState, canPan = { scale > 1f }),
     ) {
-        Image(
-            bitmap = bitmap.asImageBitmap(),
-            contentDescription = stringResource(R.string.pdf_page_cd, index + 1),
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize().graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-                translationX = offset.x
-                translationY = offset.y
-            },
-        )
+        content(scale, offset)
     }
 }
 

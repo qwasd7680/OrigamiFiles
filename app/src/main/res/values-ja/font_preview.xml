@@ -23,4 +23,5 @@
     <string name="font_preview_face_number">書体 %1$d/%2$d</string>
     <string name="font_preview_choose_face">書体を選択</string>
     <string name="font_preview_oss_woff2">WOFF2 ウェブフォントのデコード</string>
+    <string name="word_font_compat">Word 文書のプレビュー用オフライン代替フォント</string>
 </resources>

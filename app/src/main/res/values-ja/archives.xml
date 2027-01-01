@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="archive_reading">アーカイブの内容を読み込んでいます…</string>
+    <string name="archive_remote_readonly">%1$s · 読み取り専用プレビュー</string>
+    <string name="archive_preview_failed">アーカイブをプレビューできません</string>
+    <string name="archive_unreadable">アーカイブが破損していないか確認してください。分割ファイルはすべて同じフォルダに置いてください。</string>
+    <string name="archive_too_many_entries">アーカイブ内の項目数またはパスの長さが上限を超えています。</string>
+    <string name="archive_special_entry">リンクや特殊ファイルは解凍できません。</string>
+    <string name="archive_encrypted">パスワードが必要か、未対応の暗号化方式です。</string>
+    <string name="archive_tar_limit">TAR のヘッダーとパディングが安全な読み取り上限を超えています。</string>
+    <string name="archive_format">圧縮形式</string>
+    <plurals name="archive_extract_many">
+        <item quantity="other">%1$d 個のアーカイブを解凍</item>
+    </plurals>
+    <string name="archive_keep">元のファイルを残す</string>
+    <string name="archive_delete_after">解凍後に元のファイルを削除</string>
+    <string name="archive_delete_after_note">正常に保存できたものから、元のファイルを完全に削除します。失敗やキャンセル時はそのファイルを残します。</string>
+    <string name="archive_in_place">解凍しながら削除</string>
+    <string name="archive_in_place_note">保存した分から元のファイルを縮小し、完了時に削除します。中断時は元のファイルと出力先を移動せず、アプリのデータを残して再開してください。元の状態には戻せません。</string>
+    <string name="archive_confirm_delete">解凍して削除</string>
+    <string name="archive_deleted">%1$s に解凍し、元のファイルを削除しました</string>
+    <string name="archive_delete_failed">%1$s に保存しました。元のファイルを削除できませんでした。</string>
+    <string name="archive_wrong_password">パスワードが正しくありません。</string>
+    <string name="archive_no_space">解凍に必要な空き容量がありません。</string>
+    <string name="archive_restored">未解凍のファイルからアーカイブを再構築しました。</string>
+    <string name="archive_check">空き容量を確認</string>
+    <string name="archive_checking">アーカイブと空き容量を確認中…</string>
+    <string name="archive_space">最大で %1$s 必要、空き容量 %2$s\n元のファイルを残す場合は %3$s 必要です。</string>
+    <string name="archive_whole">容量を解放できるのは解凍完了時のみです。完了すると元のファイルが完全に削除されます。再開には元のファイル、出力先とアプリのデータが必要です。</string>
+    <plurals name="archive_rename_count">
+        <item quantity="other">Android で使用できない %1$d 件の名前を変更します。</item>
+    </plurals>
+    <string name="archive_password">アーカイブのパスワード</string>
+    <string name="archive_destination">保存先 %1$s</string>
+    <string name="archive_many_destination">各アーカイブと同じ場所に順番に解凍します。同名のものは連番で保存します。</string>
+    <string name="archive_pause">解凍を一時停止</string>
+    <string name="archive_paused">解凍を一時停止しました</string>
+    <string name="archive_resume">解凍を再開</string>
+    <string name="archive_restore">残りを再構築</string>
+    <string name="archive_restore_note">この処理を終了し、未解凍のファイルだけでアーカイブを再構築します。保存済みのファイルは出力先に残ります。</string>
+    <string name="archive_resume_note">同じフォルダに解凍を続けます。解凍済みの内容は元のファイルから削除されています。</string>
+    <string name="archive_resume_first">先に中断した解凍を再開してください。</string>
+    <string name="archive_busy">このファイルはすでに解凍待ちです。</string>
+    <string name="archive_freed">%1$s 解放済み</string>
+    <string name="archive_verifying">アーカイブを検証中…</string>
+    <string name="archive_oss_commons">ZIP、7z、TAR の読み書きと BZip2、LZ4 の処理</string>
+    <string name="archive_oss_xz">XZ、LZMA、LZMA2 の処理</string>
+    <string name="archive_oss_zstd">Zstandard の圧縮と解凍</string>
+    <string name="archive_oss_unrar">RAR 4、RAR 5 の単一・分割アーカイブの閲覧と解凍</string>
+    <string name="archive_invalid_volumes">分割ファイルが不足しているか、名前が重複しています。すべてを同じフォルダに置き、先頭のファイルを開いてください。</string>
+    <plurals name="archive_volumes">
+        <item quantity="other">全 %1$d 巻（%2$s ～ %3$s）</item>
+    </plurals>
+    <plurals name="archive_volumes_delete">
+        <item quantity="other">全 %1$d 巻を完全に削除します。</item>
+    </plurals>
+    <string name="archive_enter_password">パスワードを入力</string>
+    <string name="archive_oss_zip4j">パスワード付き ZIP ファイルの解凍</string>
+    <string name="archive_resume_space">解放済み %1$s\n今後最大で %2$s 必要、空き容量 %3$s</string>
+</resources>

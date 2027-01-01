@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cache_cleanup">Clear cache</string>
+    <string name="cache_scanning">Calculating…</string>
+    <string name="cache_clearing">Clearing…</string>
+    <string name="cache_empty">No cache to clear.</string>
+    <string name="cache_retained">Original files, models, history and settings will be kept. Files in use are skipped.</string>
+    <string name="cache_previews">File previews</string>
+    <string name="cache_images">Thumbnails and covers</string>
+    <string name="cache_lyrics">Online lyrics</string>
+    <string name="cache_timings">Lyric timing data</string>
+    <string name="cache_updates">Old update packages</string>
+    <string name="cache_lyrics_note">You may need to match lyrics or generate timings again.</string>
+    <string name="cache_confirm">Clear %1$s</string>
+    <string name="cache_done">Cleared %1$s</string>
+    <string name="cache_partial">Cleared %1$s. Skipped %2$d changed or unavailable items.</string>
+    <string name="cache_unreadable">Some cache entries could not be read and will be skipped.</string>
+    <string name="cache_failed">Could not access the cache. Try again.</string>
+</resources>

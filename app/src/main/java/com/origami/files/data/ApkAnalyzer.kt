@@ -269,7 +269,7 @@ object ApkAnalyzer {
         out.distinctBy { it.sha256 }
     }.getOrDefault(emptyList())
 
-    private fun toCertInfo(cert: X509Certificate): ApkCertificateInfo {
+    internal fun toCertInfo(cert: X509Certificate): ApkCertificateInfo {
         val enc = cert.encoded
         val notAfter = cert.notAfter?.time ?: 0L
         return ApkCertificateInfo(

@@ -211,7 +211,7 @@
     <string name="err_file_incomplete_read">ファイルの読み込みが完了しませんでした</string>
     <string name="err_zip_checksum">アーカイブのチェックサム検証に失敗しました</string>
     <string name="err_zip_total_limit">展開後の合計サイズがアーカイブごとの上限（%1$s）を超えています。</string>
-    <string name="err_zip_preview_limit">ZIP 内のファイルがプレビューの上限（%1$s）を超えています。</string>
+    <string name="err_zip_preview_limit">アーカイブ内のファイルがプレビューの上限（%1$s）を超えています。</string>
     <string name="err_zip_space">展開には %1$s が必要です。空き容量は %2$s です。</string>
     <string name="err_cannot_create_dir">フォルダを作成できません：%1$s</string>
     <string name="err_dest_name_exists">同名のファイルが既に存在します</string>
@@ -226,9 +226,9 @@
     <string name="transfer_done_banner">%1$sが完了しました：%2$s</string>
     <string name="transfer_compressed_banner">アーカイブを作成しました：%1$s</string>
     <string name="transfer_extracted_banner">解凍が完了しました：%1$s</string>
-    <string name="transfer_downloaded_banner">Download/Origami Files/%1$s にダウンロードしました</string>
-    <string name="transfer_downloaded_empty_folder">空のフォルダを Download/Origami Files/%1$s にダウンロードしました</string>
-    <string name="transfer_downloaded_folder">フォルダ %1$s（%2$d ファイル）を Download/Origami Files/%3$s にダウンロードしました</string>
+    <string name="download_complete">ダウンロード完了</string>
+    <string name="download_complete_multiple">%1$d 件をダウンロードしました</string>
+    <string name="download_open_now">今すぐ開く</string>
     <string name="err_dir_unreadable">ディレクトリを読み込めません。権限を確認してください</string>
     <string name="err_invalid_zip_entry_name">無効なアーカイブ内のファイル名です</string>
     <string name="err_zip_entry_missing">アーカイブ内の項目が見つかりません</string>
@@ -256,7 +256,7 @@
     <string name="sandbox_dir_code">コードメモ</string>
     <string name="sandbox_dir_downloads">ダウンロード</string>
     <string name="sandbox_welcome_filename">Origami Files へようこそ.md</string>
-    <string name="sandbox_welcome_body">**Origami Files** へようこそ — Material You ダイナミックカラー、Material 3 Expressive モーション、滑らかな角丸を融合した Android ファイルマネージャーです。\n\n## 主な機能\n- マルチフォーマットプレビュー：画像ズーム、動画・音声再生、PDF ページ表示、コードハイライト、ZIP 仮想閲覧、APK 解析\n- ベントー式ホーム画面：カードの並べ替え・表示切替に対応\n- リキッドグラス下部ナビ：なし / 標準 / 超高 の 3 段階切替\n- 4 つのカラーテーマ：鮮明 / ティント / ソフト / モノクロ + 純黒 OLED モード\n\nヒント：「設定」から全ファイルへのアクセスを許可すると端末のストレージ全体を閲覧できます。\n</string>
+    <string name="sandbox_welcome_body">**Origami Files** へようこそ — Material You ダイナミックカラー、Material 3 Expressive モーション、滑らかな角丸を融合した Android ファイルマネージャーです。\n\n## 主な機能\n- マルチフォーマットプレビュー：画像ズーム、動画・音声再生、PDF ページ表示、コードハイライト、アーカイブ閲覧、APK 解析\n- ベントー式ホーム画面：カードの並べ替え・表示切替に対応\n- リキッドグラス下部ナビ：なし / 標準 / 超高 の 3 段階切替\n- 4 つのカラーテーマ：鮮明 / ティント / ソフト / モノクロ + 純黒 OLED モード\n\nヒント：「設定」から全ファイルへのアクセスを許可すると端末のストレージ全体を閲覧できます。\n</string>
     <string name="sandbox_sample_zip_name">サンプルアーカイブ.zip</string>
     <string name="sandbox_sample_readme_name">はじめに.txt</string>
     <string name="sandbox_sample_readme_body">これは内蔵のサンプル ZIP ファイルです。仮想フォルダとして直接閲覧したり解凍したりできます。\n</string>
@@ -341,7 +341,7 @@
     <string name="cat_presentation">プレゼン</string>
     <string name="cat_archive">アーカイブ</string>
     <string name="cat_code">コード</string>
-    <string name="cat_apk">APK</string>
+    <string name="cat_apk">パッケージ</string>
     <string name="cat_ebook">電子書籍</string>
     <string name="cat_font">フォント</string>
     <string name="cat_other">その他</string>
@@ -508,7 +508,7 @@
     <string name="about_oss_ffmpeg">ALAC、FLAC、AC-3、E-AC-3、TrueHD などの音声ソフトウェアデコードに対応。</string>
     <string name="about_oss_exif">写真の撮影情報と向きを読み取り、サムネイルの高速抽出にも使用。</string>
     <string name="about_oss_smbj">LAN 内 NAS 接続と高速チャンクストリーミングを支える SMB2/SMB3 クライアント。</string>
-    <string name="about_oss_bc">SMB/SFTP ハンドシェイクと認証情報保護用の暗号プロバイダ。</string>
+    <string name="about_oss_bc">SMB/SFTP のハンドシェイク、認証情報の保護、IPA の証明書解析、クイック共有の一時 TLS 証明書に使用します。</string>
     <string name="about_oss_ftp">FTP プロトコル接続、ディレクトリ一覧取得、転送機能を提供。</string>
     <string name="about_oss_jsch">ホスト鍵のフィンガープリント検証に対応した SSH/SFTP クライアント。</string>
     <string name="about_oss_okhttp">WebDAV 接続プール、Range ストリーミング、認証を支える HTTP クライアント。</string>
@@ -532,7 +532,7 @@
     <string name="about_copy_repo_label">GitHub リポジトリ URL</string>
     <string name="about_core_features">主な機能</string>
     <string name="about_feat_storage_title">ローカルストレージと ROOT フルアクセス</string>
-    <string name="about_feat_storage_sub">外部ストレージ、ZIP 仮想閲覧、su 権限による保護ディレクトリ管理</string>
+    <string name="about_feat_storage_sub">外部ストレージ、アーカイブ閲覧、su 権限による保護ディレクトリ管理</string>
     <string name="about_feat_remote_title">SMB / FTP / SFTP / WebDAV リモート接続</string>
     <string name="about_feat_remote_sub">認証情報の暗号化保存、SFTP ホスト鍵検証、画像の直接プレビュー</string>
     <string name="about_feat_media_title">マルチフォーマットプレビュー＆プレーヤー</string>
@@ -602,7 +602,7 @@
     <string name="browser_new_folder_placeholder">フォルダ名を入力</string>
     <string name="browser_default_text_name">無題.txt</string>
     <string name="browser_new_text_placeholder">ファイル名を入力（拡張子付き）</string>
-    <string name="browser_compress_title">ZIP に圧縮</string>
+    <string name="browser_compress_title">アーカイブを作成</string>
     <string name="browser_default_zip_name">アーカイブ.zip</string>
     <string name="browser_compress_placeholder">アーカイブ名を入力</string>
     <string name="browser_compress_confirm">圧縮を開始</string>
@@ -704,9 +704,6 @@
     <string name="banner_cat_read_fail">カテゴリのファイルを読み込めません</string>
     <string name="banner_conn_save_fail">接続を安全に保存できません。既存設定は変更されていません</string>
     <string name="banner_conn_saved">%1$s 接続を保存しました：%2$s</string>
-    <string name="banner_dl_queued_multi">%1$d 件をダウンロードキューに追加しました</string>
-    <string name="banner_dl_queued_folder">フォルダのダウンロードを追加：%1$s</string>
-    <string name="banner_dl_queued_file">ダウンロードを追加：%1$s</string>
     <string name="banner_conn_deleted">リモート接続を削除しました</string>
     <string name="banner_conn_read_fail">暗号化された接続情報を読み込めません。元の設定を保持しています</string>
     <string name="banner_update_available">新バージョン %1$s が利用可能</string>
@@ -1093,7 +1090,7 @@
     <string name="video_scrape_resume">メタデータの取得を再開</string>
     <string name="video_scrape_preference_error">取得設定を保存できませんでした</string>
     <string name="video_scrape_rematch">手動一致</string>
-    <string name="video_scrape_settings_title">動画メタデータ取得</string>
+    <string name="video_scrape_settings_title">メタデータ取得設定</string>
     <string name="video_scrape_settings_sub_off">オフ</string>
     <string name="video_scrape_settings_sub_on">ソース：%1$s</string>
     <string name="video_scrape_settings_val_tmdb">TMDB 設定済</string>

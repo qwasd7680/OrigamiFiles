@@ -9,6 +9,19 @@ import org.junit.Test
 class MimeTypeAndCategoryTest {
 
     @Test
+    fun ipaIsBrowsableButNeverAnAndroidPackage() {
+        val item = FileItem("Sample.IpA", "Sample.IpA", false, 0, 0)
+        assertEquals(FileCategory.APK, item.category)
+        assertEquals(FileCategory.APK, FileCategory.fromExtension(".IPA"))
+        assertEquals(true, item.isIpaPackage)
+        assertEquals(false, item.isApkPackage)
+        assertEquals(false, item.isSplitApkArchive)
+        assertEquals(false, item.copy(isDirectory = true).isIpaPackage)
+        assertEquals(false, item.copy(name = "Sample.ipa.zip").isIpaPackage)
+        assertEquals("application/zip", StorageRepository.guessCanonicalMimeType(item.name))
+    }
+
+    @Test
     fun previewableFontsIncludeCollectionsAndWebFontsAndIgnoreCase() {
         fun item(name: String, directory: Boolean = false) = FileItem(name, name, directory, 0, 0)
         assertEquals(FileCategory.FONT, item("Book.TtF").category)

@@ -23,4 +23,5 @@
     <string name="font_preview_face_number">字体 %1$d/%2$d</string>
     <string name="font_preview_choose_face">选择字体</string>
     <string name="font_preview_oss_woff2">WOFF2 网页字体解码</string>
+    <string name="word_font_compat">Word 文档预览使用的离线替代字体</string>
 </resources>

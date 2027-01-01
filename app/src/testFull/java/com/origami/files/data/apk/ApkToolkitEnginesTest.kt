@@ -28,6 +28,20 @@ class ApkToolkitEnginesTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    @Test fun toolkitReadsManifestAndResourcesWithoutBundledAndroidFrameworkApks() {
+        val location = requireNotNull(ApkModule::class.java.protectionDomain?.codeSource?.location)
+        val library = File(location.toURI())
+        ZipFile(library).use { archive ->
+            assertFalse(archive.entries().asSequence().any {
+                it.name.startsWith("frameworks/android/") && it.name.endsWith(".apk")
+            })
+        }
+        ApkTransformPipeline.openModule(buildSyntheticTestApk()).use { module ->
+            assertEquals(26, ApkTransformPipeline.readMinSdkFromModule(module))
+            assertTrue(module.tableBlock.packages.hasNext())
+        }
+    }
+
     private fun buildSyntheticTestApk(): File {
         val out = tempFolder.newFile("sample_input.apk")
         ApkModule().use { module ->
@@ -308,6 +322,7 @@ class ApkToolkitEnginesTest {
         verifyWithGoogleApksig(trOut)
 
         ApkModule.loadApkFile(trOut).use { module ->
+            module.setLoadDefaultFramework(false)
             val pair = module.tableBlock.packages.next().getSpecTypePair("string")
             val added = pair.getEntry(ResConfig.parse("-fr"), greeting.resourceId and 0xffff)
             assertEquals("greeting", added.name)
@@ -369,6 +384,7 @@ class ApkToolkitEnginesTest {
     @Test fun deobfuscationPreservesResourcesAcrossOverlappingNames() = runTest {
         val input = tempFolder.newFile("cross.apk")
         ApkModule().use { module ->
+            module.setLoadDefaultFramework(false)
             module.setManifest(AndroidManifestBlock.empty().apply {
                 packageName = "com.origami.sample"
                 minSdkVersion = 26
@@ -389,6 +405,7 @@ class ApkToolkitEnginesTest {
         val key = ApkKeystoreManager(tempFolder.newFolder("cross")).loadSigningKey(ApkKeystoreManager.BUILTIN_DEBUG_ID).getOrThrow()
         ApkResourceToolsEngine.deobfuscateResources(input, out, key).getOrThrow()
         ApkModule.loadApkFile(out).use { module ->
+            module.setLoadDefaultFramework(false)
             assertEquals(2, module.listResFiles().size)
             assertEquals(setOf("a", "b"), module.listResFiles().map { it.inputSource.openStream().use { s -> s.readBytes().decodeToString() } }.toSet())
         }

@@ -4,8 +4,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
@@ -13,26 +17,33 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import com.origami.files.R
+import com.origami.files.data.AppCacheCleaner
 import com.origami.files.data.AppPreferences
 import com.origami.files.data.AppUpdateState
 import com.origami.files.data.PlaybackHistoryRetention
+import com.origami.files.data.PreviewCache
 import com.origami.files.ui.theme.OrigamiTheme
 import com.origami.files.ui.theme.ThemeSettings
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class SettingsScreenTest {
     @get:Rule val compose = createComposeRule()
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    @get:Rule val cache = TemporaryFolder(context.cacheDir)
     private var prefs by mutableStateOf(AppPreferences())
     private var page by mutableStateOf(SettingsSubPage.NONE)
     private var opened = ""
@@ -41,9 +52,15 @@ class SettingsScreenTest {
     private fun start() {
         compose.setContent {
             OrigamiTheme(ThemeSettings()) {
+                val scope = rememberCoroutineScope()
+                val cleanup = remember {
+                    val previews = PreviewCache(File(cache.root, "remote_preview"))
+                    CacheCleanupController(scope, AppCacheCleaner(cache.root, previews)) { _, _ -> }
+                }
                 key(page) {
                     SettingsScreen(
                         preferences = prefs,
+                        cacheCleanup = cleanup,
                         hasAllFilesAccess = true,
                         updateState = AppUpdateState.Idle,
                         playbackHistoryCount = 4,
@@ -122,6 +139,50 @@ class SettingsScreenTest {
         compose.onNode(hasText(label(R.string.common_clear)) and hasAnyAncestor(isDialog()))
             .performClick()
         compose.runOnIdle { assertTrue(cleared) }
+    }
+
+    @Test fun cacheCleanupHonorsCancellationAndSelectionInBothSettingsLocations() {
+        fun entry(path: String) = File(cache.root, path).apply {
+            parentFile!!.mkdirs()
+            writeText("test")
+        }
+        val token = "e".repeat(32)
+        val preview = entry("remote_preview/$token/entry.txt")
+        val icon = entry("video_artwork/$token.img")
+        val lyrics = entry("online_lyrics/$token.json")
+        val pending = entry("updates/app.apk.part")
+        fun awaitText(id: Int) {
+            compose.waitUntil(10_000) {
+                compose.onAllNodesWithText(label(id)).fetchSemanticsNodes().isNotEmpty()
+            }
+        }
+        fun clear(bytes: Int) = compose.onNodeWithText(context.getString(R.string.cache_confirm, "$bytes B"))
+        start()
+        tap(R.string.cache_cleanup)
+        awaitText(R.string.cache_previews)
+        compose.onNodeWithText(label(R.string.cache_lyrics)).assertIsOff()
+        compose.onNodeWithText(label(R.string.common_cancel)).performClick()
+        assertTrue(preview.exists() && icon.exists() && lyrics.exists())
+        tap(R.string.settings_files_access)
+        tap(R.string.cache_cleanup)
+        awaitText(R.string.cache_images)
+        compose.onNodeWithText(label(R.string.cache_images)).assertIsOn().performClick()
+        clear(4).performClick()
+        compose.waitUntil(10_000) { !preview.exists() }
+        assertTrue(icon.exists() && lyrics.exists() && pending.exists())
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("8 B").fetchSemanticsNodes().isNotEmpty() }
+        tap(R.string.cache_cleanup)
+        awaitText(R.string.cache_lyrics)
+        compose.onNodeWithText(label(R.string.cache_images)).performClick()
+        clear(0).assertIsNotEnabled()
+        compose.onNodeWithText(label(R.string.cache_lyrics)).performScrollTo().performClick()
+        compose.onNodeWithText(label(R.string.cache_images)).performClick()
+        clear(8).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("0 B").fetchSemanticsNodes().isNotEmpty() }
+        tap(R.string.cache_cleanup)
+        awaitText(R.string.cache_empty)
+        compose.onNodeWithText(label(R.string.common_close)).performClick()
+        assertTrue(!icon.exists() && !lyrics.exists() && pending.exists())
     }
 
     @Test fun appearanceServerAndAboutStayOneTapAway() {

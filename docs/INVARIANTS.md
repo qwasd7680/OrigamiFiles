@@ -92,14 +92,16 @@ This document catalogs **36 implicit invariants** across ordering/search, path &
 - **Fix**: Collapse consecutive slashes, resolve `.`/`..` segments while preserving leading `"/"`, return `false` on `NoSuchFileException` in `deleteIfUnchanged`, and deduplicate normalized paths in `renameInScan`.
 - **Regression test**: `InvariantVerificationTest.storageScanPruner_normalizesDoubleSlashAndRoot`
 
-### INV-09: ZIP-Slip Confinement & ZIP-Bomb Bounded Expansion
-- **Formal statement**: Extraction rejects all entries escaping the destination directory AND bounds total uncompressed bytes and unknown-size (`entry.size == -1`) streaming.
-- **Scope**: `LocalTransfers.kt` (`extract`), `StorageRepository.kt` (`extractZipEntryToTemp`)
-- **Verdict**:
-  - ZIP-Slip: **PROVED** (normalizes `\`, rejects leading `/`, `".."`, `path == base`, verifies lexical and canonical `startsWith(base)`).
-  - ZIP-Bomb: **REFUTED (Counterexample)**: `transfer` checked `size < 0 || bytes <= size`. Any entry with `entry.size == -1` or a highly compressed `42.zip` bypassed bounds and could exhaust device storage.
-- **Fix**: Enforce `MAX_EXTRACT_BYTES = 2L * 1024 * 1024 * 1024` (2 GB) total per archive extraction and `MAX_SINGLE_EXTRACT_BYTES = 512L * 1024 * 1024` (512 MB) for temp preview extraction (overridable in tests), aborting cleanly via `StagedOutput` cleanup on overflow.
-- **Regression test**: `InvariantVerificationTest.localTransfers_extract_rejectsZipBomb`
+### INV-09. Archive paths, expansion limits and source removal
+
+- Ordinary extraction and preview use `ArchiveReader` and `ArchiveExtraction`. Member names cannot point outside the staged directory. Decoders get a bounded output stream and cannot choose filesystem paths. Files are created exclusively. Name collisions and size or checksum failures abort publication.
+- Ordinary extraction counts output using checked 64-bit arithmetic. Before publishing, it enforces the caller's optional budget, available space when reported by the destination, and declared file sizes. Seekable archives also check their declared total before writing. Unknown sizes are charged as data arrives. TAR traversal charges headers and padding against a separate 64 MiB budget, including when skipping members. Previews stay bounded to 512 MiB per file.
+- Native RAR sets use one logical decoder stream over validated packed extents. Headers, recovery records and padding stay outside that stream. Continuation flags, member properties and volume order must match. The terminal part carries the checksum of a split file. A byte-split `.rar.001` uses a concatenated channel. RAR volumes are kept on success and are excluded from in-place extraction.
+- Archive removal is opt-in. In ordinary extraction the source is checked before and after writing. Each completed archive is published before the final cancellation and identity checks and deletion. A failed removal leaves the saved output in place.
+- Ordinary extraction only prompts for passwords when ZIP, 7z or RAR metadata indicates encryption. A failed metadata read alone does not trigger a prompt. Full still uses the native plan for in-place recovery.
+- Full's in-place mode uses [HatchZip's native space plan and journal](https://github.com/xevrion/hatchzip/blob/b65cdd0eb7158d1df283706685deeb9839f897e0/docs/how-it-works.md). It can process larger archives after the user reviews the estimated peak space requirement. The app verifies the selected volumes, passes open descriptors to the engine, and removes only empty files whose inode still matches the one reported by the engine. A paused task keeps its output and journal. Lite omits the JNI bridge and library and leaves any existing journals untouched. Both editions support ordinary extraction and explicit deletion after successful extraction.
+- Remote archives are read-only. The browser preserves the original server folder and keeps the server URI separate from local extraction paths. SMB ZIP, 7z and RAR readers use bounded, seekable reads. Only the requested entry is published into the preview cache after validation. Sequential archives use a staged local copy. The original connection identity is checked before access. Missing version metadata limits cache reuse to the current browsing session.
+- Coverage includes `InvariantVerificationTest`, `ArchiveRoundTripTest`, `RarVolumesTest`, `ArchiveRemovalTest`, `ArchiveDeviceTest`, `ArchiveDialogsTest`, `RemoteArchiveChannelTest` and `RemoteArchivePreviewTest`.
 
 ### INV-10: Collision-Free Output Publication
 - **Formal statement**: Publishing staged outputs never silently overwrites an unrelated file created concurrently by another process/caller.
@@ -148,6 +150,10 @@ This document catalogs **36 implicit invariants** across ordering/search, path &
   - `"\u-123"` in `SimpleJson.parse` passed `hex.toInt(16)` (accepts leading `-`!).
   - Deeply nested `<grpSp>` / `<tbl>` in PPTX/DOCX → `StackOverflowError`.
 - `MarkdownHtmlRenderer`, `SimpleJson`, `PptxParser`, and `WordParser` limit recursion to 64 levels. Markdown lists and blockquotes share a block depth counter. Require all 4 chars of `\uXXXX` to satisfy hex digit range `[0-9a-fA-F]`.
+- DOCX pagination uses section geometry and printer’s points. Screen size, zoom and paper color only affect drawing. Embedded pictures are decoded for the current sheet. The preview needs no network, WebView, external application or companion PDF. `WordPaginatorTest` and `WordPaperScreenTest` cover page boundaries, columns, repeated fields, tables, image placement and zoom.
+- DOCX resolves paragraph and character styles, theme fonts and script slots before measuring text. `WordTypographyTest` covers language-sensitive spacing, character clusters, compatible line wrapping, tab positions, grid leading and cached page boundaries. Keep a saved page boundary at the start of a paragraph from inserting another page if automatic pagination has already moved the paragraph.
+- `app/src/main/resources/word/advances.txt` records measured desktop line heights, average widths and advances in units of 1/4096 em. The first line identifies the Unicode characters. Each later row starts with the family ID, style (bold bit 0, italic bit 1), line height and average width. `pairs.txt` records the corresponding signed pair adjustments for common Latin letters, measured using the Windows text layout API. These resources contain no font outlines. Keep both available to the JVM and Android class loaders, including minified builds.
+- `WordTypefacesTest` checks the bundled font variants, fallback shaping, locale and per-document font isolation. Embedded faces are read from local DOCX parts on API 29+ and held in memory for the current book, with a 16 MiB limit per face and 24 MiB total. Only the open fallback fonts are cached across documents. Their sources, hashes and licenses are in `app/src/main/assets/licenses/word-fonts.txt`.
 - **Regression tests** include `InvariantVerificationTest.parsers_handleDeepNestingWithoutStackOverflow` for JSON and `MarkdownHtmlRendererTest.nestedListsShareTheBlockDepthLimit` for ordinary lists and task lists.
 
 ### INV-16: `ApkXmlEditorEngine.applyBatchReplace` Cancellation
@@ -208,6 +214,8 @@ This document catalogs **36 implicit invariants** across ordering/search, path &
 - **Verdict**: **REFUTED (Counterexample)**: `load` released the destination lock before calling `trim(setOfNotNull(result, protect))`.
 - `load()` registers the path under the file lock and keeps it active through its own trim. Lock selection, active paths, and explicit protection use the same normalized absolute path. The eviction pass checks active paths under the lock immediately before deletion.
 - `PreviewCacheTest.trimRechecksPinsAfterAcquiringTheFileLock` covers an eviction scan that overlaps a cache hit. `unnormalizedPathStillPinsActiveFileDuringTrim` covers a hit through a path alias before the pin is registered.
+
+Manual cache cleanup only removes completed files matching the confirmed inventory, including the file identity, size and last modification time. It rejects symbolic links and unexpected paths, skips staged output, checks pins and locks during preview eviction, and resets thumbnail and artwork indices after removal. `AppCacheCleanerTest` and `SettingsScreenTest` cover races, selection and cancellation.
 
 ### INV-23: `AlignmentCache.write` vs `OnDeviceAlignment.clearCache` & `OnlineLyricsMatcher.saveCached`
 - **Formal statement**: Cache writes are atomic (`temp` + `ATOMIC_MOVE` + `REPLACE_EXISTING`) and serialized against `clearCache()`.

@@ -60,8 +60,7 @@ object ApkXmlEditorEngine {
     suspend fun loadStringTable(apkFile: File): Result<ApkStringTableSnapshot> = withContext(Dispatchers.IO) {
         runCatching {
             require(apkFile.isFile) { "APK not found: ${apkFile.absolutePath}" }
-            ApkModule.loadApkFile(apkFile).use { module ->
-                module.setLoadDefaultFramework(false)
+            ApkTransformPipeline.openModule(apkFile).use { module ->
                 require(module.hasTableBlock()) { "APK does not contain resources.arsc" }
                 val quals = linkedSetOf("")
                 data class Row(
@@ -195,8 +194,7 @@ object ApkXmlEditorEngine {
             val hits = mutableListOf<ApkBatchReplaceHit>()
             val sources = linkedSetOf<String>()
             var total = 0
-            ApkModule.loadApkFile(apkFile).use { module ->
-                module.setLoadDefaultFramework(false)
+            ApkTransformPipeline.openModule(apkFile).use { module ->
                 val zipPaths = module.zipEntryMap.listInputSources().mapTo(hashSetOf()) { it.alias }
                 if (options.includeArscStrings && module.hasTableBlock()) {
                     forEachStringEntry(module, zipPaths) { q, e, before ->

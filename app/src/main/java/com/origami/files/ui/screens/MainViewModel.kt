@@ -11,10 +11,12 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import coil3.SingletonImageLoader
 import com.origami.files.BuildConfig
 import com.origami.files.OrigamiApplication
 import com.origami.files.R
 import com.origami.files.data.AppBannerMessage
+import com.origami.files.data.AppCacheCleaner
 import com.origami.files.data.AppPreferences
 import com.origami.files.data.AppReleaseInfo
 import com.origami.files.data.AppUpdateDownloadCoordinator
@@ -23,12 +25,15 @@ import com.origami.files.data.AppUpdateState
 import com.origami.files.data.BannerTone
 import com.origami.files.data.BrowserBackAction
 import com.origami.files.data.BrowserNavigationPolicy
+import com.origami.files.data.CacheGroup
 import com.origami.files.data.ClipboardMode
 import com.origami.files.data.ClipboardState
 import com.origami.files.data.FileItem
 import com.origami.files.data.MediaLibraryIndexStore
 import com.origami.files.data.RemoteHttpImageFetcher
+import com.origami.files.data.RemoteMediaThumbFetcher
 import com.origami.files.data.RootRepository
+import com.origami.files.data.SavedDownload
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.SmbPathUtils
 import com.origami.files.data.StorageInsightKind
@@ -40,9 +45,13 @@ import com.origami.files.data.UpdateDownloadEvent
 import com.origami.files.data.UserPlaylistStore
 import com.origami.files.data.VideoMetadataCacheStore
 import com.origami.files.data.VideoMetadataScraper
+import com.origami.files.data.archive.ArchiveFormat
+import com.origami.files.data.archive.RemoteArchive
+import com.origami.files.data.archive.createInPlaceExtractor
 import com.origami.files.data.install.ApkInstaller
 import com.origami.files.data.install.InstallMethod
 import com.origami.files.data.install.SplitPackage
+import com.origami.files.data.nearby.AndroidShareTransport
 import com.origami.files.data.validLeaf
 import com.origami.files.i18n.AppStrings
 import com.origami.files.media.AudioPlaybackManager
@@ -88,6 +97,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         onPartialChange = ::refreshChangedDirectories,
     )
     val transferTasks: StateFlow<List<TransferTask>> = transferManager.tasks
+    internal val quickShare = QuickShareController(
+        scope = viewModelScope,
+        transport = AndroidShareTransport(application),
+        receiveRoot = { File(storageRepository.primaryRootPath()) },
+        report = transferManager::reportNearby,
+        onSaved = { files ->
+            val folder = files.first().parentFile
+            refreshChangedDirectories(setOfNotNull(folder?.path, folder?.parent))
+            if (storageRepository.hasAllFilesAccess()) {
+                runCatching {
+                    android.media.MediaScannerConnection.scanFile(
+                        application, files.map { it.absolutePath }.toTypedArray(), null, null,
+                    )
+                }
+            }
+        },
+    )
     private val _currentDestination = MutableStateFlow(AppDestination.HOME)
     val currentDestination: StateFlow<AppDestination> = _currentDestination.asStateFlow()
     private val _hasAllFilesAccess = MutableStateFlow(storageRepository.hasAllFilesAccess())
@@ -177,6 +203,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         },
         onRemoteConnectionError = { playerLibrary.reportRemoteError(it) },
     )
+    internal val archives = ArchiveController(
+        scope = viewModelScope,
+        cache = storageRepository.previewCache,
+        transfers = transferManager,
+        engine = createInPlaceExtractor(application),
+        onBanner = notify,
+        onStart = { changing ->
+            directory.clearSelection()
+            browser.value.activeZipPath?.takeIf { it in changing }?.let { path ->
+                File(path).parent?.let { openDirectory(it, isNavigatingBack = true) }
+            }
+        },
+        onRemoved = { paths ->
+            viewModelScope.launch {
+                pruneDeletedFromState(paths)
+                // A replacement may already occupy a name the transfer freed. Rescan
+                // the paths without issuing a second, path-based delete to MediaStore.
+                if (storageRepository.hasAllFilesAccess()) {
+                    runCatching {
+                        android.media.MediaScannerConnection.scanFile(application, paths.toTypedArray(), null, null)
+                    }
+                }
+            }
+        },
+    )
     internal val previews: PreviewController = PreviewController(
         scope = viewModelScope,
         storageRepository = storageRepository,
@@ -187,7 +238,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         showBanner = notify,
         closeInsight = dashboard::closeStorageInsight,
         openDirectory = { openDirectory(it, preserveEntryOrigin = true) },
-        openZipArchive = ::openZipArchive,
+        openZipArchive = { path, prefix, source -> openZipArchive(path, prefix, remote = source) },
+        interceptArchive = archives::interceptOpen,
         openSmbConnection = { cfg, path -> openSmbConnection(cfg, path, preserveEntryOrigin = true) },
         showDetails = details::showDetails,
         onStartAudio = { item, lib ->
@@ -217,6 +269,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         playerState = playerLibrary.state,
         catalog = playerLibrary.videoCatalog,
         preferences = preferences,
+        showBanner = notify,
+    )
+
+    internal val cacheCleanup = CacheCleanupController(
+        scope = viewModelScope,
+        cleaner = AppCacheCleaner(
+            root = application.cacheDir,
+            previews = storageRepository.previewCache,
+            inUse = { group, file ->
+                when (group) {
+                    CacheGroup.PREVIEWS -> previews.isOpeningOrShowing || browser.value.usesArchiveFile(file) ||
+                        transferTasks.value.any { it.active } || audioPlayer.state.value.let { player ->
+                            player.currentTrack?.path == file.path || player.tracks.any { it.path == file.path }
+                        }
+                    CacheGroup.UPDATES -> when (val state = updateState.value) {
+                        is AppUpdateState.Downloading -> true
+                        is AppUpdateState.ReadyToInstall -> state.apkPath == file.path
+                        else -> false
+                    }
+                    CacheGroup.TIMINGS -> audioPlayer.state.value.hasActiveTrack
+                    else -> false
+                }
+            },
+            resetImages = {
+                RemoteMediaThumbFetcher.invalidateDiskIndex()
+                RemoteHttpImageFetcher.invalidateDiskIndex()
+                SingletonImageLoader.get(application).memoryCache?.clear()
+            },
+        ),
         showBanner = notify,
     )
 
@@ -303,6 +384,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onResumeCheckPermission() {
+        quickShare.refreshSupport()
         val granted = storageRepository.hasAllFilesAccess()
         if (granted != _hasAllFilesAccess.value) {
             _hasAllFilesAccess.value = granted
@@ -310,7 +392,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     currentPath = storageRepository.primaryRootPath(),
                     activeZipPath = null,
+                    remoteArchive = null,
                     zipInnerPrefix = "",
+                    zipReturnSmbConfig = null,
+                    zipReturnSmbPath = "",
                     activeSmbConfig = null,
                     smbPath = "",
                     items = emptyList(),
@@ -338,8 +423,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     openedFromHome = false,
                     entryRootPath = null,
                     zipReturnDestination = null,
-                    zipReturnSmbConfig = null,
-                    zipReturnSmbPath = "",
+                    zipReturnSmbConfig = if (it.inZipMode) it.zipReturnSmbConfig else null,
+                    zipReturnSmbPath = if (it.inZipMode) it.zipReturnSmbPath else "",
                 )
             }
         }
@@ -485,6 +570,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _showTransferSheet.value = false
     }
 
+    internal fun openDownload(result: SavedDownload, ids: Set<String>) {
+        transferManager.dismissDownloads(ids)
+        closeTransferSheet()
+        previews.openDownload(result)
+    }
+
     fun toggleHomeEditMode() {
         _homeEditMode.update { !it }
     }
@@ -516,6 +607,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 activeSmbConfig = config,
                 smbPath = norm,
                 activeZipPath = null,
+                remoteArchive = null,
                 zipInnerPrefix = "",
                 zipReturnDestination = null,
                 zipReturnSmbConfig = null,
@@ -654,6 +746,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 currentPath = path,
                 activeZipPath = null,
+                remoteArchive = null,
                 zipInnerPrefix = "",
                 zipReturnDestination = null,
                 zipReturnSmbConfig = null,
@@ -672,41 +765,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshBrowser()
     }
 
-    fun openZipArchive(zipPath: String, innerPrefix: String = "", isNavigatingBack: Boolean = false) {
+    fun openZipArchive(
+        zipPath: String,
+        innerPrefix: String = "",
+        isNavigatingBack: Boolean = false,
+        remote: RemoteArchive? = null,
+    ) {
+        if (browser.value.inZipMode) previews.invalidatePending()
         dashboard.closeStorageInsight()
         browserScrollMemory.onNavigate(
             fromKey = _browser.value.locationKey,
             toKey = "zip:$zipPath::${innerPrefix.trim('/')}",
             isNavigatingBack = isNavigatingBack,
         )
-        val curDest = _currentDestination.value
-        _browser.update {
-            val entering = innerPrefix.isEmpty() && it.activeZipPath != zipPath
-            val oDest = if (entering) curDest.takeIf { d -> d != AppDestination.FILES } else it.zipReturnDestination
-            val oCfg = if (entering) {
-                if (curDest == AppDestination.FILES) it.activeSmbConfig else null
-            } else {
-                it.zipReturnSmbConfig
-            }
-            val oPath = if (entering) {
-                if (oCfg != null) it.smbPath else ""
-            } else {
-                it.zipReturnSmbPath
-            }
-            it.copy(
-                activeZipPath = zipPath,
-                zipInnerPrefix = innerPrefix,
-                zipReturnDestination = oDest,
-                zipReturnSmbConfig = oCfg,
-                zipReturnSmbPath = oPath,
-                activeSmbConfig = null,
-                smbPath = "",
-                items = emptyList(),
-                selectedPaths = emptySet(),
-                searchQuery = "",
-                searchActive = false,
-            )
-        }
+        val origin = _currentDestination.value
+        _browser.update { it.enterArchive(zipPath, innerPrefix, origin, remote) }
         _currentDestination.value = AppDestination.FILES
         refreshBrowser()
     }
@@ -754,6 +827,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _browser.update {
                         it.copy(
                             activeZipPath = null,
+                            remoteArchive = null,
                             zipInnerPrefix = "",
                             zipReturnDestination = null,
                             zipReturnSmbConfig = null,
@@ -778,7 +852,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         toKey = "local:${StorageScanPruner.normalizePath(state.currentPath)}",
                         isNavigatingBack = true,
                     )
-                    _browser.update { it.copy(activeZipPath = null, zipInnerPrefix = "") }
+                    _browser.update { it.copy(activeZipPath = null, remoteArchive = null, zipInnerPrefix = "") }
                     refreshBrowser()
                     true
                 }
@@ -792,6 +866,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _browser.update {
                     it.copy(
                         activeZipPath = null,
+                        remoteArchive = null,
                         zipInnerPrefix = "",
                         zipReturnDestination = null,
                         zipReturnSmbConfig = null,
@@ -814,6 +889,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun refreshBrowser() = directory.refresh()
+
+    fun reloadBrowser() {
+        if (browser.value.remoteArchive != null) previews.invalidatePending()
+        directory.refresh(reloadArchive = true)
+    }
 
     fun openCategory(category: FileCategory?) {
         _currentDestination.value = AppDestination.CATEGORIES
@@ -1156,28 +1236,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             showBanner(AppStrings.get(R.string.banner_invalid_name), BannerTone.WARNING)
             return
         }
-        val clean = archiveName.trim().let { if (it.endsWith(".zip", ignoreCase = true)) it else "$it.zip" }
+        val name = archiveName.trim()
+        val format = ArchiveFormat.fromName(name)?.takeIf { it in ArchiveFormat.writable } ?: ArchiveFormat.ZIP
+        val clean = format.outputName(name)
         directory.clearSelection()
         transferManager.compress(paths, File(_browser.value.currentPath, clean).absolutePath)
     }
 
     fun extractActiveZipHere() {
-        _browser.value.activeZipPath?.let { extractZipPath(it, blocked = false) }
+        val state = _browser.value
+        if (state.canExtractActiveArchive) state.activeZipPath?.let(archives::request)
     }
 
-    fun extractZipItem(item: FileItem) = extractZipPath(
-        path = item.path,
-        blocked = item.isRemoteSmb || item.isVirtualZipEntry || item.isRootProtected,
-    )
-
-    private fun extractZipPath(path: String, blocked: Boolean) {
-        val zipFile = File(path)
-        if (blocked || storageRepository.previewCache.contains(zipFile)) {
-            showBanner(AppStrings.get(R.string.banner_download_zip_first), BannerTone.WARNING)
-            return
-        }
-        transferManager.extract(path, File(zipFile.parentFile, zipFile.nameWithoutExtension).absolutePath)
-    }
+    fun extractZipItem(item: FileItem) = archives.request(listOf(item))
 
     fun onTextSaved(item: FileItem) {
         showBanner(AppStrings.get(R.string.banner_saved_item, item.name), BannerTone.SUCCESS)
@@ -1231,6 +1302,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        quickShare.dismiss()
         updateCheckJob?.cancel()
         networkCallback?.let { runCatching { connectivityManager?.unregisterNetworkCallback(it) } }
         networkCallback = null

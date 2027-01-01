@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ipa_preview_only">想啥呢，苹果的安装包还想装？😓</string>
+    <string name="ipa_signed">检测到签名</string>
+    <string name="ipa_ad_hoc">临时签名（Ad Hoc）</string>
+    <string name="ipa_unsigned">未签名</string>
+    <string name="ipa_signature_unknown">无法判断签名状态</string>
+    <string name="ipa_signature_note">显示主程序签名和证书有效期，不验证证书可信度或文件完整性。</string>
+    <string name="ipa_profile_certs">描述文件中的开发证书（%1$d）</string>
+    <string name="ipa_cert_details">证书详情</string>
+    <string name="ipa_cert_current">有效期内</string>
+    <string name="ipa_cert_future">尚未生效</string>
+    <string name="ipa_cert_algorithm">证书签名算法</string>
+    <string name="ipa_cert_missing">签名中没有找到匹配的签名者证书。</string>
+    <string name="ipa_invalid">无法读取主应用的 Info.plist，IPA 可能不完整。</string>
+    <string name="ipa_profile">描述文件</string>
+    <string name="ipa_profile_view">查看描述文件内容</string>
+    <string name="ipa_profile_missing">未内嵌描述文件</string>
+    <string name="ipa_profile_unreadable">无法读取内嵌描述文件</string>
+    <string name="ipa_team">开发团队</string>
+    <string name="ipa_app_id">应用标识符</string>
+    <string name="ipa_created">创建时间</string>
+    <string name="ipa_expires">到期时间</string>
+</resources>

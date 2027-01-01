@@ -15,6 +15,13 @@ import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import com.origami.files.R
+import com.origami.files.data.archive.ArchiveFormat
+import com.origami.files.data.archive.ArchiveMember
+import com.origami.files.data.archive.ArchivePreviewInput
+import com.origami.files.data.archive.ArchiveReader
+import com.origami.files.data.archive.RemoteArchive
+import com.origami.files.data.archive.archiveVolumes
+import com.origami.files.data.archive.extractPreview
 import com.origami.files.data.install.SplitPackage
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.FileCategory
@@ -27,7 +34,6 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.LinkedHashMap
 import java.util.zip.ZipEntry
-import java.util.zip.ZipFile
 import java.util.zip.ZipOutputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -88,20 +94,21 @@ internal object LocalFileCatalogWalker {
 }
 
 class StorageRepository(private val context: Context) {
-    private data class ZipCacheKey(val path: String, val length: Long, val mtime: Long)
-
-    private data class ZipEntryMeta(
-        val norm: String,
-        val raw: String,
-        val isDir: Boolean,
-        val size: Long,
-        val time: Long,
+    private data class ArchiveKey(
+        val path: String,
+        val length: Long,
+        val mtime: Long,
+        val parts: String,
+        val locale: java.util.Locale = AppStrings.activeLocale(),
     )
-
-    private val zipEntriesCache = object : LinkedHashMap<ZipCacheKey, List<ZipEntryMeta>>(16, 0.75f, true) {
-        override fun removeEldestEntry(
-            eldest: MutableMap.MutableEntry<ZipCacheKey, List<ZipEntryMeta>>?,
-        ) = size > 8
+    private fun archiveKey(file: File) = ArchiveKey(
+        file.absolutePath, file.length(), file.lastModified(),
+        archiveVolumes(file).filterNot { it.absolutePath == file.absolutePath }
+            .joinToString(";") { "${it.name}:${it.length()}:${it.lastModified()}" },
+    )
+    private val archiveCache = object : LinkedHashMap<ArchiveKey, List<ArchiveMember>>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<ArchiveKey, List<ArchiveMember>>?) =
+            size > 4 || (size > 1 && values.sumOf { it.size } > 100_000)
     }
 
     companion object {
@@ -166,16 +173,15 @@ class StorageRepository(private val context: Context) {
             "amr" to "audio/amr",
             "awb" to "audio/amr-wb",
             "wv" to "audio/wavpack",
-            "zip" to "application/zip",
-            "rar" to "application/vnd.rar",
-            "7z" to "application/x-7z-compressed",
-            "tar" to "application/x-tar",
-            "gz" to "application/gzip",
+            "jar" to "application/java-archive",
+            "cbz" to "application/vnd.comicbook+zip",
+            "cbr" to "application/vnd.comicbook-rar",
             "apk" to "application/vnd.android.package-archive",
             "apk.1" to "application/vnd.android.package-archive",
             "apks" to "application/zip",
             "apkm" to "application/zip",
             "xapk" to "application/zip",
+            "ipa" to "application/zip",
             "ttf" to "font/ttf",
             "otf" to "font/otf",
             "ttc" to "font/collection",
@@ -198,7 +204,7 @@ class StorageRepository(private val context: Context) {
         )
 
         fun guessCanonicalMimeType(name: String): String? =
-            CANONICAL_MIME_MAP[FileCategory.extensionOf(name)]
+            CANONICAL_MIME_MAP[FileCategory.extensionOf(name)] ?: ArchiveFormat.fromName(name)?.mime
     }
 
     fun hasAllFilesAccess(): Boolean = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -323,27 +329,26 @@ class StorageRepository(private val context: Context) {
         }
     }
 
-    private fun readZipEntriesCached(zipFile: File): List<ZipEntryMeta> {
-        val key = ZipCacheKey(zipFile.absolutePath, zipFile.length(), zipFile.lastModified())
-        synchronized(zipEntriesCache) { zipEntriesCache[key]?.let { return it } }
-        val parsed = ZipFile(zipFile).use { zf ->
-            buildList {
-                val entries = zf.entries()
-                while (entries.hasMoreElements()) {
-                    val e = entries.nextElement()
-                    add(
-                        ZipEntryMeta(
-                            norm = zipDisplayPath(e.name),
-                            raw = e.name,
-                            isDir = e.isDirectory,
-                            size = e.size.coerceAtLeast(0L),
-                            time = e.time.coerceAtLeast(0L),
-                        ),
-                    )
-                }
-            }
+    private suspend fun archiveInput(path: String, remote: RemoteArchive?): Pair<ArchivePreviewInput, ArchiveKey> {
+        if (remote == null) {
+            check(!SmbPathUtils.isRemoteUri(path)) { AppStrings.get(R.string.banner_remote_expired) }
+            val file = File(path)
+            return ArchivePreviewInput(file) to archiveKey(file)
         }
-        synchronized(zipEntriesCache) { zipEntriesCache[key] = parsed }
+        val item = remote.item
+        check(item.path == path) { AppStrings.get(R.string.banner_remote_expired) }
+        val input = remote.input(previewCache)
+        return input to ArchiveKey(path, item.sizeBytes, item.lastModifiedMs, input.file.absolutePath)
+    }
+
+    private suspend fun archiveEntries(input: ArchivePreviewInput, key: ArchiveKey): List<ArchiveMember> {
+        synchronized(archiveCache) { archiveCache[key]?.let { return it } }
+        val ctx = currentCoroutineContext()
+        val parsed = ArchiveReader(input.file, locale = key.locale, openChannel = input.openChannel) {
+            ctx.ensureActive()
+        }.index()
+        ctx.ensureActive()
+        synchronized(archiveCache) { archiveCache[key] = parsed }
         return parsed
     }
 
@@ -353,15 +358,18 @@ class StorageRepository(private val context: Context) {
         sortField: SortField = SortField.NAME,
         sortAscending: Boolean = true,
         smartNumericSort: Boolean = true,
+        remote: RemoteArchive? = null,
     ): Result<List<FileItem>> = withContext(Dispatchers.IO) {
-        runCatching {
+        catchingUnlessCancelled {
             val prefix = innerPrefix.trimStart('/').let {
                 if (it.isEmpty() || it.endsWith('/')) it else "$it/"
             }
             val folders = mutableMapOf<String, Long>()
             val files = mutableListOf<FileItem>()
             val seen = hashSetOf<String>()
-            for (e in readZipEntriesCached(File(zipPath))) {
+            val (input, key) = archiveInput(zipPath, remote)
+            for (e in archiveEntries(input, key)) {
+                currentCoroutineContext().ensureActive()
                 if (!e.norm.startsWith(prefix) || e.norm == prefix) continue
                 val rem = e.norm.removePrefix(prefix)
                 val slash = rem.indexOf('/')
@@ -375,7 +383,7 @@ class StorageRepository(private val context: Context) {
                             name = rem,
                             isDirectory = false,
                             sizeBytes = e.size,
-                            lastModifiedMs = e.time,
+                            lastModifiedMs = e.time.coerceAtLeast(0),
                             category = FileCategory.fromFileName(rem, false),
                             mimeType = guessMimeType(rem),
                             isVirtualZipEntry = true,
@@ -403,42 +411,29 @@ class StorageRepository(private val context: Context) {
         }
     }
 
-    suspend fun extractZipEntryToTemp(zipPath: String, entryPath: String): Result<File> =
+    suspend fun extractZipEntryToTemp(
+        zipPath: String,
+        entryPath: String,
+        remote: RemoteArchive? = null,
+    ): Result<File> =
         withContext(Dispatchers.IO) {
             catchingUnlessCancelled {
                 val safeName = zipDisplayPath(entryPath).substringAfterLast('/')
                 require(validLeaf(safeName)) { AppStrings.get(R.string.err_invalid_zip_entry_name) }
-                val archive = File(zipPath)
+                val (input, key) = archiveInput(zipPath, remote)
                 val cached = previewCache.target(
-                    source = "zip",
+                    source = "archive:${key.parts}",
                     path = "$zipPath!/$entryPath",
                     name = safeName,
-                    size = archive.length(),
-                    modified = archive.lastModified(),
+                    size = key.length,
+                    modified = key.mtime,
                 )
-                ZipFile(archive).use { zip ->
-                    val entry = zip.getEntry(entryPath)
-                        ?: error(AppStrings.get(R.string.err_zip_entry_missing))
-                    checkZipPreviewSize(entry.size)
-                    previewCache.load(cached, entry.size, protect = archive) { temp ->
-                        zip.getInputStream(entry).use { input ->
-                            temp.outputStream().use { output ->
-                                val buf = ByteArray(64 * 1024)
-                                var total = 0L
-                                while (true) {
-                                    currentCoroutineContext().ensureActive()
-                                    val n = input.read(buf)
-                                    if (n < 0) break
-                                    total += n
-                                    checkZipPreviewSize(total)
-                                    check(entry.size < 0 || total <= entry.size) {
-                                        AppStrings.get(R.string.err_file_size_mismatch)
-                                    }
-                                    output.write(buf, 0, n)
-                                }
-                            }
-                        }
-                    }
+                val entry = archiveEntries(input, key).firstOrNull { !it.isDir && it.raw == entryPath }
+                    ?: error(AppStrings.get(R.string.err_zip_entry_missing))
+                checkZipPreviewSize(entry.size)
+                previewCache.load(cached, entry.size, protect = input.file) { temp ->
+                    val ctx = currentCoroutineContext()
+                    extractPreview(input.file, entryPath, temp, input.openChannel) { ctx.ensureActive() }
                 }
             }
         }
@@ -1018,6 +1013,6 @@ class StorageRepository(private val context: Context) {
 
     fun guessMimeType(name: String): String {
         val ext = FileCategory.extensionOf(name)
-        return CANONICAL_MIME_MAP[ext] ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
+        return guessCanonicalMimeType(name) ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: "*/*"
     }
 }

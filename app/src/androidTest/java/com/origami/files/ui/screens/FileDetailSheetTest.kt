@@ -55,6 +55,26 @@ class FileDetailSheetTest {
 
     private fun label(id: Int) = compose.onNodeWithText(context.getString(id))
 
+    @Test fun remoteArchiveHasOneBrowserActionAndASeparateDownload() {
+        val archive = FileItem("smb://lab/docs/file.7z", "file.7z", false, 1024L, 0L, isRemoteSmb = true)
+        compose.setContent {
+            OrigamiTheme(ThemeSettings()) {
+                FileDetailSheet(
+                    item = archive, exif = null, mediaMeta = emptyList(),
+                    onPreview = { actions.add("text") }, onOpen = { actions.add("browse") },
+                    onShare = {}, onRename = {}, onDelete = {}, onExtractZip = {}, onCopyPath = {},
+                    onDownloadSmb = { actions.add("download") }, onDismiss = {},
+                )
+            }
+        }
+        label(R.string.common_open).assertDoesNotExist()
+        label(R.string.common_preview).assertDoesNotExist()
+        label(R.string.detail_extract_here).assertDoesNotExist()
+        label(R.string.common_download).assertIsDisplayed()
+        label(R.string.browser_action_preview_open).performTouchInput { click() }
+        assertEquals(listOf("browse"), actions)
+    }
+
     private fun requestDelete() {
         label(R.string.common_delete).performScrollTo().performTouchInput { click() }
         label(R.string.detail_delete_msg).assertIsDisplayed()

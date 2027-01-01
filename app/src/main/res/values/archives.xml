@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="archive_reading">Reading archive contents…</string>
+    <string name="archive_remote_readonly">%1$s · Read-only preview</string>
+    <string name="archive_preview_failed">Couldn’t preview this archive</string>
+    <string name="archive_unreadable">Check that the archive is complete and all its parts are in the same folder.</string>
+    <string name="archive_too_many_entries">The archive contains too many entries or long paths.</string>
+    <string name="archive_special_entry">Links and special files cannot be extracted.</string>
+    <string name="archive_encrypted">This archive requires a password or uses unsupported encryption.</string>
+    <string name="archive_tar_limit">TAR headers and padding exceed the safe reading limit.</string>
+    <string name="archive_format">Archive format</string>
+    <plurals name="archive_extract_many">
+        <item quantity="one">Extract %1$d archive</item>
+        <item quantity="other">Extract %1$d archives</item>
+    </plurals>
+    <string name="archive_keep">Keep original</string>
+    <string name="archive_delete_after">Delete after extraction</string>
+    <string name="archive_delete_after_note">Each original is permanently deleted once its output has been saved. Failed or cancelled extractions keep the original.</string>
+    <string name="archive_in_place">Free space as you extract</string>
+    <string name="archive_in_place_note">The archive shrinks as files are saved. To resume, keep the archive, output folder and app data in place. You cannot recover the original archive.</string>
+    <string name="archive_confirm_delete">Extract and delete</string>
+    <string name="archive_deleted">Extracted to %1$s and deleted the original</string>
+    <string name="archive_delete_failed">Saved to %1$s. Could not remove the original.</string>
+    <string name="archive_wrong_password">Incorrect archive password.</string>
+    <string name="archive_no_space">There is not enough free space for this extraction.</string>
+    <string name="archive_restored">Rebuilt the archive with the remaining files.</string>
+    <string name="archive_check">Check space</string>
+    <string name="archive_checking">Checking archive and available space…</string>
+    <string name="archive_space">Peak space needed %1$s · Free %2$s\nKeeping the archive would need %3$s.</string>
+    <string name="archive_whole">This archive can only free space at the end. It will be permanently deleted after extraction. To resume, keep the files and app data in place.</string>
+    <plurals name="archive_rename_count">
+        <item quantity="one">%1$d incompatible name will be adjusted for Android.</item>
+        <item quantity="other">%1$d incompatible names will be adjusted for Android.</item>
+    </plurals>
+    <string name="archive_password">Archive password</string>
+    <string name="archive_destination">Save to %1$s</string>
+    <string name="archive_many_destination">Each archive will be extracted next to its original. Existing files are kept.</string>
+    <string name="archive_pause">Pause extraction</string>
+    <string name="archive_paused">Extraction paused</string>
+    <string name="archive_resume">Resume extraction</string>
+    <string name="archive_restore">Rebuild remainder</string>
+    <string name="archive_restore_note">Stop this run and rebuild the archive with only the files left to extract. Files already saved stay in the output folder.</string>
+    <string name="archive_resume_note">Resume in the same folder. Files already extracted are no longer in the archive.</string>
+    <string name="archive_resume_first">Resume the interrupted extraction first.</string>
+    <string name="archive_busy">This archive is already in the extraction queue.</string>
+    <string name="archive_freed">Freed %1$s</string>
+    <string name="archive_verifying">Verifying archive…</string>
+    <string name="archive_oss_commons">ZIP, 7z and TAR archives, BZip2 and LZ4 streams</string>
+    <string name="archive_oss_xz">XZ, LZMA and LZMA2 compression streams</string>
+    <string name="archive_oss_zstd">Zstandard compression and decompression</string>
+    <string name="archive_oss_unrar">Browse and extract single and multi-volume RAR 4 and RAR 5 archives</string>
+    <string name="archive_invalid_volumes">The split archive is incomplete or has conflicting parts. Put all volumes in one folder and open the first one.</string>
+    <plurals name="archive_volumes">
+        <item quantity="one">%1$d volume, from %2$s to %3$s</item>
+        <item quantity="other">%1$d volumes, from %2$s to %3$s</item>
+    </plurals>
+    <plurals name="archive_volumes_delete">
+        <item quantity="one">%1$d volume will be permanently removed.</item>
+        <item quantity="other">All %1$d volumes will be permanently removed.</item>
+    </plurals>
+    <string name="archive_enter_password">Enter password</string>
+    <string name="archive_oss_zip4j">Extract password-protected ZIP files</string>
+    <string name="archive_resume_space">Already freed %1$s\nPeak space still needed %2$s · Free %3$s</string>
+</resources>

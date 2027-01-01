@@ -173,6 +173,7 @@ object AppSpace {
 
 object AppSizes {
     val formMaxWidth = 640.dp
+    val pickerCompactHeight = 480.dp
     val filenameWidth = 144.dp
     val albumRailCover = 126.dp
     val videoPreviewWidth = 124.dp

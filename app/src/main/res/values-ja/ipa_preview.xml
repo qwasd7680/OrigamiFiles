@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ipa_preview_only">Android に Apple のアプリをインストールする気？😓</string>
+    <string name="ipa_signed">署名あり</string>
+    <string name="ipa_ad_hoc">アドホック署名</string>
+    <string name="ipa_unsigned">署名なし</string>
+    <string name="ipa_signature_unknown">署名の状態は不明です</string>
+    <string name="ipa_signature_note">メインの実行ファイルの署名と証明書の有効期間を表示します。証明書の信頼性やファイルの整合性は検証しません。</string>
+    <string name="ipa_profile_certs">プロファイルの開発証明書（%1$d）</string>
+    <string name="ipa_cert_details">証明書の詳細</string>
+    <string name="ipa_cert_current">有効期間内</string>
+    <string name="ipa_cert_future">有効期間前</string>
+    <string name="ipa_cert_algorithm">証明書の署名アルゴリズム</string>
+    <string name="ipa_cert_missing">署名者に一致する証明書が見つかりません。</string>
+    <string name="ipa_invalid">メインアプリの Info.plist を読み取れません。IPA が不完全な可能性があります。</string>
+    <string name="ipa_profile">プロビジョニングプロファイル</string>
+    <string name="ipa_profile_view">プロファイルの内容を表示</string>
+    <string name="ipa_profile_missing">プロファイルは含まれていません</string>
+    <string name="ipa_profile_unreadable">埋め込みプロファイルを読み取れません</string>
+    <string name="ipa_team">開発チーム</string>
+    <string name="ipa_app_id">アプリ ID</string>
+    <string name="ipa_created">作成日時</string>
+    <string name="ipa_expires">有効期限</string>
+</resources>

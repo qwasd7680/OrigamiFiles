@@ -35,11 +35,15 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
 
     /** Publish the exact bytes used for both package inspection and the installer. */
     internal suspend fun stageApk(source: File): File = withContext(Dispatchers.IO) {
+        withPin(source) { stageApkBytes(source) }
+    }
+
+    private suspend fun stageApkBytes(source: File): File {
         val size = source.length()
         val modified = source.lastModified()
         val name = "${source.name.dropLast(".apk.1".length).ifEmpty { "package" }}.apk"
         val digest = MessageDigest.getInstance("SHA-256")
-        StagedOutput(File(root, name)).use { pending ->
+        return StagedOutput(File(root, name)).use { pending ->
             source.inputStream().use { input ->
                 pending.file.outputStream().use { output ->
                     val buf = ByteArray(64 * 1024)
@@ -63,7 +67,6 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
             load(
                 destination = target("apk", key, name, size, 0L),
                 size = size,
-                protect = source,
             ) { Files.move(pending.file.toPath(), it.toPath()) }
         }
     }
@@ -85,6 +88,38 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
         if (next <= 0) activePaths.remove(key) else activePaths[key] = next
     }
 
+    private suspend fun <T> withPin(source: File?, block: suspend () -> T): T {
+        if (source == null || !contains(source)) return block()
+        lock(pathKey(source)).withLock { trackActive(source, 1) }
+        return try {
+            block()
+        } finally {
+            trackActive(source, -1)
+        }
+    }
+
+    internal fun isIdle(file: File): Boolean {
+        val key = pathKey(file)
+        return contains(file) && !lock(key).isLocked && synchronized(activeLock) { key !in activePaths }
+    }
+
+    internal suspend fun removeIfIdle(file: File, remove: () -> Boolean): Boolean =
+        maintenance.withLock { evict(file, remove) }
+
+    private fun evict(file: File, remove: () -> Boolean): Boolean {
+        val key = pathKey(file)
+        val guard = lock(key)
+        if (!contains(file) || !guard.tryLock()) return false
+        try {
+            // A cache hit may have pinned this path since the directory scan.
+            if (synchronized(activeLock) { key in activePaths } || !remove()) return false
+            file.parentFile?.takeIf { it != root }?.delete()
+            return true
+        } finally {
+            guard.unlock()
+        }
+    }
+
     /** Refresh a source without reliable version information, staging the new bytes before replacement. */
     suspend fun load(
         destination: File,
@@ -93,30 +128,32 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
         refresh: Boolean = false,
         write: suspend (File) -> Unit,
     ): File = withContext(Dispatchers.IO) {
-        val result = lock(pathKey(destination)).withLock {
-            if (!refresh) {
-                lookup(destination, size)?.let { return@withLock it.also { f -> trackActive(f, 1) } }
-            }
-            StagedOutput(destination).use { stage ->
-                write(stage.file)
-                currentCoroutineContext().ensureActive()
-                check(stage.file.isFile && (size <= 0 || stage.file.length() == size)) {
-                    AppStrings.get(R.string.err_preview_incomplete_write)
+        withPin(protect) {
+            val result = lock(pathKey(destination)).withLock {
+                if (!refresh) {
+                    lookup(destination, size)?.let { return@withLock it.also { f -> trackActive(f, 1) } }
                 }
-                if (destination.exists()) {
-                    check(destination.delete()) { AppStrings.get(R.string.err_preview_cache_update) }
+                StagedOutput(destination).use { stage ->
+                    write(stage.file)
+                    currentCoroutineContext().ensureActive()
+                    check(stage.file.isFile && (size <= 0 || stage.file.length() == size)) {
+                        AppStrings.get(R.string.err_preview_incomplete_write)
+                    }
+                    if (destination.exists()) {
+                        check(destination.delete()) { AppStrings.get(R.string.err_preview_cache_update) }
+                    }
+                    stage.publish().also { trackActive(it, 1) }
                 }
-                stage.publish().also { trackActive(it, 1) }
             }
+            try {
+                trim(setOf(result))
+            } catch (_: SecurityException) {
+                // Best-effort cache eviction.
+            } finally {
+                trackActive(result, -1)
+            }
+            result
         }
-        try {
-            trim(setOfNotNull(result, protect))
-        } catch (_: SecurityException) {
-            // Best-effort cache eviction.
-        } finally {
-            trackActive(result, -1)
-        }
-        result
     }
 
     suspend fun trim(protected: Set<File> = emptySet()) = withContext(Dispatchers.IO) {
@@ -129,19 +166,9 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
                 currentCoroutineContext().ensureActive()
                 val key = pathKey(file)
                 if (key in protectedPaths) continue
-                val guard = lock(key)
-                if (!guard.tryLock()) continue
-                try {
-                    // A cache hit may have pinned this path since the directory scan.
-                    // Check under the same file lock that load() holds while pinning it.
-                    if (synchronized(activeLock) { key in activePaths }) continue
+                evict(file) {
                     val len = file.length()
-                    if (file.delete()) {
-                        total -= len
-                        file.parentFile?.takeIf { it != root }?.delete()
-                    }
-                } finally {
-                    guard.unlock()
+                    file.delete().also { if (it) total -= len }
                 }
                 if (total <= maxBytes) break
             }
@@ -149,8 +176,9 @@ class PreviewCache(private val root: File, private val maxBytes: Long = 200L * 1
     }
 
     private fun collectFiles(dir: File): List<File> = buildList {
+        if (Files.isSymbolicLink(dir.toPath())) return@buildList
         dir.listFiles()?.forEach { child ->
-            if (child.name.startsWith(".origami-")) return@forEach
+            if (child.name.startsWith(".origami-") || Files.isSymbolicLink(child.toPath())) return@forEach
             if (child.isDirectory) {
                 addAll(collectFiles(child))
             } else if (child.isFile) {

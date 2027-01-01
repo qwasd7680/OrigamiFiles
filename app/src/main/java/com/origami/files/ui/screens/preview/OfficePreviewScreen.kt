@@ -2,10 +2,6 @@ package com.origami.files.ui.screens.preview
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -38,6 +34,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -100,7 +97,6 @@ import com.origami.files.data.FileItem
 import com.origami.files.data.office.DocAlign
 import com.origami.files.data.office.DocBlock
 import com.origami.files.data.office.DocRun
-import com.origami.files.data.office.DocxHtmlRenderer
 import com.origami.files.data.office.OfficeDocumentParser
 import com.origami.files.data.office.OfficeFormats
 import com.origami.files.data.office.OfficeXmlUtils
@@ -118,7 +114,6 @@ import com.origami.files.ui.components.GlassSurface
 import com.origami.files.ui.components.OrigamiSlider
 import com.origami.files.ui.components.PillChip
 import com.origami.files.ui.components.TagBadge
-import com.origami.files.ui.components.WebViewHtmlViewer
 import com.origami.files.ui.components.ZoomMode
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSpace
@@ -126,7 +121,6 @@ import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
-import java.io.ByteArrayInputStream
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -146,7 +140,6 @@ fun OfficePreviewScreen(
     var loading by remember(item.path) { mutableStateOf(true) }
     var parsed by remember(item.path) { mutableStateOf<ParsedDocument?>(null) }
     var errorMessage by remember(item.path) { mutableStateOf<String?>(null) }
-    var wordFontScale by remember(item.path) { mutableFloatStateOf(1.0f) }
     var wordDarkPaper by remember(item.path) { mutableStateOf(false) }
     var showSearch by remember(item.path) { mutableStateOf(false) }
     var searchQuery by remember(item.path) { mutableStateOf("") }
@@ -290,8 +283,7 @@ fun OfficePreviewScreen(
                 }
                 parsed is ParsedDocument.Word -> WordDocumentContent(
                     doc = parsed as ParsedDocument.Word,
-                    fontScale = wordFontScale,
-                    onFontScaleChange = { wordFontScale = it },
+                    file = File(resolvedItem.path),
                     darkPaper = wordDarkPaper,
                 )
                 parsed is ParsedDocument.Spreadsheet -> SpreadsheetContent(
@@ -305,71 +297,6 @@ fun OfficePreviewScreen(
                     showNotes = showNotes,
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun WordDocumentContent(
-    doc: ParsedDocument.Word,
-    fontScale: Float,
-    onFontScaleChange: (Float) -> Unit,
-    darkPaper: Boolean,
-) {
-    val html by produceState<String?>(initialValue = null, doc, darkPaper) {
-        value = withContext(Dispatchers.Default) {
-            DocxHtmlRenderer.render(doc, darkMode = darkPaper, fontScale = 1.0f)
-        }
-    }
-    val bgArgb = if (darkPaper) 0xFF121214.toInt() else 0xFFECEEF2.toInt()
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color(bgArgb)),
-    ) {
-        val docHtml = html
-        if (docHtml == null) {
-            LoadingIndicator(Modifier.align(Alignment.Center))
-        } else {
-            WebViewHtmlViewer(
-                html = docHtml,
-                surfaceArgb = bgArgb,
-                fontScale = fontScale,
-                onCreateClient = {
-                    object : WebViewClient() {
-                        override fun shouldInterceptRequest(
-                            view: WebView?,
-                            request: WebResourceRequest?,
-                        ): WebResourceResponse? = if (request?.url?.toString() == "about:blank") {
-                            null
-                        } else {
-                            WebResourceResponse(
-                                "text/plain",
-                                "UTF-8",
-                                403,
-                                "Blocked",
-                                emptyMap(),
-                                ByteArrayInputStream(ByteArray(0)),
-                            )
-                        }
-
-                        override fun shouldOverrideUrlLoading(
-                            view: WebView?,
-                            request: WebResourceRequest?,
-                        ): Boolean = true
-                    }
-                },
-                onLoadDocument = { webView, h ->
-                    webView.loadDataWithBaseURL(null, h, "text/html", "UTF-8", null)
-                },
-            )
-            FloatingZoomPill(
-                scale = fontScale,
-                onScaleChange = onFontScaleChange,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(AppSpace.space16),
-            )
         }
     }
 }
@@ -681,7 +608,6 @@ private fun SpreadsheetContent(
 @Composable
 private fun PresentationContent(doc: ParsedDocument.Presentation, showNotes: Boolean) {
     val scheme = AppTheme.colorScheme
-    val scope = rememberCoroutineScope()
     val pager = rememberPagerState { doc.slides.size }
     val active = doc.slides.getOrNull(pager.currentPage)
     Column(Modifier.fillMaxSize()) {
@@ -763,60 +689,67 @@ private fun PresentationContent(doc: ParsedDocument.Presentation, showNotes: Boo
                 }
             }
         }
-        GlassSurface(
-            shape = AppShapes.Full,
+        OfficePageControls(pager)
+    }
+}
+
+@Composable
+internal fun OfficePageControls(pager: PagerState) {
+    val scope = rememberCoroutineScope()
+    val scheme = AppTheme.colorScheme
+    GlassSurface(
+        shape = AppShapes.Full,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = AppSpace.space20, vertical = AppSpace.space12),
+        preset = GlassPreset.PILL,
+        useLiveBlur = false,
+    ) {
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = AppSpace.space20, vertical = AppSpace.space12),
-            preset = GlassPreset.PILL,
-            useLiveBlur = false,
+                .padding(horizontal = AppSpace.space8, vertical = AppSpace.space4),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AppSpace.space8, vertical = AppSpace.space4),
-                verticalAlignment = Alignment.CenterVertically,
+            IconButton(
+                onClick = { scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) } },
+                enabled = pager.currentPage > 0,
             ) {
-                IconButton(
-                    onClick = { scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) } },
-                    enabled = pager.currentPage > 0,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = stringResource(R.string.office_prev_page),
-                    )
-                }
-                if (doc.slides.size > 1) {
-                    OrigamiSlider(
-                        value = pager.currentPage.toFloat(),
-                        onValueChange = {
-                            scope.launch { pager.scrollToPage(it.roundToInt().coerceIn(0, doc.slides.lastIndex)) }
-                        },
-                        modifier = Modifier.weight(1f),
-                        valueRange = 0f..doc.slides.lastIndex.toFloat(),
-                    )
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
-                Text(
-                    text = "${pager.currentPage + 1} / ${doc.slides.size}",
-                    style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                    color = scheme.primary,
-                    modifier = Modifier.padding(horizontal = 6.dp),
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                    contentDescription = stringResource(R.string.office_prev_page),
                 )
-                IconButton(
-                    onClick = {
-                        scope.launch {
-                            pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(doc.slides.lastIndex))
-                        }
+            }
+            if (pager.pageCount > 1) {
+                OrigamiSlider(
+                    value = pager.currentPage.toFloat(),
+                    onValueChange = {
+                        pager.requestScrollToPage(it.roundToInt().coerceIn(0, pager.pageCount - 1))
                     },
-                    enabled = pager.currentPage < doc.slides.lastIndex,
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = stringResource(R.string.office_next_page),
-                    )
-                }
+                    modifier = Modifier.weight(1f),
+                    valueRange = 0f..(pager.pageCount - 1).toFloat(),
+                )
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            Text(
+                text = "${pager.currentPage + 1} / ${pager.pageCount}",
+                style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                color = scheme.primary,
+                modifier = Modifier.padding(horizontal = 6.dp),
+            )
+            IconButton(
+                onClick = {
+                    scope.launch {
+                        pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost((pager.pageCount - 1)))
+                    }
+                },
+                enabled = pager.currentPage < (pager.pageCount - 1),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = stringResource(R.string.office_next_page),
+                )
             }
         }
     }

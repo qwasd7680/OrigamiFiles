@@ -4,8 +4,6 @@ import android.app.Application
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -17,8 +15,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -28,7 +24,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -53,8 +48,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -62,10 +55,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.origami.files.R
 import com.origami.files.data.AppPreferences
 import com.origami.files.data.AppReleaseInfo
-import com.origami.files.data.AppUpdateState
 import com.origami.files.data.BannerTone
 import com.origami.files.data.ClipboardMode
-import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
 import com.origami.files.data.MediaFolderKind
 import com.origami.files.data.MediaLibraryFolder
@@ -73,24 +64,22 @@ import com.origami.files.data.MediaLibraryFolderStore
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.StorageInsightKind
 import com.origami.files.data.StorageRepository.ModuleLaunchResult
-import com.origami.files.data.TransferStatus
 import com.origami.files.data.VideoScrapeConfig
+import com.origami.files.data.office.OfficeFormats
 import com.origami.files.i18n.AppLanguage
 import com.origami.files.media.PlaybackBridge
 import com.origami.files.ui.components.AppDestination
 import com.origami.files.ui.components.BannerHost
-import com.origami.files.ui.components.GlassPreset
-import com.origami.files.ui.components.GlassSurface
 import com.origami.files.ui.components.LocalHazeState
 import com.origami.files.ui.components.OrigamiBottomNav
 import com.origami.files.ui.components.OrigamiNavRail
-import com.origami.files.ui.components.WavyMeter
 import com.origami.files.ui.screens.preview.ApkAnalyzerScreen
 import com.origami.files.ui.screens.preview.ApkPreviewSheet
 import com.origami.files.ui.screens.preview.CodeTextPreviewScreen
 import com.origami.files.ui.screens.preview.EpubPreviewScreen
 import com.origami.files.ui.screens.preview.FontPreviewScreen
 import com.origami.files.ui.screens.preview.ImagePreviewScreen
+import com.origami.files.ui.screens.preview.IpaPreviewSheet
 import com.origami.files.ui.screens.preview.MediaPreviewScreen
 import com.origami.files.ui.screens.preview.OfficePreviewScreen
 import com.origami.files.ui.screens.preview.PdfPreviewScreen
@@ -101,14 +90,12 @@ import com.origami.files.ui.theme.AppEasing
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSpace
 import com.origami.files.ui.theme.AppSprings
-import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.FileCategory
 import com.origami.files.ui.theme.OrigamiTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.TabAnimation
 import com.origami.files.ui.theme.currentSurfaceColor
-import com.origami.files.ui.theme.toTabular
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -125,6 +112,9 @@ fun OrigamiApp(
     val prefs by viewModel.preferences.collectAsStateWithLifecycle()
     val destination by viewModel.currentDestination.collectAsStateWithLifecycle()
     val hasAccess by viewModel.hasAllFilesAccess.collectAsStateWithLifecycle()
+    // Permission changes can recompose a nested route without recreating the theme.
+    // Change its storage boundary together with the access flag.
+    val rootPath = remember(viewModel, hasAccess) { viewModel.storageRepository.primaryRootPath() }
     val editMode by viewModel.homeEditMode.collectAsStateWithLifecycle()
     val showTransfers by viewModel.showTransferSheet.collectAsStateWithLifecycle()
     val showAppearance by viewModel.settings.showAppearanceScreen.collectAsStateWithLifecycle()
@@ -157,7 +147,10 @@ fun OrigamiApp(
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val obs = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_STOP) viewModel.audioPlayer.flushProgressNow()
+            if (event == Lifecycle.Event.ON_STOP) {
+                viewModel.audioPlayer.flushProgressNow()
+                viewModel.quickShare.stopDiscovery()
+            }
         }
         lifecycleOwner.lifecycle.addObserver(obs)
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
@@ -176,7 +169,7 @@ fun OrigamiApp(
             spacing.navBarHeight + spacing.navBarBottomPadding + AppSpace.space20
         }
         val contentBottomPadding = PaddingValues(bottom = navBaseBottom + miniExtra)
-        val rootPath = viewModel.storageRepository.primaryRootPath()
+        var pillHeight by remember { mutableStateOf(AppSpace.space0) }
         var pendingPlaylistTrackPath by remember { mutableStateOf<String?>(null) }
         var pendingOpenVideoGroupKey by remember { mutableStateOf<String?>(null) }
         var lastAppliedBrowserLocation by remember { mutableStateOf("") }
@@ -312,7 +305,7 @@ fun OrigamiApp(
                                     viewModel = viewModel,
                                     rootPath = rootPath,
                                     prefs = prefs,
-                                    bottomPadding = contentBottomPadding,
+                                    bottomPadding = PaddingValues(bottom = navBaseBottom + miniExtra + pillHeight),
                                     listState = browserListState,
                                     gridState = browserGridState,
                                     lastAppliedBrowserLocation = lastAppliedBrowserLocation,
@@ -354,15 +347,6 @@ fun OrigamiApp(
                     }
                 }
 
-                val isAboutScreen = destination == AppDestination.SETTINGS && settingsSubPage == SettingsSubPage.ABOUT
-                val noModalOverlay = !inPip && !showTransfers && activePreview == null && !editingSmb.first
-                UpdatePillHost(
-                    viewModel = viewModel,
-                    showTransferPill = !playerMode && noModalOverlay,
-                    showUpdatePill = noModalOverlay && startupUpdatePrompt == null && !isAboutScreen,
-                    miniPlayerVisible = showMiniPlayer,
-                )
-
                 Column(
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -398,6 +382,21 @@ fun OrigamiApp(
                     onAddToPlaylist = { pendingPlaylistTrackPath = it },
                 )
 
+                val isAboutScreen = destination == AppDestination.SETTINGS && settingsSubPage == SettingsSubPage.ABOUT
+                val unobstructed = !inPip && !showTransfers && !editingSmb.first && !folderPickerOpen
+                val imagePreview = activePreview is PreviewRequest.Image
+                UpdatePillHost(
+                    viewModel = viewModel,
+                    showTransferPill = !playerMode && unobstructed && activePreview == null,
+                    showDownloadPill = unobstructed && startupUpdatePrompt == null && (activePreview == null || imagePreview),
+                    showUpdatePill = unobstructed && activePreview == null && startupUpdatePrompt == null && !isAboutScreen,
+                    miniPlayerVisible = showMiniPlayer,
+                    imagePreview = imagePreview,
+                    onHeightChanged = { height ->
+                        pillHeight = if (height > AppSpace.space0) height + AppSpace.space12 else AppSpace.space0
+                    },
+                )
+
                 if (playerMode) {
                     pendingPlaylistTrackPath?.let { trackPath ->
                         PlaylistAddSheetHost(
@@ -422,6 +421,8 @@ fun OrigamiApp(
                     destination = destination,
                 )
                 if (showTransfers) TransferSheetHost(viewModel = viewModel)
+                ArchiveDialogHost(viewModel.archives)
+                QuickShareHost(viewModel, prefs, rootPath, hasAccess, onRequestStoragePermission)
                 StorageInsightSheetHost(viewModel = viewModel, rootPath = rootPath)
                 AnimatedVisibility(
                     visible = editingSmb.first,
@@ -484,6 +485,7 @@ private fun HomeRouteHost(
     val scanResult by viewModel.dashboard.scanResult.collectAsStateWithLifecycle()
     val isScanning by viewModel.dashboard.isScanning.collectAsStateWithLifecycle()
     val transferTasks by viewModel.transferTasks.collectAsStateWithLifecycle()
+    val shareSupport by viewModel.quickShare.support.collectAsStateWithLifecycle()
 
     HomeScreen(
         volumes = volumes,
@@ -518,6 +520,7 @@ private fun HomeRouteHost(
         onEditSmb = viewModel.connections::openEditSmbSheet,
         onAddSmb = viewModel.connections::openAddSmbSheet,
         onOpenTransfers = viewModel::openTransferSheet,
+        onQuickShare = if (shareSupport.available) viewModel.quickShare::open else null,
         hasAllFilesAccess = hasAccess,
         onRequestPermission = onRequestStoragePermission,
         bottomPadding = bottomPadding,
@@ -651,6 +654,7 @@ private fun BrowserRouteHost(
 ) {
     val browser by viewModel.browser.collectAsStateWithLifecycle()
     val clipboard by viewModel.clipboard.collectAsStateWithLifecycle()
+    val shareSupport by viewModel.quickShare.support.collectAsStateWithLifecycle()
 
     BrowserScreen(
         state = browser,
@@ -674,7 +678,7 @@ private fun BrowserRouteHost(
         onOpenSmb = viewModel::openSmbConnection,
         onEditSmb = viewModel.connections::openEditSmbSheet,
         onAddSmb = viewModel.connections::openAddSmbSheet,
-        onRefresh = viewModel::refreshBrowser,
+        onRefresh = viewModel::reloadBrowser,
         onToggleGridView = viewModel.settings::toggleGridView,
         onSetSort = viewModel.settings::setSort,
         onSearchActiveChange = viewModel.directory::setBrowserSearchActive,
@@ -693,7 +697,10 @@ private fun BrowserRouteHost(
         onCopySelected = { viewModel.copyToClipboard(it, ClipboardMode.COPY) },
         onMoveSelected = { viewModel.copyToClipboard(it, ClipboardMode.MOVE) },
         onShareSelected = viewModel::sharePaths,
+        onOpenQuickShare = if (shareSupport.available) viewModel.quickShare::open else null,
+        onShareNearby = if (shareSupport.canSend) viewModel.quickShare::send else null,
         onCompressSelected = viewModel::compressPaths,
+        onExtractSelected = viewModel.archives::request,
         onDeleteSelected = viewModel::deletePaths,
         onPasteHere = viewModel::pasteClipboardHere,
         onClearClipboard = viewModel::clearClipboard,
@@ -781,6 +788,7 @@ private fun SettingsRouteHost(
 
     SettingsScreen(
         preferences = prefs,
+        cacheCleanup = viewModel.cacheCleanup,
         hasAllFilesAccess = hasAccess,
         updateState = updateState,
         playbackHistoryCount = playbackHistoryCount,
@@ -969,12 +977,16 @@ private fun DetailSheetHost(
     val activeInsightKind by viewModel.dashboard.activeInsightKind.collectAsStateWithLifecycle()
 
     detailItem?.let { item ->
+        val shareSupport by viewModel.quickShare.support.collectAsStateWithLifecycle()
         FileDetailSheet(
             item = item,
             exif = detailExif,
             mediaMeta = detailMediaMeta,
             onPreview = {
-                if (item.extension == "epub" || item.category == FileCategory.APK || item.isPreviewableFont) {
+                if (item.extension == "epub" || item.extension in OfficeFormats.wordExtensions ||
+                    item.category == FileCategory.APK || item.isPreviewableFont ||
+                    item.canExtractHere || item.isRemoteArchive
+                ) {
                     viewModel.previews.openFileItem(item)
                 } else if (item.category != FileCategory.IMAGE) {
                     viewModel.previews.openTextPreview(item)
@@ -988,10 +1000,13 @@ private fun DetailSheetHost(
                 }
             },
             onOpen = {
-                if (item.isDirectory) viewModel.previews.openFileItem(item)
+                if (item.isDirectory || item.isRemoteArchive) viewModel.previews.openFileItem(item)
                 else viewModel.previews.openExternally(item)
             },
             onShare = { viewModel.sharePaths(listOf(item.path)) },
+            onQuickShare = if (shareSupport.canSend && item.canShareNearby) {
+                { viewModel.quickShare.send(listOf(item.path)) }
+            } else null,
             onDownloadSmb = if (item.isRemoteSmb) ({ viewModel.connections.downloadSmbFile(item) }) else null,
             onRename = { viewModel.renameItem(item, it) },
             onDelete = {
@@ -1043,9 +1058,11 @@ private fun TransferSheetHost(viewModel: MainViewModel) {
     val tasks by viewModel.transferTasks.collectAsStateWithLifecycle()
     TransferSheet(
         tasks = tasks,
+        onResume = viewModel.archives::request,
         onCancelTask = viewModel.transferManager::cancelTask,
         onClearFinished = viewModel.transferManager::clearFinished,
         onDismiss = viewModel::closeTransferSheet,
+        onOpenDownload = viewModel::openDownload,
     )
 }
 
@@ -1110,116 +1127,6 @@ private fun BoxScope.BannerOverlayHost(viewModel: MainViewModel, modifier: Modif
 }
 
 @Composable
-private fun BoxScope.UpdatePillHost(
-    viewModel: MainViewModel,
-    showTransferPill: Boolean,
-    showUpdatePill: Boolean,
-    miniPlayerVisible: Boolean,
-) {
-    val transferTasks by viewModel.transferTasks.collectAsStateWithLifecycle()
-    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
-    val activeTransfer = transferTasks.firstOrNull { it.status == TransferStatus.RUNNING }
-    val downloading = updateState as? AppUpdateState.Downloading
-    val spacing = AppTheme.spacing
-    val baseBottom = if (spacing.viewMode.isDesktop) {
-        AppSpace.space18
-    } else {
-        spacing.navBarHeight + spacing.navBarBottomPadding + AppSpace.space12
-    }
-    val pill = when {
-        activeTransfer != null && showTransferPill -> ProgressPillInfo(
-            title = "${activeTransfer.type.label} · ${activeTransfer.title}",
-            metric = "${activeTransfer.progressPercent}% · ${FileFormatters.formatSpeed(activeTransfer.speedBytesPerSec)}",
-            progress = activeTransfer.progress,
-            overflow = TextOverflow.MiddleEllipsis,
-            onClick = viewModel::openTransferSheet,
-        )
-        downloading != null && showUpdatePill && activeTransfer == null -> ProgressPillInfo(
-            title = stringResource(R.string.update_notif_downloading_title, downloading.release.tagName),
-            metric = "${(downloading.progress * 100f).toInt().coerceIn(0, 100)}%",
-            progress = downloading.progress,
-            overflow = TextOverflow.Ellipsis,
-            onClick = viewModel::openUpdatePage,
-        )
-        else -> null
-    }
-    val miniInset = if (miniPlayerVisible) spacing.miniPlayerHeight + spacing.miniPlayerGap else AppSpace.space0
-    LiveProgressPill(pill, baseBottom + miniInset)
-}
-
-internal data class ProgressPillInfo(
-    val title: String,
-    val metric: String,
-    val progress: Float,
-    val overflow: TextOverflow,
-    val onClick: () -> Unit,
-)
-
-@Composable
-internal fun BoxScope.LiveProgressPill(
-    pill: ProgressPillInfo?,
-    bottomPadding: Dp,
-) {
-    // Keep the last frame during exit. Byte updates must not restart the transition.
-    var outgoing by remember { mutableStateOf<ProgressPillInfo?>(null) }
-    if (pill != null) SideEffect { outgoing = pill }
-    val reducedMotion = AppTheme.reducedMotion
-    AnimatedVisibility(
-        visible = pill != null,
-        enter = if (reducedMotion) EnterTransition.None else {
-            slideInVertically(AppSprings.navLensTravel()) { it } + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS))
-        },
-        exit = if (reducedMotion) ExitTransition.None else {
-            slideOutVertically(tween(AppDurations.OVERLAY_ENTER_MS)) { it } +
-                fadeOut(tween(AppDurations.OVERLAY_EXIT_MS))
-        },
-        modifier = Modifier
-            .align(Alignment.BottomCenter)
-            .navigationBarsPadding()
-            .padding(start = AppSpace.space20, end = AppSpace.space20, bottom = bottomPadding)
-            .widthIn(max = AppTheme.spacing.bannerMaxWidth),
-    ) {
-        val frame = pill ?: outgoing ?: return@AnimatedVisibility
-        GlassSurface(
-            shape = AppShapes.Xl,
-            preset = GlassPreset.PILL,
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(enabled = pill != null, onClick = frame.onClick),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AppSpace.space16, vertical = AppSpace.space10),
-                verticalArrangement = Arrangement.spacedBy(AppSpace.space6),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = frame.title,
-                        style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                        color = AppTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = frame.overflow,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = frame.metric,
-                        style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily).toTabular(),
-                        color = AppTheme.colorScheme.primary,
-                        maxLines = 1,
-                    )
-                }
-                WavyMeter(progress = frame.progress, amplitudeFraction = 0.8f)
-            }
-        }
-    }
-}
-
-@Composable
 private fun PreviewOverlayHost(
     viewModel: MainViewModel,
     activePreview: PreviewRequest?,
@@ -1228,7 +1135,9 @@ private fun PreviewOverlayHost(
     closeCurrentPreview: () -> Unit,
     onAddToPlaylist: (String) -> Unit,
 ) {
-    val fullscreen = activePreview?.takeUnless { it is PreviewRequest.Apk || it is PreviewRequest.RootModule }
+    val fullscreen = activePreview?.takeUnless {
+        it is PreviewRequest.Apk || it is PreviewRequest.Ipa || it is PreviewRequest.RootModule
+    }
     CompositionLocalProvider(LocalHazeState provides null) {
         AnimatedContent(
             targetState = fullscreen,
@@ -1375,6 +1284,13 @@ private fun PreviewOverlayHost(
                 }
             }
         }
+    }
+    (activePreview as? PreviewRequest.Ipa)?.let { ipa ->
+        IpaPreviewSheet(
+            item = ipa.item,
+            onBrowseArchive = { viewModel.previews.openZipDirect(ipa.item) },
+            onDismiss = viewModel.previews::closePreview,
+        )
     }
     (activePreview as? PreviewRequest.Apk)?.let { apk ->
         ApkPreviewSheet(

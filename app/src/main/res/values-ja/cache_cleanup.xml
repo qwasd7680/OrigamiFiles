@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cache_cleanup">キャッシュを削除</string>
+    <string name="cache_scanning">計算中…</string>
+    <string name="cache_clearing">削除中…</string>
+    <string name="cache_empty">削除できるキャッシュはありません。</string>
+    <string name="cache_retained">元のファイル、モデル、履歴、設定は保持されます。使用中のファイルはスキップされます。</string>
+    <string name="cache_previews">ファイルのプレビュー</string>
+    <string name="cache_images">サムネイルとカバー</string>
+    <string name="cache_lyrics">オンライン歌詞</string>
+    <string name="cache_timings">歌詞のタイミング情報</string>
+    <string name="cache_updates">以前の更新パッケージ</string>
+    <string name="cache_lyrics_note">歌詞の再検索やタイミングの再生成が必要になる場合があります。</string>
+    <string name="cache_confirm">%1$s を削除</string>
+    <string name="cache_done">%1$s を削除しました</string>
+    <string name="cache_partial">%1$s を削除しました。変更された項目など %2$d 件をスキップしました。</string>
+    <string name="cache_unreadable">読み取れなかったキャッシュはスキップされます。</string>
+    <string name="cache_failed">キャッシュにアクセスできません。もう一度お試しください。</string>
+</resources>

@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.PhoneIphone
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -85,6 +87,7 @@ fun FileTypeBadge(
     size: Dp = AppSpace.space40,
     modifier: Modifier = Modifier,
     styleOverride: ListIconStyle? = null,
+    icon: ImageVector = FileTypeStyle.iconFor(category),
 ) {
     val iconStyle = styleOverride ?: AppTheme.settings.listIconStyle
     val colors = FileTypeStyle.badgeColorsFor(
@@ -107,7 +110,7 @@ fun FileTypeBadge(
         contentAlignment = Alignment.Center,
     ) {
         Icon(
-            imageVector = FileTypeStyle.iconFor(category),
+            imageVector = icon,
             contentDescription = category.displayName,
             tint = colors.ink,
             modifier = Modifier.size(size * if (iconStyle != ListIconStyle.LINEAR) 0.56f else 0.62f),
@@ -219,7 +222,11 @@ fun FileThumbnail(
         if (artwork) {
             MediaArtworkPlaceholder(item, Modifier.fillMaxSize().clip(shape))
         } else {
-            FileTypeBadge(category = item.category, size = badgeSize)
+            FileTypeBadge(
+                category = item.category,
+                size = badgeSize,
+                icon = if (item.isIpaPackage) Icons.Rounded.PhoneIphone else FileTypeStyle.iconFor(item.category),
+            )
         }
     }
 
@@ -342,7 +349,7 @@ fun FileRow(
             countPart
         }
     } else {
-        "${FileFormatters.formatBytes(item.sizeBytes)} · ${FileFormatters.formatRelativeDate(item.lastModifiedMs)}"
+        "${item.sizeLabel} · ${FileFormatters.formatRelativeDate(item.lastModifiedMs)}"
     }
 
     Row(

@@ -3,6 +3,7 @@ package com.origami.files.data
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import com.origami.files.R
+import com.origami.files.data.archive.ArchiveFormat
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.FileCategory
 
@@ -51,6 +52,12 @@ data class FileItem(
     val isApkPackage: Boolean
         get() = !isDirectory && FileCategory.isApkPackageFileName(name)
 
+    val isIpaPackage: Boolean
+        get() = !isDirectory && name.endsWith(".ipa", ignoreCase = true)
+
+    val canShareNearby: Boolean
+        get() = !isDirectory && !isVirtualZipEntry && !isRemoteSmb && !isRootProtected && !isSymbolicLink
+
     val isSplitApkArchive: Boolean
         get() = !isDirectory && FileCategory.isSplitApkArchive(name)
 
@@ -64,7 +71,16 @@ data class FileItem(
         get() = name.startsWith(".")
 
     val isArchive: Boolean
-        get() = !isDirectory && extension == "zip"
+        get() = !isDirectory && ArchiveFormat.fromName(name) != null
+
+    val isRemoteArchive: Boolean
+        get() = isRemoteSmb && isArchive
+
+    val sizeLabel: String
+        get() = if (isVirtualZipEntry && sizeBytes < 0L) "—" else FileFormatters.formatBytes(sizeBytes)
+
+    val canExtractHere: Boolean
+        get() = isArchive && !isVirtualZipEntry && !isRemoteSmb && !isRootProtected && !isSymbolicLink
 }
 
 @Immutable
@@ -136,6 +152,8 @@ enum class TransferType(@StringRes val labelRes: Int) {
     EXTRACT(R.string.transfer_extract),
     DOWNLOAD(R.string.transfer_download),
     UPLOAD(R.string.transfer_upload),
+    QUICK_SEND(R.string.nearby_send),
+    QUICK_RECEIVE(R.string.nearby_receive),
     DELETE(R.string.transfer_delete);
 
     val label: String get() = AppStrings.get(labelRes)
@@ -144,10 +162,19 @@ enum class TransferType(@StringRes val labelRes: Int) {
 enum class TransferStatus {
     QUEUED,
     RUNNING,
+    PAUSED,
     COMPLETED,
     FAILED,
     CANCELLED,
 }
+
+@Immutable
+data class SavedDownload(
+    val path: String,
+    val isDirectory: Boolean,
+    val itemCount: Int = 1,
+    val pending: Boolean = true,
+)
 
 @Immutable
 data class TransferTask(
@@ -160,12 +187,23 @@ data class TransferTask(
     val speedBytesPerSec: Long = 0L,
     val status: TransferStatus = TransferStatus.RUNNING,
     val errorMessage: String? = null,
+    val archivePath: String? = null,
+    val inPlace: Boolean = false,
+    val bytesFreed: Long = 0L,
+    val downloadBatchId: String? = null,
+    val savedDownload: SavedDownload? = null,
 ) {
     val active: Boolean get() = status == TransferStatus.RUNNING || status == TransferStatus.QUEUED
     val progress: Float
         get() = if (totalBytes > 0L) (bytesProcessed.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
     val progressPercent: Int
         get() = (progress * 100f).toInt().coerceIn(0, 100)
+    val progressLabel: String
+        get() = when {
+            inPlace && totalBytes <= 0 -> AppStrings.get(R.string.archive_verifying)
+            totalBytes <= 0 -> FileFormatters.formatBytes(bytesProcessed)
+            else -> "$progressPercent%"
+        }
     val etaSeconds: Long
         get() = if (speedBytesPerSec > 0L && totalBytes > bytesProcessed) {
             (totalBytes - bytesProcessed) / speedBytesPerSec

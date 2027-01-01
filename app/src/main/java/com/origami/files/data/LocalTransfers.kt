@@ -1,6 +1,10 @@
 package com.origami.files.data
 
 import com.origami.files.R
+import com.origami.files.data.archive.ArchiveFormat
+import com.origami.files.data.archive.ArchiveSource
+import com.origami.files.data.archive.extractArchive
+import com.origami.files.data.archive.writeArchive
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.FileCategory
 import java.io.File
@@ -13,10 +17,22 @@ import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.SimpleFileVisitor
 import java.nio.file.attribute.BasicFileAttributes
-import java.util.zip.CRC32
-import java.util.zip.ZipEntry
-import java.util.zip.ZipFile
-import java.util.zip.ZipOutputStream
+import java.security.MessageDigest
+
+/** Android exposes a device/inode key. Providers without it can reuse timestamps after replacement. */
+internal fun BasicFileAttributes.fileIdentity(file: File): Any {
+    fileKey()?.let { return it }
+    val digest = MessageDigest.getInstance("SHA-256")
+    Files.newInputStream(file.toPath(), NOFOLLOW_LINKS).use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buffer)
+            if (n < 0) break
+            digest.update(buffer, 0, n)
+        }
+    }
+    return creationTime() to digest.digest().toList()
+}
 
 internal fun validLeaf(name: String): Boolean =
     name.isNotBlank() &&
@@ -51,11 +67,8 @@ internal fun requireOutside(source: File, destination: File) =
     }
 
 internal fun availableName(name: String, exists: (String) -> Boolean): String {
-    val dot = if (FileCategory.isApk1FileName(name)) {
-        name.length - FileCategory.extensionOf(name).length - 1
-    } else {
-        name.lastIndexOf('.').takeIf { it > 0 } ?: name.length
-    }
+    val extension = if (FileCategory.isApk1FileName(name)) "apk.1" else ArchiveFormat.suffixOf(name)
+    val dot = (name.length - extension.length - 1).takeIf { it > 0 && name[it] == '.' } ?: name.length
     var candidate = name
     var index = 1
     while (exists(candidate)) {
@@ -158,27 +171,20 @@ internal class LocalTransfers(
         input: InputStream,
         output: OutputStream,
         size: Long,
-        crc: Long = -1,
-        checkProgress: ((Long) -> Unit)? = null,
-    ): Long {
-        val checksum = if (crc >= 0) CRC32() else null
+    ) {
         var bytes = 0L
         while (true) {
             checkpoint()
             val n = input.read(buffer)
             if (n < 0) break
             bytes += n
-            checkProgress?.invoke(bytes)
             check(size < 0 || bytes <= size) {
                 AppStrings.get(R.string.err_file_size_mismatch)
             }
             output.write(buffer, 0, n)
-            checksum?.update(buffer, 0, n)
             onBytes(n.toLong())
         }
         check(size < 0 || bytes == size) { AppStrings.get(R.string.err_file_incomplete_read) }
-        check(checksum == null || checksum.value == crc) { AppStrings.get(R.string.err_zip_checksum) }
-        return bytes
     }
 
     fun copyOrMove(paths: List<String>, parent: File, move: Boolean, allowRename: Boolean = true) {
@@ -225,86 +231,18 @@ internal class LocalTransfers(
     fun compress(paths: List<String>, output: File): File {
         val trees = plan(paths, requireNotNull(output.absoluteFile.parentFile))
         return StagedOutput(output).use { stage ->
-            ZipOutputStream(stage.file.outputStream().buffered()).use { zip ->
+            val format = requireNotNull(ArchiveFormat.fromName(output.name))
+            writeArchive(stage.file, format) { writer ->
                 for (tree in trees) {
                     val base = requireNotNull(tree.first().file.parentFile)
                     for (entry in tree) {
                         checkpoint()
                         entry.verify()
                         val name = entry.file.relativeTo(base).invariantSeparatorsPath
-                        zip.putNextEntry(ZipEntry(if (entry.directory) "$name/" else name))
-                        if (!entry.directory) {
-                            entry.file.inputStream().use { transfer(it, zip, entry.size) }
-                            entry.verify()
-                        }
-                        zip.closeEntry()
-                    }
-                }
-            }
-            checkpoint()
-            stage.publish()
-        }
-    }
-
-    fun extract(source: File, destination: File, maxTotalBytes: Long = MAX_EXTRACT_BYTES): File =
-        StagedOutput(destination).use { stage ->
-            fun checkLimit(previous: Long, additional: Long) {
-                check(additional <= maxTotalBytes - previous) {
-                    AppStrings.get(R.string.err_zip_total_limit, FileFormatters.formatBytes(maxTotalBytes))
-                }
-            }
-            check(stage.file.mkdir()) { AppStrings.get(R.string.err_cannot_create_extract_dir) }
-            val base = stage.file.canonicalFile.toPath()
-            var totalExtracted = 0L
-            ZipFile(source).use { zip ->
-                // Reject known oversize archives before writing. Keep enforcing the budget
-                // on the stream for unknown or inaccurate entry sizes.
-                var declared = 0L
-                for (entry in zip.entries()) {
-                    checkpoint()
-                    if (entry.isDirectory || entry.size < 0) continue
-                    checkLimit(declared, entry.size)
-                    declared += entry.size
-                }
-                val available = stage.file.usableSpace
-                check(available <= 0 || declared <= available) {
-                    AppStrings.get(
-                        R.string.err_zip_space, FileFormatters.formatBytes(declared), FileFormatters.formatBytes(available),
-                    )
-                }
-                onTotal(declared)
-                for (entry in zip.entries()) {
-                    checkpoint()
-                    val name = entry.name.replace('\\', '/')
-                    val path = base.resolve(name).normalize()
-                    val isRootDir = path == base &&
-                        entry.isDirectory &&
-                        name.split('/').all { it == "." || it.isEmpty() } &&
-                        !name.startsWith('/')
-                    if (isRootDir) continue
-                    require(
-                        !name.startsWith('/') &&
-                            path != base &&
-                            path.startsWith(base) &&
-                            ".." !in name.split('/') &&
-                            path.toFile().canonicalFile.toPath().startsWith(base),
-                    ) {
-                        AppStrings.get(R.string.err_zip_invalid_path)
-                    }
-                    if (entry.isDirectory) {
-                        Files.createDirectories(path)
-                    } else {
-                        Files.createDirectories(path.parent)
-                        Files.createFile(path)
-                        zip.getInputStream(entry).use { inp ->
-                            path.toFile().outputStream().buffered().use { out ->
-                                totalExtracted += transfer(
-                                    input = inp,
-                                    output = out,
-                                    size = entry.size,
-                                    crc = entry.crc,
-                                    checkProgress = { bytes -> checkLimit(totalExtracted, bytes) },
-                                )
+                        writer.add(if (entry.directory) "$name/" else name, entry.file) { archive ->
+                            if (!entry.directory) {
+                                entry.file.inputStream().use { transfer(it, archive, entry.size) }
+                                entry.verify()
                             }
                         }
                     }
@@ -313,8 +251,16 @@ internal class LocalTransfers(
             checkpoint()
             stage.publish()
         }
-
-    companion object {
-        const val MAX_EXTRACT_BYTES = 2L * 1024 * 1024 * 1024
     }
+
+    fun extract(
+        source: File,
+        destination: File,
+        maxTotalBytes: Long = Long.MAX_VALUE,
+        sync: Boolean = false,
+        password: String? = null,
+    ): File = extractArchive(ArchiveSource.capture(source), destination, maxTotalBytes, checkpoint, onTotal, onBytes, sync, password)
+
+    fun extract(source: ArchiveSource, deleteAfter: Boolean, password: String?): File =
+        extractArchive(source, source.destination, Long.MAX_VALUE, checkpoint, onTotal, onBytes, deleteAfter, password)
 }

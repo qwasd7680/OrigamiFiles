@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -69,6 +70,7 @@ fun FileDetailSheet(
     onPreview: () -> Unit,
     onOpen: () -> Unit,
     onShare: () -> Unit,
+    onQuickShare: (() -> Unit)? = null,
     onDownloadSmb: (() -> Unit)? = null,
     onRename: (String) -> Unit,
     onDelete: () -> Unit,
@@ -137,7 +139,7 @@ fun FileDetailSheet(
             val summary = if (item.isDirectory) {
                 stringResource(R.string.common_folder)
             } else {
-                "${item.category.displayName} · ${FileFormatters.formatBytes(item.sizeBytes)}"
+                "${item.category.displayName} · ${item.sizeLabel}"
             }
             Text(
                 text = summary,
@@ -154,10 +156,12 @@ fun FileDetailSheet(
                     .padding(spacing.buttonGroupInset),
                 horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
             ) {
-                if (item.isDirectory) {
+                if (item.isDirectory || item.isRemoteArchive) {
                     DetailActionButton(
                         icon = Icons.Rounded.FolderOpen,
-                        label = stringResource(R.string.common_open),
+                        label = stringResource(
+                            if (item.isDirectory) R.string.common_open else R.string.browser_action_preview_open,
+                        ),
                         primary = true,
                         onClick = {
                             onDismiss()
@@ -260,7 +264,7 @@ fun FileDetailSheet(
                 val sizeValue = if (item.isDirectory) {
                     item.childCount?.let { stringResource(R.string.common_items_count, it) } ?: "—"
                 } else {
-                    FileFormatters.formatBytes(item.sizeBytes)
+                    item.sizeLabel
                 }
                 PrismListRow(
                     title = stringResource(R.string.detail_size),
@@ -307,6 +311,19 @@ fun FileDetailSheet(
             if (!item.isVirtualZipEntry) {
                 Spacer(Modifier.height(AppSpace.space18))
                 GroupedListSection {
+                    if (item.canShareNearby && onQuickShare != null) {
+                        PrismListRow(
+                            title = stringResource(R.string.nearby_title),
+                            leadingIcon = Icons.Rounded.WifiTethering,
+                            leadingPlateColor = scheme.primary,
+                            showChevron = true,
+                            onClick = {
+                                onDismiss()
+                                onQuickShare()
+                            },
+                        )
+                        ListRowDivider(hasLeadingIcon = true)
+                    }
                     if (item.isApkPackage && onAnalyzeApk != null) {
                         PrismListRow(
                             title = stringResource(R.string.apk_analyze_btn),
@@ -333,7 +350,7 @@ fun FileDetailSheet(
                         )
                         ListRowDivider(hasLeadingIcon = true)
                     }
-                    if (item.isArchive) {
+                    if (item.canExtractHere) {
                         PrismListRow(
                             title = stringResource(R.string.detail_extract_here),
                             leadingIcon = Icons.Rounded.Unarchive,

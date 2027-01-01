@@ -21,6 +21,7 @@ bouncycastle = "1.86"
 apksig = "9.4.1"
 arsclib = "1.4.0"
 commonsNet = "3.11.1"
+zstd = "1.6.0-3"
 jsch = "0.2.26"
 okhttp = "4.12.0"
 jsoup = "1.22.1"
@@ -76,6 +77,11 @@ bouncycastle-bcpkix = { group = "org.bouncycastle", name = "bcpkix-jdk18on", ver
 apksig = { group = "com.android.tools.build", name = "apksig", version.ref = "apksig" }
 arsclib = { group = "io.github.reandroid", name = "ARSCLib", version.ref = "arsclib" }
 commons-net = { group = "commons-net", name = "commons-net", version.ref = "commonsNet" }
+commons-compress = { module = "org.apache.commons:commons-compress", version = "1.28.0" }
+xz = { module = "org.tukaani:xz", version = "1.12" }
+unrar5j = { module = "io.github.realburst:unrar5j", version = "v3.0.1" }
+zip4j = { module = "net.lingala.zip4j:zip4j", version = "2.12.0" }
+zstd-jni = { module = "com.github.luben:zstd-jni", version.ref = "zstd" }
 jsch = { group = "com.github.mwiede", name = "jsch", version.ref = "jsch" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 

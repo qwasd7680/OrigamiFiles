@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="archive_reading">正在读取压缩包目录…</string>
+    <string name="archive_remote_readonly">%1$s · 只读预览</string>
+    <string name="archive_preview_failed">无法预览此压缩包</string>
+    <string name="archive_unreadable">请检查压缩包是否完整。如有分卷，请将所有分卷放在同一目录。</string>
+    <string name="archive_too_many_entries">压缩包内的条目过多或路径过长。</string>
+    <string name="archive_special_entry">不支持解压链接或特殊文件。</string>
+    <string name="archive_encrypted">压缩包需要密码或使用了不支持的加密方式。</string>
+    <string name="archive_tar_limit">TAR 文件头和填充数据超出安全读取上限。</string>
+    <string name="archive_format">压缩格式</string>
+    <plurals name="archive_extract_many">
+        <item quantity="other">解压 %1$d 个压缩包</item>
+    </plurals>
+    <string name="archive_keep">保留原包</string>
+    <string name="archive_delete_after">解压成功后删除原包</string>
+    <string name="archive_delete_after_note">每个包解压成功并保存后，立即永久删除该原包。失败或取消的包会保留。</string>
+    <string name="archive_in_place">边解压边删除</string>
+    <string name="archive_in_place_note">原包会逐步缩小，最终删除，无法撤销。中断后请保留原包、输出目录和应用数据，以便继续。</string>
+    <string name="archive_confirm_delete">解压并删除</string>
+    <string name="archive_deleted">已解压到 %1$s，原包已删除</string>
+    <string name="archive_delete_failed">已保存到 %1$s，未能删除原包。</string>
+    <string name="archive_wrong_password">压缩包密码不正确。</string>
+    <string name="archive_no_space">剩余空间不足，无法解压。</string>
+    <string name="archive_restored">已将未解压的文件重建为可用压缩包。</string>
+    <string name="archive_check">检查空间</string>
+    <string name="archive_checking">正在检查压缩包和剩余空间…</string>
+    <string name="archive_space">峰值需 %1$s，当前可用 %2$s\n保留原包解压需 %3$s。</string>
+    <string name="archive_whole">此压缩包只能在解压完成后释放空间，届时将永久删除原包。中断后请保留原包、输出目录和应用数据。</string>
+    <plurals name="archive_rename_count">
+        <item quantity="other">有 %1$d 个名称不兼容 Android，将自动调整。</item>
+    </plurals>
+    <string name="archive_password">压缩包密码</string>
+    <string name="archive_destination">保存到 %1$s</string>
+    <string name="archive_many_destination">逐个解压到各自所在目录，重名时自动加序号。</string>
+    <string name="archive_pause">暂停解压</string>
+    <string name="archive_paused">解压已暂停</string>
+    <string name="archive_resume">继续解压</string>
+    <string name="archive_restore">重建剩余压缩包</string>
+    <string name="archive_restore_note">结束本次任务，将未解压的内容重建为可用压缩包。已解压的文件仍保存在输出目录。</string>
+    <string name="archive_resume_note">继续写入原目录。已移出的文件保存在该目录中。</string>
+    <string name="archive_resume_first">请先继续未完成的解压任务。</string>
+    <string name="archive_busy">此压缩包已在解压队列中。</string>
+    <string name="archive_freed">已释放 %1$s</string>
+    <string name="archive_verifying">正在校验压缩包…</string>
+    <string name="archive_oss_commons">读写 ZIP、7z、TAR，处理 BZip2 和 LZ4 压缩流</string>
+    <string name="archive_oss_xz">处理 XZ、LZMA 和 LZMA2 压缩流</string>
+    <string name="archive_oss_zstd">Zstandard 压缩与解压</string>
+    <string name="archive_oss_unrar">浏览和解压 RAR 4、RAR 5 单卷及分卷压缩包</string>
+    <string name="archive_invalid_volumes">分卷缺失或卷名冲突，请将所有分卷放在同一目录后打开首卷。</string>
+    <plurals name="archive_volumes">
+        <item quantity="other">共 %1$d 卷，从 %2$s 到 %3$s</item>
+    </plurals>
+    <plurals name="archive_volumes_delete">
+        <item quantity="other">将永久删除全部 %1$d 个分卷。</item>
+    </plurals>
+    <string name="archive_enter_password">输入密码</string>
+    <string name="archive_oss_zip4j">解压有密码的 ZIP 文件</string>
+    <string name="archive_resume_space">已释放 %1$s\n后续峰值需 %2$s，当前可用 %3$s</string>
+</resources>

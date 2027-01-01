@@ -24,6 +24,7 @@ import coil3.fetch.ImageFetchResult
 import coil3.key.Keyer
 import coil3.memory.MemoryCache
 import coil3.request.Options
+import com.origami.files.data.ipa.decodeIpaIcon
 import com.origami.files.ui.theme.FileCategory
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -303,7 +304,11 @@ class MultiFormatThumbnailFetcher(
             FileCategory.VIDEO -> decodeVideoFrame(data.path)
             FileCategory.AUDIO -> decodeAudioCover(file)
             FileCategory.PDF -> decodePdfFirstPage(file)
-            FileCategory.APK -> decodeApkIcon(data.path)
+            FileCategory.APK -> if (file.extension.equals("ipa", ignoreCase = true)) {
+                decodeIpaIcon(file)
+            } else {
+                decodeApkIcon(data.path)
+            }
             else -> null
         } ?: return null
         return ImageFetchResult(bmp.asImage(), isSampled = true, dataSource = DataSource.DISK)
@@ -479,6 +484,12 @@ private class RemoteThumbDiskCache(
     private val entries = LinkedHashMap<String, Long>(64, 0.75f, true)
     private var totalBytes = 0L
     private var loaded = false
+
+    @Synchronized fun invalidateIndex() {
+        loaded = false
+        entries.clear()
+        totalBytes = 0L
+    }
 
     private fun nameFor(key: String) = "${AtomicPersistence.sha256Hex(key.toByteArray(Charsets.UTF_8))}.jpg"
 
@@ -666,6 +677,11 @@ class RemoteMediaThumbFetcher(
         @Volatile
         private var diskCacheInstance: RemoteThumbDiskCache? = null
 
+        internal fun invalidateDiskIndex() {
+            diskCacheInstance?.invalidateIndex()
+            clearNegativeCache()
+        }
+
         fun clearNegativeCache(connectionId: String? = null) {
             if (connectionId == null) {
                 negativeCache.clear()
@@ -807,6 +823,10 @@ class RemoteHttpImageFetcher(
 
         fun clearDiskCache(context: Context) {
             runCatching { diskCache(context).clear() }
+        }
+
+        @Synchronized internal fun invalidateDiskIndex() {
+            cache?.invalidateIndex()
         }
     }
 

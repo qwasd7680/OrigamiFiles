@@ -226,9 +226,9 @@
     <string name="transfer_done_banner">%1$s完成：%2$s</string>
     <string name="transfer_compressed_banner">已创建压缩包：%1$s</string>
     <string name="transfer_extracted_banner">解压完成：%1$s</string>
-    <string name="transfer_downloaded_banner">已下载到 Download/Origami Files/%1$s</string>
-    <string name="transfer_downloaded_empty_folder">已下载空文件夹到 Download/Origami Files/%1$s</string>
-    <string name="transfer_downloaded_folder">已下载文件夹 %1$s（%2$d 个文件）到 Download/Origami Files/%3$s</string>
+    <string name="download_complete">下载完成</string>
+    <string name="download_complete_multiple">已下载 %1$d 项</string>
+    <string name="download_open_now">立即打开</string>
     <string name="err_dir_unreadable">目录不可读，请检查访问权限</string>
     <string name="err_invalid_zip_entry_name">无效的压缩包文件名</string>
     <string name="err_zip_entry_missing">压缩包条目不存在</string>
@@ -256,7 +256,7 @@
     <string name="sandbox_dir_code">代码笔记</string>
     <string name="sandbox_dir_downloads">下载</string>
     <string name="sandbox_welcome_filename">欢迎使用 Origami Files.md</string>
-    <string name="sandbox_welcome_body">欢迎体验 **Origami Files** — 一款融合 Material You 动态取色、Material 3 Expressive 形状动效与 iOS 式连续圆角的 Android 文件管理器。\n\n## 核心特性\n- 多格式预览：图片缩放、视频/音频波形播放、PDF 分页、代码高亮、ZIP 虚拟浏览、APK 信息解析\n- 便当式仪表盘首页：可编辑排序卡片，形状变形扫描按钮\n- 液态玻璃悬浮导航：支持 无 / 标准 / 超高 三档切换\n- 4 种配色风格：鲜明 / 沉浸 / 柔和 / 单色 + 纯黑 OLED 模式\n\n提示：在“设置”中授予所有文件访问权限后即可浏览完整设备存储。\n</string>
+    <string name="sandbox_welcome_body">欢迎体验 **Origami Files** — 一款融合 Material You 动态取色、Material 3 Expressive 形状动效与 iOS 式连续圆角的 Android 文件管理器。\n\n## 核心特性\n- 多格式预览：图片缩放、视频/音频波形播放、PDF 分页、代码高亮、压缩包虚拟浏览、APK 信息解析\n- 便当式仪表盘首页：可编辑排序卡片，形状变形扫描按钮\n- 液态玻璃悬浮导航：支持 无 / 标准 / 超高 三档切换\n- 4 种配色风格：鲜明 / 沉浸 / 柔和 / 单色 + 纯黑 OLED 模式\n\n提示：在“设置”中授予所有文件访问权限后即可浏览完整设备存储。\n</string>
     <string name="sandbox_sample_zip_name">示例压缩包.zip</string>
     <string name="sandbox_sample_readme_name">说明.txt</string>
     <string name="sandbox_sample_readme_body">这是一个内置的示例 ZIP 文件，支持直接作为虚拟文件夹浏览与解压。\n</string>
@@ -508,7 +508,7 @@
     <string name="about_oss_ffmpeg">提供 ALAC、FLAC、AC-3、E-AC-3、TrueHD 等音频软解支持。</string>
     <string name="about_oss_exif">读取照片拍摄参数与方向信息，并用于快速提取缩略图。</string>
     <string name="about_oss_smbj">SMB2/SMB3 客户端库，支撑局域网 NAS 连接与高速分块流读。</string>
-    <string name="about_oss_bc">加密算法提供者，用于 SMB/SFTP 安全握手与凭据保护。</string>
+    <string name="about_oss_bc">用于 SMB/SFTP 安全握手、凭据保护、IPA 证书解析和快速共享的临时 TLS 证书。</string>
     <string name="about_oss_ftp">提供 FTP 协议连接、目录遍历与传输能力。</string>
     <string name="about_oss_jsch">维护活跃的 SSH/SFTP 客户端，支持主机密钥指纹校验。</string>
     <string name="about_oss_okhttp">现代 HTTP 客户端，支撑 WebDAV 连接池、Range 分块流媒体与认证。</string>
@@ -602,7 +602,7 @@
     <string name="browser_new_folder_placeholder">输入文件夹名称</string>
     <string name="browser_default_text_name">未命名.txt</string>
     <string name="browser_new_text_placeholder">输入文件名（含扩展名）</string>
-    <string name="browser_compress_title">压缩为 ZIP</string>
+    <string name="browser_compress_title">创建压缩包</string>
     <string name="browser_default_zip_name">归档.zip</string>
     <string name="browser_compress_placeholder">输入压缩包名称</string>
     <string name="browser_compress_confirm">开始压缩</string>
@@ -704,9 +704,6 @@
     <string name="banner_cat_read_fail">无法读取分类文件</string>
     <string name="banner_conn_save_fail">无法安全保存连接，原配置未更改</string>
     <string name="banner_conn_saved">已保存 %1$s 连接：%2$s</string>
-    <string name="banner_dl_queued_multi">已加入 %1$d 项下载队列</string>
-    <string name="banner_dl_queued_folder">已加入文件夹下载队列：%1$s</string>
-    <string name="banner_dl_queued_file">已加入下载队列：%1$s</string>
     <string name="banner_conn_deleted">已删除远程连接</string>
     <string name="banner_conn_read_fail">无法读取加密连接，已保留原配置</string>
     <string name="banner_update_available">发现新版本 %1$s</string>
@@ -1093,7 +1090,7 @@
     <string name="video_scrape_resume">恢复刮削</string>
     <string name="video_scrape_preference_error">无法保存刮削设置</string>
     <string name="video_scrape_rematch">手动匹配</string>
-    <string name="video_scrape_settings_title">视频信息刮削</string>
+    <string name="video_scrape_settings_title">刮削配置</string>
     <string name="video_scrape_settings_sub_off">已关闭</string>
     <string name="video_scrape_settings_sub_on">数据源：%1$s</string>
     <string name="video_scrape_settings_val_tmdb">TMDB 已配置</string>

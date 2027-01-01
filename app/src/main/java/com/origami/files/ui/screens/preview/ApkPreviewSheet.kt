@@ -347,6 +347,33 @@ internal fun ApkSheetHeader(
     showPrimary: Boolean = true,
     badge: (@Composable () -> Unit)? = null,
     body: @Composable ColumnScope.() -> Unit,
+) = PackageSheetHeader(hero, title, subtitle, badge) {
+    if (showPrimary) {
+        Button(
+            onClick = onPrimary,
+            enabled = primaryEnabled,
+            shape = AppShapes.Full,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = AppSpace.space20)
+                .height(AppSpace.space52),
+        ) {
+            Icon(primaryIcon, contentDescription = null, modifier = Modifier.size(AppSpace.space20))
+            Spacer(Modifier.width(AppSpace.space6))
+            Text(primaryLabel, style = apkStyle(AppText.CALLOUT, emphasized = true))
+        }
+        Spacer(Modifier.height(AppSpace.space10))
+    }
+    body()
+}
+
+@Composable
+internal fun PackageSheetHeader(
+    hero: @Composable () -> Unit,
+    title: String,
+    subtitle: String,
+    badge: (@Composable () -> Unit)?,
+    body: @Composable ColumnScope.() -> Unit,
 ) {
     val scheme = AppTheme.colorScheme
     Column(
@@ -381,22 +408,6 @@ internal fun ApkSheetHeader(
             modifier = Modifier.padding(horizontal = AppSpace.space24),
         )
         Spacer(Modifier.height(AppSpace.space16))
-        if (showPrimary) {
-            Button(
-                onClick = onPrimary,
-                enabled = primaryEnabled,
-                shape = AppShapes.Full,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = AppSpace.space20)
-                    .height(AppSpace.space52),
-            ) {
-                Icon(primaryIcon, contentDescription = null, modifier = Modifier.size(AppSpace.space20))
-                Spacer(Modifier.width(AppSpace.space6))
-                Text(primaryLabel, style = apkStyle(AppText.CALLOUT, emphasized = true))
-            }
-            Spacer(Modifier.height(AppSpace.space10))
-        }
         body()
     }
 }

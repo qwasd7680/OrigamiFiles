@@ -164,6 +164,27 @@ class RemoteTransfersTest {
         assertEquals("payload", local.resolve("a+b #1 (1).dat").readText())
     }
 
+    @Test fun pastingFromWebDavOffersTheFinalLocalTargetWithoutATopBanner() = runBlocking {
+        remote.resolve("item.txt").writeText("fresh")
+        local.resolve("item.txt").writeText("old")
+        val events = CopyOnWriteArrayList<BannerTone>()
+        suspend fun paste(): SavedDownload? {
+            val completed = CompletableDeferred<Unit>()
+            val manager = TransferManager(this, { _, tone -> events.add(tone) }, { completed.complete(Unit) })
+            val clipboard = ClipboardState(mode = ClipboardMode.COPY, items = endpoint.children(""))
+            manager.pasteRemote(clipboard, endpoint, null, local.path)
+            withTimeout(10_000) { completed.await() }
+            return manager.tasks.value.single().savedDownload
+        }
+        assertEquals(SavedDownload(local.resolve("item (1).txt").path, false), paste())
+        assertEquals("fresh", local.resolve("item (1).txt").readText())
+        assertEquals("old", local.resolve("item.txt").readText())
+        remote.resolve("empty").mkdir()
+        assertEquals(SavedDownload(local.path, true, 2), paste())
+        assertTrue(local.resolve("empty").isDirectory)
+        assertTrue(events.isEmpty())
+    }
+
     @Test fun cutAcrossConnectionsPublishesBeforeRemovingOriginals() = runBlocking {
         remote.resolve("src").mkdir()
         remote.resolve("src/zero").createNewFile()

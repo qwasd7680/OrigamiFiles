@@ -20,39 +20,13 @@ internal object DocxParser {
     private const val EMU_PER_PT = 12_700f
     private const val TWIP_PER_PT = 20f
 
-    private data class StyleMeta(
-        val basedOn: String? = null,
-        val headingLevel: Int? = null,
-        val bold: Boolean? = null,
-        val italic: Boolean? = null,
-        val colorArgb: Int? = null,
-        val fontSizeSp: Float? = null,
-        val fontFamily: String? = null,
-        val spaceBeforePt: Float? = null,
-        val spaceAfterPt: Float? = null,
-        val lineHeightRatio: Float? = null,
-        val alignment: DocAlign? = null,
-    )
-
-    private data class ResolvedStyle(
-        val headingLevel: Int? = null,
-        val bold: Boolean = false,
-        val italic: Boolean = false,
-        val colorArgb: Int? = null,
-        val fontSizeSp: Float? = null,
-        val fontFamily: String? = null,
-        val spaceBeforePt: Float? = null,
-        val spaceAfterPt: Float? = null,
-        val lineHeightRatio: Float? = null,
-        val alignment: DocAlign? = null,
-    )
-
     fun parse(file: File): ParsedDocument.Word = ZipFile(file).use { zip ->
         val docXml = OfficeXmlUtils.parseXmlEntry(zip, "word/document.xml")
             ?: throw IllegalStateException(AppStrings.get(R.string.err_docx_invalid))
         val rels = OfficeXmlUtils.parseRels(zip, "word/_rels/document.xml.rels")
-        val styles = resolveStyleInheritance(parseStyles(zip))
-        val numbering = parseNumbering(zip)
+        val settings = OfficeXmlUtils.parseXmlEntry(zip, "word/settings.xml")?.documentElement
+        val styles = WordStyles(zip, settings, rels)
+        val numbering = WordNumbering(OfficeXmlUtils.parseXmlEntry(zip, "word/numbering.xml")?.documentElement)
         val mediaBytes = mutableMapOf<String, ByteArray>()
         val budget = IntArray(1)
         val listCounters = mutableMapOf<String, Int>()
@@ -91,6 +65,11 @@ internal object DocxParser {
             numbering = numbering,
             loadImg = ::loadImg,
         )
+        val sections = WordSections(settings, styles) { rid ->
+            rels[rid]?.first?.let { path ->
+                OfficeXmlUtils.parseXmlEntry(zip, OfficeXmlUtils.resolveRelativePath("word", path))?.documentElement
+            }
+        }
         val blocks = parseBlocks(
             container = body,
             styles = styles,
@@ -98,11 +77,12 @@ internal object DocxParser {
             listCounters = listCounters,
             depth = 0,
             loadImage = { loadImg(it, rels) },
+            onParagraph = { element, parts, renderedStart ->
+                sections.add(element, parts, styles.paragraph(element.firstChildElement("pPr")), renderedStart)
+            },
         )
-        val pages = blocks.count { it is DocBlock.PageBreak } + 1
         val sub = buildString {
             append(AppStrings.get(R.string.office_sub_docx, blocks.size))
-            if (pages > 1) append(AppStrings.get(R.string.office_sub_pages_suffix, pages))
             if (mediaBytes.isNotEmpty()) append(AppStrings.get(R.string.office_sub_images_suffix, mediaBytes.size))
         }
         ParsedDocument.Word(
@@ -112,10 +92,11 @@ internal object DocxParser {
             pageLayout = parsePageLayout(sectPr),
             headerBlocks = header,
             footerBlocks = footer,
+            sections = sections.finish(body.firstChildElement("sectPr")),
         )
     }
 
-    private fun parsePageLayout(sectPr: Element?): DocPageLayout {
+    internal fun parsePageLayout(sectPr: Element?): DocPageLayout {
         if (sectPr == null) return DocPageLayout()
         val sz = sectPr.firstChildElement("pgSz")
         val mar = sectPr.firstChildElement("pgMar")
@@ -134,8 +115,8 @@ internal object DocxParser {
         sectPr: Element?,
         docRels: Map<String, Pair<String, String>>,
         refTag: String,
-        styles: Map<String, ResolvedStyle>,
-        numbering: Map<String, Boolean>,
+        styles: WordStyles,
+        numbering: WordNumbering,
         loadImg: (String, Map<String, Pair<String, String>>, String) -> String?,
     ): List<DocBlock> {
         val refs = sectPr?.childElements(refTag).orEmpty()
@@ -155,84 +136,6 @@ internal object DocxParser {
         )
     }
 
-    private fun parseStyles(zip: ZipFile): Map<String, StyleMeta> {
-        val doc = OfficeXmlUtils.parseXmlEntry(zip, "word/styles.xml") ?: return emptyMap()
-        return buildMap {
-            for (el in doc.documentElement.childElements("style")) {
-                val id = el.attr("styleId") ?: continue
-                val name = el.firstChildElement("name")?.attr("val")?.lowercase().orEmpty()
-                val pPr = el.firstChildElement("pPr")
-                val rPr = el.firstChildElement("rPr")
-                val ol = pPr?.firstChildElement("outlineLvl")?.attr("val")?.toIntOrNull()
-                val hLvl = when {
-                    name == "title" || id.equals("Title", true) -> 1
-                    name == "subtitle" || id.equals("Subtitle", true) -> 2
-                    ol != null && ol in 0..5 -> ol + 1
-                    name.startsWith("heading ") -> name.removePrefix("heading ").trim().toIntOrNull()?.coerceIn(1, 6)
-                    id.startsWith("Heading", true) -> id.removePrefix("Heading")
-                        .removePrefix("heading")
-                        .toIntOrNull()
-                        ?.coerceIn(1, 6)
-                    name.startsWith("标题 ") -> name.removePrefix("标题 ").trim().toIntOrNull()?.coerceIn(1, 6)
-                    else -> null
-                }
-                val sp = pPr?.firstChildElement("spacing")
-                put(
-                    id,
-                    StyleMeta(
-                        basedOn = el.firstChildElement("basedOn")?.attr("val"),
-                        headingLevel = hLvl,
-                        bold = rPr?.boolChild("b"),
-                        italic = rPr?.boolChild("i"),
-                        colorArgb = OfficeXmlUtils.parseHexColorArgb(rPr?.firstChildElement("color")?.attr("val")),
-                        fontSizeSp = rPr?.firstChildElement("sz")?.attr("val")?.toFloatOrNull()?.div(2f),
-                        fontFamily = rPr?.firstChildElement("rFonts")?.let {
-                            it.attr("eastAsia") ?: it.attr("ascii") ?: it.attr("hAnsi")
-                        },
-                        spaceBeforePt = sp?.attr("before")?.toFloatOrNull()?.div(TWIP_PER_PT),
-                        spaceAfterPt = sp?.attr("after")?.toFloatOrNull()?.div(TWIP_PER_PT),
-                        lineHeightRatio = parseLineHeightRatio(sp),
-                        alignment = parseAlign(pPr?.firstChildElement("jc")?.attr("val")),
-                    ),
-                )
-            }
-        }
-    }
-
-    private fun resolveStyleInheritance(raw: Map<String, StyleMeta>): Map<String, ResolvedStyle> {
-        val resolved = mutableMapOf<String, ResolvedStyle>()
-        fun resolve(id: String, depth: Int): ResolvedStyle = resolved[id] ?: run {
-            val m = raw[id] ?: return ResolvedStyle()
-            val p = if (depth < 8 && m.basedOn != null && m.basedOn != id) {
-                resolve(m.basedOn, depth + 1)
-            } else {
-                ResolvedStyle()
-            }
-            ResolvedStyle(
-                headingLevel = m.headingLevel ?: p.headingLevel,
-                bold = m.bold ?: p.bold,
-                italic = m.italic ?: p.italic,
-                colorArgb = m.colorArgb ?: p.colorArgb,
-                fontSizeSp = m.fontSizeSp ?: p.fontSizeSp,
-                fontFamily = m.fontFamily ?: p.fontFamily,
-                spaceBeforePt = m.spaceBeforePt ?: p.spaceBeforePt,
-                spaceAfterPt = m.spaceAfterPt ?: p.spaceAfterPt,
-                lineHeightRatio = m.lineHeightRatio ?: p.lineHeightRatio,
-                alignment = m.alignment ?: p.alignment,
-            ).also { resolved[id] = it }
-        }
-        raw.keys.forEach { resolve(it, 0) }
-        return resolved
-    }
-
-    private fun parseAlign(raw: String?): DocAlign? = when (raw?.lowercase()) {
-        "center" -> DocAlign.CENTER
-        "right", "end" -> DocAlign.RIGHT
-        "both", "distribute" -> DocAlign.JUSTIFY
-        "left", "start" -> DocAlign.LEFT
-        else -> null
-    }
-
     private fun parseLineHeightRatio(sp: Element?): Float? {
         val line = sp?.attr("line")?.toFloatOrNull() ?: return null
         return when (sp.attr("lineRule")?.lowercase() ?: "auto") {
@@ -242,37 +145,22 @@ internal object DocxParser {
         }
     }
 
-    private fun parseNumbering(zip: ZipFile): Map<String, Boolean> {
-        val root = OfficeXmlUtils.parseXmlEntry(zip, "word/numbering.xml")?.documentElement ?: return emptyMap()
-        val abs = buildMap {
-            for (el in root.childElements("abstractNum")) {
-                val id = el.attr("abstractNumId") ?: continue
-                val fmt = el.firstChildElement("lvl")?.firstChildElement("numFmt")?.attr("val")?.lowercase().orEmpty()
-                put(id, fmt.isNotEmpty() && fmt != "bullet" && fmt != "none")
-            }
-        }
-        return buildMap {
-            for (el in root.childElements("num")) {
-                val id = el.attr("numId") ?: continue
-                val absId = el.firstChildElement("abstractNumId")?.attr("val") ?: continue
-                put(id, abs[absId] ?: false)
-            }
-        }
-    }
-
     private fun parseBlocks(
         container: Element,
-        styles: Map<String, ResolvedStyle>,
-        numbering: Map<String, Boolean>,
+        styles: WordStyles,
+        numbering: WordNumbering,
         listCounters: MutableMap<String, Int>,
         depth: Int,
         loadImage: (String) -> String?,
+        onParagraph: ((Element, List<DocBlock>, Boolean) -> Unit)? = null,
     ): List<DocBlock> {
         if (depth > MAX_RECURSION_DEPTH) return emptyList()
         return buildList {
             for (c in container.childElements()) {
+                val start = size
+                var renderedStart = false
                 when (c.localNameCompat()) {
-                    "p" -> parseParagraph(
+                    "p" -> renderedStart = parseParagraph(
                         p = c,
                         styles = styles,
                         numbering = numbering,
@@ -297,9 +185,15 @@ internal object DocxParser {
                                 listCounters = listCounters,
                                 depth = depth + 1,
                                 loadImage = loadImage,
+                                onParagraph = onParagraph,
                             ),
                         )
                     }
+                }
+                if (onParagraph != null && (c.localNameCompat() == "p" || c.localNameCompat() == "tbl")) {
+                    // A cached break at the start of a paragraph marks its page, not an
+                    // additional empty line. Keep the block for non-paginated consumers.
+                    onParagraph(c, subList(if (renderedStart) start + 1 else start, size).toList(), renderedStart)
                 }
             }
         }
@@ -307,56 +201,42 @@ internal object DocxParser {
 
     private fun parseParagraph(
         p: Element,
-        styles: Map<String, ResolvedStyle>,
-        numbering: Map<String, Boolean>,
+        styles: WordStyles,
+        numbering: WordNumbering,
         listCounters: MutableMap<String, Int>,
         loadImage: (String) -> String?,
         out: MutableList<DocBlock>,
-    ) {
+    ): Boolean {
         val pPr = p.firstChildElement("pPr")
-        val st = pPr?.firstChildElement("pStyle")?.attr("val")?.let(styles::get) ?: styles["Normal"]
-        val align = parseAlign(pPr?.firstChildElement("jc")?.attr("val")) ?: st?.alignment ?: DocAlign.LEFT
+        val firstPart = out.size
+        var renderedStart = false
+        val st = styles.paragraph(pPr)
+        val align = parseWordAlignment(pPr?.firstChildElement("jc")?.attr("val")) ?: st.alignment ?: DocAlign.LEFT
         val sp = pPr?.firstChildElement("spacing")
-        val sbPt = sp?.attr("before")?.toFloatOrNull()?.div(TWIP_PER_PT)?.coerceIn(0f, 60f) ?: st?.spaceBeforePt
-        val saPt = sp?.attr("after")?.toFloatOrNull()?.div(TWIP_PER_PT)?.coerceIn(0f, 60f) ?: st?.spaceAfterPt
-        val lhRatio = parseLineHeightRatio(sp) ?: st?.lineHeightRatio
+        val sbPt = sp?.attr("before")?.toFloatOrNull()?.div(TWIP_PER_PT)?.coerceIn(0f, 60f) ?: st.spaceBeforePt
+        val saPt = sp?.attr("after")?.toFloatOrNull()?.div(TWIP_PER_PT)?.coerceIn(0f, 60f) ?: st.spaceAfterPt
+        val lhRatio = parseLineHeightRatio(sp) ?: st.lineHeightRatio
         val ind = pPr?.firstChildElement("ind")
         val leftInd = ind?.attr("left")?.toFloatOrNull()?.div(TWIP_PER_PT)?.coerceIn(0f, 120f)
         val firstInd = ind?.attr("firstLine")?.toFloatOrNull()?.div(TWIP_PER_PT)?.coerceIn(0f, 96f)
             ?: ind?.attr("firstLineChars")?.toFloatOrNull()
-                ?.let { (it / 100f) * (st?.fontSizeSp ?: 11f) }
+                ?.let { (it / 100f) * (st.fontSizeSp ?: 11f) }
                 ?.coerceIn(0f, 96f)
         val pBg = OfficeXmlUtils.parseHexColorArgb(pPr?.firstChildElement("shd")?.attr("fill"))
         val pBdr = pPr?.firstChildElement("pBdr")
         val lBdr = OfficeXmlUtils.parseHexColorArgb(pBdr?.firstChildElement("left")?.attr("color"))
         val bBdr = OfficeXmlUtils.parseHexColorArgb(pBdr?.firstChildElement("bottom")?.attr("color"))
         val numPr = pPr?.firstChildElement("numPr")
-        val ilvl = numPr?.firstChildElement("ilvl")?.attr("val")?.toIntOrNull() ?: 0
+        val ilvl = numPr?.firstChildElement("ilvl")?.attr("val")?.toIntOrNull()?.coerceIn(0, 8) ?: 0
         val numId = numPr?.firstChildElement("numId")?.attr("val")
-        val marker = if (numId != null && numId != "0") {
-            if (numbering[numId] == true) {
-                val k = "$numId:$ilvl"
-                val n = (listCounters[k] ?: 0) + 1
-                listCounters[k] = n
-                "$n."
-            } else {
-                when (ilvl % 3) {
-                    0 -> "•"
-                    1 -> "◦"
-                    else -> "▪"
-                }
-            }
-        } else {
-            null
-        }
+        val marker = numId?.takeUnless { it == "0" }?.let { numbering.next(it, ilvl, listCounters) }
         val runs = mutableListOf<DocRun>()
-        var hasPageBreak = false
 
         fun flushRuns() {
             if (runs.isEmpty()) return
             val list = runs.toList()
             runs.clear()
-            val h = st?.headingLevel
+            val h = st.headingLevel
             if (h != null && marker == null) {
                 out.add(
                     DocBlock.Heading(
@@ -390,37 +270,12 @@ internal object DocxParser {
 
         fun processRun(r: Element) {
             val rPr = r.firstChildElement("rPr")
-            val bold = rPr?.boolChild("b") ?: st?.bold ?: false
-            val italic = rPr?.boolChild("i") ?: st?.italic ?: false
-            val ul = rPr?.firstChildElement("u")?.let { it.attr("val") != "none" } ?: false
-            val strike = rPr?.boolChild("strike") ?: false
-            val color = OfficeXmlUtils.parseHexColorArgb(rPr?.firstChildElement("color")?.attr("val")) ?: st?.colorArgb
-            val hl = OfficeXmlUtils.parseHexColorArgb(rPr?.firstChildElement("highlight")?.attr("val"))
-                ?: OfficeXmlUtils.parseHexColorArgb(rPr?.firstChildElement("shd")?.attr("fill"))
-            val sz = rPr?.firstChildElement("sz")?.attr("val")?.toFloatOrNull()?.div(2f) ?: st?.fontSizeSp
-            val fam = rPr?.firstChildElement("rFonts")?.let {
-                it.attr("eastAsia") ?: it.attr("ascii") ?: it.attr("hAnsi")
-            } ?: st?.fontFamily
-            val vert = rPr?.firstChildElement("vertAlign")?.attr("val")?.lowercase()
+            val formatting = styles.runStyle(st, rPr)
             val tb = StringBuilder()
 
             fun flushText() {
                 if (tb.isNotEmpty()) {
-                    runs.add(
-                        DocRun(
-                            text = tb.toString(),
-                            bold = bold,
-                            italic = italic,
-                            underline = ul,
-                            strikethrough = strike,
-                            colorArgb = color,
-                            highlightArgb = hl,
-                            fontSizeSp = sz,
-                            fontFamily = fam,
-                            isSuperscript = vert == "superscript",
-                            isSubscript = vert == "subscript",
-                        ),
-                    )
+                    formatting.append(tb.toString(), runs)
                     tb.clear()
                 }
             }
@@ -428,10 +283,25 @@ internal object DocxParser {
             for (rc in r.childElements()) {
                 when (rc.localNameCompat()) {
                     "t" -> tb.append(rc.textContent ?: "")
-                    "tab" -> tb.append("    ")
-                    "br" -> if (rc.attr("type") == "page") {
+                    "tab" -> tb.append('\t')
+                    "cr" -> tb.append('\n')
+                    "noBreakHyphen" -> tb.append('\u2011')
+                    "softHyphen" -> tb.append('\u00ad')
+                    "lastRenderedPageBreak" -> {
                         flushText()
-                        hasPageBreak = true
+                        flushRuns()
+                        // Word may save the rendered position next to the manual break.
+                        if (out.lastOrNull() != DocBlock.PageBreak &&
+                            (out.size > firstPart || (firstPart > 0 && pPr?.boolChild("pageBreakBefore") != true))
+                        ) {
+                            renderedStart = renderedStart || out.size == firstPart
+                            out.add(DocBlock.PageBreak)
+                        }
+                    }
+                    "br" -> if (rc.attr("type") in setOf("page", "column")) {
+                        flushText()
+                        flushRuns()
+                        out.add(if (rc.attr("type") == "column") DocBlock.ColumnBreak else DocBlock.PageBreak)
                     } else {
                         tb.append('\n')
                     }
@@ -451,6 +321,8 @@ internal object DocxParser {
                                 widthPt = ext?.attr("cx")?.toFloatOrNull()?.div(EMU_PER_PT)?.coerceIn(12f, 900f),
                                 heightPt = ext?.attr("cy")?.toFloatOrNull()?.div(EMU_PER_PT)?.coerceIn(12f, 1200f),
                                 alignment = align,
+                                anchor = rc.wordAnchor(),
+                                effects = rc.wordImageEffects(),
                             ),
                         )
                     }
@@ -470,13 +342,13 @@ internal object DocxParser {
         } else if (bBdr != null) {
             out.add(DocBlock.Divider)
         }
-        if (hasPageBreak) out.add(DocBlock.PageBreak)
+        return renderedStart
     }
 
     private fun parseTable(
         tbl: Element,
-        styles: Map<String, ResolvedStyle>,
-        numbering: Map<String, Boolean>,
+        styles: WordStyles,
+        numbering: WordNumbering,
         listCounters: MutableMap<String, Int>,
         depth: Int,
         loadImage: (String) -> String?,

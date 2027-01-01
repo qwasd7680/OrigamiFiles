@@ -3,8 +3,9 @@
 -keep class org.pytorch.executorch.** { *; }
 -keep class com.facebook.jni.** { *; }
 
-# Google apksig & REAndroid ARSCLib (APK Toolkit)
--keep class com.android.apksig.** { *; }
+# apksig reads the annotated ASN.1 containers and their fields by reflection
+# during signing. Keep the codec metadata even when nothing reads a field directly.
+-keep class com.android.apksig.internal.asn1.** { *; }
+-keep @com.android.apksig.internal.asn1.Asn1Class class * { *; }
 -dontwarn com.android.apksig.**
--keep class com.reandroid.** { *; }
 -dontwarn com.reandroid.**

@@ -24,6 +24,13 @@ data class DocRun(
     val fontFamily: String? = null,
     val isSuperscript: Boolean = false,
     val isSubscript: Boolean = false,
+    val latinPunctuation: Boolean = false,
+    val spacingPt: Float = 0f,
+    val widthScale: Float = 1f,
+    val kernFromPt: Float? = null,
+    val baselineShiftPt: Float = 0f,
+    val eastAsianLanguage: String? = null,
+    val snapToGrid: Boolean = true,
 )
 
 data class DocTableCell(
@@ -79,9 +86,12 @@ sealed interface DocBlock {
         val widthPt: Float? = null,
         val heightPt: Float? = null,
         val alignment: DocAlign = DocAlign.CENTER,
+        val anchor: WordAnchor? = null,
+        val effects: WordImageEffects = WordImageEffects(),
     ) : DocBlock
 
     data object PageBreak : DocBlock
+    data object ColumnBreak : DocBlock
     data object Divider : DocBlock
 }
 
@@ -176,6 +186,7 @@ sealed interface ParsedDocument {
         val pageLayout: DocPageLayout = DocPageLayout(),
         val headerBlocks: List<DocBlock> = emptyList(),
         val footerBlocks: List<DocBlock> = emptyList(),
+        val sections: List<WordSection> = emptyList(),
     ) : ParsedDocument
 
     data class Spreadsheet(

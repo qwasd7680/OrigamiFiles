@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ipa_preview_only">Install an Apple app on Android? Nice try 😓</string>
+    <string name="ipa_signed">Signature detected</string>
+    <string name="ipa_ad_hoc">Ad hoc signature</string>
+    <string name="ipa_unsigned">Unsigned</string>
+    <string name="ipa_signature_unknown">Signature status unknown</string>
+    <string name="ipa_signature_note">Shows the main executable’s signing details and certificate dates. Certificate trust and file integrity are not verified.</string>
+    <string name="ipa_profile_certs">Profile developer certificates (%1$d)</string>
+    <string name="ipa_cert_details">Certificate details</string>
+    <string name="ipa_cert_current">Not expired</string>
+    <string name="ipa_cert_future">Not yet valid</string>
+    <string name="ipa_cert_algorithm">Certificate signature algorithm</string>
+    <string name="ipa_cert_missing">The signature contains no matching signer certificate.</string>
+    <string name="ipa_invalid">Cannot read the main app’s Info.plist. This IPA may be incomplete.</string>
+    <string name="ipa_profile">Provisioning profile</string>
+    <string name="ipa_profile_view">View profile contents</string>
+    <string name="ipa_profile_missing">No embedded profile</string>
+    <string name="ipa_profile_unreadable">Cannot read the embedded profile</string>
+    <string name="ipa_team">Developer team</string>
+    <string name="ipa_app_id">App ID</string>
+    <string name="ipa_created">Created</string>
+    <string name="ipa_expires">Expires</string>
+</resources>

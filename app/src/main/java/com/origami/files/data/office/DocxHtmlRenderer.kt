@@ -200,7 +200,7 @@ object DocxHtmlRenderer {
                 out.append("</div>")
             }
             DocBlock.Divider -> out.append("<hr class=\"divider\">")
-            DocBlock.PageBreak -> Unit
+            DocBlock.PageBreak, DocBlock.ColumnBreak -> Unit
         }
     }
 

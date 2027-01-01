@@ -33,6 +33,7 @@ import com.origami.files.ui.screens.ApkExtraAction
 import com.origami.files.ui.screens.PreviewRequest
 import com.origami.files.ui.theme.OrigamiTheme
 import com.origami.files.ui.theme.ThemeSettings
+import java.util.zip.ZipFile
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -143,6 +144,8 @@ class EditionFeaturesTest {
     @Test fun optionalEnginesAreOnlyInstalledWithFull() {
         val optionalClasses = listOf(
             "com.origami.files.data.apk.ApkKeystoreManager",
+            "com.origami.files.data.archive.InPlaceExtractor",
+            "dev.hatchzip.app.engine.Native",
             "com.origami.files.media.alignment.OnDeviceAlignment",
             "com.reandroid.apk.ApkModule",
             "com.android.apksig.ApkSigner",
@@ -151,6 +154,29 @@ class EditionFeaturesTest {
         for (name in optionalClasses) {
             val installed = runCatching { Class.forName(name, false, context.classLoader) }.isSuccess
             assertEquals(name, BuildConfig.IS_FULL, installed)
+        }
+        val app = context.applicationInfo
+        val containsEngine = (listOf(app.sourceDir) + app.splitSourceDirs.orEmpty()).any { apk ->
+            ZipFile(apk).use { zip -> zip.entries().asSequence().any { it.name.endsWith("/libhatchzip_android.so") } }
+        }
+        assertEquals("HatchZip native library", BuildConfig.IS_FULL, containsEngine)
+        assertEquals(BuildConfig.IS_FULL, "hatchzip.txt" in context.assets.list("licenses").orEmpty())
+    }
+
+    @Test fun installedApkOmitsUnusedFrameworksAnd32BitAlignmentDependencies() {
+        val app = context.applicationInfo
+        val files = (listOf(app.sourceDir) + app.splitSourceDirs.orEmpty()).flatMap { apk ->
+            ZipFile(apk).use { zip -> zip.entries().asSequence().map { it.name }.toList() }
+        }.toSet()
+        assertTrue(files.none { it.startsWith("frameworks/android/") && it.endsWith(".apk") })
+        for (abi in listOf("armeabi-v7a", "x86")) {
+            assertTrue("lib/$abi/libfbjni.so" !in files)
+            assertTrue("lib/$abi/libc++_shared.so" !in files)
+        }
+        for (engine in files.filter { it.endsWith("/libexecutorch.so") }) {
+            val dir = engine.substringBeforeLast('/')
+            assertTrue("$dir/libfbjni.so" in files)
+            assertTrue("$dir/libc++_shared.so" in files)
         }
     }
 

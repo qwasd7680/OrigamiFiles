@@ -1,6 +1,11 @@
 package com.origami.files.data
 
 import com.origami.files.R
+import com.origami.files.data.archive.ArchiveSource
+import com.origami.files.data.archive.ExtractionPlan
+import com.origami.files.data.archive.ExtractionProgress
+import com.origami.files.data.archive.InPlaceEngine
+import com.origami.files.data.archive.PausedExtraction
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.FileCategory
 import java.io.File
@@ -39,14 +44,17 @@ class TransferManager(
         TransferType.COPY,
         TransferType.UPLOAD,
         TransferType.DOWNLOAD,
+        TransferType.EXTRACT,
     )
 
     private class Progress(
         val checkpoint: () -> Unit,
         val total: (Long) -> Unit,
         val bytes: (Long) -> Unit,
+        val snapshot: (ExtractionProgress) -> Unit,
     ) {
         val local by lazy { LocalTransfers(checkpoint, total, bytes) }
+        var savedDownload: SavedDownload? = null
     }
 
     private fun updateTask(
@@ -62,6 +70,7 @@ class TransferManager(
     private fun launchTracked(
         task: TransferTask,
         affected: () -> Set<String>,
+        onSettled: () -> Unit = {},
         block: suspend (Progress) -> String?,
     ) {
         val id = task.id
@@ -77,8 +86,14 @@ class TransferManager(
         job.invokeOnCompletion { cause ->
             jobs.remove(id, job)
             if (cause is CancellationException) markCancelled(id)
+            onSettled()
         }
-        _tasks.update { listOf(task.copy(status = TransferStatus.QUEUED)) + it }
+        _tasks.update { current ->
+            val queued = task.copy(status = TransferStatus.QUEUED)
+            listOf(queued) + if (task.archivePath == null) current else current.filterNot {
+                it.status == TransferStatus.PAUSED && it.archivePath == task.archivePath
+            }
+        }
         job.start()
     }
 
@@ -91,6 +106,7 @@ class TransferManager(
         val ctx = currentCoroutineContext()
         var total = task.totalBytes
         var processed = 0L
+        var resumedBytes: Long? = null
         var lastEmitMs: Long? = null
         val startMs = System.nanoTime() / 1_000_000L
         val tracker = Progress(
@@ -112,17 +128,34 @@ class TransferManager(
                     updateTask(id, activeOnly = true) {
                         it.copy(
                             bytesProcessed = processed,
-                            totalBytes = maxOf(it.totalBytes, processed),
+                            totalBytes = if (task.type == TransferType.EXTRACT && total <= 0) 0 else maxOf(it.totalBytes, processed),
                             speedBytesPerSec = speed,
                         )
                     }
                 }
             },
+            snapshot = { value ->
+                val start = resumedBytes ?: value.bytes.also { resumedBytes = it }
+                processed = value.bytes
+                val elapsed = (System.nanoTime() / 1_000_000L - startMs).coerceAtLeast(250L)
+                updateTask(id, activeOnly = true) {
+                    it.copy(
+                        bytesProcessed = value.bytes,
+                        totalBytes = value.total,
+                        bytesFreed = value.freed,
+                        speedBytesPerSec = (value.bytes - start).coerceAtLeast(0L) * 1000L / elapsed,
+                    )
+                }
+            },
         )
         try {
             val message = block(tracker)
-            ctx.ensureActive()
-            finishTask(id, TransferStatus.COMPLETED, processed)
+            // A pause can race the final journal commit. Once the engine reports
+            // Finished, its output is complete and its source may already be gone.
+            if (!task.inPlace) ctx.ensureActive()
+            // Publish the local result with COMPLETED, even if the entire transfer
+            // happened between two UI frames. Failed and cancelled jobs have no action.
+            finishTask(id, TransferStatus.COMPLETED, processed, savedDownload = tracker.savedDownload)
             if (message != null) onBanner(message, BannerTone.SUCCESS)
             onCompleted(affected())
         } catch (cancelled: CancellationException) {
@@ -205,7 +238,7 @@ class TransferManager(
             category = first.category,
         )
         launchTracked(task, { affected }) { progress ->
-            RemoteTransfers(
+            val saved = RemoteTransfers(
                 source = source,
                 target = target,
                 checkpoint = progress.checkpoint,
@@ -213,13 +246,18 @@ class TransferManager(
                 onBytes = progress.bytes,
                 openDocument = openDocument,
             ).paste(items, destination, move)
-            AppStrings.get(R.string.transfer_done_banner, type.label, title)
+            if (type == TransferType.DOWNLOAD) {
+                progress.savedDownload = SavedDownload(
+                    checkNotNull(saved).absolutePath, items.size > 1 || first.isDirectory, items.size,
+                )
+                null
+            } else AppStrings.get(R.string.transfer_done_banner, type.label, title)
         }
     }
 
-    fun compress(paths: List<String>, outputZipPath: String) {
+    fun compress(paths: List<String>, outputArchivePath: String) {
         if (paths.isEmpty()) return
-        val target = File(outputZipPath)
+        val target = File(outputArchivePath)
         val task = TransferTask(
             id = UUID.randomUUID().toString(),
             title = target.name,
@@ -231,20 +269,83 @@ class TransferManager(
         }
     }
 
+    private fun extractionTask(file: File, inPlace: Boolean = false, id: String = UUID.randomUUID().toString()) = TransferTask(
+        id = id,
+        title = file.name,
+        type = TransferType.EXTRACT,
+        category = FileCategory.ARCHIVE,
+        archivePath = file.absolutePath,
+        inPlace = inPlace,
+    )
+
     fun extract(zipPath: String, destinationDir: String) {
-        val zip = File(zipPath)
+        val file = File(zipPath)
+        val destination = File(destinationDir)
+        launchTracked(extractionTask(file), { setOfNotNull(destination.parent) }) {
+            AppStrings.get(R.string.transfer_extracted_banner, it.local.extract(file, destination).name)
+        }
+    }
+
+    internal fun extract(
+        source: ArchiveSource,
+        deleteAfter: Boolean = false,
+        password: String? = null,
+        onRemoved: (List<String>) -> Unit = {},
+    ) {
+        val file = source.file
+        launchTracked(extractionTask(file), { setOfNotNull(file.parent) }) { tracker ->
+            val result = tracker.local.extract(source, deleteAfter, password)
+            if (!deleteAfter) return@launchTracked AppStrings.get(R.string.transfer_extracted_banner, result.name)
+            tracker.checkpoint()
+            val removed = if (source.deleteIfUnchanged()) listOf(file.path) else emptyList()
+            removalMessage(source, result, removed, onRemoved)
+        }
+    }
+
+    internal fun extractInPlace(
+        engine: InPlaceEngine,
+        plan: ExtractionPlan,
+        password: String,
+        onRemoved: (List<String>) -> Unit,
+        onSettled: () -> Unit,
+    ) {
+        val file = plan.source.file
+        launchTracked(extractionTask(file, inPlace = true), { setOfNotNull(file.parent) }, onSettled) { tracker ->
+            val removed = engine.extract(plan, password, tracker.snapshot)
+            removalMessage(plan.source, plan.output, removed, onRemoved)
+        }
+    }
+
+    internal fun restoreArchive(
+        source: ArchiveSource,
+        restore: () -> Unit,
+        onSettled: () -> Unit,
+    ) {
         val task = TransferTask(
             id = UUID.randomUUID().toString(),
-            title = zip.name,
+            title = AppStrings.get(R.string.archive_restore) + " · " + source.file.name,
             type = TransferType.EXTRACT,
             category = FileCategory.ARCHIVE,
+            archivePath = source.file.path,
         )
-        launchTracked(task, { setOfNotNull(File(destinationDir).parent) }) {
-            AppStrings.get(
-                R.string.transfer_extracted_banner,
-                it.local.extract(zip, File(destinationDir)).name,
-            )
+        launchTracked(task, { setOfNotNull(source.file.parent) }, onSettled) {
+            restore()
+            AppStrings.get(R.string.archive_restored)
         }
+    }
+
+    private fun removalMessage(
+        source: ArchiveSource,
+        output: File,
+        removed: List<String>,
+        onRemoved: (List<String>) -> Unit,
+    ): String? {
+        if (removed.isNotEmpty()) onRemoved(removed)
+        if (removed.size != source.volumes.size) {
+            onBanner(AppStrings.get(R.string.archive_delete_failed, output.name), BannerTone.WARNING)
+            return null
+        }
+        return AppStrings.get(R.string.archive_deleted, output.name)
     }
 
     fun downloadRemote(
@@ -255,6 +356,7 @@ class TransferManager(
         silentBanner: Boolean = false,
         onSuccessFile: ((File) -> Unit)? = null,
         cache: PreviewCache? = null,
+        batchId: String? = null,
         runner: suspend (File, (Long) -> Unit, () -> Boolean) -> Result<File>,
     ) {
         val task = TransferTask(
@@ -263,6 +365,7 @@ class TransferManager(
             type = TransferType.DOWNLOAD,
             category = category,
             totalBytes = totalBytes,
+            downloadBatchId = batchId,
         )
         val affected = { if (silentBanner) emptySet() else setOfNotNull(destFile.parent) }
         launchTracked(task, affected) { tracker ->
@@ -281,13 +384,17 @@ class TransferManager(
                 }
             }
             if (onSuccessFile != null) withContext(Dispatchers.Main) { onSuccessFile(file) }
-            if (silentBanner) null else AppStrings.get(R.string.transfer_downloaded_banner, file.name)
+            if (!silentBanner && cache == null) {
+                tracker.savedDownload = SavedDownload(file.absolutePath, isDirectory = false)
+            }
+            null
         }
     }
 
     fun downloadRemoteFolder(
         title: String,
         destDir: File,
+        batchId: String? = null,
         runner: suspend (File, (Long) -> Unit, (Long) -> Unit, () -> Boolean) -> Int,
     ) {
         val task = TransferTask(
@@ -296,26 +403,67 @@ class TransferManager(
             type = TransferType.DOWNLOAD,
             category = FileCategory.FOLDER,
             totalBytes = 0L,
+            downloadBatchId = batchId,
         )
         launchTracked(task, { setOfNotNull(destDir.parent) }) { tracker ->
-            val count = runner(destDir, tracker.total, tracker.bytes) { !isActiveJob(task.id) }
-            if (count == 0) {
-                AppStrings.get(R.string.transfer_downloaded_empty_folder, destDir.name)
-            } else {
-                AppStrings.get(R.string.transfer_downloaded_folder, title, count, destDir.name)
+            runner(destDir, tracker.total, tracker.bytes) { !isActiveJob(task.id) }
+            check(destDir.isDirectory) { AppStrings.get(R.string.err_cannot_create_dir, destDir.name) }
+            tracker.savedDownload = SavedDownload(destDir.absolutePath, isDirectory = true)
+            null
+        }
+    }
+
+    /** Keep the saved paths in transfer history after the floating result times out. */
+    internal fun dismissDownloads(ids: Set<String>) {
+        _tasks.update { tasks ->
+            tasks.map { task ->
+                val saved = task.savedDownload
+                if (task.id in ids && saved?.pending == true) task.copy(savedDownload = saved.copy(pending = false))
+                else task
             }
+        }
+    }
+
+    // Nearby sessions already have a live socket and a cancellation owner when the peer
+    // accepts. Register that job directly instead of queueing it behind local copies.
+    internal fun reportNearby(task: TransferTask, owner: Job) {
+        if (task.active) jobs[task.id] = owner else jobs.remove(task.id, owner)
+        _tasks.update { tasks ->
+            if (tasks.none { it.id == task.id }) listOf(task) + tasks
+            else tasks.map { if (it.id == task.id && it.active) task else it }
         }
     }
 
     fun cancelTask(id: String) {
         jobs[id]?.cancel()
-        markCancelled(id)
+        if (_tasks.value.none { it.id == id && it.inPlace && it.status == TransferStatus.RUNNING }) markCancelled(id)
     }
 
     private fun markCancelled(id: String) =
         updateTask(id, activeOnly = true) { it.copy(status = TransferStatus.CANCELLED) }
 
-    fun clearFinished() = _tasks.update { list -> list.filter { it.active } }
+    // The journal survives the process. Reconcile the dashboard and transfer sheet
+    // with it, preserving genuinely running tasks and removing stale pause rows.
+    internal fun showPausedExtractions(runs: List<PausedExtraction>) {
+        _tasks.update { current ->
+            val active = current.filter { it.active }.mapNotNullTo(hashSetOf()) { it.archivePath }
+            val paused = runs.filterNot { it.file.path in active }.associateBy { it.file.path }
+            val rows = paused.values.map { run ->
+                extractionTask(run.file, inPlace = true, id = run.id).copy(
+                    status = TransferStatus.PAUSED,
+                    bytesProcessed = run.done,
+                    totalBytes = run.total,
+                    bytesFreed = run.freed,
+                    errorMessage = current.firstOrNull { it.archivePath == run.file.path }?.errorMessage,
+                )
+            }
+            rows + current.filterNot {
+                it.status == TransferStatus.PAUSED || (it.inPlace && !it.active && it.archivePath in paused)
+            }
+        }
+    }
+
+    fun clearFinished() = _tasks.update { list -> list.filter { it.active || it.status == TransferStatus.PAUSED } }
 
     private fun isActiveJob(id: String): Boolean = jobs[id]?.isActive == true
 
@@ -324,6 +472,7 @@ class TransferManager(
         status: TransferStatus,
         processed: Long,
         error: String? = null,
+        savedDownload: SavedDownload? = null,
     ) = updateTask(id, activeOnly = true) {
         val total = maxOf(it.totalBytes, processed)
         it.copy(
@@ -331,6 +480,7 @@ class TransferManager(
             bytesProcessed = if (status == TransferStatus.COMPLETED) total else processed,
             totalBytes = total,
             errorMessage = error,
+            savedDownload = savedDownload,
         )
     }
 }

@@ -23,4 +23,5 @@
     <string name="font_preview_face_number">Face %1$d/%2$d</string>
     <string name="font_preview_choose_face">Choose a typeface</string>
     <string name="font_preview_oss_woff2">WOFF2 web font decoding</string>
+    <string name="word_font_compat">Offline font for Word document previews</string>
 </resources>

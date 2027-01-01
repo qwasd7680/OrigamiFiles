@@ -14,6 +14,7 @@ import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Error
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -25,8 +26,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import com.origami.files.BuildConfig
 import com.origami.files.R
 import com.origami.files.data.FileFormatters
+import com.origami.files.data.SavedDownload
 import com.origami.files.data.TransferStatus
 import com.origami.files.data.TransferTask
 import com.origami.files.ui.components.EmptyStateView
@@ -49,6 +52,8 @@ fun TransferSheet(
     onCancelTask: (String) -> Unit,
     onClearFinished: () -> Unit,
     onDismiss: () -> Unit,
+    onResume: (String) -> Unit = {},
+    onOpenDownload: ((SavedDownload, Set<String>) -> Unit)? = null,
 ) {
     OrigamiBottomSheet(onDismissRequest = onDismiss) {
         val scheme = AppTheme.colorScheme
@@ -65,7 +70,7 @@ fun TransferSheet(
                     style = AppText.TITLE3.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                     color = scheme.onSurface,
                 )
-                if (tasks.any { !it.active }) {
+                if (tasks.any { !it.active && it.status != TransferStatus.PAUSED }) {
                     TextButton(onClick = onClearFinished) {
                         Icon(Icons.Rounded.DeleteSweep, contentDescription = null, modifier = Modifier.size(AppSpace.space18))
                         Spacer(Modifier.size(AppSpace.space4))
@@ -93,14 +98,19 @@ fun TransferSheet(
                                 TransferStatus.FAILED -> AppTheme.status.destructive
                                 else -> scheme.primary
                             }
+                            val saved = task.savedDownload
+                            val displayName = if (saved?.itemCount == 1) saved.path.substringAfterLast('/') else task.title
                             val statusText = when (task.status) {
                                 TransferStatus.QUEUED -> stringResource(R.string.home_transfer_queued)
+                                TransferStatus.PAUSED -> task.errorMessage ?: stringResource(R.string.archive_paused)
                                 TransferStatus.RUNNING -> buildString {
-                                    append("${task.progressPercent}%")
-                                    append(" · ${FileFormatters.formatBytes(task.bytesProcessed)}")
-                                    append(" / ${FileFormatters.formatBytes(task.totalBytes)}")
-                                    append(" · ${FileFormatters.formatSpeed(task.speedBytesPerSec)}")
-                                    append(" · ${FileFormatters.formatEta(task.etaSeconds)}")
+                                    append(task.progressLabel)
+                                    if (task.totalBytes > 0) {
+                                        append(" · ${FileFormatters.formatBytes(task.bytesProcessed)}")
+                                        append(" / ${FileFormatters.formatBytes(task.totalBytes)}")
+                                    }
+                                    if (task.speedBytesPerSec > 0) append(" · ${FileFormatters.formatSpeed(task.speedBytesPerSec)}")
+                                    if (task.etaSeconds > 0) append(" · ${FileFormatters.formatEta(task.etaSeconds)}")
                                 }
                                 TransferStatus.COMPLETED -> stringResource(
                                     R.string.transfer_status_completed,
@@ -126,7 +136,7 @@ fun TransferSheet(
                                     FileTypeBadge(category = task.category, size = AppSpace.space36)
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "${task.type.label} · ${task.title}",
+                                            text = "${task.type.label} · $displayName",
                                             style = AppText.BODY.style(
                                                 emphasized = true,
                                                 fontFamily = AppTheme.fontFamily,
@@ -141,25 +151,45 @@ fun TransferSheet(
                                             text = statusText,
                                             style = DashboardText.label(AppTheme.fontFamily),
                                             color = if (isHighlight) accent else scheme.onSurfaceVariant,
-                                            maxLines = 1,
+                                            maxLines = if (task.errorMessage != null) 3 else 1,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
+                                        if (BuildConfig.IS_FULL && task.bytesFreed > 0L) {
+                                            Text(
+                                                stringResource(R.string.archive_freed, FileFormatters.formatBytes(task.bytesFreed)),
+                                                style = DashboardText.label(AppTheme.fontFamily),
+                                                color = scheme.primary,
+                                            )
+                                        }
                                     }
                                     when (task.status) {
                                         TransferStatus.QUEUED, TransferStatus.RUNNING -> {
                                             IconButton(onClick = { onCancelTask(task.id) }) {
+                                                val pause = BuildConfig.IS_FULL && task.inPlace && task.status == TransferStatus.RUNNING
                                                 Icon(
-                                                    Icons.Rounded.Cancel,
-                                                    contentDescription = stringResource(R.string.common_cancel),
+                                                    if (pause) Icons.Rounded.Pause else Icons.Rounded.Cancel,
+                                                    contentDescription = stringResource(if (pause) R.string.archive_pause else R.string.common_cancel),
                                                     tint = scheme.onSurfaceVariant,
                                                 )
                                             }
                                         }
+                                        TransferStatus.PAUSED -> if (BuildConfig.IS_FULL) {
+                                            TextButton(onClick = { task.archivePath?.let(onResume) }) {
+                                                Text(stringResource(R.string.archive_resume))
+                                            }
+                                        }
                                         TransferStatus.COMPLETED -> {
-                                            Icon(
-                                                Icons.Rounded.CheckCircle,
-                                                contentDescription = null,
-                                                tint = AppTheme.status.success,
-                                            )
+                                            if (saved != null && onOpenDownload != null) {
+                                                TextButton(onClick = { onOpenDownload(saved, setOf(task.id)) }) {
+                                                    Text(stringResource(R.string.download_open_now))
+                                                }
+                                            } else {
+                                                Icon(
+                                                    Icons.Rounded.CheckCircle,
+                                                    contentDescription = null,
+                                                    tint = AppTheme.status.success,
+                                                )
+                                            }
                                         }
                                         TransferStatus.FAILED -> {
                                             Icon(
@@ -176,6 +206,13 @@ fun TransferSheet(
                                             )
                                         }
                                     }
+                                }
+                                if (saved != null) {
+                                    Text(
+                                        text = saved.path,
+                                        style = DashboardText.label(AppTheme.fontFamily),
+                                        color = scheme.onSurfaceVariant,
+                                    )
                                 }
                                 WavyMeter(
                                     progress = task.progress,

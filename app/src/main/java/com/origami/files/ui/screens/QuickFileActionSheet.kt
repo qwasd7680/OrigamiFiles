@@ -18,6 +18,8 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Unarchive
+import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -26,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import com.origami.files.R
-import com.origami.files.data.FileFormatters
 import com.origami.files.data.FileItem
 import com.origami.files.ui.components.FileThumbnail
 import com.origami.files.ui.components.GroupedListSection
@@ -46,11 +47,13 @@ internal fun QuickFileActionSheet(
     isPinnedToTopBar: Boolean = false,
     onTogglePin: (() -> Unit)? = null,
     onOpen: () -> Unit,
+    onExtract: () -> Unit,
     onSelect: () -> Unit,
     onCopy: () -> Unit,
     onMove: () -> Unit,
     onRename: () -> Unit,
     onShare: () -> Unit,
+    onShareNearby: (() -> Unit)?,
     onDownloadSmb: () -> Unit,
     onDetails: () -> Unit,
     onDelete: () -> Unit,
@@ -87,7 +90,7 @@ internal fun QuickFileActionSheet(
                     val subtitle = if (item.isDirectory) {
                         stringResource(R.string.common_folder)
                     } else {
-                        "${item.category.displayName} · ${FileFormatters.formatBytes(item.sizeBytes)}"
+                        "${item.category.displayName} · ${item.sizeLabel}"
                     }
                     Text(
                         text = subtitle,
@@ -105,6 +108,9 @@ internal fun QuickFileActionSheet(
                         R.string.browser_action_preview_open
                     }
                     add(Triple(openLabel, Icons.AutoMirrored.Rounded.OpenInNew, onOpen))
+                    if (item.canExtractHere) {
+                        add(Triple(R.string.browser_extract_here, Icons.Rounded.Unarchive, onExtract))
+                    }
                     add(Triple(R.string.browser_action_multiselect, Icons.Rounded.SelectAll, onSelect))
                     if (onTogglePin != null) {
                         val pinLabel = if (isPinnedToTopBar) {
@@ -128,6 +134,9 @@ internal fun QuickFileActionSheet(
                         add(Triple(R.string.common_rename, Icons.Rounded.DriveFileRenameOutline, onRename))
                         if (!item.isDirectory && !item.isRemoteSmb && !item.isRootProtected) {
                             add(Triple(R.string.common_share, Icons.Rounded.Share, onShare))
+                            if (item.canShareNearby && onShareNearby != null) {
+                                add(Triple(R.string.nearby_title, Icons.Rounded.WifiTethering, onShareNearby))
+                            }
                         }
                     }
                     add(Triple(R.string.common_details, Icons.Rounded.Info, onDetails))

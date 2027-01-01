@@ -280,8 +280,7 @@ object ApkSigningAndOptimizeEngine {
     }
 
     internal fun detectMinSdkSafe(apkFile: File): Int? = runCatching {
-        ApkModule.loadApkFile(apkFile).use {
-            it.setLoadDefaultFramework(false)
+        ApkTransformPipeline.openModule(apkFile).use {
             ApkTransformPipeline.readMinSdkFromModule(it)
         }
     }.getOrNull() ?: 26

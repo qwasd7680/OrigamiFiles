@@ -171,7 +171,7 @@ class FontPreviewTest {
         val remote = RemoteFiles(SmbRepository(), FtpSftpRepository(context), WebDavRepository())
         val controller = PreviewController(
             this, storage, PreferencesRepository(context), RootRepository(), remote,
-            MutableStateFlow(BrowserState()), { _, _ -> }, {}, {}, { _, _ -> }, { _, _ -> },
+            MutableStateFlow(BrowserState()), { _, _ -> }, {}, {}, { _, _, _ -> }, { _, _ -> },
         )
         val archive = File.createTempFile("fonts", ".zip", context.cacheDir)
         val bytes = font.readBytes()

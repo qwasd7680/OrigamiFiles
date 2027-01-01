@@ -7,6 +7,10 @@ import java.nio.file.StandardCopyOption
 internal class ArtworkDiskCache(private val directory: File, private val maxBytes: Long) {
     private var estimatedBytes: Long? = null
 
+    @Synchronized fun invalidateIndex() {
+        estimatedBytes = null
+    }
+
     @Synchronized fun clear() {
         estimatedBytes = null
         directory.listFiles()?.forEach { it.delete() }

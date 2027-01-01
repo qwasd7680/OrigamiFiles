@@ -8,6 +8,12 @@ import java.io.File
  * write -> sign -> atomicMove -> cleanup pipelines across APK engines.
  */
 internal object ApkTransformPipeline {
+    // The editor only works on the input APK's resources. The bundled ARSCLib
+    // excludes platform framework APKs, so disable lookup before reading any table.
+    fun openModule(file: File): ApkModule = ApkModule.loadApkFile(file).apply {
+        setLoadDefaultFramework(false)
+    }
+
     fun readMinSdkFromModule(module: ApkModule): Int = runCatching {
         if (module.hasAndroidManifest()) {
             module.androidManifest?.minSdkVersion?.takeIf { it > 0 }
@@ -29,7 +35,6 @@ internal object ApkTransformPipeline {
         pageAlignmentBytes: Int,
         signingKey: LoadedSigningKey?,
         signOptions: ApkSignOptions?,
-        loadDefaultFramework: Boolean = false,
         transform: suspend (ApkModule) -> TransformStats,
     ): ApkToolOutcome {
         require(sourceApk.isFile) { "Source APK not found: ${sourceApk.absolutePath}" }
@@ -40,8 +45,7 @@ internal object ApkTransformPipeline {
         val signedTemp = File.createTempFile("apk_signed_", ".apk", outputDir)
         try {
             val minSdk: Int
-            val stats = ApkModule.loadApkFile(sourceApk).use { module ->
-                module.setLoadDefaultFramework(loadDefaultFramework)
+            val stats = openModule(sourceApk).use { module ->
                 minSdk = readMinSdkFromModule(module)
                 transform(module).also {
                     ApkSigningAndOptimizeEngine.writeAlignedModule(module, workTemp, pageAlignmentBytes)

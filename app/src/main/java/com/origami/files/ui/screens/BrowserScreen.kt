@@ -63,6 +63,7 @@ import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material.icons.rounded.Upload
+import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -93,6 +94,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import com.origami.files.R
+import com.origami.files.data.archive.ArchiveFormat
 import com.origami.files.data.BrowserNavigationPolicy
 import com.origami.files.data.ClipboardMode
 import com.origami.files.data.ClipboardState
@@ -171,7 +173,10 @@ fun BrowserScreen(
     onCopySelected: (List<String>) -> Unit,
     onMoveSelected: (List<String>) -> Unit,
     onShareSelected: (List<String>) -> Unit,
+    onOpenQuickShare: (() -> Unit)?,
+    onShareNearby: ((List<String>) -> Unit)?,
     onCompressSelected: (List<String>, String) -> Unit,
+    onExtractSelected: (List<FileItem>) -> Unit,
     onDeleteSelected: (List<String>) -> Unit,
     onPasteHere: () -> Unit,
     onClearClipboard: () -> Unit,
@@ -254,7 +259,7 @@ fun BrowserScreen(
         val prefix = when {
             state.activeSmbConfig != null -> "${state.activeSmbConfig.protocol.label} · "
             state.isRootBrowsing -> "ROOT · "
-            state.inZipMode -> "ZIP · "
+            state.activeZipPath != null -> (ArchiveFormat.fromName(state.activeZipPath)?.label ?: "ZIP") + " · "
             else -> ""
         }
         append(
@@ -316,7 +321,7 @@ fun BrowserScreen(
                     val entryNorm = state.entryRootPath
                         ?.takeIf(String::isNotEmpty)
                         ?.let(StorageScanPruner::normalizePath)
-                    val atHomeRoot = BrowserNavigationPolicy.isAtReturnToHomeRoot(
+                    val atHomeRoot = state.zipReturnSmbConfig == null && BrowserNavigationPolicy.isAtReturnToHomeRoot(
                         loc = state.toLocation(),
                         primaryRoot = rootPath,
                         rootModeEnabled = rootModeEnabled,
@@ -387,6 +392,16 @@ fun BrowserScreen(
                                     onDismissRequest = { showMoreMenu = false },
                                     shape = AppShapes.Xl,
                                 ) {
+                                    if (onOpenQuickShare != null) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.nearby_title)) },
+                                            leadingIcon = { Icon(Icons.Rounded.WifiTethering, contentDescription = null) },
+                                            onClick = {
+                                                showMoreMenu = false
+                                                onOpenQuickShare()
+                                            },
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text(stringResource(R.string.browser_jump_title)) },
                                         leadingIcon = { Icon(Icons.Rounded.FolderOpen, contentDescription = null) },
@@ -529,14 +544,23 @@ fun BrowserScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Text(
-                        text = stringResource(R.string.browser_zip_banner),
+                        text = when {
+                            state.remoteArchive == null -> stringResource(R.string.browser_zip_banner)
+                            state.isLoading -> stringResource(R.string.archive_reading)
+                            else -> stringResource(
+                                R.string.archive_remote_readonly,
+                                state.remoteArchive.item.remoteProtocol?.label.orEmpty(),
+                            )
+                        },
                         style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                         color = scheme.onPrimaryContainer,
                     )
-                    TextButton(onClick = onExtractZipHere) {
-                        Icon(Icons.Rounded.Unarchive, contentDescription = null, modifier = Modifier.size(AppSpace.space16))
-                        Spacer(Modifier.width(AppSpace.space4))
-                        Text(stringResource(R.string.browser_extract_here))
+                    if (state.canExtractActiveArchive) {
+                        TextButton(onClick = onExtractZipHere) {
+                            Icon(Icons.Rounded.Unarchive, contentDescription = null, modifier = Modifier.size(AppSpace.space16))
+                            Spacer(Modifier.width(AppSpace.space4))
+                            Text(stringResource(R.string.browser_extract_here))
+                        }
                     }
                 }
             }
@@ -621,10 +645,10 @@ fun BrowserScreen(
                 val listBottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance + AppSpace.space72
                 when {
                     state.error != null -> ErrorStateView(
-                        title = if (state.inSmbMode) {
-                            stringResource(R.string.browser_err_remote, state.activeSmbConfig?.protocol?.label ?: "")
-                        } else {
-                            stringResource(R.string.browser_err_dir)
+                        title = when {
+                            state.inZipMode -> stringResource(R.string.archive_preview_failed)
+                            state.inSmbMode -> stringResource(R.string.browser_err_remote, state.activeSmbConfig?.protocol?.label ?: "")
+                            else -> stringResource(R.string.browser_err_dir)
                         },
                         description = state.error,
                         retryLabel = stringResource(
@@ -632,7 +656,7 @@ fun BrowserScreen(
                             else R.string.common_retry,
                         ),
                         onRetry = onRefresh,
-                        details = state.error,
+                        details = if (state.remoteArchive == null) state.error else state.errorDetails,
                         icon = if (state.inSmbMode) Icons.Rounded.Dns else Icons.Rounded.FolderOpen,
                     )
                     filteredItems.isEmpty() && !state.isLoading -> EmptyStateView(
@@ -860,18 +884,77 @@ fun BrowserScreen(
                             },
                         )
                     } else {
-                        ToolbarAction(
-                            icon = Icons.Rounded.Share,
-                            label = stringResource(R.string.common_share),
-                            enabled = local,
-                            onClick = { onShareSelected(sel) },
-                        )
-                        ToolbarAction(
-                            icon = Icons.Rounded.FolderZip,
-                            label = stringResource(R.string.common_compress),
-                            enabled = local,
-                            onClick = { showCompress = true },
-                        )
+                        val canShareNearby = onShareNearby != null && remember(state.items, state.selectedPaths) {
+                            state.items.count { it.path in state.selectedPaths && it.canShareNearby } == sel.size
+                        }
+                        Box {
+                            var shareMenu by remember(canShareNearby) { mutableStateOf(false) }
+                            ToolbarAction(
+                                icon = Icons.Rounded.Share,
+                                label = stringResource(R.string.common_share),
+                                enabled = local,
+                                onClick = {
+                                    if (canShareNearby) shareMenu = true else onShareSelected(sel)
+                                },
+                            )
+                            DropdownMenu(
+                                expanded = shareMenu && canShareNearby,
+                                onDismissRequest = { shareMenu = false },
+                                shape = AppShapes.Xl,
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.nearby_title)) },
+                                    leadingIcon = { Icon(Icons.Rounded.WifiTethering, contentDescription = null) },
+                                    onClick = {
+                                        shareMenu = false
+                                        onShareNearby?.invoke(sel)
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.nearby_system_share)) },
+                                    leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
+                                    onClick = {
+                                        shareMenu = false
+                                        onShareSelected(sel)
+                                    },
+                                )
+                            }
+                        }
+                        val archives = remember(state.items, state.selectedPaths) {
+                            state.items.filter { it.path in state.selectedPaths && it.canExtractHere }
+                        }
+                        val extractable = local && sel.isNotEmpty() && archives.size == sel.size
+                        Box {
+                            var archiveMenu by remember { mutableStateOf(false) }
+                            ToolbarAction(
+                                icon = if (extractable) Icons.Rounded.Unarchive else Icons.Rounded.FolderZip,
+                                label = stringResource(if (extractable) R.string.common_extract else R.string.common_compress),
+                                enabled = local,
+                                onClick = { if (extractable) archiveMenu = true else showCompress = true },
+                            )
+                            if (extractable) DropdownMenu(
+                                expanded = archiveMenu,
+                                onDismissRequest = { archiveMenu = false },
+                                shape = AppShapes.Xl,
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.browser_extract_here)) },
+                                    leadingIcon = { Icon(Icons.Rounded.Unarchive, contentDescription = null) },
+                                    onClick = {
+                                        archiveMenu = false
+                                        onExtractSelected(archives)
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.common_compress)) },
+                                    leadingIcon = { Icon(Icons.Rounded.FolderZip, contentDescription = null) },
+                                    onClick = {
+                                        archiveMenu = false
+                                        showCompress = true
+                                    },
+                                )
+                            }
+                        }
                     }
                     ToolbarAction(
                         icon = Icons.Rounded.Delete,
@@ -909,6 +992,10 @@ fun BrowserScreen(
                 quickActionItem = null
                 onOpenItem(item, filteredItems)
             },
+            onExtract = {
+                quickActionItem = null
+                onExtractSelected(listOf(item))
+            },
             onSelect = {
                 quickActionItem = null
                 onToggleSelect(item.path)
@@ -929,6 +1016,10 @@ fun BrowserScreen(
                 quickActionItem = null
                 onShareSelected(listOf(item.path))
             },
+            onShareNearby = if (onShareNearby == null) null else ({
+                quickActionItem = null
+                onShareNearby(listOf(item.path))
+            }),
             onDownloadSmb = {
                 quickActionItem = null
                 onDownloadSmbItem(item)
@@ -1003,11 +1094,7 @@ fun BrowserScreen(
         )
     }
     if (showCompress) {
-        TextInputDialog(
-            title = stringResource(R.string.browser_compress_title),
-            initialValue = stringResource(R.string.browser_default_zip_name),
-            placeholder = stringResource(R.string.browser_compress_placeholder),
-            confirmLabel = stringResource(R.string.browser_compress_confirm),
+        CompressArchiveDialog(
             onConfirm = {
                 onCompressSelected(state.selectedPaths.toList(), it)
                 showCompress = false

@@ -212,7 +212,7 @@
     <string name="err_file_incomplete_read">File read was incomplete</string>
     <string name="err_zip_checksum">Archive checksum verification failed</string>
     <string name="err_zip_total_limit">The total extracted size exceeds the %1$s limit for one archive.</string>
-    <string name="err_zip_preview_limit">This ZIP entry exceeds the %1$s preview limit.</string>
+    <string name="err_zip_preview_limit">This archive entry exceeds the %1$s preview limit.</string>
     <string name="err_zip_space">Extraction requires %1$s. Only %2$s is available.</string>
     <string name="err_cannot_create_dir">Unable to create folder: %1$s</string>
     <string name="err_dest_name_exists">Destination file already exists</string>
@@ -227,9 +227,9 @@
     <string name="transfer_done_banner">%1$s completed: %2$s</string>
     <string name="transfer_compressed_banner">Archive created: %1$s</string>
     <string name="transfer_extracted_banner">Extracted: %1$s</string>
-    <string name="transfer_downloaded_banner">Downloaded to Download/Origami Files/%1$s</string>
-    <string name="transfer_downloaded_empty_folder">Downloaded empty folder to Download/Origami Files/%1$s</string>
-    <string name="transfer_downloaded_folder">Downloaded folder %1$s (%2$d files) to Download/Origami Files/%3$s</string>
+    <string name="download_complete">Download complete</string>
+    <string name="download_complete_multiple">Downloaded %1$d items</string>
+    <string name="download_open_now">Open now</string>
     <string name="err_dir_unreadable">Directory is not readable. Check permissions.</string>
     <string name="err_invalid_zip_entry_name">Invalid archive entry filename</string>
     <string name="err_zip_entry_missing">Archive entry not found</string>
@@ -257,7 +257,7 @@
     <string name="sandbox_dir_code">Code Notes</string>
     <string name="sandbox_dir_downloads">Downloads</string>
     <string name="sandbox_welcome_filename">Welcome to Origami Files.md</string>
-    <string name="sandbox_welcome_body">Welcome to **Origami Files** — an Android file manager blending Material You dynamic color, Material 3 Expressive motion, and continuous rounded corners.\n\n## Highlights\n- Multi-format previews: zoomable images, video/audio playback, paginated PDF, code highlighting, virtual ZIP browsing, and APK inspector\n- Bento dashboard home: customizable card order with morphing scan button\n- Liquid glass floating nav: switch between None / Standard / Ultra\n- 4 color styles: Vivid / Tinted / Soft / Monochrome + pure black OLED mode\n\nTip: Grant All Files Access in Settings to browse full device storage.\n</string>
+    <string name="sandbox_welcome_body">Welcome to **Origami Files** — an Android file manager blending Material You dynamic color, Material 3 Expressive motion, and continuous rounded corners.\n\n## Highlights\n- Multi-format previews: zoomable images, video/audio playback, paginated PDF, code highlighting, archive browsing, and APK inspector\n- Bento dashboard home: customizable card order with morphing scan button\n- Liquid glass floating nav: switch between None / Standard / Ultra\n- 4 color styles: Vivid / Tinted / Soft / Monochrome + pure black OLED mode\n\nTip: Grant All Files Access in Settings to browse full device storage.\n</string>
     <string name="sandbox_sample_zip_name">Sample Archive.zip</string>
     <string name="sandbox_sample_readme_name">README.txt</string>
     <string name="sandbox_sample_readme_body">This is a built-in sample ZIP file. You can browse it directly as a virtual folder or extract it.\n</string>
@@ -342,7 +342,7 @@
     <string name="cat_presentation">Presentations</string>
     <string name="cat_archive">Archives</string>
     <string name="cat_code">Code</string>
-    <string name="cat_apk">APKs</string>
+    <string name="cat_apk">Packages</string>
     <string name="cat_ebook">E-books</string>
     <string name="cat_font">Fonts</string>
     <string name="cat_other">Other</string>
@@ -512,7 +512,7 @@
     <string name="about_oss_ffmpeg">Software decoding for ALAC, FLAC, AC-3, E-AC-3, TrueHD, and more.</string>
     <string name="about_oss_exif">Reads photo EXIF parameters and orientation, and extracts thumbnails.</string>
     <string name="about_oss_smbj">SMB2/SMB3 client for LAN NAS connections and fast chunked streaming.</string>
-    <string name="about_oss_bc">Cryptographic provider for SMB/SFTP handshakes and credential protection.</string>
+    <string name="about_oss_bc">Supports SMB/SFTP handshakes, credential protection, IPA certificate parsing and temporary TLS certificates for Quick Share.</string>
     <string name="about_oss_ftp">Provides FTP protocol connectivity, directory listing, and transfers.</string>
     <string name="about_oss_jsch">Maintained SSH/SFTP client with host key fingerprint verification.</string>
     <string name="about_oss_okhttp">Modern HTTP client for WebDAV pooling, Range streaming, and auth.</string>
@@ -536,7 +536,7 @@
     <string name="about_copy_repo_label">GitHub repository URL</string>
     <string name="about_core_features">Core Features</string>
     <string name="about_feat_storage_title">Local storage &amp; full ROOT access</string>
-    <string name="about_feat_storage_sub">External storage, virtual ZIP browsing, and protected directories via su</string>
+    <string name="about_feat_storage_sub">External storage, archive browsing, and protected directories via su</string>
     <string name="about_feat_remote_title">SMB / FTP / SFTP / WebDAV</string>
     <string name="about_feat_remote_sub">Encrypted credentials, SFTP host key verification, and direct image preview</string>
     <string name="about_feat_media_title">Multi-format preview &amp; media player</string>
@@ -606,7 +606,7 @@
     <string name="browser_new_folder_placeholder">Enter folder name</string>
     <string name="browser_default_text_name">Untitled.txt</string>
     <string name="browser_new_text_placeholder">Enter filename (with extension)</string>
-    <string name="browser_compress_title">Compress to ZIP</string>
+    <string name="browser_compress_title">Create archive</string>
     <string name="browser_default_zip_name">Archive.zip</string>
     <string name="browser_compress_placeholder">Enter archive name</string>
     <string name="browser_compress_confirm">Compress</string>
@@ -708,9 +708,6 @@
     <string name="banner_cat_read_fail">Unable to load category files</string>
     <string name="banner_conn_save_fail">Unable to save securely; existing config unchanged</string>
     <string name="banner_conn_saved">Saved %1$s connection: %2$s</string>
-    <string name="banner_dl_queued_multi">Added %1$d items to download queue</string>
-    <string name="banner_dl_queued_folder">Queued folder download: %1$s</string>
-    <string name="banner_dl_queued_file">Queued download: %1$s</string>
     <string name="banner_conn_deleted">Remote connection deleted</string>
     <string name="banner_conn_read_fail">Unable to read encrypted connections; existing config kept</string>
     <string name="banner_update_available">New version %1$s available</string>
@@ -1108,7 +1105,7 @@
     <string name="video_scrape_resume">Resume scraping</string>
     <string name="video_scrape_preference_error">Could not save the scraping preference</string>
     <string name="video_scrape_rematch">Match</string>
-    <string name="video_scrape_settings_title">Video metadata scraping</string>
+    <string name="video_scrape_settings_title">Scraper settings</string>
     <string name="video_scrape_settings_sub_off">Disabled</string>
     <string name="video_scrape_settings_sub_on">Sources: %1$s</string>
     <string name="video_scrape_settings_val_tmdb">TMDB Ready</string>

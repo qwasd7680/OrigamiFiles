@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -55,6 +57,7 @@ class TransferManagerTest {
             assertEquals(2048L, finished.bytesProcessed)
             assertEquals(2048L, finished.totalBytes)
             assertEquals(100, finished.progressPercent)
+            assertEquals(SavedDownload(destFile.absolutePath, false), finished.savedDownload)
             assertEquals(1, completedCalls)
         } finally {
             scope.cancel()
@@ -120,6 +123,7 @@ class TransferManagerTest {
                 while (tempDir.listFiles()?.size != 1) delay(10L)
             }
             assertEquals(TransferStatus.CANCELLED, manager.tasks.value.single().status)
+            assertNull(manager.tasks.value.single().savedDownload)
             assertEquals("original", existing.readText())
         } finally {
             scope.cancel()
@@ -138,6 +142,7 @@ class TransferManagerTest {
                 Result.success(file)
             }
             withTimeout(3000L) { manager.tasks.first { it.single().status == TransferStatus.FAILED } }
+            assertNull(manager.tasks.value.single().savedDownload)
             assertTrue(tempDir.listFiles()!!.isEmpty())
         } finally {
             scope.cancel()
@@ -187,14 +192,6 @@ class TransferManagerTest {
         val tempDir = Files.createTempDirectory("origami_folder_dl_test").toFile()
         val targetFolder = File(tempDir, "Photos")
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val prevResolver = com.origami.files.i18n.AppStrings.testResolver
-        com.origami.files.i18n.AppStrings.testResolver = { resId, args ->
-            when (resId) {
-                com.origami.files.R.string.transfer_downloaded_folder ->
-                    "Downloaded folder ${args[0]} (${args[1]} files) to Download/Origami Files/${args[2]}"
-                else -> ""
-            }
-        }
         try {
             val completed = CompletableDeferred<Unit>()
             var lastBanner: String? = null
@@ -223,11 +220,63 @@ class TransferManagerTest {
             assertEquals(3072L, task.totalBytes)
             assertEquals(3072L, task.bytesProcessed)
             assertEquals(100, task.progressPercent)
-            assertTrue(lastBanner?.contains("2 files") == true)
+            assertNull(lastBanner)
+            assertEquals(SavedDownload(targetFolder.absolutePath, true), task.savedDownload)
         } finally {
-            com.origami.files.i18n.AppStrings.testResolver = prevResolver
             scope.cancel()
             tempDir.deleteRecursively()
+        }
+    }
+
+    @Test fun immediateDownloadKeepsThePublishedNameWithoutASuccessBanner() = runBlocking {
+        val dir = Files.createTempDirectory("origami-name").toFile()
+        try {
+            val existing = File(dir, "report.txt").apply { writeText("keep") }
+            val completed = CompletableDeferred<Set<String>>()
+            val banners = mutableListOf<BannerTone>()
+            val manager = TransferManager(this, { _, tone -> banners.add(tone) }, { completed.complete(it) })
+            manager.downloadRemote(existing.name, FileCategory.CODE, 3, existing) { file, _, _ ->
+                file.writeText("new")
+                Result.success(file)
+            }
+            assertEquals(setOf(dir.path), withTimeout(3000) { completed.await() })
+            val task = manager.tasks.value.single()
+            val saved = requireNotNull(task.savedDownload)
+            assertEquals(File(dir, "report (1).txt").path, saved.path)
+            assertEquals("new", File(saved.path).readText())
+            assertEquals("keep", existing.readText())
+            assertTrue(banners.isEmpty())
+            manager.dismissDownloads(setOf("different-task"))
+            assertTrue(manager.tasks.value.single().savedDownload!!.pending)
+            manager.dismissDownloads(setOf(task.id))
+            assertFalse(manager.tasks.value.single().savedDownload!!.pending)
+            assertEquals(saved.path, manager.tasks.value.single().savedDownload!!.path)
+            manager.clearFinished()
+            assertTrue(manager.tasks.value.isEmpty())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test fun silentAndCacheDownloadsDoNotOfferTransientFiles() = runBlocking {
+        val dir = Files.createTempDirectory("origami-preview").toFile()
+        try {
+            val manager = TransferManager(this, { _, _ -> error("Unexpected banner") }, {})
+            val cache = PreviewCache(File(dir, "preview"))
+            val target = cache.target("server", "item", "cached.txt", 2, 1)
+            for (cached in listOf(true, false)) {
+                manager.downloadRemote(
+                    "item", FileCategory.CODE, 2, if (cached) target else File(dir, "silent"),
+                    silentBanner = !cached, cache = if (cached) cache else null,
+                ) { file, _, _ ->
+                    file.writeText("ok")
+                    Result.success(file)
+                }
+            }
+            val rows = withTimeout(3000) { manager.tasks.first { all -> all.none { it.active } } }
+            assertTrue(rows.all { it.status == TransferStatus.COMPLETED && it.savedDownload == null })
+        } finally {
+            dir.deleteRecursively()
         }
     }
 }

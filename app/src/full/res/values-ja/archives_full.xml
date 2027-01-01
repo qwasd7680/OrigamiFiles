@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="archive_engine_unavailable">この端末では解凍しながら削除できません。</string>
+    <string name="archive_not_in_place">このファイルは解凍中に容量を解放できません。別の方法を選んでください。</string>
+    <string name="archive_finish_instead">ファイルはすべて保存済みです。再開して後処理を完了してください。</string>
+    <string name="archive_restore_failed">残りのアーカイブを再構築できませんでした。</string>
+    <string name="archive_oss_hatchzip">解凍中の容量解放、空き容量の見積もり、中断時の再開</string>
+</resources>

@@ -14,10 +14,13 @@ import com.origami.files.data.SmbRepository
 import com.origami.files.data.SortField
 import com.origami.files.data.StorageRepository
 import com.origami.files.data.StorageScanPruner
+import com.origami.files.data.archive.ArchivePasswordRequired
+import com.origami.files.data.archive.RemoteArchive
 import com.origami.files.data.matchingNames
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.components.AppDestination
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -95,6 +98,7 @@ data class BrowserState(
     val loadedLocationKey: String = "",
     val isLoading: Boolean = false,
     val error: String? = null,
+    val errorDetails: String? = null,
     val searchQuery: String = "",
     val searchActive: Boolean = false,
     val selectedPaths: Set<String> = emptySet(),
@@ -103,11 +107,50 @@ data class BrowserState(
     val zipReturnDestination: AppDestination? = null,
     val zipReturnSmbConfig: SmbConnectionConfig? = null,
     val zipReturnSmbPath: String = "",
+    val remoteArchive: RemoteArchive? = null,
 ) {
     val inSelectionMode: Boolean get() = selectedPaths.isNotEmpty()
     val inZipMode: Boolean get() = activeZipPath != null
+    val canExtractActiveArchive: Boolean
+        get() = activeZipPath != null && !SmbPathUtils.isRemoteUri(activeZipPath) && zipReturnSmbConfig == null
     val inSmbMode: Boolean get() = activeSmbConfig != null
     val hasZipReturnOrigin: Boolean get() = zipReturnDestination != null || zipReturnSmbConfig != null
+
+    // Keep only the container used by this browser. Locally opened archives and
+    // seekable SMB handles do not need any of the old extracted entry previews.
+    internal fun usesArchiveFile(file: File): Boolean =
+        activeZipPath == file.path || remoteArchive?.stagedContainer == file
+
+    internal fun enterArchive(
+        path: String,
+        prefix: String,
+        origin: AppDestination,
+        source: RemoteArchive? = null,
+    ): BrowserState {
+        val entering = activeZipPath != path
+        val returnServer = if (entering) activeSmbConfig?.takeIf { origin == AppDestination.FILES } else zipReturnSmbConfig
+        return copy(
+            activeZipPath = path,
+            zipInnerPrefix = prefix,
+            remoteArchive = source ?: remoteArchive?.takeIf { it.item.path == path },
+            zipReturnDestination = if (entering) origin.takeUnless { it == AppDestination.FILES } else zipReturnDestination,
+            zipReturnSmbConfig = returnServer,
+            zipReturnSmbPath = when {
+                !entering -> zipReturnSmbPath
+                returnServer != null -> smbPath
+                else -> ""
+            },
+            activeSmbConfig = null,
+            smbPath = "",
+            isLoading = true,
+            error = null,
+            items = emptyList(),
+            selectedPaths = emptySet(),
+            searchQuery = "",
+            searchActive = false,
+        )
+    }
+
     val locationKey: String get() = when {
         activeZipPath != null -> "zip:$activeZipPath::${zipInnerPrefix.trim('/')}"
         activeSmbConfig != null -> "remote:${activeSmbConfig.id}::${SmbPathUtils.normalize(smbPath)}"
@@ -182,6 +225,7 @@ internal class BrowserController(
             val items = storageRepository.listZipArchive(
                 zipPath = path,
                 innerPrefix = state.zipInnerPrefix,
+                remote = state.remoteArchive,
                 sortField = p.sortField,
                 sortAscending = p.sortAscending,
                 smartNumericSort = p.smartNumericSort,
@@ -250,14 +294,15 @@ internal class BrowserController(
         BrowserPathTarget(path, entry, visible)
     }
 
-    fun refresh() {
+    fun refresh(reloadArchive: Boolean = false) {
         browserLoadJob?.cancel()
         browserLoadJob = scope.launch {
             val location = _browser.value
-            _browser.update { it.copy(isLoading = true, error = null) }
+            _browser.update { it.copy(isLoading = true, error = null, errorDetails = null) }
             try {
                 val p = preferencesRepository.currentSettings()
-                val listing = withContext(Dispatchers.IO) { list(location, p) }
+                val source = if (reloadArchive) location.remoteArchive?.refreshed() else location.remoteArchive
+                val listing = withContext(Dispatchers.IO) { list(location.copy(remoteArchive = source), p) }
                 val numeric = p.smartNumericSort && p.sortField != SortField.SIZE &&
                     withContext(Dispatchers.Default) { FileSorter.hasNumericNamedGroup(listing.items) }
                 ensureActive()
@@ -270,6 +315,7 @@ internal class BrowserController(
                     }
                     cur.copy(
                         items = listing.items,
+                        remoteArchive = source,
                         loadedLocationKey = location.locationKey,
                         selectedPaths = sel,
                         isLoading = false,
@@ -282,10 +328,19 @@ internal class BrowserController(
                 throw e
             } catch (e: Exception) {
                 ensureActive()
-                location.activeSmbConfig?.id?.let { id ->
-                    if (SmbRepository.isConnectOrUnreachableError(e) || SmbRepository.isStaleTransportError(e)) {
-                        onRemoteError(id)
-                    }
+                val archive = location.remoteArchive
+                // A corrupt ZIP can throw IOException too. It must not mark a healthy share offline.
+                val disconnected = SmbRepository.isConnectOrUnreachableError(e) ||
+                    (location.inSmbMode && SmbRepository.isStaleTransportError(e))
+                if (disconnected) {
+                    (location.activeSmbConfig?.id ?: archive?.item?.smbConnectionId)?.let(onRemoteError)
+                }
+                val message = when {
+                    archive == null -> e.message
+                    disconnected -> AppStrings.get(R.string.browser_err_remote, archive.item.remoteProtocol?.label.orEmpty())
+                    SmbRepository.isFileLevelSmbError(e) -> SmbRepository.friendlySmbError(e)
+                    e is IOException && e !is ArchivePasswordRequired -> AppStrings.get(R.string.archive_unreadable)
+                    else -> e.message
                 }
                 _browser.update {
                     it.copy(
@@ -294,7 +349,8 @@ internal class BrowserController(
                         selectedPaths = emptySet(),
                         isRootBrowsing = false,
                         isNumericSortActive = false,
-                        error = e.message ?: AppStrings.get(R.string.browser_err_read_dir),
+                        error = message ?: AppStrings.get(R.string.browser_err_read_dir),
+                        errorDetails = e.message?.takeUnless { it == message },
                     )
                 }
             }

@@ -1,6 +1,5 @@
 package com.origami.files.data.apk
 
-import com.reandroid.apk.ApkModule
 import com.reandroid.apk.ResFile
 import com.reandroid.arsc.chunk.TypeBlock
 import com.reandroid.arsc.value.ResConfig
@@ -58,8 +57,7 @@ object ApkResourceToolsEngine {
     suspend fun inspectResourceProfile(apkFile: File): Result<ApkResourceProfile> = withContext(Dispatchers.IO) {
         runCatching {
             require(apkFile.isFile) { "APK not found: ${apkFile.absolutePath}" }
-            ApkModule.loadApkFile(apkFile).use { module ->
-                module.setLoadDefaultFramework(false)
+            ApkTransformPipeline.openModule(apkFile).use { module ->
                 val abis = module.zipEntryMap.listInputSources()
                     .mapNotNull {
                         it.alias.takeIf { p -> p.startsWith("lib/") }

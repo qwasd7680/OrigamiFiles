@@ -64,6 +64,15 @@ internal fun EditionPreview(preview: PreviewRequest, viewModel: MainViewModel) {
 
 internal fun editionLibraries(): Array<OssComp> = arrayOf(
     OssComp(
+        name = "HatchZip",
+        version = "b65cdd0",
+        license = "MIT",
+        category = OssCat.NETWORK,
+        descRes = R.string.archive_oss_hatchzip,
+        url = "https://github.com/xevrion/hatchzip",
+        accent = Color(0xFFAC8E68),
+    ),
+    OssComp(
         name = "Android apksig",
         version = "9.4.1",
         license = "Apache-2.0",

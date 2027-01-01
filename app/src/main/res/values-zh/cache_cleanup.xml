@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cache_cleanup">清理缓存</string>
+    <string name="cache_scanning">正在统计…</string>
+    <string name="cache_clearing">正在清理…</string>
+    <string name="cache_empty">暂无可清理的缓存</string>
+    <string name="cache_retained">保留原文件、模型、历史记录和设置。正在使用的文件会跳过。</string>
+    <string name="cache_previews">文件预览</string>
+    <string name="cache_images">缩略图与封面</string>
+    <string name="cache_lyrics">在线歌词</string>
+    <string name="cache_timings">逐字歌词时间轴</string>
+    <string name="cache_updates">旧版更新包</string>
+    <string name="cache_lyrics_note">清理后可能需要重新匹配歌词或生成时间轴。</string>
+    <string name="cache_confirm">清理 %1$s</string>
+    <string name="cache_done">已清理 %1$s</string>
+    <string name="cache_partial">已清理 %1$s，跳过了 %2$d 个已变更或无法清理的文件</string>
+    <string name="cache_unreadable">部分缓存无法读取，清理时会跳过。</string>
+    <string name="cache_failed">无法访问缓存，请重试</string>
+</resources>

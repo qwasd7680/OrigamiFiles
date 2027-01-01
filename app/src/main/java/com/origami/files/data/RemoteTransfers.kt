@@ -38,7 +38,8 @@ internal class RemoteTransfers(
 
     private val FileItem.remotePath get() = requireNotNull(smbRelativePath)
 
-    suspend fun paste(items: List<FileItem>, destination: String, move: Boolean) {
+    /** For a local target, return the published entry or the directory containing the batch. */
+    suspend fun paste(items: List<FileItem>, destination: String, move: Boolean): File? {
         require(source != null || target != null)
         require(openDocument == null || (source == null && !move && items.none { it.isDirectory }))
         val nativeMove = move && source != null && source.config.cacheSource == target?.config?.cacheSource
@@ -48,12 +49,14 @@ internal class RemoteTransfers(
         }
         onTotal(trees.sumOf { t -> t.sumOf { it.item.sizeBytes } })
         val taken = mutableSetOf<String>()
+        var saved: File? = null
         target?.children(destination)?.mapTo(taken) { it.name.lowercase() }
         for (tree in trees) {
             checkpoint()
             val root = tree.first().item
             if (target == null) {
-                download(tree, File(destination, root.name))
+                val file = download(tree, File(destination, root.name))
+                saved = if (trees.size == 1) file else File(destination)
             } else {
                 if (nativeMove && SmbPathUtils.parentPath(root.remotePath) == destination) {
                     onBytes(root.sizeBytes)
@@ -78,6 +81,7 @@ internal class RemoteTransfers(
             }
             if (move && !nativeMove) removeOriginals(tree)
         }
+        return saved
     }
 
     private fun checkOutsideSource(root: FileItem, destination: String) {
@@ -175,9 +179,9 @@ internal class RemoteTransfers(
         }
     }
 
-    private suspend fun download(tree: List<Entry>, desired: File) {
+    private suspend fun download(tree: List<Entry>, desired: File): File {
         val from = requireNotNull(source)
-        StagedOutput(desired).use { stage ->
+        return StagedOutput(desired).use { stage ->
             for ((item, suffix) in tree) {
                 checkpoint()
                 val out = File(stage.file.path + suffix)

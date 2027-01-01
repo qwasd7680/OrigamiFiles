@@ -48,6 +48,7 @@ import androidx.compose.material.icons.rounded.ToggleOn
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Wifi
+import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -140,6 +141,7 @@ fun HomeScreen(
     onEditSmb: (SmbConnectionConfig) -> Unit,
     onAddSmb: () -> Unit,
     onOpenTransfers: () -> Unit,
+    onQuickShare: (() -> Unit)?,
     hasAllFilesAccess: Boolean,
     onRequestPermission: () -> Unit,
     bottomPadding: PaddingValues,
@@ -230,6 +232,13 @@ fun HomeScreen(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
+                    if (!editMode && onQuickShare != null) {
+                        GlassCircleButton(
+                            icon = Icons.Rounded.WifiTethering,
+                            contentDescription = stringResource(R.string.nearby_title),
+                            onClick = onQuickShare,
+                        )
+                    }
                     GlassCircleButton(
                         icon = Icons.Rounded.Search,
                         contentDescription = stringResource(R.string.common_search),
@@ -1096,8 +1105,11 @@ private fun TransfersSummaryCard(
                             Text(
                                 text = when (task.status) {
                                     TransferStatus.QUEUED -> stringResource(R.string.home_transfer_queued)
+                                    TransferStatus.PAUSED -> stringResource(R.string.archive_paused)
                                     TransferStatus.RUNNING -> {
-                                        "${task.progressPercent}% · ${FileFormatters.formatSpeed(task.speedBytesPerSec)}"
+                                        if (task.speedBytesPerSec > 0) {
+                                            "${task.progressLabel} · ${FileFormatters.formatSpeed(task.speedBytesPerSec)}"
+                                        } else task.progressLabel
                                     }
                                     TransferStatus.COMPLETED -> {
                                         stringResource(R.string.home_transfer_completed, task.type.label)
@@ -1115,7 +1127,7 @@ private fun TransfersSummaryCard(
                                 },
                             )
                         }
-                        if (task.status == TransferStatus.RUNNING) {
+                        if (task.status == TransferStatus.RUNNING && task.totalBytes > 0) {
                             val processed = FileFormatters.formatBytes(task.bytesProcessed)
                             val total = FileFormatters.formatBytes(task.totalBytes)
                             Text(

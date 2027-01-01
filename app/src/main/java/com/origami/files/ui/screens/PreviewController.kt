@@ -11,11 +11,14 @@ import com.origami.files.data.RemoteFiles
 import com.origami.files.data.RootModuleInfo
 import com.origami.files.data.RootModuleInspector
 import com.origami.files.data.RootRepository
+import com.origami.files.data.SavedDownload
 import com.origami.files.data.SmbConnectionConfig
 import com.origami.files.data.SmbPathUtils
 import com.origami.files.data.SortField
 import com.origami.files.data.StorageRepository
 import com.origami.files.data.VideoLibrary
+import com.origami.files.data.archive.RemoteArchive
+import com.origami.files.data.catchingUnlessCancelled
 import com.origami.files.data.install.SplitArchiveException
 import com.origami.files.data.install.ObbRequest
 import com.origami.files.data.install.SplitIssue
@@ -23,6 +26,9 @@ import com.origami.files.data.office.OfficeFormats
 import com.origami.files.i18n.AppStrings
 import com.origami.files.ui.theme.FileCategory
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.LinkOption.NOFOLLOW_LINKS
+import java.nio.file.attribute.BasicFileAttributes
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +55,7 @@ sealed interface PreviewRequest {
     data class Font(val item: FileItem, val load: suspend () -> FileItem) : PreviewRequest
     data class Office(val item: FileItem, val remoteLoader: (suspend () -> Result<FileItem>)? = null) : PreviewRequest
     data class TextCode(val item: FileItem, val forcePreview: Boolean = false) : PreviewRequest
+    data class Ipa(val item: FileItem) : PreviewRequest
     data class Apk(
         val item: FileItem,
         val metadata: ApkMetadata?,
@@ -74,16 +81,18 @@ internal class PreviewController(
     private val showBanner: (String, BannerTone) -> Unit,
     private val closeInsight: () -> Unit,
     private val openDirectory: (String) -> Unit,
-    private val openZipArchive: (String, String) -> Unit,
+    private val openZipArchive: (String, String, RemoteArchive?) -> Unit,
     private val openSmbConnection: (SmbConnectionConfig, String) -> Unit,
     private val showDetails: (FileItem) -> Unit = {},
     private val onStartAudio: (FileItem, AudioLibrary) -> Unit = { _, _ -> },
     private val onStartVideo: () -> Unit = {},
+    private val interceptArchive: (FileItem) -> Boolean = { false },
 ) {
     private val _activePreview = MutableStateFlow<PreviewRequest?>(null)
     val activePreview: StateFlow<PreviewRequest?> = _activePreview.asStateFlow()
     private var generation = 0L
-    private var previewJob: Job? = null
+    @Volatile private var previewJob: Job? = null
+    val isOpeningOrShowing: Boolean get() = previewJob?.isActive == true || activePreview.value != null
 
     fun invalidatePending() {
         generation++
@@ -97,7 +106,40 @@ internal class PreviewController(
 
     fun openZipDirect(item: FileItem) {
         closePreview()
-        openZipArchive(item.path, "")
+        openZipArchive(item.path, "", null)
+    }
+
+    /** Re-read the published local path. The server may already be disconnected. */
+    fun openDownload(download: SavedDownload) {
+        invalidatePending()
+        previewJob = scope.launch {
+            val item = catchingUnlessCancelled {
+                withContext(Dispatchers.IO) {
+                    val file = File(download.path)
+                    val attrs = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java, NOFOLLOW_LINKS)
+                    check(if (download.isDirectory) attrs.isDirectory else attrs.isRegularFile)
+                    FileItem(
+                        path = file.absolutePath,
+                        name = file.name,
+                        isDirectory = attrs.isDirectory,
+                        sizeBytes = if (attrs.isDirectory) 0L else attrs.size(),
+                        lastModifiedMs = attrs.lastModifiedTime().toMillis(),
+                        mimeType = if (attrs.isDirectory) null else storageRepository.guessMimeType(file.name),
+                    )
+                }
+            }.getOrElse {
+                showBanner(AppStrings.get(R.string.err_target_missing), BannerTone.WARNING)
+                return@launch
+            }
+            previewJob = null
+            _activePreview.value = null
+            openFileItem(item, listOf(item))
+        }
+    }
+
+    private suspend fun previewEntry(container: String, entry: String): Result<File> {
+        val source = browser.value.remoteArchive?.takeIf { it.item.path == container }
+        return storageRepository.extractZipEntryToTemp(container, entry, source)
     }
 
     private fun setPreview(request: PreviewRequest) {
@@ -122,7 +164,7 @@ internal class PreviewController(
             remoteProtocol = if (fromRemote) null else item.remoteProtocol,
             isRootProtected = if (!fromRemote) false else item.isRootProtected,
         )
-        if (local.isArchive) openZipArchive(file.absolutePath, "")
+        if (local.isArchive) openZipArchive(file.absolutePath, "", null)
         else launchPreviewForRealFile(local, listOf(local))
     }
 
@@ -134,11 +176,11 @@ internal class PreviewController(
         invalidatePending()
         if (item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null) {
             previewJob = scope.launch {
-                storageRepository.extractZipEntryToTemp(item.zipContainerPath, item.zipEntryPath)
+                previewEntry(item.zipContainerPath, item.zipEntryPath)
                     .onSuccess {
                         setPreview(
                             PreviewRequest.TextCode(
-                                item = item.copy(path = it.absolutePath, isVirtualZipEntry = false),
+                                item = item.copy(path = it.absolutePath, isVirtualZipEntry = false, sizeBytes = it.length()),
                                 forcePreview = true,
                             ),
                         )
@@ -166,7 +208,7 @@ internal class PreviewController(
             item.isRootProtected -> openRootViaTempCache(item, forceExternal = true)
             item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null -> {
                 previewJob = scope.launch {
-                    storageRepository.extractZipEntryToTemp(item.zipContainerPath, item.zipEntryPath)
+                    previewEntry(item.zipContainerPath, item.zipEntryPath)
                         .onSuccess { openExternalOrWarn(it.absolutePath) }
                         .onFailure {
                             showBanner(
@@ -353,6 +395,23 @@ internal class PreviewController(
                 }
                 return
             }
+            if (item.isArchive) {
+                if (cfg == null || item.smbRelativePath == null || cfg.cacheSource != item.remoteSource) {
+                    showBanner(AppStrings.get(R.string.banner_remote_expired), BannerTone.ERROR)
+                    return
+                }
+                val connectionId = cfg.id
+                val location = browser.value
+                val directory = location.items.takeIf {
+                    location.activeSmbConfig?.cacheSource == item.remoteSource &&
+                        SmbPathUtils.normalize(location.smbPath) == SmbPathUtils.parentPath(item.smbRelativePath)
+                }
+                val source = RemoteArchive(item, directory) {
+                    remoteFiles.config(connectionId)?.let(remoteFiles::endpoint)
+                }
+                openZipArchive(item.path, "", source)
+                return
+            }
             when (item.category) {
                 FileCategory.IMAGE -> openImages(item, siblings) { it.isRemoteSmb }
                 FileCategory.VIDEO -> openMedia(item, siblings, isVideo = true)
@@ -395,30 +454,31 @@ internal class PreviewController(
         }
         if (item.isDirectory) {
             if (item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null) {
-                openZipArchive(item.zipContainerPath, item.zipEntryPath)
+                openZipArchive(item.zipContainerPath, item.zipEntryPath, browser.value.remoteArchive)
             } else {
                 openDirectory(item.path)
             }
             return
         }
         if (item.isArchive && !item.isVirtualZipEntry) {
+            if (interceptArchive(item)) return
             if (!item.extension.equals("zip", ignoreCase = true)) {
-                openZipArchive(item.path, "")
+                openZipArchive(item.path, "", null)
                 return
             }
             previewJob = scope.launch {
                 val info = withContext(Dispatchers.IO) { RootModuleInspector.inspectZip(File(item.path)) }
                 ensureActive()
                 if (info != null) setPreview(PreviewRequest.RootModule(item, info))
-                else openZipArchive(item.path, "")
+                else openZipArchive(item.path, "", null)
             }
             return
         }
         if (item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null) {
             previewJob = scope.launch {
-                storageRepository.extractZipEntryToTemp(item.zipContainerPath, item.zipEntryPath)
+                previewEntry(item.zipContainerPath, item.zipEntryPath)
                     .onSuccess {
-                        val tmp = item.copy(path = it.absolutePath, isVirtualZipEntry = false)
+                        val tmp = item.copy(path = it.absolutePath, isVirtualZipEntry = false, sizeBytes = it.length())
                         launchPreviewForRealFile(tmp, listOf(tmp))
                     }
                     .onFailure {
@@ -497,6 +557,10 @@ internal class PreviewController(
         }
         FileCategory.APK -> {
             previewJob = scope.launch {
+                if (item.isIpaPackage) {
+                    setPreview(PreviewRequest.Ipa(item))
+                    return@launch
+                }
                 if (item.extension == "aab") {
                     setPreview(PreviewRequest.Apk(item, null, problemRes = R.string.installer_aab))
                     return@launch
@@ -590,10 +654,8 @@ internal class PreviewController(
                 item.copy(path = file.absolutePath, isRootProtected = false)
             }
             item.isVirtualZipEntry && item.zipContainerPath != null && item.zipEntryPath != null -> {
-                val extracted = storageRepository
-                    .extractZipEntryToTemp(item.zipContainerPath, item.zipEntryPath)
-                    .getOrThrow()
-                item.copy(path = extracted.absolutePath, isVirtualZipEntry = false)
+                val extracted = previewEntry(item.zipContainerPath, item.zipEntryPath).getOrThrow()
+                item.copy(path = extracted.absolutePath, isVirtualZipEntry = false, sizeBytes = extracted.length())
             }
             else -> item
         }

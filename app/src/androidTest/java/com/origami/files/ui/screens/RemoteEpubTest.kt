@@ -93,7 +93,7 @@ class RemoteEpubTest {
         }
         val controller = PreviewController(
             this, storage, PreferencesRepository(context), RootRepository(), remote,
-            MutableStateFlow(BrowserState()), { _, _ -> }, {}, {}, { _, _ -> }, { _, _ -> },
+            MutableStateFlow(BrowserState()), { _, _ -> }, {}, {}, { _, _, _ -> }, { _, _ -> },
         )
         val cached = mutableSetOf<File>()
         try {

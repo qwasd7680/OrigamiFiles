@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.origami.files.R
+import com.origami.files.data.archive.ArchiveFormat
 import com.origami.files.i18n.AppStrings
 
 enum class FileCategory(
@@ -165,14 +166,14 @@ enum class FileCategory(
             addAll(exts(DOCUMENT, "doc docx odt rtf md markdown mkd mdown mdx"))
             addAll(exts(SPREADSHEET, "xls xlsx xlsm xlsb xltx csv ods tsv"))
             addAll(exts(PRESENTATION, "ppt pptx key odp"))
-            addAll(exts(ARCHIVE, "zip rar 7z tar gz bz2 xz tgz"))
+            addAll(ArchiveFormat.extensions.map { it to ARCHIVE })
             addAll(
                 exts(
                     CODE,
                     "txt json xml kt kts java py js jsx tsx html htm css scss c cpp h rs go sh yaml yml toml ini log sql gradle properties dart",
                 ),
             )
-            addAll(exts(APK, "apk apk.1 apks apkm xapk aab"))
+            addAll(exts(APK, "apk apk.1 apks apkm xapk aab ipa"))
             addAll(exts(EBOOK, "epub mobi azw3 fb2"))
             addAll(exts(FONT, "ttf otf ttc otc woff woff2"))
         }.toMap()
@@ -202,8 +203,11 @@ enum class FileCategory(
             else -> false
         }
 
-        fun extensionOf(name: String): String =
-            if (isApk1FileName(name)) "apk.1" else name.substringAfterLast('.', "").lowercase()
+        fun extensionOf(name: String): String = when {
+            isApk1FileName(name) -> "apk.1"
+            name.endsWith(".001") -> ArchiveFormat.suffixOf(name)
+            else -> name.substringAfterLast('.', "").lowercase()
+        }
 
         fun fromFileName(name: String, isDirectory: Boolean): FileCategory =
             if (isDirectory) FOLDER else extensionMap[extensionOf(name)] ?: OTHER
