@@ -98,6 +98,8 @@ function updatePackages() {
   }
 }
 const enabled = choice => choice.getAttribute('aria-disabled') !== 'true';
+const viewport = window.visualViewport;
+const menuResize = new ResizeObserver(positionList);
 function closeList() {
   if (list.hidden) return;
   list.getAnimations().forEach(run => run.cancel());
@@ -107,18 +109,24 @@ function closeList() {
   active?.classList.remove('focused');
   removeEventListener('resize', positionList);
   removeEventListener('scroll', positionList);
+  viewport?.removeEventListener('resize', positionList);
+  viewport?.removeEventListener('scroll', positionList);
+  menuResize.disconnect();
 }
 function positionList() {
+  if (list.hidden) return;
   const box = trigger.getBoundingClientRect();
-  const top = $('header').offsetHeight;
-  if (box.bottom <= top || box.top >= innerHeight) return closeList();
-  const below = innerHeight - box.bottom - 16;
+  const start = viewport?.offsetTop ?? 0;
+  const top = Math.max(start, $('header').getBoundingClientRect().bottom);
+  const bottom = start + (viewport?.height ?? innerHeight);
+  if (box.bottom <= top || box.top >= bottom) return closeList();
+  // Leave 8px by the button and 8px by the viewport edge. CSS anchors the
+  // menu to the picker even while the mobile toolbar or the page is moving.
+  const below = bottom - box.bottom - 16;
   const above = box.top - top - 16;
   const up = below < list.scrollHeight && above > below;
   list.classList.toggle('above', up);
   list.style.maxHeight = Math.max(0, up ? above : below) + 'px';
-  list.style.top = (up ? box.top - list.offsetHeight - 8 : box.bottom + 8) + 'px';
-  list.style.left = Math.max(8, box.right - list.offsetWidth) + 'px';
 }
 function highlight(choice, keyboard = true) {
   active?.classList.remove('focused');
@@ -141,6 +149,11 @@ function openList(keyboard) {
   highlight(selected, keyboard);
   addEventListener('resize', positionList);
   addEventListener('scroll', positionList, {passive:true});
+  viewport?.addEventListener('resize', positionList);
+  viewport?.addEventListener('scroll', positionList, {passive:true});
+  menuResize.observe(trigger);
+  menuResize.observe($('header'));
+  menuResize.observe(document.body);
   play(list, {scale:['.91 .8', '1 1']}, 'move');
   play(list, {opacity:[0,1]}, 'fade');
   play(selected.querySelector('.icon'), {scale:[.5,1]}, 'fast', 50);
@@ -162,7 +175,11 @@ trigger.onclick = event => {
   else if (keyboard) choose(active);
   else closeList();
 };
-list.onmousedown = event => event.preventDefault();
+// WebKit can blur a focused button on mousedown, closing the list before
+// the same tap's click handler runs. Keep focus until that click is handled.
+picker.onmousedown = event => {
+  if (!list.hidden && event.button === 0) event.preventDefault();
+};
 list.onclick = event => {
   const choice = event.target.closest('[role="option"]');
   if (choice) choose(choice);

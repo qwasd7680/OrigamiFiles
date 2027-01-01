@@ -192,13 +192,14 @@ nav a:hover, nav a[aria-current] {color:var(--ink)}
 .library-demo p {color:var(--deep);font-size:clamp(.9rem,1.15vw,1.12rem);text-align:center;margin-top:2.85rem}
 .answers p {font-size:1.05rem;color:var(--body);line-height:1.75;text-wrap:pretty}
 
-#download {background:#261a3b;color:#f5edff}
+/* The menu can extend over the preceding chapter when there is more room above. */
+#download {background:#261a3b;color:#f5edff;overflow:visible;z-index:1}
 [data-theme="dark"] #download {background:#130e22}
 #download-title {display:flex;align-items:center;flex-wrap:wrap;gap:.3em}
 #download-title .android {width:.95em; height:.95em;color:#caf68d}
 .version {font-size:clamp(1rem,1.6vw,1.5rem);letter-spacing:0;color:#d3bbff;font-weight:660;gap:.12em;align-self:center}
 .version .icon {width:1em}
-.abi {gap:1rem;color:#f0e6ff;font-size:clamp(1rem,1.24vw,1.2rem)}
+.abi {position:relative;z-index:1;gap:1rem;color:#f0e6ff;font-size:clamp(1rem,1.24vw,1.2rem)}
 .abi label {flex:none;cursor:pointer}
 #abi-trigger {
   display:flex;align-items:center;justify-content:space-between;gap:.6em;min-width:0;width:16.6em;min-height:3rem;
@@ -210,12 +211,12 @@ nav a:hover, nav a[aria-current] {color:var(--ink)}
 #abi-trigger[aria-expanded="true"] {background:#dbcaff;color:#291441;border-radius:1rem}
 #abi-trigger[aria-expanded="true"] .icon {rotate:-90deg}
 #abi-list {
-  position:fixed;z-index:5;width:min(19.5rem,90vw);padding:.45rem;border-radius:1.75rem;
+  position:absolute;right:0;top:calc(100% + 8px);width:min(19.5rem,90vw);padding:.45rem;border-radius:1.75rem;
   background:#392b4d;color:#f8f0ff;box-shadow:0 10px 35px #10062052,0 2px 6px #13092330;
   overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#9e8cba transparent;
   transform-origin:85% top;user-select:none;font-size:1rem;
 }
-#abi-list.above {transform-origin:85% bottom}
+#abi-list.above {top:auto;bottom:calc(100% + 8px);transform-origin:85% bottom}
 #abi-list[hidden] {
   opacity:0;scale:.96 .9;pointer-events:none;
   transition:opacity 140ms ease-out,scale 140ms ease-out,display 140ms allow-discrete;
