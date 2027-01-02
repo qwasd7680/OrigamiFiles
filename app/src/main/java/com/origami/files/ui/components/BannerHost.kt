@@ -35,7 +35,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import com.origami.files.R
 import com.origami.files.data.AppBannerMessage
@@ -69,19 +74,17 @@ fun BannerHost(
             banners.take(3).forEach { banner ->
                 key(banner.id) {
                     var showing by remember { mutableStateOf(true) }
-                    LaunchedEffect(showing) {
+                    val hold = if (banner.actionLabel != null) AppDurations.BANNER_ACTION_HOLD_MS else AppDurations.BANNER_HOLD_MS
+                    val timeout = LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(
+                        originalTimeoutMillis = hold, containsIcons = true, containsText = true, containsControls = true,
+                    ) ?: hold
+                    LaunchedEffect(showing, timeout) {
                         if (!showing) {
                             delay(AppDurations.BANNER_EXIT_MS.toLong())
                             onDismiss(banner.id)
                             return@LaunchedEffect
                         }
-                        delay(
-                            if (banner.actionLabel != null) {
-                                AppDurations.BANNER_ACTION_HOLD_MS
-                            } else {
-                                AppDurations.BANNER_HOLD_MS
-                            },
-                        )
+                        delay(timeout)
                         showing = false
                     }
                     AnimatedVisibility(
@@ -102,7 +105,10 @@ fun BannerHost(
                             shape = AppShapes.Xl,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = AppTheme.spacing.bannerMinHeight),
+                                .heightIn(min = AppTheme.spacing.bannerMinHeight)
+                                .semantics { liveRegion = LiveRegionMode.Polite }
+                                // Own the hit area without adding a fake click action.
+                                .pointerInput(Unit) {},
                             preset = GlassPreset.BANNER,
                         ) {
                             Row(
@@ -149,9 +155,9 @@ fun BannerHost(
                                     contentDescription = stringResource(R.string.common_close),
                                     tint = AppTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier
-                                        .size(AppSpace.space32)
+                                        .size(AppTheme.spacing.minTouchTarget)
                                         .clickable { showing = false }
-                                        .padding(AppSpace.space6),
+                                        .padding(AppSpace.space14),
                                 )
                             }
                         }

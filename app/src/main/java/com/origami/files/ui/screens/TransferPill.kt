@@ -224,7 +224,7 @@ internal fun BoxScope.LiveProgressPill(
                 ),
             ),
         ) {
-            // Reserve the measured height for the file list and its New button.
+            // Keep the last file reachable above the result.
             Column(Modifier.onSizeChanged { size -> onHeightChanged(with(density) { size.height.toDp() }) }) {
                 if (progress != null) ProgressRow(progress, enabled = visible)
                 if (result != null) {
@@ -304,10 +304,22 @@ private fun DownloadResultRow(
                     modifier = Modifier.size(AppSpace.space18), tint = AppTheme.status.success,
                 )
                 Text(
-                    if (result.itemCount > 1) stringResource(R.string.download_complete_multiple, result.itemCount)
-                    else stringResource(R.string.download_complete),
+                    when {
+                        result.operation != TransferType.DOWNLOAD ->
+                            stringResource(R.string.home_transfer_completed, result.operation.label)
+                        result.itemCount > 1 -> stringResource(R.string.download_complete_multiple, result.itemCount)
+                        else -> stringResource(R.string.download_complete)
+                    },
                     style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                     color = AppTheme.colorScheme.onSurface,
+                )
+            }
+            if (result.openParent && result.itemCount > 1) {
+                Text(
+                    stringResource(R.string.transfer_local_summary, result.itemCount, result.renamedCount),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                 )
             }
             SavedPath(result.path)
@@ -317,7 +329,7 @@ private fun DownloadResultRow(
             enabled = enabled,
             contentPadding = PaddingValues(horizontal = AppSpace.space14, vertical = AppSpace.space10),
         ) {
-            Text(stringResource(R.string.download_open_now))
+            Text(stringResource(result.actionLabel))
         }
     }
 }

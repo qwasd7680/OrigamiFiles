@@ -11,7 +11,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -26,6 +25,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,6 +40,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.NoteAdd
@@ -47,20 +49,14 @@ import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.ContentCut
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.CreateNewFolder
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.WifiTethering
@@ -82,15 +78,17 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import com.origami.files.R
@@ -111,13 +109,12 @@ import com.origami.files.ui.components.ErrorStateView
 import com.origami.files.ui.components.FileGridCell
 import com.origami.files.ui.components.FileRow
 import com.origami.files.ui.components.GlassCircleButton
-import com.origami.files.ui.components.GlassPreset
-import com.origami.files.ui.components.GlassSurface
 import com.origami.files.ui.components.LazyGroupedRowContainer
 import com.origami.files.ui.components.ListSectionHeader
 import com.origami.files.ui.components.OrigamiSearchField
 import com.origami.files.ui.components.PillChip
 import com.origami.files.ui.components.TextInputDialog
+import com.origami.files.ui.components.rememberFileNameHints
 import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSizes
@@ -129,6 +126,8 @@ import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
 import com.origami.files.ui.theme.toTabular
 import java.io.File
+
+private data class CompressionRequest(val paths: List<String>, val offerShare: Boolean)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -175,13 +174,15 @@ fun BrowserScreen(
     onShareSelected: (List<String>) -> Unit,
     onOpenQuickShare: (() -> Unit)?,
     onShareNearby: ((List<String>) -> Unit)?,
-    onCompressSelected: (List<String>, String) -> Unit,
+    onCompressSelected: (List<String>, String, Boolean) -> Unit,
     onExtractSelected: (List<FileItem>) -> Unit,
     onDeleteSelected: (List<String>) -> Unit,
     onPasteHere: () -> Unit,
     onClearClipboard: () -> Unit,
     onExtractZipHere: () -> Unit,
     bottomPadding: PaddingValues,
+    requestAccess: (() -> Unit)? = null,
+    onSearchCategories: ((String) -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     gridState: LazyGridState = rememberLazyGridState(),
     lastAppliedLocationKey: String = "",
@@ -194,10 +195,15 @@ fun BrowserScreen(
 ) {
     val spacing = AppTheme.spacing
     val scheme = AppTheme.colorScheme
+    val shortWindow = LocalWindowInfo.current.containerDpSize.height < AppSizes.pickerCompactHeight
+    val local = !state.inZipMode && !state.inSmbMode && !state.isRootBrowsing
+    val sandboxRoot = requestAccess != null && local && state.currentPath == rootPath
     val filteredItems = remember(state.items, state.searchQuery) { state.items.matchingNames(state.searchQuery) }
+    val nameHints = rememberFileNameHints(filteredItems)
     val folders = remember(filteredItems) { filteredItems.filter { it.isDirectory } }
     val files = remember(filteredItems) { filteredItems.filter { !it.isDirectory } }
 
+    val canSaveScroll by rememberUpdatedState(state.searchQuery.isEmpty() && state.items.isNotEmpty())
     LaunchedEffect(state.loadedLocationKey, state.locationKey, state.isLoading, gridView) {
         val settled = state.loadedLocationKey
         if (settled.isEmpty() || settled != state.locationKey || state.isLoading) return@LaunchedEffect
@@ -224,7 +230,7 @@ fun BrowserScreen(
             if (gridView) gridState.firstVisibleItemIndex to gridState.firstVisibleItemScrollOffset
             else listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
         }.collect { (idx, off) ->
-            if (state.searchQuery.isEmpty() && state.items.isNotEmpty()) {
+            if (canSaveScroll) {
                 onSaveScrollPosition(settled, gridView, idx, off)
             }
         }
@@ -243,16 +249,20 @@ fun BrowserScreen(
         if (docs.isNotEmpty() && state.inSmbMode && uploadLocation == state.locationKey) onUploadFiles(docs)
         uploadLocation = null
     }
+    val searchFocus = remember { FocusRequester() }
+    var focusSearchOnOpen by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showPathDialog by rememberSaveable(state.locationKey) { mutableStateOf(false) }
     var showCreateMenu by remember { mutableStateOf(false) }
     var showNewFolder by remember { mutableStateOf(false) }
     var showNewFile by remember { mutableStateOf(false) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
-    var showCompress by remember { mutableStateOf(false) }
+    var pendingDelete by remember(state.locationKey, state.selectedPaths, state.items) { mutableStateOf<List<FileItem>?>(null) }
+    var compression by remember(state.locationKey, state.selectedPaths) { mutableStateOf<CompressionRequest?>(null) }
     var quickActionItem by remember { mutableStateOf<FileItem?>(null) }
     var renameTarget by remember { mutableStateOf<FileItem?>(null) }
-    var deleteSingleTarget by remember { mutableStateOf<FileItem?>(null) }
+    fun longPress(item: FileItem) {
+        if (state.inZipMode) quickActionItem = item else onToggleSelect(item.path)
+    }
     var showManagePinned by remember { mutableStateOf(false) }
 
     val subtitleText = buildString {
@@ -270,7 +280,7 @@ fun BrowserScreen(
     }
 
     Box(modifier.fillMaxSize().background(currentSurfaceColor(SurfaceLevel.PAGE))) {
-        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
             AnimatedContent(
                 targetState = state.inSelectionMode,
                 transitionSpec = {
@@ -295,6 +305,7 @@ fun BrowserScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
                         ) {
@@ -315,7 +326,7 @@ fun BrowserScreen(
                             onClick = onSelectAll,
                         )
                     }
-                } else {
+                } else if (!shortWindow || !state.searchActive) {
                     val curNorm = StorageScanPruner.normalizePath(state.currentPath)
                     val rootNorm = StorageScanPruner.normalizePath(rootPath)
                     val entryNorm = state.entryRootPath
@@ -358,15 +369,20 @@ fun BrowserScreen(
                                     onClick = { showPathDialog = true },
                                 ),
                             ) {
-                                val titleToken = if (isScrolled) AppText.PAGE_TITLE else AppText.LARGE_TITLE
+                                val titleToken = when {
+                                    shortWindow -> AppText.HEADLINE
+                                    isScrolled -> AppText.PAGE_TITLE
+                                    else -> AppText.LARGE_TITLE
+                                }
+                                val title = if (sandboxRoot) stringResource(R.string.file_sandbox) else state.displayTitle
                                 Text(
-                                    text = state.displayTitle,
+                                    text = if (shortWindow) "$title · $subtitleText" else title,
                                     style = titleToken.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                                     color = scheme.onSurface,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Text(
+                                if (!shortWindow) Text(
                                     text = subtitleText,
                                     style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily).toTabular(),
                                     color = scheme.onSurfaceVariant,
@@ -378,7 +394,10 @@ fun BrowserScreen(
                             GlassCircleButton(
                                 icon = Icons.Rounded.Search,
                                 contentDescription = stringResource(R.string.common_search),
-                                onClick = { onSearchActiveChange(!state.searchActive) },
+                                onClick = {
+                                    focusSearchOnOpen = !state.searchActive
+                                    onSearchActiveChange(!state.searchActive)
+                                },
                                 active = state.searchActive,
                             )
                             Box {
@@ -490,45 +509,147 @@ fun BrowserScreen(
             }
 
             AnimatedVisibility(visible = state.searchActive && !state.inSelectionMode) {
-                OrigamiSearchField(
-                    query = state.searchQuery,
-                    onQueryChange = onSearchQueryChange,
-                    placeholder = stringResource(R.string.browser_search_placeholder),
-                    modifier = Modifier.padding(
-                        horizontal = spacing.listInsets.margin,
-                        vertical = AppSpace.space4,
-                    ),
-                )
+                Row(
+                    Modifier.padding(horizontal = spacing.listInsets.margin, vertical = AppSpace.space4),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space8),
+                ) {
+                    if (shortWindow) {
+                        GlassCircleButton(
+                            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = stringResource(R.string.common_back),
+                            onClick = { onSearchActiveChange(false) },
+                        )
+                    }
+                    OrigamiSearchField(
+                        query = state.searchQuery,
+                        onQueryChange = onSearchQueryChange,
+                        placeholder = stringResource(R.string.browser_search_placeholder),
+                        modifier = Modifier.weight(1f).focusRequester(searchFocus),
+                    )
+                }
+                LaunchedEffect(focusSearchOnOpen) {
+                    if (focusSearchOnOpen) {
+                        focusSearchOnOpen = false
+                        searchFocus.requestFocus()
+                    }
+                }
             }
 
-            BreadcrumbBar(
-                state = state,
-                rootPath = rootPath,
-                rootModeEnabled = rootModeEnabled,
-                smbConnections = smbConnections,
-                pinnedFolders = pinnedFolders,
-                onOpenLocal = { onSwitchSourceDirectory(rootPath) },
-                onOpenRoot = { onSwitchSourceDirectory("/") },
-                onOpenPinned = { pinned ->
-                    if (pinned.isRemote) {
-                        smbConnections.firstOrNull { it.id == pinned.connectionId }?.let {
-                            onOpenSmb(it, pinned.remotePath.orEmpty())
+            if (!shortWindow || (!state.searchActive && !state.inSelectionMode)) Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                BreadcrumbBar(
+                    state = state,
+                    rootPath = rootPath,
+                    sandbox = requestAccess != null,
+                    rootModeEnabled = rootModeEnabled,
+                    smbConnections = smbConnections,
+                    pinnedFolders = pinnedFolders,
+                    onOpenLocal = { onSwitchSourceDirectory(rootPath) },
+                    onOpenRoot = { onSwitchSourceDirectory("/") },
+                    onOpenPinned = { pinned ->
+                        if (pinned.isRemote) {
+                            smbConnections.firstOrNull { it.id == pinned.connectionId }?.let {
+                                onOpenSmb(it, pinned.remotePath.orEmpty())
+                            }
+                        } else {
+                            onSwitchSourceDirectory(pinned.path)
                         }
-                    } else {
-                        onSwitchSourceDirectory(pinned.path)
+                    },
+                    onManagePinned = { showManagePinned = true },
+                    onOpenDirectory = onOpenDirectory,
+                    onOpenZipEntry = onOpenZipEntry,
+                    onOpenSmb = onOpenSmb,
+                    onEditSmb = onEditSmb,
+                    onAddSmb = onAddSmb,
+                    modifier = Modifier.weight(1f).padding(vertical = AppSpace.space4),
+                )
+                if (!state.inSelectionMode && !state.inZipMode && state.error == null) {
+                    val fabRot by animateFloatAsState(
+                        targetValue = if (showCreateMenu) 45f else 0f,
+                        animationSpec = AppSprings.dialog(),
+                        label = "fabRotate",
+                    )
+                    Box(Modifier.padding(end = spacing.listInsets.margin)) {
+                        FloatingActionButton(
+                            modifier = Modifier.size(spacing.minTouchTarget),
+                            onClick = { showCreateMenu = true },
+                            shape = AppShapes.Xl,
+                            containerColor = scheme.primary,
+                            contentColor = scheme.onPrimary,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Add,
+                                contentDescription = stringResource(R.string.browser_new_cd),
+                                modifier = Modifier.graphicsLayer { rotationZ = fabRot },
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showCreateMenu,
+                            onDismissRequest = { showCreateMenu = false },
+                            shape = AppShapes.Xl,
+                        ) {
+                            if (state.inSmbMode) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.browser_upload_files)) },
+                                    onClick = {
+                                        showCreateMenu = false
+                                        uploadLocation = state.locationKey
+                                        uploadPicker.launch(arrayOf("*/*"))
+                                    },
+                                    leadingIcon = { Icon(Icons.Rounded.Upload, contentDescription = null) },
+                                    enabled = !state.isLoading && state.loadedLocationKey == state.locationKey,
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.browser_new_folder)) },
+                                onClick = {
+                                    showCreateMenu = false
+                                    showNewFolder = true
+                                },
+                                leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, contentDescription = null) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.browser_new_text)) },
+                                onClick = {
+                                    showCreateMenu = false
+                                    showNewFile = true
+                                },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Rounded.NoteAdd, contentDescription = null) },
+                            )
+                        }
                     }
-                },
-                onManagePinned = { showManagePinned = true },
-                onOpenDirectory = onOpenDirectory,
-                onOpenZipEntry = onOpenZipEntry,
-                onOpenSmb = onOpenSmb,
-                onEditSmb = onEditSmb,
-                onAddSmb = onAddSmb,
-                modifier = Modifier.padding(vertical = AppSpace.space4),
-            )
+                }
+            }
+
+            if (sandboxRoot && !state.inSelectionMode && !state.searchActive) {
+                val compact = shortWindow || spacing.compactLabels
+                val grant = stringResource(if (compact) R.string.file_allow_access_short else R.string.file_allow_access)
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = spacing.listInsets.margin, vertical = AppSpace.space4)
+                        .clip(AppShapes.Lg).background(scheme.secondaryContainer)
+                        .clickable(onClickLabel = grant, onClick = requestAccess).padding(AppSpace.space12),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                ) {
+                    if (!compact) Text(
+                        stringResource(R.string.file_sandbox_explain),
+                        style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSecondaryContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        grant,
+                        style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSecondaryContainer,
+                    )
+                }
+            }
 
             AnimatedVisibility(
-                visible = state.inZipMode,
+                visible = state.inZipMode && !(shortWindow && state.searchActive),
                 enter = expandVertically(AppSprings.sortableMove()) + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
                 exit = shrinkVertically(tween(AppDurations.OVERLAY_ENTER_MS)) +
                     fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
@@ -543,24 +664,25 @@ fun BrowserScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Text(
-                        text = when {
-                            state.remoteArchive == null -> stringResource(R.string.browser_zip_banner)
-                            state.isLoading -> stringResource(R.string.archive_reading)
-                            else -> stringResource(
-                                R.string.archive_remote_readonly,
-                                state.remoteArchive.item.remoteProtocol?.label.orEmpty(),
-                            )
-                        },
-                        style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-                        color = scheme.onPrimaryContainer,
-                    )
                     if (state.canExtractActiveArchive) {
-                        TextButton(onClick = onExtractZipHere) {
-                            Icon(Icons.Rounded.Unarchive, contentDescription = null, modifier = Modifier.size(AppSpace.space16))
-                            Spacer(Modifier.width(AppSpace.space4))
-                            Text(stringResource(R.string.browser_extract_here))
+                        TextButton(onClick = onExtractZipHere, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Rounded.Unarchive, contentDescription = null, modifier = Modifier.size(AppSpace.space18))
+                            Spacer(Modifier.width(AppSpace.space6))
+                            Text(stringResource(R.string.file_archive_extract_all))
                         }
+                    } else {
+                        Text(
+                            text = when {
+                                state.remoteArchive == null -> stringResource(R.string.browser_zip_banner)
+                                state.isLoading -> stringResource(R.string.archive_reading)
+                                else -> stringResource(
+                                    R.string.archive_remote_readonly,
+                                    state.remoteArchive.item.remoteProtocol?.label.orEmpty(),
+                                )
+                            },
+                            style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = scheme.onPrimaryContainer,
+                        )
                     }
                 }
             }
@@ -642,9 +764,14 @@ fun BrowserScreen(
                 },
                 modifier = Modifier.weight(1f),
             ) {
-                val listBottom = bottomPadding.calculateBottomPadding() + spacing.listBottomClearance + AppSpace.space72
+                val listBottom = if (state.inSelectionMode) AppSpace.space8 else {
+                    bottomPadding.calculateBottomPadding() + spacing.listBottomClearance
+                }
+                val statePadding = if (spacing.viewMode.isDesktop) AppSpace.space12 else listBottom
                 when {
                     state.error != null -> ErrorStateView(
+                        modifier = Modifier.verticalScroll(rememberScrollState()).padding(bottom = statePadding),
+                        compact = shortWindow,
                         title = when {
                             state.inZipMode -> stringResource(R.string.archive_preview_failed)
                             state.inSmbMode -> stringResource(R.string.browser_err_remote, state.activeSmbConfig?.protocol?.label ?: "")
@@ -656,18 +783,26 @@ fun BrowserScreen(
                             else R.string.common_retry,
                         ),
                         onRetry = onRefresh,
-                        details = if (state.remoteArchive == null) state.error else state.errorDetails,
+                        details = state.errorDetails?.takeUnless { it == state.error },
+                        onEdit = state.activeSmbConfig?.let { cfg -> { onEditSmb(cfg) } },
                         icon = if (state.inSmbMode) Icons.Rounded.Dns else Icons.Rounded.FolderOpen,
                     )
                     filteredItems.isEmpty() && !state.isLoading -> EmptyStateView(
+                        modifier = Modifier.verticalScroll(rememberScrollState()).padding(bottom = statePadding),
+                        compact = shortWindow,
+                        actionLabel = if (local && state.searchQuery.isNotBlank()) stringResource(R.string.file_search_categories) else null,
+                        onAction = onSearchCategories?.let { open -> { open(state.searchQuery) } },
                         icon = Icons.Rounded.FolderOpen,
                         title = stringResource(
                             if (state.searchQuery.isNotBlank()) R.string.browser_empty_search_title
                             else R.string.browser_empty_folder_title,
                         ),
                         description = stringResource(
-                            if (state.searchQuery.isNotBlank()) R.string.browser_empty_search_desc
-                            else R.string.browser_empty_folder_desc,
+                            when {
+                                state.searchQuery.isNotBlank() -> R.string.browser_empty_search_desc
+                                state.inZipMode -> R.string.browser_zip_banner
+                                else -> R.string.browser_empty_folder_desc
+                            },
                         ),
                     )
                     else -> AnimatedContent(
@@ -680,7 +815,7 @@ fun BrowserScreen(
                         label = "browserLayout",
                     ) { isGrid ->
                         if (isGrid) {
-                            val cols = (spacing.screenWidth / spacing.gridMinCellWidth).toInt().coerceAtLeast(3)
+                            val cols = spacing.fileGridColumns
                             LazyVerticalGrid(
                                 state = gridState,
                                 columns = GridCells.Fixed(cols),
@@ -702,12 +837,14 @@ fun BrowserScreen(
                                     FileGridCell(
                                         item = item,
                                         selectionMode = state.inSelectionMode,
+                                        nameHint = nameHints[item.path],
                                         selected = item.path in state.selectedPaths,
                                         onClick = {
                                             if (state.inSelectionMode) onToggleSelect(item.path)
                                             else onOpenItem(item, filteredItems)
                                         },
-                                        onLongClick = { onToggleSelect(item.path) },
+                                        onLongClick = { longPress(item) },
+                                        onMoreClick = { quickActionItem = item },
                                         modifier = Modifier.animateItem(
                                             fadeInSpec = tween(AppDurations.MID_MS),
                                             placementSpec = AppSprings.sortableMove(),
@@ -753,12 +890,13 @@ fun BrowserScreen(
                                             FileRow(
                                                 item = item,
                                                 selectionMode = state.inSelectionMode,
+                                                nameHint = nameHints[item.path],
                                                 selected = item.path in state.selectedPaths,
                                                 onClick = {
                                                     if (state.inSelectionMode) onToggleSelect(item.path)
                                                     else onOpenItem(item, filteredItems)
                                                 },
-                                                onLongClick = { quickActionItem = item },
+                                                onLongClick = { longPress(item) },
                                                 onMoreClick = { quickActionItem = item },
                                             )
                                         }
@@ -769,199 +907,34 @@ fun BrowserScreen(
                     }
                 }
             }
-        }
 
-        val fabRot by animateFloatAsState(
-            targetValue = if (showCreateMenu) 45f else 0f,
-            animationSpec = AppSprings.dialog(),
-            label = "fabRotate",
-        )
-        AnimatedVisibility(
-            visible = !state.inSelectionMode && !state.inZipMode,
-            enter = scaleIn(AppSprings.dialog()) + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
-            exit = scaleOut(tween(AppDurations.PRESS_MS)) + fadeOut(tween(AppDurations.FAST_FADE_MS)),
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(
-                    end = spacing.listInsets.margin,
-                    bottom = bottomPadding.calculateBottomPadding() + AppSpace.space16,
-                ),
-        ) {
-            Box {
-                FloatingActionButton(
-                    onClick = { showCreateMenu = true },
-                    shape = AppShapes.Xl,
-                    containerColor = scheme.primary,
-                    contentColor = scheme.onPrimary,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = stringResource(R.string.browser_new_cd),
-                        modifier = Modifier.graphicsLayer { rotationZ = fabRot },
-                    )
-                }
-                DropdownMenu(
-                    expanded = showCreateMenu,
-                    onDismissRequest = { showCreateMenu = false },
-                    shape = AppShapes.Xl,
-                ) {
-                    if (state.inSmbMode) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.browser_upload_files)) },
-                            onClick = {
-                                showCreateMenu = false
-                                uploadLocation = state.locationKey
-                                uploadPicker.launch(arrayOf("*/*"))
-                            },
-                            leadingIcon = { Icon(Icons.Rounded.Upload, contentDescription = null) },
-                            enabled = !state.isLoading && state.error == null && state.loadedLocationKey == state.locationKey,
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.browser_new_folder)) },
-                        onClick = {
-                            showCreateMenu = false
-                            showNewFolder = true
-                        },
-                        leadingIcon = { Icon(Icons.Rounded.CreateNewFolder, contentDescription = null) },
-                    )
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.browser_new_text)) },
-                        onClick = {
-                            showCreateMenu = false
-                            showNewFile = true
-                        },
-                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.NoteAdd, contentDescription = null) },
-                    )
-                }
-            }
-        }
-
-        AnimatedVisibility(
-            visible = state.inSelectionMode,
-            enter = slideInVertically(AppSprings.navLensTravel()) { it } + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
-            exit = slideOutVertically(tween(AppDurations.OVERLAY_ENTER_MS)) { it } +
-                fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(horizontal = AppSpace.space16, vertical = AppSpace.space14),
-        ) {
-            GlassSurface(
-                shape = AppShapes.Full,
-                preset = GlassPreset.PILL,
-                modifier = Modifier.fillMaxWidth(),
+            AnimatedVisibility(
+                visible = state.inSelectionMode,
+                enter = slideInVertically(AppSprings.navLensTravel()) { it } + fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
+                exit = slideOutVertically(tween(AppDurations.OVERLAY_ENTER_MS)) { it } +
+                    fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
+                modifier = Modifier.navigationBarsPadding()
+                    .padding(horizontal = AppSpace.space16, vertical = AppSpace.space12),
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = AppSpace.space8, vertical = AppSpace.space6),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val sel = state.selectedPaths.toList()
-                    val local = !state.inSmbMode && !state.inZipMode
-                    ToolbarAction(
-                        icon = Icons.Rounded.ContentCopy,
-                        label = stringResource(R.string.common_copy),
-                        enabled = !state.inZipMode,
-                        onClick = { onCopySelected(sel) },
-                    )
-                    ToolbarAction(
-                        icon = Icons.Rounded.ContentCut,
-                        label = stringResource(R.string.common_cut),
-                        enabled = !state.inZipMode,
-                        onClick = { onMoveSelected(sel) },
-                    )
-                    if (state.inSmbMode) {
-                        ToolbarAction(
-                            icon = Icons.Rounded.Download,
-                            label = stringResource(R.string.common_download),
-                            tint = scheme.primary,
-                            onClick = {
-                                onDownloadSelectedSmb(sel)
-                                onClearSelection()
-                            },
-                        )
-                    } else {
-                        val canShareNearby = onShareNearby != null && remember(state.items, state.selectedPaths) {
-                            state.items.count { it.path in state.selectedPaths && it.canShareNearby } == sel.size
-                        }
-                        Box {
-                            var shareMenu by remember(canShareNearby) { mutableStateOf(false) }
-                            ToolbarAction(
-                                icon = Icons.Rounded.Share,
-                                label = stringResource(R.string.common_share),
-                                enabled = local,
-                                onClick = {
-                                    if (canShareNearby) shareMenu = true else onShareSelected(sel)
-                                },
-                            )
-                            DropdownMenu(
-                                expanded = shareMenu && canShareNearby,
-                                onDismissRequest = { shareMenu = false },
-                                shape = AppShapes.Xl,
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.nearby_title)) },
-                                    leadingIcon = { Icon(Icons.Rounded.WifiTethering, contentDescription = null) },
-                                    onClick = {
-                                        shareMenu = false
-                                        onShareNearby?.invoke(sel)
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.nearby_system_share)) },
-                                    leadingIcon = { Icon(Icons.Rounded.Share, contentDescription = null) },
-                                    onClick = {
-                                        shareMenu = false
-                                        onShareSelected(sel)
-                                    },
-                                )
-                            }
-                        }
-                        val archives = remember(state.items, state.selectedPaths) {
-                            state.items.filter { it.path in state.selectedPaths && it.canExtractHere }
-                        }
-                        val extractable = local && sel.isNotEmpty() && archives.size == sel.size
-                        Box {
-                            var archiveMenu by remember { mutableStateOf(false) }
-                            ToolbarAction(
-                                icon = if (extractable) Icons.Rounded.Unarchive else Icons.Rounded.FolderZip,
-                                label = stringResource(if (extractable) R.string.common_extract else R.string.common_compress),
-                                enabled = local,
-                                onClick = { if (extractable) archiveMenu = true else showCompress = true },
-                            )
-                            if (extractable) DropdownMenu(
-                                expanded = archiveMenu,
-                                onDismissRequest = { archiveMenu = false },
-                                shape = AppShapes.Xl,
-                            ) {
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.browser_extract_here)) },
-                                    leadingIcon = { Icon(Icons.Rounded.Unarchive, contentDescription = null) },
-                                    onClick = {
-                                        archiveMenu = false
-                                        onExtractSelected(archives)
-                                    },
-                                )
-                                DropdownMenuItem(
-                                    text = { Text(stringResource(R.string.common_compress)) },
-                                    leadingIcon = { Icon(Icons.Rounded.FolderZip, contentDescription = null) },
-                                    onClick = {
-                                        archiveMenu = false
-                                        showCompress = true
-                                    },
-                                )
-                            }
-                        }
-                    }
-                    ToolbarAction(
-                        icon = Icons.Rounded.Delete,
-                        label = stringResource(R.string.common_delete),
-                        tint = AppTheme.status.destructive,
-                        enabled = !state.inZipMode,
-                        onClick = { showDeleteConfirm = true },
+                val selected = remember(state.selectedPaths, state.items) {
+                    state.items.filter { it.path in state.selectedPaths }
+                }
+                val paths = remember(selected) { selected.map { it.path } }
+                if (paths.isNotEmpty() && paths.size == state.selectedPaths.size) {
+                    FileSelectionToolbar(
+                        items = selected,
+                        remote = state.inSmbMode,
+                        onCopy = { onCopySelected(paths) },
+                        onCut = { onMoveSelected(paths) },
+                        onDownload = {
+                            onDownloadSelectedSmb(paths)
+                            onClearSelection()
+                        },
+                        onShareNearby = onShareNearby?.let { send -> { send(paths) } },
+                        onShare = onShareSelected,
+                        onCompress = { offerShare -> compression = CompressionRequest(paths, offerShare) },
+                        onExtract = { onExtractSelected(selected) },
+                        onDelete = { pendingDelete = selected },
                     )
                 }
             }
@@ -996,10 +969,10 @@ fun BrowserScreen(
                 quickActionItem = null
                 onExtractSelected(listOf(item))
             },
-            onSelect = {
+            onSelect = if (state.inZipMode) null else ({
                 quickActionItem = null
                 onToggleSelect(item.path)
-            },
+            }),
             onCopy = {
                 quickActionItem = null
                 onCopySelected(listOf(item.path))
@@ -1030,7 +1003,7 @@ fun BrowserScreen(
             },
             onDelete = {
                 quickActionItem = null
-                deleteSingleTarget = item
+                pendingDelete = listOf(item)
             },
             onDismiss = { quickActionItem = null },
         )
@@ -1056,15 +1029,17 @@ fun BrowserScreen(
             onDismiss = { renameTarget = null },
         )
     }
-    deleteSingleTarget?.let { target ->
+    pendingDelete?.let { targets ->
         ConfirmDeleteDialog(
-            title = stringResource(R.string.browser_delete_single_title, target.name),
-            message = stringResource(R.string.browser_delete_single_msg),
+            title = stringResource(R.string.browser_delete_multi_title, targets.size),
+            message = stringResource(R.string.browser_delete_multi_msg),
+            targets = targets,
+            remoteLabel = state.activeSmbConfig?.displayLabel,
             onConfirm = {
-                onDeleteSelected(listOf(target.path))
-                deleteSingleTarget = null
+                pendingDelete = null
+                onDeleteSelected(targets.map { it.path })
             },
-            onDismiss = { deleteSingleTarget = null },
+            onDismiss = { pendingDelete = null },
         )
     }
     if (showNewFolder) {
@@ -1093,24 +1068,13 @@ fun BrowserScreen(
             onDismiss = { showNewFile = false },
         )
     }
-    if (showCompress) {
+    compression?.let { request ->
         CompressArchiveDialog(
-            onConfirm = {
-                onCompressSelected(state.selectedPaths.toList(), it)
-                showCompress = false
+            onConfirm = { name ->
+                compression = null
+                onCompressSelected(request.paths, name, request.offerShare)
             },
-            onDismiss = { showCompress = false },
-        )
-    }
-    if (showDeleteConfirm) {
-        ConfirmDeleteDialog(
-            title = stringResource(R.string.browser_delete_multi_title, state.selectedPaths.size),
-            message = stringResource(R.string.browser_delete_multi_msg),
-            onConfirm = {
-                onDeleteSelected(state.selectedPaths.toList())
-                showDeleteConfirm = false
-            },
-            onDismiss = { showDeleteConfirm = false },
+            onDismiss = { compression = null },
         )
     }
     if (showManagePinned) {
@@ -1143,32 +1107,6 @@ fun BrowserScreen(
                 onAddSmb()
             },
             onDismiss = { showManagePinned = false },
-        )
-    }
-}
-
-@Composable
-private fun ToolbarAction(
-    icon: ImageVector,
-    label: String,
-    tint: Color = AppTheme.colorScheme.onSurface,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    val fg = if (enabled) tint else AppTheme.colorScheme.outline
-    Column(
-        modifier = Modifier
-            .clip(AppShapes.Md)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = AppSpace.space10, vertical = AppSpace.space6),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(AppSpace.space2),
-    ) {
-        Icon(imageVector = icon, contentDescription = label, tint = fg, modifier = Modifier.size(AppSpace.space20))
-        Text(
-            text = label,
-            style = AppText.CAPTION2.style(emphasized = true, fontFamily = AppTheme.fontFamily),
-            color = fg,
         )
     }
 }

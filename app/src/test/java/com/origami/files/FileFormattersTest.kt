@@ -1,6 +1,7 @@
 package com.origami.files
 
 import com.origami.files.data.FileFormatters
+import com.origami.files.data.FileItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,6 +23,16 @@ class FileFormattersTest {
         assertTrue("Expected extension preserved in $truncated", truncated.endsWith(".mp4"))
         assertTrue("Expected ellipsis in $truncated", truncated.contains("…"))
         assertTrue("Expected length <= 24, got ${truncated.length}", truncated.length <= 24)
+    }
+
+    @Test fun similarNamesIdentifyTheVersionOrOriginalDirectory() {
+        fun entry(path: String) = FileItem(path, path.substringAfterLast('/'), false, 42, 0)
+        val a = entry("/docs/华东片区春季新品发布会-甲版-交付文件-已审阅-最终定稿.txt")
+        val b = entry(a.path.replace("甲", "乙"))
+        val c = entry("/work/notes.txt")
+        val d = entry("/backup/notes.txt")
+        val hints = FileFormatters.distinctNameHints(listOf(a, b, c, d, entry("/simple.txt")))
+        assertEquals(mapOf(a.path to "甲版", b.path to "乙版", c.path to "/work", d.path to "/backup"), hints)
     }
 
     @Test

@@ -181,7 +181,7 @@ fun TransferSheet(
                                         TransferStatus.COMPLETED -> {
                                             if (saved != null && onOpenDownload != null) {
                                                 TextButton(onClick = { onOpenDownload(saved, setOf(task.id)) }) {
-                                                    Text(stringResource(R.string.download_open_now))
+                                                    Text(stringResource(saved.actionLabel))
                                                 }
                                             } else {
                                                 Icon(

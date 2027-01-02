@@ -79,6 +79,7 @@ fun FileDetailSheet(
     apkExtraAction: ApkExtraAction? = null,
     onCopyPath: () -> Unit,
     onDismiss: () -> Unit,
+    remoteLabel: String? = null,
 ) {
     var prompt by remember(item.path) { mutableStateOf<DetailPrompt?>(null) }
     val scrollState = rememberScrollState()
@@ -99,7 +100,9 @@ fun FileDetailSheet(
     }
     if (prompt == DetailPrompt.DELETE) {
         ConfirmDeleteDialog(
-            title = stringResource(R.string.browser_delete_single_title, item.name),
+            title = stringResource(R.string.browser_delete_multi_title, 1),
+            targets = listOf(item),
+            remoteLabel = remoteLabel,
             message = stringResource(R.string.detail_delete_msg),
             confirmLabel = stringResource(R.string.common_delete),
             onConfirm = {
@@ -132,7 +135,6 @@ fun FileDetailSheet(
                 style = AppText.TITLE3.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                 color = scheme.onSurface,
                 textAlign = TextAlign.Center,
-                maxLines = 3,
                 modifier = Modifier.padding(horizontal = AppSpace.space24),
             )
             Spacer(Modifier.height(AppSpace.space4))

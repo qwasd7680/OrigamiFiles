@@ -124,6 +124,8 @@ data class AppSpacing(
     val space24: Dp = AppSpace.space24
     val space32: Dp = AppSpace.space32
     val gridMinCellWidth: Dp = 110.dp
+    val fileGridColumns: Int
+        get() = (screenWidth / ap(gridMinCellWidth)).toInt().coerceAtLeast(if (compactLabels) 2 else 3)
     val minFigureScale: Float = 0.75f
 
     companion object {

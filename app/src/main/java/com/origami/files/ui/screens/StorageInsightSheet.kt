@@ -340,8 +340,8 @@ fun StorageInsightSheet(
                             onClick = { pendingDeletion = selectedItems },
                             enabled = !isDeleting && selectedItems.isNotEmpty(),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = AppTheme.status.destructive,
-                                contentColor = Color.White,
+                                containerColor = AppTheme.status.errorFill,
+                                contentColor = AppTheme.status.onErrorFill,
                             ),
                             shape = AppShapes.Full,
                             modifier = Modifier
@@ -357,7 +357,7 @@ fun StorageInsightSheet(
                             if (isDeleting) {
                                 LoadingIndicator(
                                     modifier = Modifier.size(AppSpace.space18),
-                                    color = Color.White,
+                                    color = AppTheme.status.onErrorFill,
                                 )
                                 Spacer(Modifier.width(AppSpace.space8))
                                 Text(stringResource(R.string.insight_cleaning))
@@ -386,6 +386,7 @@ fun StorageInsightSheet(
     pendingDeletion?.let { list ->
         ConfirmDeleteDialog(
             title = stringResource(R.string.insight_confirm_title, list.size),
+            targets = list,
             message = stringResource(
                 R.string.insight_confirm_msg,
                 FileFormatters.formatBytes(list.sumOf { it.sizeBytes }),

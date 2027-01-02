@@ -107,6 +107,7 @@ fun EmptyStateView(
     modifier: Modifier = Modifier,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,
+    compact: Boolean = false,
 ) {
     val scheme = AppTheme.colorScheme
     val reduced = AppTheme.reducedMotion
@@ -160,7 +161,7 @@ fun EmptyStateView(
         animationSpec = AppSprings.dialog(),
         label = "esActionY",
     )
-    val rotation = if (reduced) {
+    val rotation = if (reduced || compact) {
         null
     } else {
         rememberInfiniteTransition(label = "cloverBreath").animateFloat(
@@ -177,22 +178,24 @@ fun EmptyStateView(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = AppSpace.space32, vertical = AppSpace.space48),
+            .padding(horizontal = AppSpace.space32, vertical = if (compact) AppSpace.space8 else AppSpace.space48),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        PolygonBackdropIcon(
-            polygon = MaterialShapes.Clover4Leaf,
-            color = scheme.primary,
-            icon = icon,
-            rotation = rotation?.value ?: 0f,
-            modifier = Modifier.graphicsLayer {
-                alpha = iconAlpha
-                scaleX = iconScale
-                scaleY = iconScale
-            },
-        )
-        Spacer(Modifier.height(AppSpace.space16))
+        if (!compact) {
+            PolygonBackdropIcon(
+                polygon = MaterialShapes.Clover4Leaf,
+                color = scheme.primary,
+                icon = icon,
+                rotation = rotation?.value ?: 0f,
+                modifier = Modifier.graphicsLayer {
+                    alpha = iconAlpha
+                    scaleX = iconScale
+                    scaleY = iconScale
+                },
+            )
+            Spacer(Modifier.height(AppSpace.space16))
+        }
         Text(
             text = title,
             style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
@@ -239,22 +242,26 @@ fun ErrorStateView(
     modifier: Modifier = Modifier,
     details: String? = null,
     icon: ImageVector = Icons.Rounded.ErrorOutline,
+    compact: Boolean = false,
+    onEdit: (() -> Unit)? = null,
 ) {
     val scheme = AppTheme.colorScheme
     var showDetails by remember(details) { mutableStateOf(false) }
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = AppSpace.space32, vertical = AppSpace.space48),
+            .padding(horizontal = AppSpace.space32, vertical = if (compact) AppSpace.space8 else AppSpace.space48),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        PolygonBackdropIcon(
-            polygon = MaterialShapes.SoftBurst,
-            color = scheme.error,
-            icon = icon,
-        )
-        Spacer(Modifier.height(AppSpace.space16))
+        if (!compact) {
+            PolygonBackdropIcon(
+                polygon = MaterialShapes.SoftBurst,
+                color = scheme.error,
+                icon = icon,
+            )
+            Spacer(Modifier.height(AppSpace.space16))
+        }
         Text(
             text = title,
             style = AppText.HEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
@@ -271,6 +278,9 @@ fun ErrorStateView(
         Spacer(Modifier.height(AppSpace.space20))
         Button(onClick = onRetry, shape = AppShapes.Full) {
             Text(retryLabel)
+        }
+        if (onEdit != null) {
+            TextButton(onClick = onEdit) { Text(stringResource(R.string.remote_title_edit)) }
         }
         if (!details.isNullOrBlank()) {
             Spacer(Modifier.height(AppSpace.space4))

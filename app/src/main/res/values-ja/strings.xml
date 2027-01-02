@@ -224,7 +224,6 @@
     <string name="transfer_failed_banner">%1$sに失敗しました：%2$s</string>
     <string name="transfer_title_multi">%1$s ほか %2$d 件</string>
     <string name="transfer_done_banner">%1$sが完了しました：%2$s</string>
-    <string name="transfer_compressed_banner">アーカイブを作成しました：%1$s</string>
     <string name="transfer_extracted_banner">解凍が完了しました：%1$s</string>
     <string name="download_complete">ダウンロード完了</string>
     <string name="download_complete_multiple">%1$d 件をダウンロードしました</string>
@@ -355,7 +354,6 @@
     <string name="home_unit_used">%1$s 使用済み</string>
     <string name="home_total_free">合計 %1$s · 空き %2$s</string>
     <string name="home_scan_scanning_cd">スキャン中</string>
-    <string name="home_scan_start_cd">スキャン開始</string>
     <string name="home_scan_btn_scanning">スキャン中…</string>
     <string name="home_scan_btn_scan">スキャン</string>
     <string name="home_scan_btn_rescan">再スキャン</string>
@@ -587,7 +585,7 @@
     <string name="browser_empty_search_title">一致する項目がありません</string>
     <string name="browser_empty_search_desc">別の検索語をお試しください</string>
     <string name="browser_empty_folder_title">空のフォルダ</string>
-    <string name="browser_empty_folder_desc">右下の + をタップしてフォルダやテキストを作成</string>
+    <string name="browser_empty_folder_desc">パスの横の + をタップしてフォルダやテキストを作成</string>
     <string name="browser_section_folders">フォルダ（%1$d）</string>
     <string name="browser_section_files">ファイル（%1$d）</string>
     <string name="browser_new_cd">新規作成</string>
@@ -595,8 +593,6 @@
     <string name="browser_new_folder">新しいフォルダ</string>
     <string name="browser_new_text">新しいテキストファイル</string>
     <string name="browser_rename_placeholder">新しい名前を入力</string>
-    <string name="browser_delete_single_title">「%1$s」を削除しますか？</string>
-    <string name="browser_delete_single_msg">この操作は項目を完全に削除し、元に戻せません。</string>
     <string name="browser_delete_multi_title">%1$d 件を削除しますか？</string>
     <string name="browser_delete_multi_msg">選択した項目を完全に削除します。元に戻せません。</string>
     <string name="browser_new_folder_placeholder">フォルダ名を入力</string>
@@ -717,8 +713,6 @@
     <string name="banner_root_off">ROOT フルアクセスをオフにしました</string>
     <string name="banner_root_granted">ROOT 権限を許可しました · / にアクセス可能</string>
     <string name="banner_root_denied">ROOT が検出されないか拒否されました</string>
-    <string name="banner_clip_copy">%1$d 件をコピー準備完了。移動先フォルダで貼り付けてください</string>
-    <string name="banner_clip_move">%1$d 件を移動準備完了。移動先フォルダで貼り付けてください</string>
     <string name="banner_paste_unsupported">ここには貼り付けできません。通常のローカルまたはリモートフォルダを選んでください</string>
     <string name="err_transfer_depth">フォルダの階層が深すぎるため転送できません</string>
     <string name="banner_root_op_done">ROOT 操作が完了しました</string>
@@ -739,7 +733,6 @@
     <string name="banner_download_zip_first">先にアーカイブを端末にダウンロードしてください</string>
     <string name="banner_saved_item">保存しました：%1$s</string>
     <string name="banner_copied_label">コピーしました：%1$s</string>
-    <string name="banner_no_local_share">共有できるローカルファイルがありません</string>
     <string name="banner_preview_zip_fail">アーカイブ内項目をプレビューできません：%1$s</string>
     <string name="banner_no_app_open">このファイルを開けるアプリが見つかりません</string>
     <string name="banner_no_app_doc">このドキュメントを開けるアプリが見つかりません</string>

@@ -54,10 +54,11 @@ Turn on **Player Mode** in Settings to switch to **Origami Player**. Choose fold
 
 - **Local storage** — Browse by file type, pin folders and find large files. On rooted devices, grant root access to browse protected directories.
   - On the Files tab, tap the folder title or choose **⋯ → Go to path**. Enter a file or folder path, including a relative path or `..`. On a remote server or in an archive, `/` means the root of that source.
-  - Each category remembers your scroll position. Pull down at the top of the category to see files added or changed by other apps.
+  - Long-press an item in Files or Categories to select it. Tap **⋯** in either layout for actions or details. Check filenames grouped by folder before deleting. In Files, use **+** beside the path to create a file or folder.
+  - Switching categories keeps your query and scroll position. Opening a category from Home clears the previous query. Pull down in Categories to refresh both the list and the counts on Home.
 - **Remote access** — Connect over SMB, FTP, SFTP, or WebDAV to preview images, stream media, or download entire folders. The bottom panel shows the saved path when a download finishes. **Open now** opens the local file or folder, or the destination directory for a batch. Completed items remain available in the transfer list after the panel disappears.
   - WebDAV defaults to HTTPS on port 443. If you used an account over HTTP, edit the saved server, enable HTTPS and check the port. HTTP is available only for anonymous access and leaves file transfers unencrypted.
-- **File transfers** — In a remote folder, tap **+ → Upload files** to select multiple files. Copy or cut files and folders, then paste them on your device or on another server. Name conflicts get a numeric suffix so existing files stay intact.
+- **File transfers** — In a remote folder, tap **+ → Upload files** to select multiple files. Copy or cut files and folders, then paste them on your device or on another server. Name conflicts get a numeric suffix so existing files stay intact. After a local copy or move, open the destination folder from the result panel or transfer list.
 - **Documents** — Preview PDFs, Office documents, and code. Read Markdown offline and switch to the source view to edit it. The EPUB reader loads bundled CSS, fonts, and images offline and supports chapter navigation, timed page turns, reading history, and automatic resume. Use the style button to switch between publisher and simple layouts.
   - DOCX pages are laid out offline using the document’s paper size, margins, columns, fonts and paragraph styles. Swipe horizontally to turn pages, use the slider to jump, and double-tap or pinch to zoom the sheet. Zoom, rotation and dark paper keep the same pagination.
   - On Android 10 and later the reader can use supported embedded fonts for the current document. Missing faces fall back to system fonts and bundled open fonts. Layout uses desktop advances for common fonts and accounts for kerning, tabs, East Asian spacing and punctuation. Substitute glyphs, some line breaks and complex objects can still differ from Word for Windows. Older binary DOC files retain basic preview support.
@@ -67,7 +68,7 @@ Turn on **Player Mode** in Settings to switch to **Origami Player**. Choose fold
 
 ## Archives
 
-Tap a local archive to browse folders or preview an entry. Choose **⋯ → Extract here** next to the archive or **Extract here** inside it. Select multiple archives on the Files tab to process them one at a time. New outputs get a numeric suffix on conflicts to avoid overwriting files.
+Tap a local archive to browse folders or preview an entry. Choose **⋯ → Extract here** next to the archive or **Extract entire archive** inside it. Entries can be browsed and previewed individually. Select multiple archives on the Files tab to process them one at a time. New outputs get a numeric suffix on conflicts to avoid overwriting files.
 
 Tap a remote archive or use the preview action in its details to browse it read-only. Back returns to the original server folder. Over SMB, the app reads ZIP, 7z and RAR data on demand. For ZIP it fetches the directory first and reads the selected file when you open it. Some 7z and RAR entries require decoding from the start of a compressed block. Sequential formats such as TAR are cached locally first. Download the archive and all its volumes before extracting it.
 
@@ -79,7 +80,9 @@ Tap a remote archive or use the preview action in its details to browse it read-
 
 Keep all volumes in one folder and open the first one. RAR supports names such as `photos.part1.rar`, `photos.part2.rar`, zero-padded `.part01.rar` and legacy `.rar`, `.r00`, `.r01` sets. Selecting multiple parts of one RAR set extracts it once. Missing, misordered or corrupt volumes leave the originals in place and prevent incomplete output from being published.
 
-Select files or folders and tap **Compress** to choose a format. Ordinary extraction of single-volume ZIP and 7z archives, and single or multi-volume RAR archives, shows a password field only if encryption is detected. Passwords are used only for the current operation.
+Long-press files or folders in Files and tap **Compress** to choose a format. When sharing a selection containing folders, choose **Create archive** and then **Share** once compression finishes. A mixed selection also lets you share only the files.
+
+Ordinary extraction of single-volume ZIP and 7z archives, and single or multi-volume RAR archives, shows a password field only if encryption is detected. Passwords are used only for the current operation.
 
 - **Keep original** is the default. Ordinary extraction publishes the staged output only after success. Ordinary extraction has no fixed 2 GiB limit. Check the free space and maximum file size of the destination filesystem. Previews are limited to 512 MiB per entry.
 - **Delete after extraction** removes each independent archive as soon as its output is saved. Failed or cancelled extractions keep the original. This option is unavailable for split sets.

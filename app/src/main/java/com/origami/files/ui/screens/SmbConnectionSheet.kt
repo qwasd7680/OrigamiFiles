@@ -50,6 +50,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -86,10 +87,31 @@ import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
 import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 private val PortInput = InputTransformation.byValue { _, text ->
     text.filter(Char::isDigit).take(5)
+}
+
+private class ConnectionTest(private val scope: CoroutineScope) {
+    var running by mutableStateOf(false)
+        private set
+    var result by mutableStateOf<Result<Int>?>(null)
+        private set
+
+    fun run(block: suspend () -> Result<Int>) {
+        if (running) return
+        running = true
+        result = null
+        scope.launch {
+            try {
+                result = block()
+            } finally {
+                running = false
+            }
+        }
+    }
 }
 
 /** Full-screen editor hosted by the app’s animated connection overlay. */
@@ -118,8 +140,12 @@ fun SmbConnectionSheet(
     var username by remember(initial?.id) { mutableStateOf(initial?.username ?: "") }
     var password by remember(initial?.id) { mutableStateOf(initial?.password ?: "") }
     var passwordVisible by remember { mutableStateOf(false) }
-    var testing by remember { mutableStateOf(false) }
-    var testStatus by remember { mutableStateOf<Result<Int>?>(null) }
+    // A connection result belongs to these exact inputs, never to a later edit.
+    // Leaving the key cancels the old request and gives retries a fresh state.
+    val test = key(protocol, host, port, shareName, domain, anonymous, passiveMode, useHttps, username, password) {
+        val testScope = rememberCoroutineScope()
+        remember { ConnectionTest(testScope) }
+    }
     var showErrors by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
@@ -132,7 +158,6 @@ fun SmbConnectionSheet(
         }
         protocol = next
         if (next == RemoteProtocol.SFTP) anonymous = false
-        testStatus = null
     }
 
     fun resolvedPort(): Int? = if (port.isEmpty()) {
@@ -218,11 +243,11 @@ fun SmbConnectionSheet(
             )
         }
         AnimatedVisibility(
-            visible = testStatus != null,
+            visible = test.result != null,
             enter = fadeIn(tween(AppDurations.OVERLAY_ENTER_MS)),
             exit = fadeOut(tween(AppDurations.OVERLAY_EXIT_MS)),
         ) {
-            testStatus?.let { result ->
+            test.result?.let { result ->
                 val label = if (result.isSuccess) {
                     stringResource(R.string.remote_test_ok, result.getOrThrow())
                 } else {
@@ -323,12 +348,12 @@ fun SmbConnectionSheet(
                                     host = parsed.host
                                     port = (parsed.port ?: protocol.defaultPort(useHttps)).toString()
                                     parsed.shareName?.let { shareName = it }
-                                    testStatus = null
                                 } else {
                                     host = input
                                 }
                             },
                             placeholder = hostPh,
+                            keyboardType = KeyboardType.Uri,
                             labelWidth = lw,
                             stackVertically = stack,
                             errorText = if (showErrors && host.isBlank()) {
@@ -411,7 +436,6 @@ fun SmbConnectionSheet(
                                         port = protocol.defaultPort(on).toString()
                                     }
                                     useHttps = on
-                                    testStatus = null
                                 },
                                 subtitle = stringResource(
                                     if (useHttps) R.string.remote_https_sub else R.string.remote_http_sub,
@@ -425,7 +449,6 @@ fun SmbConnectionSheet(
                                 checked = anonymous,
                                 onCheckedChange = {
                                     anonymous = it
-                                    testStatus = null
                                 },
                                 subtitle = stringResource(R.string.remote_anon_sub),
                             )
@@ -512,7 +535,7 @@ fun SmbConnectionSheet(
                     verticalArrangement = Arrangement.spacedBy(AppSpace.space8),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    testStatus?.exceptionOrNull()?.message?.takeIf(String::isNotBlank)?.let { message ->
+                    test.result?.exceptionOrNull()?.message?.takeIf(String::isNotBlank)?.let { message ->
                         Text(
                             text = message,
                             style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
@@ -537,22 +560,17 @@ fun SmbConnectionSheet(
                             FilledTonalButton(
                                 onClick = {
                                     validatedConfig()?.let { config ->
-                                        scope.launch {
-                                            testing = true
-                                            testStatus = null
-                                            testStatus = onTest(config)
-                                            testing = false
-                                        }
+                                        test.run { onTest(config) }
                                     }
                                 },
                                 modifier = Modifier
                                     .weight(1f)
                                     .heightIn(min = AppSpace.space48),
                                 contentPadding = PaddingValues(horizontal = AppSpace.space16, vertical = AppSpace.space10),
-                                enabled = !testing,
+                                enabled = !test.running,
                                 shape = AppShapes.Full,
                             ) {
-                                if (testing) {
+                                if (test.running) {
                                     LoadingIndicator(modifier = Modifier.size(AppSpace.space18))
                                 } else {
                                     Icon(

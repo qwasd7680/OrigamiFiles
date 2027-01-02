@@ -106,8 +106,8 @@ internal class StagedOutput(val desired: File) : AutoCloseable {
         private fun availableName(parent: File, name: String) =
             File(parent, availableName(name) { Files.exists(File(parent, it).toPath(), NOFOLLOW_LINKS) })
 
-        fun tryRename(src: File, parent: File): Boolean =
-            synchronized(lock) { src.renameTo(availableName(parent, src.name)) }
+        fun tryRename(src: File, parent: File): File? =
+            synchronized(lock) { availableName(parent, src.name).takeIf { src.renameTo(it) } }
     }
 }
 
@@ -187,12 +187,16 @@ internal class LocalTransfers(
         check(size < 0 || bytes == size) { AppStrings.get(R.string.err_file_incomplete_read) }
     }
 
-    fun copyOrMove(paths: List<String>, parent: File, move: Boolean, allowRename: Boolean = true) {
+    /** Use the path chosen at publication, including any collision suffix. */
+    fun copyOrMove(paths: List<String>, parent: File, move: Boolean, allowRename: Boolean = true): List<File> {
+        val published = mutableListOf<File>()
         for (tree in plan(paths, parent)) {
             checkpoint()
             val src = tree.first().file
             val sameDir = src.parentFile?.canonicalFile == parent.canonicalFile
-            if (move && (sameDir || (allowRename && StagedOutput.tryRename(src, parent)))) {
+            val renamed = if (move && !sameDir && allowRename) StagedOutput.tryRename(src, parent) else null
+            if (move && (sameDir || renamed != null)) {
+                if (renamed != null) published.add(renamed)
                 onBytes(tree.sumOf { it.size })
                 continue
             }
@@ -215,7 +219,7 @@ internal class LocalTransfers(
                     it.verify()
                 }
                 checkpoint()
-                stage.publish()
+                published.add(stage.publish())
                 if (move) {
                     for (entry in tree.asReversed()) {
                         if (!entry.directory) entry.verify()
@@ -226,6 +230,7 @@ internal class LocalTransfers(
                 }
             }
         }
+        return published
     }
 
     fun compress(paths: List<String>, output: File): File {

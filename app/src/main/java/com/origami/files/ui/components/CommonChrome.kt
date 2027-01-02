@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
@@ -103,6 +104,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.origami.files.R
+import com.origami.files.data.FileItem
 import com.origami.files.data.office.SpreadsheetLayout
 import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppOpacity
@@ -355,6 +357,8 @@ fun ConfirmDeleteDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
     destructive: Boolean = true,
+    targets: List<FileItem> = emptyList(),
+    remoteLabel: String? = null,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -366,17 +370,50 @@ fun ConfirmDeleteDialog(
             )
         },
         text = {
-            Text(
-                text = message,
-                style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
-                color = AppTheme.colorScheme.onSurfaceVariant,
-            )
+            val scheme = AppTheme.colorScheme
+            val groups = remember(targets, remoteLabel) {
+                targets.groupBy { item ->
+                    if (item.isRemoteSmb && remoteLabel != null) {
+                        val relative = item.smbRelativePath.orEmpty().substringBeforeLast('/', "")
+                        "$remoteLabel/${relative.trim('/')}"
+                    } else {
+                        item.path.substringBeforeLast('/').ifBlank { "/" }
+                    }
+                }
+            }
+            // Keep the decision buttons in view even for a long path or thousands of files.
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(AppSpace.space8)) {
+                item {
+                    Text(
+                        text = message,
+                        style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
+                        color = scheme.onSurfaceVariant,
+                    )
+                }
+                groups.forEach { (parent, entries) ->
+                    item {
+                        Text(
+                            parent,
+                            style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                            color = scheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = AppSpace.space6),
+                        )
+                    }
+                    items(entries) { file ->
+                        Text(
+                            file.name + if (file.isDirectory) "/" else "",
+                            style = AppText.BODY.style(fontFamily = AppTheme.fontFamily),
+                            color = scheme.onSurface,
+                        )
+                    }
+                }
+            }
         },
         confirmButton = {
             val colors = if (destructive) {
                 ButtonDefaults.buttonColors(
-                    containerColor = AppTheme.status.destructive,
-                    contentColor = Color.White,
+                    containerColor = AppTheme.status.errorFill,
+                    contentColor = AppTheme.status.onErrorFill,
                 )
             } else {
                 ButtonDefaults.buttonColors()

@@ -5,6 +5,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -20,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -31,11 +34,14 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -111,6 +117,7 @@ fun CodeTextPreviewScreen(
     var content by remember(item) { mutableStateOf<String?>(null) }
     var editedText by remember(item) { mutableStateOf("") }
     var editing by remember(item) { mutableStateOf(false) }
+    var confirmExit by remember(item) { mutableStateOf(false) }
     var renderMarkdown by remember(item, forcePreview) { mutableStateOf(isMarkdown && !forcePreview) }
     var mdFontScale by remember(item) { mutableFloatStateOf(1.0f) }
     var wrapText by remember { mutableStateOf(true) }
@@ -179,6 +186,69 @@ fun CodeTextPreviewScreen(
         }
     }
 
+    fun requestClose() {
+        if (saving) return
+        if (editing && editedText != content) confirmExit = true else onClose()
+    }
+
+    fun save(closeAfterSave: Boolean) {
+        val original = content ?: return
+        if (!editing || !editable || saving) return
+        val draft = editedText
+        confirmExit = false
+        saving = true
+        scope.launch {
+            try {
+                val result = when {
+                    item.isRemoteSmb && item.smbConnectionId != null && item.smbRelativePath != null ->
+                        remoteFiles[item.remoteProtocol ?: RemoteProtocol.SMB]
+                            .writeTextRemote(item.smbConnectionId, item.smbRelativePath, draft)
+                    item.isRootProtected -> rootRepository.writeTextFile(item.path, draft)
+                    else -> withContext(Dispatchers.IO) {
+                        runCatching { saveLocalText(File(item.path), original, draft) }
+                    }
+                }
+                result.onSuccess {
+                    content = draft
+                    editing = false
+                    onSaved()
+                    if (closeAfterSave) onClose()
+                }.onFailure {
+                    onError(AppStrings.get(R.string.text_save_failed, it.message ?: AppStrings.get(R.string.common_unknown_error)))
+                }
+            } finally {
+                saving = false
+            }
+        }
+    }
+
+    BackHandler(enabled = editing, onBack = ::requestClose)
+    if (confirmExit) {
+        AlertDialog(
+            onDismissRequest = { confirmExit = false },
+            shape = AppShapes.Card,
+            title = { Text(stringResource(R.string.editor_unsaved)) },
+            text = {
+                Text(
+                    stringResource(R.string.editor_unsaved_body, item.name),
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                )
+            },
+            confirmButton = {
+                Button(onClick = { save(closeAfterSave = true) }) { Text(stringResource(R.string.common_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    confirmExit = false
+                    onClose()
+                }) {
+                    Text(stringResource(R.string.editor_discard), color = AppTheme.status.destructive)
+                }
+                TextButton(onClick = { confirmExit = false }) { Text(stringResource(R.string.editor_continue)) }
+            },
+        )
+    }
+
     val lines = remember(content) { content?.lines().orEmpty() }
     val rows = remember(lines) {
         buildList {
@@ -202,11 +272,12 @@ fun CodeTextPreviewScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(currentSurfaceColor(SurfaceLevel.PAGE))
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .imePadding(),
     ) {
         FilePreviewTopBar(
             title = item.name,
-            onBack = onClose,
+            onBack = ::requestClose,
             subtitle = if (isMarkdown && renderMarkdown && !editing) {
                 stringResource(R.string.md_subtitle_rendered, lines.size)
             } else {
@@ -263,33 +334,7 @@ fun CodeTextPreviewScreen(
                             editing = true
                             return@GlassCircleButton
                         }
-                        val orig = content ?: return@GlassCircleButton
-                        val snap = editedText
-                        saving = true
-                        scope.launch {
-                            val res = when {
-                                item.isRemoteSmb && item.smbConnectionId != null && item.smbRelativePath != null ->
-                                    remoteFiles[item.remoteProtocol ?: RemoteProtocol.SMB]
-                                        .writeTextRemote(item.smbConnectionId, item.smbRelativePath, snap)
-                                item.isRootProtected -> rootRepository.writeTextFile(item.path, snap)
-                                else -> withContext(Dispatchers.IO) {
-                                    runCatching { saveLocalText(File(item.path), orig, snap) }
-                                }
-                            }
-                            saving = false
-                            res.onSuccess {
-                                content = snap
-                                editing = false
-                                onSaved()
-                            }.onFailure {
-                                onError(
-                                    AppStrings.get(
-                                        R.string.text_save_failed,
-                                        it.message ?: AppStrings.get(R.string.common_unknown_error),
-                                    ),
-                                )
-                            }
-                        }
+                        save(closeAfterSave = false)
                     },
                     active = editing,
                     enabled = editable && !saving,
@@ -307,7 +352,7 @@ fun CodeTextPreviewScreen(
                     {
                         Row {
                             IconButton(onClick = { searchNextTick++ }) {
-                                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null)
+                                Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = stringResource(R.string.editor_next_match))
                             }
                             IconButton(onClick = { query = "" }) {
                                 Icon(

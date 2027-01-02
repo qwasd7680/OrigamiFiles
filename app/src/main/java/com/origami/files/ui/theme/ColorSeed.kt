@@ -86,7 +86,7 @@ internal fun toneColorOf(argb: Int, tone: Double, maxChroma: Double = Double.MAX
 private const val MIN_TEXT_CONTRAST = 4.5
 
 /** Adjust only low-contrast text pairs, once when the palette is built. */
-private fun Color.readableOn(background: Color, toward: Color): Color {
+internal fun Color.readableOn(background: Color, toward: Color): Color {
     val bg = background.toArgb()
     fun readable(color: Color) = AlbumPaletteExtractor.contrastRatio(color.toArgb(), bg) >= MIN_TEXT_CONTRAST
     if (readable(this)) return this

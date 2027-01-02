@@ -68,6 +68,7 @@ import com.origami.files.ui.components.LazyGroupedRowContainer
 import com.origami.files.ui.components.OrigamiSearchField
 import com.origami.files.ui.components.PageLoadingView
 import com.origami.files.ui.components.PillChip
+import com.origami.files.ui.components.rememberFileNameHints
 import com.origami.files.ui.theme.AppDurations
 import com.origami.files.ui.theme.AppShapes
 import com.origami.files.ui.theme.AppSpace
@@ -111,6 +112,7 @@ fun CategoriesScreen(
     }
     val selectionMode = selection != null
     val selectedPaths = selection.orEmpty()
+    val nameHints = rememberFileNameHints(files)
     var confirmDelete by remember(selection) { mutableStateOf(false) }
     BackHandler(enabled = selectionMode) { selection = null }
 
@@ -122,13 +124,10 @@ fun CategoriesScreen(
         if (selectionMode) toggle(item.path) else onOpenItem(item, files)
     }
 
-    fun longClick(item: FileItem) {
-        if (selectionMode) toggle(item.path) else onShowDetails(item)
-    }
-
     if (confirmDelete && !isDeleting) {
         ConfirmDeleteDialog(
             title = stringResource(R.string.browser_delete_multi_title, selectedPaths.size),
+            targets = remember(files, selectedPaths) { files.filter { it.path in selectedPaths } },
             message = stringResource(R.string.browser_delete_multi_msg),
             onConfirm = {
                 onDeleteSelected(selectedPaths.toList())
@@ -300,7 +299,7 @@ fun CategoriesScreen(
             ) { isGrid ->
                 scrollStates.SaveableStateProvider("${selectedCategory?.name}:$isGrid") {
                     if (isGrid) {
-                        val cols = (spacing.screenWidth / spacing.gridMinCellWidth).toInt().coerceAtLeast(3)
+                        val cols = spacing.fileGridColumns
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(cols),
                             contentPadding = PaddingValues(
@@ -316,9 +315,12 @@ fun CategoriesScreen(
                                 FileGridCell(
                                     item = item,
                                     selectionMode = selectionMode,
+                                    nameHint = nameHints[item.path],
                                     selected = item.path in selectedPaths,
                                     onClick = { click(item) },
-                                    onLongClick = { longClick(item) },
+                                    onLongClick = { toggle(item.path) },
+                                    onMoreClick = { onShowDetails(item) },
+                                    moreLabel = stringResource(R.string.file_details_for, item.name),
                                     modifier = Modifier.animateItem(
                                         fadeInSpec = tween(AppDurations.MID_MS),
                                         placementSpec = AppSprings.sortableMove(),
@@ -354,8 +356,10 @@ fun CategoriesScreen(
                                         selectionMode = selectionMode,
                                         selected = item.path in selectedPaths,
                                         onClick = { click(item) },
-                                        onLongClick = { longClick(item) },
+                                        onLongClick = { toggle(item.path) },
                                         onMoreClick = { onShowDetails(item) },
+                                        moreLabel = stringResource(R.string.file_details_for, item.name),
+                                        nameHint = nameHints[item.path],
                                     )
                                 }
                             }

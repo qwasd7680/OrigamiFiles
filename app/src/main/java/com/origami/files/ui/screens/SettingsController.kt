@@ -34,6 +34,7 @@ internal class SettingsController(
     private val playbackHistoryStore: PlaybackHistoryStore,
     private val refreshBrowser: () -> Unit,
     private val onSortChanged: () -> Unit,
+    private val onFolderRemoved: (undo: () -> Unit) -> Unit,
     private val showBanner: (String, BannerTone) -> Unit,
 ) {
     private val preferenceEdits = Mutex()
@@ -221,10 +222,27 @@ internal class SettingsController(
         showBanner(AppStrings.get(R.string.player_folder_added, folder.label), BannerTone.SUCCESS)
     }
 
-    fun removeMediaLibraryFolder(path: String) = editPrefs {
-        preferencesRepository.setMediaLibraryFolders(
-            MediaLibraryFolderStore.remove(it.mediaLibraryFolders, path),
-        )
+    fun removeMediaLibraryFolder(path: String) = editPrefs { prefs ->
+        val key = MediaLibraryFolderStore.normalizeKey(path)
+        val folders = prefs.mediaLibraryFolders
+        val index = folders.indexOfFirst { MediaLibraryFolderStore.normalizeKey(it.path) == key }
+        if (index < 0) return@editPrefs
+        val removed = folders[index]
+        preferencesRepository.setMediaLibraryFolders(MediaLibraryFolderStore.remove(folders, path))
+        onFolderRemoved {
+            editPrefs restore@{ current ->
+                val remaining = current.mediaLibraryFolders
+                if (remaining.any { MediaLibraryFolderStore.normalizeKey(it.path) == key }) return@restore
+                if (removed.isRemote && current.smbConnections.none { it.id == removed.connectionId }) {
+                    showBanner(AppStrings.get(R.string.err_remote_config_missing), BannerTone.WARNING)
+                    return@restore
+                }
+                preferencesRepository.setMediaLibraryFolders(
+                    remaining.toMutableList().apply { add(index.coerceAtMost(size), removed) },
+                )
+                showBanner(AppStrings.get(R.string.player_folder_added, removed.label), BannerTone.SUCCESS)
+            }
+        }
     }
 
     fun updateMediaLibraryFolderKind(path: String, kind: MediaFolderKind) = editPrefs {

@@ -161,6 +161,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         loadFiles = { storageRepository.loadFilesByCategory(null) },
         currentSettings = preferencesRepository::currentSettings,
         showBanner = notify,
+        onCatalogLoaded = dashboard::publishCategorySummaries,
     )
     internal val details = FileDetailsController(
         scope = viewModelScope,
@@ -172,6 +173,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         preferences = preferences,
         playbackHistoryStore = playbackHistoryStore,
         refreshBrowser = ::refreshBrowser,
+        onFolderRemoved = { undo ->
+            showBanner(
+                AppStrings.get(R.string.player_source_removed), BannerTone.SUCCESS,
+                actionLabel = AppStrings.get(R.string.common_undo), onAction = undo,
+            )
+        },
         onSortChanged = {
             categories.resort()
             refreshBrowser()
@@ -573,7 +580,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     internal fun openDownload(result: SavedDownload, ids: Set<String>) {
         transferManager.dismissDownloads(ids)
         closeTransferSheet()
-        previews.openDownload(result)
+        if (result.offerShare) {
+            sharePaths(listOf(result.path))
+        } else {
+            previews.openDownload(result.openTarget())
+        }
     }
 
     fun toggleHomeEditMode() {
@@ -895,9 +906,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         directory.refresh(reloadArchive = true)
     }
 
-    fun openCategory(category: FileCategory?) {
+    fun openCategory(category: FileCategory?, query: String = "") {
         _currentDestination.value = AppDestination.CATEGORIES
-        categories.select(category)
+        categories.open(category, query)
+    }
+
+    fun toggleDashboardScan() {
+        if (!dashboard.isScanning.value) {
+            categories.invalidate()
+            refreshDashboard()
+        }
+        dashboard.toggleStorageScan()
     }
 
     fun uploadFiles(documents: List<Uri>) {
@@ -967,8 +986,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             items = items,
         )
         directory.clearSelection()
-        val msgRes = if (mode == ClipboardMode.COPY) R.string.banner_clip_copy else R.string.banner_clip_move
-        showBanner(AppStrings.get(msgRes, paths.size), BannerTone.INFO)
     }
 
     fun pasteClipboardHere() {
@@ -980,6 +997,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             (state.isRootBrowsing && cb.isRemote)
         if (unsupported) {
             showBanner(AppStrings.get(R.string.banner_paste_unsupported), BannerTone.WARNING)
+            return
+        }
+        if (cb.alreadyAt(if (state.inSmbMode) state.smbPath else state.currentPath, state.activeSmbConfig?.id)) {
+            // Keep the clipboard so the user can still choose a different destination.
+            showBanner(AppStrings.get(R.string.file_same_dir), BannerTone.INFO)
             return
         }
         if (state.inSmbMode || cb.isRemote) {
@@ -1231,7 +1253,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun compressPaths(paths: List<String>, archiveName: String) {
+    fun compressPaths(paths: List<String>, archiveName: String, offerShare: Boolean = false) {
         if (!validLeaf(archiveName.trim())) {
             showBanner(AppStrings.get(R.string.banner_invalid_name), BannerTone.WARNING)
             return
@@ -1240,7 +1262,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val format = ArchiveFormat.fromName(name)?.takeIf { it in ArchiveFormat.writable } ?: ArchiveFormat.ZIP
         val clean = format.outputName(name)
         directory.clearSelection()
-        transferManager.compress(paths, File(_browser.value.currentPath, clean).absolutePath)
+        transferManager.compress(paths, File(_browser.value.currentPath, clean).absolutePath, offerShare)
     }
 
     fun extractActiveZipHere() {
@@ -1267,7 +1289,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun sharePaths(paths: List<String>) {
         if (!storageRepository.shareFiles(paths)) {
-            showBanner(AppStrings.get(R.string.banner_no_local_share), BannerTone.WARNING)
+            showBanner(AppStrings.get(R.string.file_share_unavailable), BannerTone.WARNING)
         }
     }
 

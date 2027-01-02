@@ -143,6 +143,23 @@ data class ClipboardState(
 ) {
     val paths get() = items.map { it.path }
     val isRemote get() = items.first().isRemoteSmb
+
+    fun alreadyAt(destination: String, connectionId: String?): Boolean {
+        if (mode != ClipboardMode.MOVE || items.isEmpty()) return false
+        return if (connectionId == null) {
+            val parent = StorageScanPruner.normalizePath(destination)
+            items.all { item ->
+                val source = item.path.substringBeforeLast('/').ifEmpty { "/" }
+                !item.isRemoteSmb && StorageScanPruner.normalizePath(source) == parent
+            }
+        } else {
+            val parent = SmbPathUtils.normalize(destination)
+            items.all {
+                it.smbConnectionId == connectionId && it.smbRelativePath != null &&
+                    SmbPathUtils.parentPath(it.smbRelativePath) == parent
+            }
+        }
+    }
 }
 
 enum class TransferType(@StringRes val labelRes: Int) {
@@ -168,13 +185,30 @@ enum class TransferStatus {
     CANCELLED,
 }
 
+/** Published local output. Copies and archives reuse the download result surface. */
 @Immutable
 data class SavedDownload(
     val path: String,
     val isDirectory: Boolean,
     val itemCount: Int = 1,
     val pending: Boolean = true,
-)
+    val operation: TransferType = TransferType.DOWNLOAD,
+    val renamedCount: Int = 0,
+    val offerShare: Boolean = false,
+) {
+    val actionLabel: Int get() = when {
+        offerShare -> R.string.common_share
+        openParent -> R.string.transfer_open_location
+        else -> R.string.download_open_now
+    }
+
+    val openParent: Boolean get() = operation == TransferType.COPY || operation == TransferType.MOVE
+
+    fun openTarget(): SavedDownload {
+        if (!openParent || itemCount > 1) return this
+        return copy(path = java.io.File(path).parent ?: path, isDirectory = true)
+    }
+}
 
 @Immutable
 data class TransferTask(

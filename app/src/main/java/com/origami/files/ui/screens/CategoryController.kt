@@ -3,6 +3,7 @@ package com.origami.files.ui.screens
 import com.origami.files.R
 import com.origami.files.data.AppPreferences
 import com.origami.files.data.BannerTone
+import com.origami.files.data.CategorySummary
 import com.origami.files.data.FileItem
 import com.origami.files.data.FileSorter
 import com.origami.files.data.StorageScanPruner
@@ -25,6 +26,7 @@ internal class CategoryController(
     private val loadFiles: suspend () -> List<FileItem>,
     private val currentSettings: suspend () -> AppPreferences,
     private val showBanner: (String, BannerTone) -> Unit,
+    private val onCatalogLoaded: (List<CategorySummary>) -> Unit = {},
 ) {
     private val _selectedCategory = MutableStateFlow<FileCategory?>(null)
     val selectedCategory: StateFlow<FileCategory?> = _selectedCategory.asStateFlow()
@@ -45,6 +47,12 @@ internal class CategoryController(
         private val groups = matches.groupBy { it.category }
 
         operator fun get(category: FileCategory?) = if (category == null) matches else groups[category].orEmpty()
+    }
+
+    /** External entry points start a new search. In-page chips keep the current query. */
+    fun open(category: FileCategory?, query: String = "") {
+        setCategorySearchQuery(query)
+        select(category)
     }
 
     fun select(category: FileCategory?) {
@@ -108,6 +116,7 @@ internal class CategoryController(
         categoryLoadJob = scope.launch {
             try {
                 // Selection and search changes share the in-flight scan, even on the first visit.
+                val fresh = snapshot == null
                 var sorted = snapshot?.all ?: loadFiles().also { sortPending = true }
                 while (true) {
                     val query = _categorySearchQuery.value
@@ -121,6 +130,7 @@ internal class CategoryController(
                     } else null
                     val deleted = deletedDuringLoad.toSet()
                     deletedDuringLoad.clear()
+                    var summaries: List<CategorySummary>? = null
                     val next = withContext(Dispatchers.Default) {
                         val kept = StorageScanPruner.pruneNormalizedItems(sorted, deleted)
                         val items = if (prefs == null) kept else FileSorter.sort(
@@ -129,11 +139,24 @@ internal class CategoryController(
                             ascending = prefs.sortAscending,
                             smartNumericSort = prefs.smartNumericSort,
                         ).items
+                        // Count the full scan, not just the visible search results.
+                        if (fresh) {
+                            val counts = IntArray(FileCategory.entries.size)
+                            val sizes = LongArray(counts.size)
+                            for (file in items) {
+                                counts[file.category.ordinal]++
+                                sizes[file.category.ordinal] += file.sizeBytes
+                            }
+                            summaries = FileCategory.browseCategories.map { cat ->
+                                CategorySummary(cat, counts[cat.ordinal], sizes[cat.ordinal])
+                            }
+                        }
                         Snapshot(items, query)
                     }
                     sorted = next.all
                     if (sortPending || deletedDuringLoad.isNotEmpty() || query != _categorySearchQuery.value) continue
                     snapshot = next
+                    summaries?.let(onCatalogLoaded)
                     _categoryFiles.value = next[_selectedCategory.value]
                     break
                 }

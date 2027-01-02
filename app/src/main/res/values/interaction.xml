@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_unsaved">Save changes?</string>
+    <string name="editor_unsaved_body">Changes to %1$s have not been saved.</string>
+    <string name="editor_discard">Discard</string>
+    <string name="editor_continue">Keep editing</string>
+    <string name="editor_next_match">Next match</string>
+    <string name="file_actions_for">Actions for %1$s</string>
+    <string name="file_details_for">Details for %1$s</string>
+    <string name="file_archive_extract_all">Extract entire archive</string>
+    <string name="file_share_has_folders">Folders need to be compressed</string>
+    <string name="file_share_folders_body">Folders selected: %1$d. Create an archive and share it, or go back to adjust the selection.</string>
+    <string name="file_share_files_only">Share files only (%1$d)</string>
+    <string name="file_share_compress">Create archive</string>
+    <string name="file_share_unavailable">Some items are unavailable. Check the selection and try again.</string>
+    <string name="file_sandbox">App files</string>
+    <string name="file_sandbox_explain">Only app files and examples are shown. Allow access to browse files on your device.</string>
+    <string name="file_allow_access">Allow access</string>
+    <string name="file_search_categories">Search all categories</string>
+    <string name="home_classified_total">Files by type · %1$s classified</string>
+    <string name="home_analysis_scan">Scan for large and temporary files</string>
+    <string name="file_same_dir">Already in this folder. Nothing moved.</string>
+    <string name="transfer_open_location">Open folder</string>
+    <string name="transfer_local_summary">Total %1$d · Renamed %2$d</string>
+    <string name="player_remove_source">Remove from library</string>
+    <string name="player_remove_source_note">Remove %1$s from the library? Files on the device or server will be kept.</string>
+    <string name="player_source_removed">Removed from library. Original files kept.</string>
+    <string name="common_undo">Undo</string>
+    <string name="file_allow_access_short">Allow access to device files</string>
+</resources>

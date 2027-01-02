@@ -3,6 +3,7 @@ package com.origami.files
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import com.origami.files.data.AlbumPaletteExtractor
+import com.origami.files.ui.theme.AppStatusColors
 import com.origami.files.ui.theme.ColorStyle
 import com.origami.files.ui.theme.PresetSeedColors
 import com.origami.files.ui.theme.SurfaceLevel
@@ -24,6 +25,22 @@ class ColorSeedTest {
                         val ratio = AlbumPaletteExtractor.contrastRatio(text.toArgb(), background.toArgb())
                         assertTrue("$seed $style dark=$dark $text on $background has contrast $ratio", ratio >= 4.5)
                     }
+                }
+            }
+        }
+    }
+
+    @Test fun statusTextAndConfirmationButtonsStayReadable() {
+        for (seed in PresetSeedColors) for (style in ColorStyle.entries) {
+            for (dark in listOf(false, true)) for (pureBlack in listOf(false, true)) {
+                val scheme = buildAppColorScheme(seed, dark, style, pureBlack && dark)
+                val status = AppStatusColors.from(scheme, dark, style)
+                val pairs = SurfaceLevel.entries.flatMap { surface ->
+                    listOf(status.success, status.warning, status.destructive).map { it to surface.colorOf(scheme, dark) }
+                } + (status.onErrorFill to status.errorFill)
+                for ((text, background) in pairs) {
+                    val ratio = AlbumPaletteExtractor.contrastRatio(text.toArgb(), background.toArgb())
+                    assertTrue("$style dark=$dark $text on $background has contrast $ratio", ratio >= 4.5)
                 }
             }
         }

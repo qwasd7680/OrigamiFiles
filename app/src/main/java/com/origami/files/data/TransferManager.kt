@@ -179,6 +179,11 @@ class TransferManager(
 
     fun copyOrMove(paths: List<String>, destinationDir: String, isMove: Boolean) {
         if (paths.isEmpty()) return
+        val destination = File(destinationDir)
+        if (isMove && paths.all { File(it).parentFile == destination }) {
+            onBanner(AppStrings.get(R.string.file_same_dir), BannerTone.INFO)
+            return
+        }
         val firstName = File(paths.first()).name
         val title = multiTitle(firstName, paths.size)
         val type = if (isMove) TransferType.MOVE else TransferType.COPY
@@ -197,8 +202,20 @@ class TransferManager(
         }
         launchTracked(task, affectedDirs) { tracker ->
             if (File(paths.first()).isDirectory) updateTask(task.id) { it.copy(category = FileCategory.FOLDER) }
-            tracker.local.copyOrMove(paths, File(destinationDir), isMove)
-            AppStrings.get(R.string.transfer_done_banner, type.label, title)
+            val outputs = tracker.local.copyOrMove(paths, destination, isMove)
+            if (outputs.isEmpty()) {
+                onBanner(AppStrings.get(R.string.file_same_dir), BannerTone.INFO)
+                return@launchTracked null
+            }
+            val single = outputs.singleOrNull()
+            tracker.savedDownload = SavedDownload(
+                path = (single ?: destination).absolutePath,
+                isDirectory = single?.isDirectory ?: true,
+                itemCount = outputs.size,
+                operation = type,
+                renamedCount = outputs.indices.count { outputs[it].name != File(paths[it]).name },
+            )
+            null
         }
     }
 
@@ -255,7 +272,7 @@ class TransferManager(
         }
     }
 
-    fun compress(paths: List<String>, outputArchivePath: String) {
+    fun compress(paths: List<String>, outputArchivePath: String, offerShare: Boolean = false) {
         if (paths.isEmpty()) return
         val target = File(outputArchivePath)
         val task = TransferTask(
@@ -265,7 +282,11 @@ class TransferManager(
             category = FileCategory.ARCHIVE,
         )
         launchTracked(task, { setOfNotNull(target.parent) }) {
-            AppStrings.get(R.string.transfer_compressed_banner, it.local.compress(paths, target).name)
+            val archive = it.local.compress(paths, target)
+            it.savedDownload = SavedDownload(
+                archive.absolutePath, isDirectory = false, operation = TransferType.COMPRESS, offerShare = offerShare,
+            )
+            null
         }
     }
 
@@ -480,6 +501,14 @@ class TransferManager(
             bytesProcessed = if (status == TransferStatus.COMPLETED) total else processed,
             totalBytes = total,
             errorMessage = error,
+            title = when {
+                savedDownload == null -> it.title
+                savedDownload.itemCount == 1 -> File(savedDownload.path).name
+                savedDownload.openParent -> AppStrings.get(
+                    R.string.transfer_local_summary, savedDownload.itemCount, savedDownload.renamedCount,
+                )
+                else -> it.title
+            },
             savedDownload = savedDownload,
         )
     }

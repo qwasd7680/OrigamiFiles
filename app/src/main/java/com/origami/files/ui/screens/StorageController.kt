@@ -43,6 +43,7 @@ internal class StorageController(
     val activeInsightKind: StateFlow<StorageInsightKind?> = _activeInsightKind.asStateFlow()
     private val deletedDuringScan = mutableSetOf<String>()
     private var refreshJob: Job? = null
+    private var summaryJob: Job? = null
     private var scanJob: Job? = null
 
     fun openStorageInsight(kind: StorageInsightKind) {
@@ -74,11 +75,16 @@ internal class StorageController(
         _activeInsightKind.value = null
     }
 
+    fun publishCategorySummaries(summaries: List<CategorySummary>) {
+        summaryJob?.cancel()
+        _categorySummaries.value = summaries
+    }
+
     fun refresh() {
         refreshJob?.cancel()
         refreshJob = scope.launch {
             launch { _volumes.value = withContext(Dispatchers.IO) { storageRepository.getStorageVolumes() } }
-            launch { _categorySummaries.value = storageRepository.loadCategorySummaries() }
+            summaryJob = launch { _categorySummaries.value = storageRepository.loadCategorySummaries() }
             launch { _recentFiles.value = storageRepository.loadRecentFiles(10) }
         }
     }

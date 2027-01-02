@@ -224,7 +224,6 @@
     <string name="transfer_failed_banner">%1$s失败：%2$s</string>
     <string name="transfer_title_multi">%1$s 等 %2$d 项</string>
     <string name="transfer_done_banner">%1$s完成：%2$s</string>
-    <string name="transfer_compressed_banner">已创建压缩包：%1$s</string>
     <string name="transfer_extracted_banner">解压完成：%1$s</string>
     <string name="download_complete">下载完成</string>
     <string name="download_complete_multiple">已下载 %1$d 项</string>
@@ -355,7 +354,6 @@
     <string name="home_unit_used">%1$s 已用</string>
     <string name="home_total_free">共 %1$s · 剩余 %2$s</string>
     <string name="home_scan_scanning_cd">正在扫描</string>
-    <string name="home_scan_start_cd">开始扫描</string>
     <string name="home_scan_btn_scanning">扫描中…</string>
     <string name="home_scan_btn_scan">扫描</string>
     <string name="home_scan_btn_rescan">重新扫描</string>
@@ -587,7 +585,7 @@
     <string name="browser_empty_search_title">未找到匹配项</string>
     <string name="browser_empty_search_desc">尝试缩短或更换搜索词</string>
     <string name="browser_empty_folder_title">空文件夹</string>
-    <string name="browser_empty_folder_desc">点击右下角 + 可以新建文件夹或文本文件</string>
+    <string name="browser_empty_folder_desc">点路径栏旁的 + 新建文件夹或文本文件</string>
     <string name="browser_section_folders">文件夹（%1$d）</string>
     <string name="browser_section_files">文件（%1$d）</string>
     <string name="browser_new_cd">新建</string>
@@ -595,8 +593,6 @@
     <string name="browser_new_folder">新建文件夹</string>
     <string name="browser_new_text">新建文本文件</string>
     <string name="browser_rename_placeholder">输入新名称</string>
-    <string name="browser_delete_single_title">删除“%1$s”？</string>
-    <string name="browser_delete_single_msg">此操作会永久删除该文件或文件夹，无法撤销。</string>
     <string name="browser_delete_multi_title">删除 %1$d 项？</string>
     <string name="browser_delete_multi_msg">此操作会永久删除所选文件或文件夹，无法撤销。</string>
     <string name="browser_new_folder_placeholder">输入文件夹名称</string>
@@ -717,8 +713,6 @@
     <string name="banner_root_off">已关闭 ROOT 完整访问</string>
     <string name="banner_root_granted">ROOT 权限已授予，可访问系统根目录 /</string>
     <string name="banner_root_denied">未检测到 ROOT 权限或授权被拒绝</string>
-    <string name="banner_clip_copy">已准备复制 %1$d 项，前往目标目录粘贴</string>
-    <string name="banner_clip_move">已准备移动 %1$d 项，前往目标目录粘贴</string>
     <string name="banner_paste_unsupported">此处无法粘贴，请选择普通本地目录或远程目录</string>
     <string name="err_transfer_depth">文件夹层级过深，无法传输</string>
     <string name="banner_root_op_done">ROOT 操作完成</string>
@@ -739,7 +733,6 @@
     <string name="banner_download_zip_first">请先将压缩包下载到本地</string>
     <string name="banner_saved_item">已保存：%1$s</string>
     <string name="banner_copied_label">已复制：%1$s</string>
-    <string name="banner_no_local_share">没有可分享的本地文件</string>
     <string name="banner_preview_zip_fail">无法预览压缩包条目：%1$s</string>
     <string name="banner_no_app_open">未找到可打开此文件的应用</string>
     <string name="banner_no_app_doc">未找到可打开此文档的应用</string>

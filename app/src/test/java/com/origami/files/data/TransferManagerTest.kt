@@ -104,6 +104,52 @@ class TransferManagerTest {
         }
     }
 
+    @Test fun localResultsMatchPublishedPathsForCopiesMovesAndBatches() = runBlocking {
+        val root = Files.createTempDirectory("origami-results").toFile()
+        try {
+            val input = File(root, "input").apply { mkdirs() }
+            val output = File(root, "output").apply { mkdirs() }
+            val note = File(input, "note.txt").apply { writeText("new") }
+            val existing = File(output, "note.txt").apply { writeText("old") }
+            val manager = TransferManager(this, { _, _ -> }, {})
+            suspend fun paste(sources: List<File>, move: Boolean): TransferTask {
+                manager.copyOrMove(sources.map { it.path }, output.path, move)
+                return withTimeout(5_000) { manager.tasks.first { !it.first().active }.first() }
+            }
+            val copied = paste(listOf(note), false)
+            assertEquals("note (1).txt", copied.title)
+            val copyResult = requireNotNull(copied.savedDownload)
+            assertEquals("new", File(copyResult.path).readText())
+            assertEquals(output.path, copyResult.openTarget().path)
+            assertTrue(copyResult.openTarget().isDirectory)
+            val second = File(input, "other.txt").apply { writeText("newer") }
+            val batch = requireNotNull(paste(listOf(note, second), false).savedDownload)
+            assertEquals(output.path, batch.path)
+            assertEquals(2, batch.itemCount)
+            assertEquals(1, batch.renamedCount)
+            val moved = paste(listOf(note), true)
+            assertEquals("note (3).txt", moved.title)
+            assertEquals("new", File(requireNotNull(moved.savedDownload).path).readText())
+            assertFalse(note.exists())
+            assertEquals("old", existing.readText())
+            manager.copyOrMove(listOf(existing.path), output.path, true)
+            assertEquals(3, manager.tasks.value.size)
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test fun clipboardKnowsLocalAliasesAndRequiresTheSameRemoteConnection() {
+        val file = FileItem("/sdcard/Download/file.txt", "file.txt", false, 1, 0)
+        val cut = ClipboardState(mode = ClipboardMode.MOVE, items = listOf(file))
+        assertTrue(cut.alreadyAt("/storage/emulated/0/Download", null))
+        assertFalse(cut.copy(mode = ClipboardMode.COPY).alreadyAt("/sdcard/Download", null))
+        val remote = cut.copy(items = listOf(file.copy(isRemoteSmb = true, smbConnectionId = "one", smbRelativePath = "docs/file.txt")))
+        assertTrue(remote.alreadyAt("/docs/", "one"))
+        assertFalse(remote.alreadyAt("docs", "two"))
+        assertFalse(remote.alreadyAt("other", "one"))
+    }
+
     @Test
     fun cancelledDownloadRemovesOnlyItsOwnStagingFile() = runBlocking {
         val tempDir = Files.createTempDirectory("origami_cancel_test").toFile()

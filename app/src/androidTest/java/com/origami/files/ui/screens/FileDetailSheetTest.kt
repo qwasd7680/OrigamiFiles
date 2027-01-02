@@ -8,7 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
@@ -98,11 +98,12 @@ class FileDetailSheetTest {
         assertEquals(listOf("delete"), actions)
     }
 
-    @Test fun longPressThenCancelDeleteStillAllowsPreviewOpenAndShare() {
+    @Test fun detailsThenCancelDeleteStillAllowsPreviewOpenAndShare() {
         showImages()
         val buttons = listOf(R.string.common_preview, R.string.common_open, R.string.common_share)
         for (button in buttons) {
-            compose.onNodeWithText(image.name).performTouchInput { longClick() }
+            compose.onNodeWithContentDescription(context.getString(R.string.file_details_for, image.name))
+                .performTouchInput { click() }
             label(R.string.common_delete).performScrollTo().performTouchInput { click() }
             label(R.string.detail_delete_msg).assertIsDisplayed()
             label(R.string.common_cancel).performTouchInput { click() }

@@ -94,6 +94,35 @@ class ControlStateTest {
         save.performSemanticsAction(SemanticsActions.OnClick)
     }
 
+    @Test fun changingConnectionInputsClearsBothTestResults() {
+        val profile = SmbConnectionConfig(name = "NAS", host = "server", shareName = "files", protocol = RemoteProtocol.WEBDAV)
+        compose.setContent {
+            OrigamiTheme(ThemeSettings()) {
+                SmbConnectionSheet(
+                    initial = profile,
+                    onTest = { config ->
+                        if (config.shareName == "files") Result.success(2)
+                        else Result.failure(IllegalStateException("Missing path"))
+                    },
+                    onSave = { _, _ -> }, onDismiss = {},
+                )
+            }
+        }
+        val success = compose.onNodeWithText(context.getString(R.string.remote_test_ok, 2))
+        val failure = compose.onNodeWithText(context.getString(R.string.remote_test_fail))
+        clickRow(R.string.remote_btn_test)
+        success.assertExists()
+        field("files").performTextReplacement("missing")
+        success.assertDoesNotExist()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(context.getString(R.string.remote_btn_test)))
+        compose.onNodeWithText(context.getString(R.string.remote_btn_test)).performSemanticsAction(SemanticsActions.OnClick)
+        failure.assertExists()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("443"))
+        field("443").performTextReplacement("444")
+        failure.assertDoesNotExist()
+        compose.onNodeWithText("Missing path").assertDoesNotExist()
+    }
+
     @Test fun newWebDavProfileUsesHttpsForBareHostnames() {
         showConnection(initial = null)
         compose.onNodeWithText(RemoteProtocol.WEBDAV.label).performClick()

@@ -1,5 +1,6 @@
 package com.origami.files.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -21,7 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.FolderOpen
@@ -52,6 +53,7 @@ import com.origami.files.data.MediaFolderKind
 import com.origami.files.data.MediaLibraryFolder
 import com.origami.files.data.MediaLibraryFolderStore
 import com.origami.files.data.SmbConnectionConfig
+import com.origami.files.ui.components.ConfirmDeleteDialog
 import com.origami.files.ui.components.DashboardCard
 import com.origami.files.ui.components.OrigamiBottomSheet
 import com.origami.files.ui.components.PillChip
@@ -66,7 +68,37 @@ import com.origami.files.ui.theme.AppText
 import com.origami.files.ui.theme.AppTheme
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
-import java.io.File
+
+@Composable
+internal fun RemoveMediaSourceButton(folder: MediaLibraryFolder, onRemove: () -> Unit) {
+    var confirming by remember(folder.path) { mutableStateOf(false) }
+    val label = stringResource(R.string.player_remove_source)
+    IconButton(
+        onClick = { confirming = true },
+        modifier = Modifier.size(AppTheme.spacing.minTouchTarget),
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.RemoveCircleOutline,
+            contentDescription = label,
+            tint = AppTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(AppSpace.space20),
+        )
+    }
+    if (confirming) {
+        val location = if (folder.isRemote) folder.remotePath?.ifBlank { null } ?: folder.label else folder.path
+        ConfirmDeleteDialog(
+            title = label,
+            message = stringResource(R.string.player_remove_source_note, location),
+            confirmLabel = stringResource(R.string.common_remove),
+            destructive = false,
+            onConfirm = {
+                confirming = false
+                onRemove()
+            },
+            onDismiss = { confirming = false },
+        )
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -95,7 +127,9 @@ fun AddMediaFolderSheet(
     }
 
     val canAdd = !pickerState.isRemote || pickerState.selectedServer != null
+    val canGoUp = pickerState.canNavigateUp(rootPath)
     OrigamiBottomSheet(onDismissRequest = onDismiss) {
+        BackHandler(enabled = canGoUp, onBack = onNavigateUp)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -189,7 +223,7 @@ fun AddMediaFolderSheet(
                             )
                             IconButton(
                                 onClick = { onScanFolder(folder) },
-                                modifier = Modifier.size(28.dp),
+                                modifier = Modifier.size(AppTheme.spacing.minTouchTarget),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
@@ -198,16 +232,9 @@ fun AddMediaFolderSheet(
                                     modifier = Modifier.size(17.dp),
                                 )
                             }
-                            IconButton(
-                                onClick = { onRemoveFolder(folder.path) },
-                                modifier = Modifier.size(28.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = stringResource(R.string.common_delete),
-                                    tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp),
-                                )
+                            RemoveMediaSourceButton(folder) {
+                                onRemoveFolder(folder.path)
+                                onDismiss()
                             }
                         }
                     }
@@ -309,12 +336,6 @@ fun AddMediaFolderSheet(
                 } else {
                     pickerState.currentLocalPath
                 }
-                val canGoUp = if (pickerState.isRemote) {
-                    pickerState.currentRemotePath.isNotEmpty()
-                } else {
-                    pickerState.currentLocalPath.trimEnd('/') != rootPath.trimEnd('/') &&
-                        File(pickerState.currentLocalPath).parent != null
-                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -327,7 +348,7 @@ fun AddMediaFolderSheet(
                     if (canGoUp) {
                         IconButton(
                             onClick = onNavigateUp,
-                            modifier = Modifier.size(30.dp),
+                            modifier = Modifier.size(AppTheme.spacing.minTouchTarget),
                         ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
@@ -349,7 +370,7 @@ fun AddMediaFolderSheet(
                         style = AppText.FOOTNOTE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurface,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        overflow = TextOverflow.MiddleEllipsis,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -428,6 +449,7 @@ fun AddMediaFolderSheet(
             }
             Button(
                 onClick = { onConfirmAdd(selectedKind) },
+                enabled = !pickerState.isLoading && pickerState.error == null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = AppSpace.space16, end = AppSpace.space16, bottom = AppSpace.space20),

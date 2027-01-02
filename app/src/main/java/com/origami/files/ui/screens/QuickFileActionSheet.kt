@@ -26,7 +26,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import com.origami.files.R
 import com.origami.files.data.FileItem
 import com.origami.files.ui.components.FileThumbnail
@@ -48,7 +47,7 @@ internal fun QuickFileActionSheet(
     onTogglePin: (() -> Unit)? = null,
     onOpen: () -> Unit,
     onExtract: () -> Unit,
-    onSelect: () -> Unit,
+    onSelect: (() -> Unit)?,
     onCopy: () -> Unit,
     onMove: () -> Unit,
     onRename: () -> Unit,
@@ -84,8 +83,6 @@ internal fun QuickFileActionSheet(
                         text = item.name,
                         style = AppText.HEADLINE.style(fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.MiddleEllipsis,
                     )
                     val subtitle = if (item.isDirectory) {
                         stringResource(R.string.common_folder)
@@ -111,7 +108,7 @@ internal fun QuickFileActionSheet(
                     if (item.canExtractHere) {
                         add(Triple(R.string.browser_extract_here, Icons.Rounded.Unarchive, onExtract))
                     }
-                    add(Triple(R.string.browser_action_multiselect, Icons.Rounded.SelectAll, onSelect))
+                    if (onSelect != null) add(Triple(R.string.browser_action_multiselect, Icons.Rounded.SelectAll, onSelect))
                     if (onTogglePin != null) {
                         val pinLabel = if (isPinnedToTopBar) {
                             R.string.browser_action_unpin

@@ -105,7 +105,13 @@ data class FolderPickerState(
     val isLoading: Boolean = false,
     val error: String? = null,
     val defaultKind: MediaFolderKind = MediaFolderKind.BOTH,
-)
+) {
+    fun canNavigateUp(root: String): Boolean = if (isRemote) {
+        currentRemotePath.isNotEmpty()
+    } else {
+        currentLocalPath.trimEnd('/') != root.trimEnd('/') && File(currentLocalPath).parent != null
+    }
+}
 
 @Immutable
 data class PlayerLibraryUiState(
@@ -250,12 +256,14 @@ internal class PlayerLibraryController(
     private fun reconcileFoldersAndRefresh(folders: List<MediaLibraryFolder>) {
         val activeKeys = folders.map(::folderKey).toSet()
         val removed = synchronized(indexLock) {
-            indexByFolder.keys
-                .filterNot { it in activeKeys }
-                .also { it.forEach(indexByFolder::remove) }
-                .isNotEmpty()
+            indexByFolder.keys.filterNot { it in activeKeys }.mapNotNull(indexByFolder::remove)
         }
-        if (removed) persistIndex()
+        if (removed.isNotEmpty()) {
+            // A restored source has no cached durations. Read its tags again
+            // before the short-audio filter decides which tracks to display.
+            for (items in removed) for (item in items) tagAttemptedPaths.remove(item.path)
+            persistIndex()
+        }
         offlineServers.retainAll(preferences.value.smbConnections.mapTo(mutableSetOf()) { it.id })
         _state.update { cur ->
             val v = cur.videoBrowse.selectedSourceKey
@@ -665,8 +673,9 @@ internal class PlayerLibraryController(
                 }
                 persistIndex()
                 reloadHistory(prefs.playbackHistoryRetentionDays, prefs.smbConnections)
-                rebuildUiFromIndex()
-                if (showCompletionBanner) {
+                val published = rebuildUiFromIndex()
+                if (showCompletionBanner) published.join()
+                if (showCompletionBanner && !published.isCancelled) {
                     val cur = _state.value
                     val (msg, tone) = when {
                         offlineLabels.isNotEmpty() && !anyOk -> AppStrings.get(
@@ -806,7 +815,8 @@ internal class PlayerLibraryController(
                     old.mediaArtist != null ||
                     old.mediaAlbum != null ||
                     old.trackNumber != null ||
-                    old.discNumber != null)
+                    old.discNumber != null ||
+                    old.durationMs != null)
             if (hasCachedTags) {
                 item.copy(
                     mediaTitle = old.mediaTitle,
@@ -921,12 +931,12 @@ internal class PlayerLibraryController(
         return if (aborted.get()) null else updated
     }
 
-    private fun rebuildUiFromIndex() {
+    private fun rebuildUiFromIndex(): Job {
         val prefs = preferences.value
         val snap = snapshotIndex()
         val offline = offlineServers.toSet()
         rebuildJob?.cancel()
-        rebuildJob = scope.launch(Dispatchers.Default) {
+        val job = scope.launch(Dispatchers.Default) {
             val allV = mutableListOf<FileItem>()
             val allM = mutableListOf<FileItem>()
             val locV = mutableListOf<FileItem>()
@@ -1017,6 +1027,8 @@ internal class PlayerLibraryController(
                 )
             }
         }
+        rebuildJob = job
+        return job
     }
 
     private fun selectItems(
@@ -1123,8 +1135,13 @@ internal class PlayerLibraryController(
         File(path).parent.orEmpty()
     }
 
+    // Retain only the source id. A reopened picker always uses current settings.
+    private var lastPickerServer: String? = null
+
     fun openFolderPicker(defaultKind: MediaFolderKind = MediaFolderKind.BOTH) {
-        val srv = preferences.value.smbConnections.firstOrNull()
+        val srv = preferences.value.smbConnections.firstOrNull {
+            it.id == lastPickerServer && !isServerOffline(it.id)
+        }
         val root = storageRepository.primaryRootPath()
         updatePicker {
             FolderPickerState(
@@ -1191,6 +1208,14 @@ internal class PlayerLibraryController(
         loadPickerFolders()
     }
 
+    fun backFromFolderPicker() {
+        if (_state.value.folderPicker.canNavigateUp(storageRepository.primaryRootPath())) {
+            navigateUpPickerFolder()
+        } else {
+            closeFolderPicker()
+        }
+    }
+
     fun navigateUpPickerFolder() {
         val cur = _state.value.folderPicker
         if (cur.isRemote) {
@@ -1241,6 +1266,7 @@ internal class PlayerLibraryController(
             }
             ensureActive()
             result.onSuccess { dirs ->
+                lastPickerServer = cur.selectedServer?.id?.takeIf { cur.isRemote }
                 if (cur.isRemote) cur.selectedServer?.id?.let(::reportRemoteSuccess)
                 updatePicker { it.copy(folders = dirs, isLoading = false, error = null) }
             }.onFailure { err ->
@@ -1262,6 +1288,7 @@ internal class PlayerLibraryController(
 
     fun buildCurrentPickerFolder(kind: MediaFolderKind): MediaLibraryFolder? {
         val cur = _state.value.folderPicker
+        if (cur.isLoading || cur.error != null || !cur.isOpen) return null
         return if (cur.isRemote) {
             val cfg = cur.selectedServer ?: return null
             val rel = SmbPathUtils.normalize(cur.currentRemotePath)

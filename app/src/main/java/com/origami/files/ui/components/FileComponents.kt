@@ -14,9 +14,11 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -31,12 +33,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PhoneIphone
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,8 +56,19 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import coil3.BitmapImage
 import coil3.compose.SubcomposeAsyncImage
@@ -80,6 +96,8 @@ import com.origami.files.ui.theme.FileTypeStyle
 import com.origami.files.ui.theme.ListIconStyle
 import com.origami.files.ui.theme.SurfaceLevel
 import com.origami.files.ui.theme.currentSurfaceColor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun FileTypeBadge(
@@ -318,6 +336,15 @@ fun FileThumbnail(
 }
 
 @Composable
+internal fun rememberFileNameHints(items: List<FileItem>): Map<String, String> {
+    val hints = remember(items) { mutableStateOf(emptyMap<String, String>()) }
+    LaunchedEffect(items) {
+        hints.value = withContext(Dispatchers.Default) { FileFormatters.distinctNameHints(items) }
+    }
+    return hints.value
+}
+
+@Composable
 fun FileRow(
     item: FileItem,
     selectionMode: Boolean,
@@ -326,6 +353,8 @@ fun FileRow(
     onLongClick: () -> Unit,
     onMoreClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    moreLabel: String = stringResource(R.string.file_actions_for, item.name),
+    nameHint: String? = null,
 ) {
     val spacing = AppTheme.spacing
     val scheme = AppTheme.colorScheme
@@ -357,7 +386,21 @@ fun FileRow(
             .fillMaxWidth()
             .heightIn(min = spacing.minTouchTarget)
             .background(bgColor)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onLongClickLabel = when {
+                    selectionMode || onMoreClick == null -> null
+                    item.isVirtualZipEntry -> moreLabel
+                    else -> stringResource(R.string.browser_action_multiselect)
+                },
+            )
+            .semantics {
+                if (selectionMode) {
+                    role = Role.Checkbox
+                    toggleableState = ToggleableState(selected)
+                }
+            }
             .padding(
                 horizontal = spacing.listInsets.leading,
                 vertical = spacing.listRowTwoLineVerticalPadding,
@@ -400,6 +443,15 @@ fun FileRow(
                 maxLines = 1,
                 overflow = TextOverflow.MiddleEllipsis,
             )
+            if (nameHint != null) {
+                Text(
+                    text = nameHint,
+                    style = AppText.CAPTION1.style(fontFamily = AppTheme.fontFamily),
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
+            }
             Text(
                 text = meta,
                 style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
@@ -408,7 +460,7 @@ fun FileRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (item.isDirectory && !selectionMode) {
+        if (item.isDirectory && !selectionMode && onMoreClick == null) {
             Icon(
                 imageVector = Icons.Rounded.ChevronRight,
                 contentDescription = null,
@@ -420,7 +472,8 @@ fun FileRow(
                 modifier = Modifier
                     .size(spacing.minTouchTarget)
                     .clip(AppShapes.Full)
-                    .combinedClickable(onClick = onMoreClick),
+                    .semantics { contentDescription = moreLabel }
+                    .clickable(role = Role.Button, onClick = onMoreClick),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -441,6 +494,9 @@ fun FileGridCell(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onMoreClick: (() -> Unit)? = null,
+    nameHint: String? = null,
+    moreLabel: String = stringResource(R.string.file_actions_for, item.name),
 ) {
     val scheme = AppTheme.colorScheme
     val shape = AppShapes.Md
@@ -462,19 +518,48 @@ fun FileGridCell(
             }
             .clip(shape)
             .background(bg)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(AppSpace.space6),
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+                onLongClickLabel = when {
+                    selectionMode || onMoreClick == null -> null
+                    item.isVirtualZipEntry -> moreLabel
+                    else -> stringResource(R.string.browser_action_multiselect)
+                },
+            )
+            .semantics {
+                if (selectionMode) {
+                    role = Role.Checkbox
+                    toggleableState = ToggleableState(selected)
+                }
+            }
+            .padding(bottom = AppSpace.space6),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .clip(shape)
-                .background(currentSurfaceColor(SurfaceLevel.BLOCK)),
-            contentAlignment = Alignment.Center,
-        ) {
-            FileThumbnail(item = item, size = null, shape = shape, modifier = Modifier.fillMaxSize())
+        Box(Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
+            FileThumbnail(
+                item = item, size = null, shape = shape,
+                modifier = Modifier.fillMaxSize().padding(AppSpace.space6).clip(shape)
+                    .background(currentSurfaceColor(SurfaceLevel.BLOCK)),
+            )
+            if (!selectionMode && onMoreClick != null) {
+                Box(
+                    Modifier.align(Alignment.TopEnd)
+                        .size(AppTheme.spacing.minTouchTarget)
+                        .clip(AppShapes.Full)
+                        .clickable(role = Role.Button, onClick = onMoreClick)
+                        .padding(AppSpace.space6),
+                    contentAlignment = Alignment.TopEnd,
+                ) {
+                    Icon(
+                        Icons.Rounded.MoreHoriz,
+                        contentDescription = moreLabel,
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.background(currentSurfaceColor(SurfaceLevel.CARD), AppShapes.Full)
+                            .padding(AppSpace.space4).size(AppSpace.space18),
+                    )
+                }
+            }
             androidx.compose.animation.AnimatedVisibility(
                 visible = selectionMode,
                 enter = scaleIn(AppSprings.dialog()) + fadeIn(tween(AppDurations.PRESS_MS)),
@@ -488,17 +573,62 @@ fun FileGridCell(
                     contentDescription = stringResource(
                         if (selected) R.string.common_selected else R.string.common_unselected,
                     ),
-                    tint = if (selected) scheme.primary else Color.White,
-                    modifier = Modifier.size(AppSpace.space22),
+                    tint = if (selected) scheme.onPrimary else scheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .background(if (selected) scheme.primary else currentSurfaceColor(SurfaceLevel.CARD), AppShapes.Full)
+                        .padding(AppSpace.space2).size(AppSpace.space22),
                 )
             }
         }
-        Spacer(Modifier.height(AppSpace.space6))
-        Text(
-            text = FileFormatters.middleEllipsis(item.name, 20),
-            style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily),
-            color = scheme.onSurface,
-            maxLines = 2,
+        GridFileName(item.name)
+        if (nameHint != null) {
+            Text(
+                text = nameHint,
+                style = AppText.CAPTION1.style(emphasized = true, fontFamily = AppTheme.fontFamily),
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.MiddleEllipsis,
+                modifier = Modifier.padding(horizontal = AppSpace.space4),
+            )
+        }
+    }
+}
+
+@Composable
+private fun GridFileName(name: String) {
+    val style = AppText.SUBHEADLINE.style(fontFamily = AppTheme.fontFamily)
+    val measurer = rememberTextMeasurer()
+    val color = AppTheme.colorScheme.onSurface
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = AppSpace.space6)) {
+        // Android supports start/middle ellipsis only for a single line. Elide
+        // the start of the second line so even narrow cells keep the extension.
+        val split = remember(name, style, constraints.maxWidth, measurer) {
+            val layout = measurer.measure(
+                name, style = style, maxLines = 2,
+                constraints = Constraints(maxWidth = constraints.maxWidth),
+            )
+            if (layout.lineCount < 2) return@remember 0
+            val nextLine = layout.getLineStart(1)
+            val extension = name.lastIndexOf('.')
+            when {
+                layout.hasVisualOverflow -> nextLine
+                extension in 1 until nextLine -> extension
+                else -> 0
+            }
+        }
+        if (split > 0) {
+            Column(
+                Modifier.fillMaxWidth().clearAndSetSemantics { text = AnnotatedString(name) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(name.take(split).trimEnd(), style = style, color = color, maxLines = 1)
+                Text(
+                    name.drop(split), style = style, color = color, maxLines = 1,
+                    overflow = TextOverflow.StartEllipsis,
+                )
+            }
+        } else Text(
+            name, style = style, color = color, modifier = Modifier.fillMaxWidth(), maxLines = 2,
             textAlign = TextAlign.Center,
             overflow = TextOverflow.Ellipsis,
         )

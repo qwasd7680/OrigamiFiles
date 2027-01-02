@@ -33,7 +33,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Done
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
@@ -191,30 +190,35 @@ fun PlayerMiniPlayerBar(
                     .fillMaxSize()
                     .padding(start = AppSpace.space8, end = AppSpace.space6),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+                horizontalArrangement = Arrangement.spacedBy(AppSpace.space2),
             ) {
-                val bmp = audioState.resolvedMeta.artworkBitmap
-                val coverSize = spacing.miniPlayerCoverSize
-                val coverShape = AppShapes.badge(coverSize)
-                if (bmp != null) {
-                    val img = remember(bmp) { bmp.asImageBitmap() }
-                    Image(
-                        bitmap = img,
-                        contentDescription = audioState.displayTitle,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .size(coverSize)
-                            .clip(coverShape),
-                    )
-                } else {
-                    FileThumbnail(
-                        item = track,
-                        size = coverSize,
-                        shape = coverShape,
-                    )
+                val singleLine = spacing.fontScale > 1.4f
+                // Keep all three independent touch targets. When space is tight
+                // spend the artwork width on the title instead of clipping text.
+                if (!singleLine || !spacing.compactLabels) {
+                    val bmp = audioState.resolvedMeta.artworkBitmap
+                    val coverSize = spacing.miniPlayerCoverSize
+                    val coverShape = AppShapes.badge(coverSize)
+                    if (bmp != null) {
+                        val img = remember(bmp) { bmp.asImageBitmap() }
+                        Image(
+                            bitmap = img,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(coverSize)
+                                .clip(coverShape),
+                        )
+                    } else {
+                        FileThumbnail(
+                            item = track,
+                            size = coverSize,
+                            shape = coverShape,
+                        )
+                    }
                 }
                 Column(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).padding(start = AppSpace.space6),
                     verticalArrangement = Arrangement.spacedBy(AppSpace.space2),
                 ) {
                     Text(
@@ -224,7 +228,7 @@ fun PlayerMiniPlayerBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(
+                    if (!singleLine && audioState.displaySubtitle.isNotBlank()) Text(
                         text = audioState.displaySubtitle,
                         style = AppText.FOOTNOTE.style(fontFamily = AppTheme.fontFamily),
                         color = scheme.onSurfaceVariant,
@@ -234,7 +238,7 @@ fun PlayerMiniPlayerBar(
                 }
                 IconButton(
                     onClick = onTogglePlay,
-                    modifier = Modifier.size(AppSpace.space36),
+                    modifier = Modifier.size(spacing.minTouchTarget),
                 ) {
                     Icon(
                         imageVector = if (audioState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
@@ -248,7 +252,7 @@ fun PlayerMiniPlayerBar(
                 if (audioState.tracks.size > 1) {
                     IconButton(
                         onClick = onNext,
-                        modifier = Modifier.size(AppSpace.space34),
+                        modifier = Modifier.size(spacing.minTouchTarget),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.SkipNext,
@@ -260,7 +264,7 @@ fun PlayerMiniPlayerBar(
                 }
                 IconButton(
                     onClick = onStop,
-                    modifier = Modifier.size(AppSpace.space32),
+                    modifier = Modifier.size(spacing.minTouchTarget),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
@@ -863,9 +867,9 @@ private fun MediaFolderRow(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = AppSpace.space18, vertical = AppSpace.space12),
+            .padding(start = AppSpace.space18, end = AppSpace.space8, top = AppSpace.space8, bottom = AppSpace.space8),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(AppSpace.space10),
+        horizontalArrangement = Arrangement.spacedBy(AppSpace.space4),
     ) {
         Box(
             modifier = Modifier
@@ -919,10 +923,10 @@ private fun MediaFolderRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        MediaSourceTag(stringResource(folder.kind.labelRes()))
+        if (!AppTheme.spacing.compactLabels) MediaSourceTag(stringResource(folder.kind.labelRes()))
         IconButton(
             onClick = onScan,
-            modifier = Modifier.size(32.dp),
+            modifier = Modifier.size(AppTheme.spacing.minTouchTarget),
             enabled = !isScanning,
         ) {
             if (isScanning) {
@@ -936,16 +940,6 @@ private fun MediaFolderRow(
                 )
             }
         }
-        IconButton(
-            onClick = onRemove,
-            modifier = Modifier.size(32.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.DeleteOutline,
-                contentDescription = stringResource(R.string.common_delete),
-                tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp),
-            )
-        }
+        RemoveMediaSourceButton(folder, onRemove)
     }
 }

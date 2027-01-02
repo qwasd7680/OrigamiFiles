@@ -3,10 +3,12 @@ package com.origami.files.ui.screens
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.platform.app.InstrumentationRegistry
 import com.origami.files.R
 import com.origami.files.data.FileItem
@@ -22,6 +24,7 @@ class QuickShareVisibilityTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
     private val file = FileItem("/local/sample.txt", "sample.txt", false, 64L, 0L)
     private var shared = emptyList<String>()
+    private var compression: Pair<List<String>, Boolean>? = null
 
     @Test fun unsupportedDeviceKeepsHomeSearchWithoutNearbyButton() {
         compose.setContent {
@@ -43,15 +46,21 @@ class QuickShareVisibilityTest {
         compose.onNodeWithContentDescription(context.getString(R.string.nearby_title)).assertDoesNotExist()
     }
 
-    private fun showBrowser(selected: Boolean = false) {
+    private fun showBrowser(
+        selected: Boolean = false,
+        entries: List<FileItem> = listOf(file),
+        archive: Boolean = false,
+        grid: Boolean = false,
+    ) {
         compose.setContent {
             OrigamiTheme(ThemeSettings()) {
                 BrowserScreen(
                     state = BrowserState(
-                        currentPath = "/local", items = listOf(file),
-                        selectedPaths = if (selected) setOf(file.path) else emptySet(),
+                        currentPath = "/local", items = entries,
+                        activeZipPath = if (archive) "/local/archive.zip" else null,
+                        selectedPaths = if (selected) entries.mapTo(mutableSetOf()) { it.path } else emptySet(),
                     ),
-                    rootPath = "/local", rootModeEnabled = false, smbConnections = emptyList(), gridView = false,
+                    rootPath = "/local", rootModeEnabled = false, smbConnections = emptyList(), gridView = grid,
                     sortField = SortField.NAME, sortAscending = true, clipboard = null, onNavigateUp = {},
                     onOpenDirectory = {}, onJumpToPath = { false }, onOpenZipEntry = { _, _ -> },
                     onOpenSmb = { _, _ -> }, onEditSmb = {}, onAddSmb = {}, onRefresh = {}, onToggleGridView = {},
@@ -60,11 +69,48 @@ class QuickShareVisibilityTest {
                     onShowDetails = {}, onCreateFolder = {}, onCreateTextFile = {}, onRenameItem = { _, _ -> },
                     onUploadFiles = {}, onDownloadSmbItem = {}, onCopySelected = {}, onMoveSelected = {},
                     onShareSelected = { shared = it }, onOpenQuickShare = null, onShareNearby = null,
-                    onCompressSelected = { _, _ -> }, onExtractSelected = {}, onDeleteSelected = {},
+                    onCompressSelected = { paths, _, offerShare -> compression = paths to offerShare },
+                    onExtractSelected = {}, onDeleteSelected = {},
                     onPasteHere = {}, onClearClipboard = {}, onExtractZipHere = {}, bottomPadding = PaddingValues(),
                 )
             }
         }
+    }
+
+    @Test fun mixedSelectionDoesNotSilentlyOmitAFolder() {
+        val folder = FileItem("/local/docs", "docs", true, 0L, 0L)
+        showBrowser(selected = true, entries = listOf(folder, file))
+        val share = compose.onNodeWithText(context.getString(R.string.common_share))
+        share.performClick()
+        compose.onNodeWithText(context.getString(R.string.file_share_has_folders)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.common_cancel)).performClick()
+        compose.runOnIdle { assertEquals(emptyList<String>(), shared) }
+        share.performClick()
+        compose.onNodeWithText(context.getString(R.string.file_share_files_only, 1)).performClick()
+        compose.runOnIdle { assertEquals(listOf(file.path), shared) }
+    }
+
+    @Test fun folderOnlyOffersCompressionAndCannotSendEmptyShare() {
+        val folder = FileItem("/local/docs", "docs", true, 0L, 0L)
+        showBrowser(selected = true, entries = listOf(folder))
+        compose.onNodeWithText(context.getString(R.string.common_share)).performClick()
+        compose.onNodeWithText(context.getString(R.string.file_share_files_only, 0)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.file_share_compress)).performClick()
+        compose.onNodeWithText(context.getString(R.string.browser_compress_title)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.browser_compress_confirm)).performClick()
+        compose.runOnIdle {
+            assertEquals(listOf(folder.path) to true, compression)
+            assertEquals(emptyList<String>(), shared)
+        }
+    }
+
+    @Test fun archiveEntriesKeepPreviewAndDetailsWithoutFakeSelection() {
+        showBrowser(entries = listOf(file.copy(isVirtualZipEntry = true)), archive = true, grid = true)
+        compose.onNodeWithText(context.getString(R.string.file_archive_extract_all)).assertIsDisplayed()
+        compose.onNodeWithText(file.name).performTouchInput { longClick() }
+        compose.onNodeWithText(context.getString(R.string.common_details)).assertIsDisplayed()
+        compose.onNodeWithText(context.getString(R.string.browser_action_multiselect)).assertDoesNotExist()
+        compose.onNodeWithText(context.getString(R.string.common_delete)).assertDoesNotExist()
     }
 
     @Test fun unsupportedBrowserMenuDoesNotShowQuickShare() {

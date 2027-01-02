@@ -25,6 +25,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Category
 import androidx.compose.material.icons.outlined.Folder
@@ -56,16 +60,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import com.origami.files.R
@@ -150,7 +162,7 @@ private fun Modifier.navDragGesture(
 ): Modifier = pointerInput(count, cellWidthPx) {
     val lastIndex = count - 1
     awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         val startX = down.position.x
         var prevX = startX
         val downIndex = (startX / cellWidthPx).toInt().coerceIn(0, lastIndex)
@@ -161,36 +173,49 @@ private fun Modifier.navDragGesture(
         onHover(downIndex)
         onStretch(0f)
         val tracker = VelocityTracker().apply { addPosition(down.uptimeMillis, down.position) }
-        val dragSlop = viewConfiguration.touchSlop * 0.45f
-        while (true) {
-            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-            if (!change.pressed) break
-            tracker.addPosition(change.uptimeMillis, change.position)
-            val curX = change.position.x
-            if (!dragging && abs(curX - startX) > dragSlop) {
-                dragging = true
-                onDrag(true)
-            }
-            if (dragging) {
-                change.consume()
-                lastRawPos = (curX - cellWidthPx / 2f) / cellWidthPx
-                val bounded = clampRubberBand(lastRawPos, lastIndex)
-                scope.launch { posAnim.snapTo(bounded) }
-                onStretch(((curX - prevX) / cellWidthPx * 0.65f).coerceIn(-0.14f, 0.14f))
-                val targetHover = lastRawPos.roundToInt().coerceIn(0, lastIndex)
-                if (targetHover != getHovered()) {
-                    onHover(targetHover)
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        // Each tab owns taps, keyboard activation and accessibility. Intercept
+        // a drag before the tab gets it so releasing outside cannot click it.
+        val slop = viewConfiguration.touchSlop
+        var cancelled = false
+        try {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                val dx = abs(change.position.x - startX)
+                val dy = abs(change.position.y - down.position.y)
+                if (change.isConsumed || event.changes.size > 1 || (dy > slop && dy > dx)) {
+                    change.consume()
+                    cancelled = true
+                    break
                 }
+                if (!dragging && dx > slop) {
+                    dragging = true
+                    onDrag(true)
+                }
+                if (dragging) change.consume()
+                if (!change.pressed) break
+                tracker.addPosition(change.uptimeMillis, change.position)
+                val curX = change.position.x
+                if (dragging) {
+                    lastRawPos = (curX - cellWidthPx / 2f) / cellWidthPx
+                    val bounded = clampRubberBand(lastRawPos, lastIndex)
+                    scope.launch { posAnim.snapTo(bounded) }
+                    onStretch(((curX - prevX) / cellWidthPx * 0.65f).coerceIn(-0.14f, 0.14f))
+                    val targetHover = lastRawPos.roundToInt().coerceIn(0, lastIndex)
+                    if (targetHover != getHovered()) {
+                        onHover(targetHover)
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                }
+                prevX = curX
             }
-            prevX = curX
+        } finally {
+            onPress(false)
+            onDrag(false)
+            onStretch(0f)
         }
-        onPress(false)
-        onDrag(false)
-        onStretch(0f)
-        val target = if (!dragging) {
-            downIndex
-        } else {
+        if (!dragging) return@awaitEachGesture
+        val target = if (cancelled) getSelected() else {
             (lastRawPos + tracker.calculateVelocity().x * 0.09f / cellWidthPx)
                 .roundToInt()
                 .coerceIn(0, lastIndex)
@@ -203,7 +228,7 @@ private fun Modifier.navDragGesture(
         scope.launch {
             posAnim.animateTo(
                 targetValue = target.toFloat(),
-                animationSpec = if (dragging) AppSprings.navLensSettle() else AppSprings.navLensTravel(),
+                animationSpec = AppSprings.navLensSettle(),
             )
         }
     }
@@ -212,13 +237,16 @@ private fun Modifier.navDragGesture(
 @Composable
 private fun NavTabItemsRow(
     activeIndex: Int,
+    current: AppDestination,
+    onSelect: (AppDestination) -> Unit,
     playerMode: Boolean,
     labelSpacer: Dp,
     tintLabel: String,
     scaleLabel: String,
 ) {
     val scheme = AppTheme.colorScheme
-    Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+    val haptic = LocalHapticFeedback.current
+    Row(Modifier.fillMaxSize().selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
         AppDestination.entries.forEachIndexed { index, dest ->
             val selected = index == activeIndex
             val tint by animateColorAsState(
@@ -232,16 +260,32 @@ private fun NavTabItemsRow(
                 label = scaleLabel,
             )
             val destLabel = stringResource(dest.displayLabelRes(playerMode))
+            var focused by remember { mutableStateOf(false) }
+            val activate = {
+                if (dest != current) {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSelect(dest)
+                }
+            }
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxHeight(),
+                    .fillMaxHeight()
+                    .clip(AppShapes.Full)
+                    .then(if (focused) Modifier.border(AppSpace.space2, scheme.primary, AppShapes.Full) else Modifier)
+                    .onFocusChanged { focused = it.isFocused }
+                    .onPreviewKeyEvent {
+                        if (it.key != Key.Spacebar) return@onPreviewKeyEvent false
+                        if (it.type == KeyEventType.KeyUp) activate()
+                        true
+                    }
+                    .selectable(selected = current == dest, role = Role.Tab, onClick = activate),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 Icon(
                     imageVector = dest.displayIcon(selected, playerMode),
-                    contentDescription = destLabel,
+                    contentDescription = null,
                     tint = tint,
                     modifier = Modifier
                         .size(AppTheme.spacing.navBarIconSize)
@@ -405,6 +449,8 @@ private fun FloatingNavDock(
                     )
                     NavTabItemsRow(
                         activeIndex = if (isDragging) hoveredIndex else selectedIndex,
+                        current = current,
+                        onSelect = onSelect,
                         playerMode = playerMode,
                         labelSpacer = AppSpace.space1,
                         tintLabel = "navTint",
@@ -484,6 +530,8 @@ private fun DockedBottomNav(
                 )
                 NavTabItemsRow(
                     activeIndex = if (isDragging) hoveredIndex else selectedIndex,
+                    current = current,
+                    onSelect = onSelect,
                     playerMode = playerMode,
                     labelSpacer = AppSpace.space2,
                     tintLabel = "dockTint",
@@ -505,23 +553,32 @@ fun OrigamiNavRail(
         modifier = modifier,
         containerColor = currentSurfaceColor(SurfaceLevel.PAGE),
     ) {
-        Spacer(Modifier.height(AppSpace.space16))
-        AppDestination.entries.forEach { dest ->
-            val selected = dest == current
-            val label = stringResource(dest.displayLabelRes(playerMode))
-            NavigationRailItem(
-                selected = selected,
-                onClick = { onSelect(dest) },
-                alwaysShowLabel = true,
-                icon = { Icon(dest.displayIcon(selected, playerMode), contentDescription = label) },
-                label = {
-                    Text(
-                        text = label,
-                        style = AppText.CAPTION1.style(emphasized = selected, fontFamily = AppTheme.fontFamily),
-                        maxLines = 1,
+        BoxWithConstraints {
+            val iconsOnly = maxHeight < AppSizes.pickerCompactHeight && AppTheme.spacing.fontScale > 1.4f
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(AppSpace.space4),
+            ) {
+                if (!iconsOnly) Spacer(Modifier.height(AppSpace.space12))
+                AppDestination.entries.forEach { dest ->
+                    val selected = dest == current
+                    val label = stringResource(dest.displayLabelRes(playerMode))
+                    NavigationRailItem(
+                        selected = selected,
+                        onClick = { onSelect(dest) },
+                        alwaysShowLabel = true,
+                        icon = { Icon(dest.displayIcon(selected, playerMode), contentDescription = if (iconsOnly) label else null) },
+                        label = if (iconsOnly) null else ({
+                            Text(
+                                text = label,
+                                style = AppText.CAPTION1.style(emphasized = selected, fontFamily = AppTheme.fontFamily),
+                                maxLines = 1,
+                            )
+                        }),
                     )
-                },
-            )
+                }
+            }
         }
     }
 }

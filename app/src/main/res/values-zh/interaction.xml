@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_unsaved">保存更改？</string>
+    <string name="editor_unsaved_body">「%1$s」有尚未保存的更改。</string>
+    <string name="editor_discard">放弃修改</string>
+    <string name="editor_continue">继续编辑</string>
+    <string name="editor_next_match">下一处匹配</string>
+    <string name="file_actions_for">%1$s 的更多操作</string>
+    <string name="file_details_for">查看 %1$s 的详情</string>
+    <string name="file_archive_extract_all">解压整个压缩包</string>
+    <string name="file_share_has_folders">文件夹需先压缩</string>
+    <string name="file_share_folders_body">所选内容包含 %1$d 个文件夹。可以先将所选内容压缩成一个文件再分享，也可以返回调整选择。</string>
+    <string name="file_share_files_only">仅分享文件（%1$d 个）</string>
+    <string name="file_share_compress">先压缩</string>
+    <string name="file_share_unavailable">部分项目已不可用，请重新核对后再分享。</string>
+    <string name="file_sandbox">应用文件</string>
+    <string name="file_sandbox_explain">当前仅显示应用文件和示例。授权后可浏览手机里的下载、照片等文件。</string>
+    <string name="file_allow_access">前往授权</string>
+    <string name="file_search_categories">去分类搜索</string>
+    <string name="home_classified_total">已分类文件构成 · 共 %1$s</string>
+    <string name="home_analysis_scan">扫描大文件和临时文件</string>
+    <string name="file_same_dir">文件已在此目录，无需移动。</string>
+    <string name="transfer_open_location">打开所在目录</string>
+    <string name="transfer_local_summary">共 %1$d 项 · %2$d 项重名已改名</string>
+    <string name="player_remove_source">从媒体库移除</string>
+    <string name="player_remove_source_note">将「%1$s」从媒体库移除？设备或服务器上的原文件都会保留。</string>
+    <string name="player_source_removed">已从媒体库移除，原文件已保留。</string>
+    <string name="common_undo">撤销</string>
+    <string name="file_allow_access_short">授权查看手机文件</string>
+</resources>

@@ -225,7 +225,6 @@
     <string name="transfer_failed_banner">%1$s failed: %2$s</string>
     <string name="transfer_title_multi">%1$s and %2$d more</string>
     <string name="transfer_done_banner">%1$s completed: %2$s</string>
-    <string name="transfer_compressed_banner">Archive created: %1$s</string>
     <string name="transfer_extracted_banner">Extracted: %1$s</string>
     <string name="download_complete">Download complete</string>
     <string name="download_complete_multiple">Downloaded %1$d items</string>
@@ -356,7 +355,6 @@
     <string name="home_unit_used">%1$s used</string>
     <string name="home_total_free">%1$s total · %2$s free</string>
     <string name="home_scan_scanning_cd">Scanning</string>
-    <string name="home_scan_start_cd">Start scan</string>
     <string name="home_scan_btn_scanning">Scanning…</string>
     <string name="home_scan_btn_scan">Scan</string>
     <string name="home_scan_btn_rescan">Rescan</string>
@@ -599,8 +597,6 @@
     <string name="browser_new_folder">New folder</string>
     <string name="browser_new_text">New text file</string>
     <string name="browser_rename_placeholder">Enter new name</string>
-    <string name="browser_delete_single_title">Delete \"%1$s\"?</string>
-    <string name="browser_delete_single_msg">This permanently deletes the item and cannot be undone.</string>
     <string name="browser_delete_multi_title">Delete %1$d items?</string>
     <string name="browser_delete_multi_msg">This permanently deletes the selected items and cannot be undone.</string>
     <string name="browser_new_folder_placeholder">Enter folder name</string>
@@ -721,8 +717,6 @@
     <string name="banner_root_off">Full ROOT access disabled</string>
     <string name="banner_root_granted">ROOT granted · full access to /</string>
     <string name="banner_root_denied">ROOT not detected or denied</string>
-    <string name="banner_clip_copy">Ready to copy %1$d item(s). Open a destination folder and paste.</string>
-    <string name="banner_clip_move">Ready to move %1$d item(s). Open a destination folder and paste.</string>
     <string name="banner_paste_unsupported">Cannot paste here. Choose a regular local or remote folder.</string>
     <string name="err_transfer_depth">Folder nesting exceeds the transfer limit.</string>
     <string name="banner_root_op_done">ROOT operation completed</string>
@@ -743,7 +737,6 @@
     <string name="banner_download_zip_first">Please download the archive to your device first</string>
     <string name="banner_saved_item">Saved: %1$s</string>
     <string name="banner_copied_label">Copied: %1$s</string>
-    <string name="banner_no_local_share">No local files available to share</string>
     <string name="banner_preview_zip_fail">Unable to preview archive entry: %1$s</string>
     <string name="banner_no_app_open">No app found to open this file</string>
     <string name="banner_no_app_doc">No app found to open this document</string>

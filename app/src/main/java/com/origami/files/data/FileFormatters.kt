@@ -111,6 +111,34 @@ object FileFormatters {
         return "${name.take(head)}…${name.takeLast(tail)}"
     }
 
+    /**
+     * Group names that would look identical after middle truncation. For exact
+     * duplicates the parent matters, otherwise expose the differing token.
+     */
+    internal fun distinctNameHints(items: List<FileItem>): Map<String, String> = buildMap {
+        val groups = items.groupBy { middleEllipsis(it.name, maxChars = 14) }
+        for (group in groups.values) {
+            if (group.size < 2) continue
+            val counts = group.groupingBy { it.name }.eachCount()
+            val prefix = counts.keys.reduce { a, b -> a.commonPrefixWith(b) }
+            val suffix = counts.keys.reduce { a, b -> a.commonSuffixWith(b) }
+            val separators = " _-./()（）[]【】"
+            val tokenStart = prefix.indexOfLast { it in separators } + 1
+            val tokenEnd = suffix.indexOfFirst { it in separators }.let { if (it < 0) suffix.length else it }
+            for (file in group) {
+                if (counts.getValue(file.name) > 1) {
+                    put(file.path, file.path.substringBeforeLast('/').ifBlank { "/" })
+                    continue
+                }
+                val end = (file.name.length - suffix.length).coerceAtLeast(prefix.length)
+                val token = file.name.substring(tokenStart, (end + tokenEnd).coerceAtMost(file.name.length))
+                val difference = file.name.substring(prefix.length, end)
+                val hint = if (token.length in 1..12) token else difference
+                if (hint.isNotBlank()) put(file.path, hint)
+            }
+        }
+    }
+
     fun formatCount(count: Int): String {
         val locale = activeLocale()
         val lang = locale.language.lowercase(Locale.US)

@@ -52,6 +52,29 @@ class CategoryControllerTest {
         assertEquals(1, reads)
     }
 
+    @Test fun homeStartsUnfilteredAndPublishesCountsFromTheWholeCatalog() = runTest {
+        var catalog = files
+        var counts = emptyMap<FileCategory, Int>()
+        val controller = CategoryController(this, { catalog }, { AppPreferences() }, { msg, _ -> error(msg) }) {
+            counts = it.associate { summary -> summary.category to summary.count }
+        }
+        controller.open(null, "town")
+        controller.categoryLoading.first { !it }
+        assertEquals(listOf(files[1]), controller.categoryFiles.value)
+        assertEquals(2, counts[FileCategory.IMAGE])
+        controller.select(FileCategory.PDF)
+        assertTrue(controller.categoryFiles.value.isEmpty())
+        controller.open(FileCategory.PDF)
+        controller.categoryLoading.first { !it }
+        assertEquals("", controller.categorySearchQuery.value)
+        assertEquals(listOf(files[2]), controller.categoryFiles.value)
+        catalog = files + file("new.pdf")
+        controller.reload()
+        controller.categoryLoading.first { !it }
+        assertEquals(2, counts[FileCategory.PDF])
+        assertEquals(2, controller.categoryFiles.value.size)
+    }
+
     @Test fun deletionUpdatesEveryGroupUntilAnExplicitRefreshOrInvalidation() = runTest {
         var reads = 0
         val controller = CategoryController(this, { reads++; files }, { AppPreferences() }, { msg, _ -> error(msg) })

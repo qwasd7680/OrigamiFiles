@@ -199,7 +199,7 @@ fun OrigamiApp(
             when {
                 activePreview != null -> closeCurrentPreview()
                 editingSmb.first -> viewModel.connections.closeSmbSheet()
-                folderPickerOpen -> viewModel.playerLibrary.closeFolderPicker()
+                folderPickerOpen -> viewModel.playerLibrary.backFromFolderPicker()
                 showAppearance -> viewModel.settings.closeAppearanceScreen()
                 showLyricTiming -> viewModel.settings.closeLyricTimingScreen()
                 showAbout -> viewModel.settings.closeAboutScreen()
@@ -306,6 +306,7 @@ fun OrigamiApp(
                                     rootPath = rootPath,
                                     prefs = prefs,
                                     bottomPadding = PaddingValues(bottom = navBaseBottom + miniExtra + pillHeight),
+                                    requestAccess = if (hasAccess) null else onRequestStoragePermission,
                                     listState = browserListState,
                                     gridState = browserGridState,
                                     lastAppliedBrowserLocation = lastAppliedBrowserLocation,
@@ -383,7 +384,8 @@ fun OrigamiApp(
                 )
 
                 val isAboutScreen = destination == AppDestination.SETTINGS && settingsSubPage == SettingsSubPage.ABOUT
-                val unobstructed = !inPip && !showTransfers && !editingSmb.first && !folderPickerOpen
+                val unobstructed = !inPip && !showTransfers && !editingSmb.first && !folderPickerOpen &&
+                    (playerMode || destination != AppDestination.FILES || !browserInSelectionMode)
                 val imagePreview = activePreview is PreviewRequest.Image
                 UpdatePillHost(
                     viewModel = viewModel,
@@ -417,6 +419,7 @@ fun OrigamiApp(
                 }
                 DetailSheetHost(
                     viewModel = viewModel,
+                    remoteServers = prefs.smbConnections,
                     activePreview = activePreview,
                     destination = destination,
                 )
@@ -505,7 +508,7 @@ private fun HomeRouteHost(
         onMoveCard = viewModel.settings::moveDashboardCard,
         onToggleCardVisibility = viewModel.settings::toggleCardVisibility,
         onSearchClick = { viewModel.openCategory(null) },
-        onScanClick = viewModel.dashboard::toggleStorageScan,
+        onScanClick = viewModel::toggleDashboardScan,
         onOpenLargeFiles = { viewModel.dashboard.openStorageInsight(StorageInsightKind.LARGE_FILES) },
         onOpenCleanableFiles = { viewModel.dashboard.openStorageInsight(StorageInsightKind.CLEANABLE) },
         onCategoryClick = { viewModel.openCategory(it) },
@@ -651,6 +654,7 @@ private fun BrowserRouteHost(
     gridState: LazyGridState,
     lastAppliedBrowserLocation: String,
     onLocationScrollApplied: (String) -> Unit,
+    requestAccess: (() -> Unit)?,
 ) {
     val browser by viewModel.browser.collectAsStateWithLifecycle()
     val clipboard by viewModel.clipboard.collectAsStateWithLifecycle()
@@ -659,6 +663,8 @@ private fun BrowserRouteHost(
     BrowserScreen(
         state = browser,
         rootPath = rootPath,
+        requestAccess = requestAccess,
+        onSearchCategories = { query -> viewModel.openCategory(null, query) },
         rootModeEnabled = prefs.rootModeEnabled,
         smbConnections = prefs.smbConnections,
         pinnedFolders = prefs.pinnedFolders,
@@ -738,7 +744,7 @@ private fun CategoriesRouteHost(
         gridView = prefs.gridViewEnabled,
         sortField = prefs.sortField,
         sortAscending = prefs.sortAscending,
-        onSelectCategory = viewModel::openCategory,
+        onSelectCategory = viewModel.categories::select,
         onSearchQueryChange = viewModel.categories::setCategorySearchQuery,
         onRefresh = viewModel.categories::reload,
         onToggleGridView = viewModel.settings::toggleGridView,
@@ -968,6 +974,7 @@ private fun FolderPickerSheetHost(
 @Composable
 private fun DetailSheetHost(
     viewModel: MainViewModel,
+    remoteServers: List<SmbConnectionConfig>,
     activePreview: PreviewRequest?,
     destination: AppDestination,
 ) {
@@ -980,6 +987,9 @@ private fun DetailSheetHost(
         val shareSupport by viewModel.quickShare.support.collectAsStateWithLifecycle()
         FileDetailSheet(
             item = item,
+            remoteLabel = item.smbConnectionId?.let { id ->
+                remoteServers.firstOrNull { it.id == id }?.displayLabel
+            },
             exif = detailExif,
             mediaMeta = detailMediaMeta,
             onPreview = {

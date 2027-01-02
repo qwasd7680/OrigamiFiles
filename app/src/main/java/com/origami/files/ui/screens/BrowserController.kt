@@ -109,7 +109,7 @@ data class BrowserState(
     val zipReturnSmbPath: String = "",
     val remoteArchive: RemoteArchive? = null,
 ) {
-    val inSelectionMode: Boolean get() = selectedPaths.isNotEmpty()
+    val inSelectionMode: Boolean get() = !inZipMode && selectedPaths.isNotEmpty()
     val inZipMode: Boolean get() = activeZipPath != null
     val canExtractActiveArchive: Boolean
         get() = activeZipPath != null && !SmbPathUtils.isRemoteUri(activeZipPath) && zipReturnSmbConfig == null
@@ -366,6 +366,7 @@ internal class BrowserController(
     }
 
     fun toggleSelection(path: String) = _browser.update { s ->
+        if (s.inZipMode) return@update s
         s.copy(
             selectedPaths = if (path in s.selectedPaths) s.selectedPaths - path
             else s.selectedPaths + path,
@@ -373,6 +374,7 @@ internal class BrowserController(
     }
 
     fun selectAll() = _browser.update { s ->
+        if (s.inZipMode) return@update s
         s.copy(selectedPaths = s.items.matchingNames(s.searchQuery).map { it.path }.toSet())
     }
 

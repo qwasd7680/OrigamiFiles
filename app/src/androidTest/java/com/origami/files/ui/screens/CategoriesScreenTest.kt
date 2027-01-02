@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -28,6 +29,7 @@ import com.origami.files.ui.theme.FileCategory
 import com.origami.files.ui.theme.OrigamiTheme
 import com.origami.files.ui.theme.ThemeSettings
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
@@ -82,6 +84,30 @@ class CategoriesScreenTest {
         listWith("24.jpg").performScrollToIndex(0)
         listWith("0.jpg").performTouchInput { swipeDown() }
         compose.runOnIdle { assertEquals(1, refreshes) }
+    }
+
+    @Test fun listLongPressAndReviewDisambiguateIdenticalFiles() {
+        val copies = listOf("work", "backup").map { images.first().copy(path = "/$it/lake1.jpg") }
+        show(grid = false, items = copies)
+        compose.onNodeWithText("/work").performTouchInput { longClick() }
+        label(R.string.browser_selected_count, 1).assertIsDisplayed()
+        action(R.string.common_select_all).performClick()
+        action(R.string.common_delete).performClick()
+        // Both exact paths must be present in the dialog in addition to the underlying list.
+        val dialog = androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.isDialog())
+        compose.onNode(hasText("/work") and dialog).assertIsDisplayed()
+        compose.onNode(hasText("/backup") and dialog).assertIsDisplayed()
+        label(R.string.common_cancel).performClick()
+        label(R.string.browser_selected_count, 2).assertIsDisplayed()
+        compose.runOnIdle { assertTrue(requests.isEmpty()) }
+    }
+
+    @Test fun gridLongPressStartsSelection() {
+        show(grid = true)
+        compose.onNodeWithText(images.first().name).performTouchInput { longClick() }
+        label(R.string.browser_selected_count, 1).assertIsDisplayed()
+        action(R.string.browser_deselect_cd).performClick()
+        action(R.string.browser_action_multiselect).assertIsDisplayed()
     }
 
     @Test fun listRequiresConfirmationAndKeepsSelectionOnCancel() {

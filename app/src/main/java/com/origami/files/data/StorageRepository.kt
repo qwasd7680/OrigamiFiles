@@ -975,7 +975,9 @@ class StorageRepository(private val context: Context) {
     }.getOrDefault(false)
 
     fun shareFiles(paths: List<String>): Boolean = runCatching {
-        val files = paths.map(::File).filter { it.isFile }
+        val files = paths.map(::File)
+        // Never send a partial selection if a file disappeared or a folder slipped through.
+        if (files.any { !it.isFile }) return@runCatching false
         val uris = files.mapTo(ArrayList(), ::fileUri)
         if (uris.isEmpty()) return@runCatching false
         val intent = if (uris.size == 1) {

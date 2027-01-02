@@ -269,8 +269,6 @@ fun HomeScreen(
                             style = AppText.SUBHEADLINE.style(emphasized = true, fontFamily = AppTheme.fontFamily),
                             color = scheme.onSurface,
                             modifier = Modifier.weight(1f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -534,14 +532,19 @@ private fun StorageHeroCard(
                         icon = Icons.Rounded.Radar,
                         activeIcon = Icons.Rounded.Stop,
                         contentDescription = stringResource(
-                            if (isScanning) R.string.home_scan_scanning_cd else R.string.home_scan_start_cd,
+                            if (isScanning) R.string.home_scan_scanning_cd else R.string.home_analysis_scan,
                         ),
                         onClick = onScanClick,
                         size = AppSizes.scanButton,
                     )
                 }
-                ProportionBar(segments = barEntries.map { it.second })
                 if (barEntries.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.home_classified_total, FileFormatters.formatBytes(totalCatBytes)),
+                        style = DashboardText.label(AppTheme.fontFamily),
+                        color = scheme.onSurfaceVariant,
+                    )
+                    ProportionBar(segments = barEntries.map { it.second })
                     FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(AppSpace.space12),

@@ -263,6 +263,7 @@ internal fun BreadcrumbBar(
     onEditSmb: (SmbConnectionConfig) -> Unit,
     onAddSmb: () -> Unit,
     modifier: Modifier = Modifier,
+    sandbox: Boolean = false,
 ) {
     val scheme = AppTheme.colorScheme
     val rowState = rememberLazyListState()
@@ -274,7 +275,7 @@ internal fun BreadcrumbBar(
         state.isRootBrowsing && !state.currentPath.startsWith(rootPath) -> Icons.Rounded.AdminPanelSettings
         else -> Icons.Rounded.Storage
     }
-    val internalLabel = stringResource(R.string.common_internal_storage)
+    val internalLabel = stringResource(if (sandbox) R.string.file_sandbox else R.string.common_internal_storage)
     val crumbs = buildList {
         when {
             state.activeSmbConfig != null -> {
