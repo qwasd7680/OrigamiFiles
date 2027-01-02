@@ -58,6 +58,13 @@ jobs:
           echo "version=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
 
+          # A versioned note opts only its matching tag into the prerelease channel.
+          NOTES=".github/prereleases/v${VERSION_NAME}.md"
+          if [[ "$TAG" == "v${VERSION_NAME}" && -f "$NOTES" ]]; then
+            echo "prerelease_notes=$NOTES" >> "$GITHUB_OUTPUT"
+            echo "make_latest=false" >> "$GITHUB_OUTPUT"
+          fi
+
           if [[ -n "$KEYSTORE_B64" && -n "$KEYSTORE_PASS" && -n "$KEY_ALIAS" && -n "$KEY_PASS" ]]; then
             KEYSTORE_FILE="${RUNNER_TEMP}/release.jks"
             printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_FILE"
@@ -110,5 +117,8 @@ jobs:
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: Origami Files ${{ steps.meta.outputs.tag }}
-          generate_release_notes: true
+          body_path: ${{ steps.meta.outputs.prerelease_notes }}
+          prerelease: ${{ steps.meta.outputs.prerelease_notes != '' }}
+          make_latest: ${{ steps.meta.outputs.make_latest }}
+          generate_release_notes: ${{ steps.meta.outputs.prerelease_notes == '' }}
           files: release-assets/*
